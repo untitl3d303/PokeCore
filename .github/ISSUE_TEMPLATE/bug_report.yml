@@ -1,0 +1,71 @@
+name: Bug report
+description: Something is broken, crashes or looks wrong.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this!
+        **Get your log first:** in PokeCore, open **⚙ → Sauvegarde → Ouvrir le dossier du journal**, or paste `%APPDATA%\PokeCore\logs` into the File Explorer address bar.
+        Your Windows user name and personal folder are already masked in it.
+        Please never attach your ROM or a link to one.
+  - type: input
+    id: version
+    attributes:
+      label: PokeCore version
+      description: "The number in the installer name you used (PokeCore-Setup-x.y.z.exe). It is also on the first line of the log."
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game
+      options:
+        - FireRed (French, BPRF)
+        - FireRed (English, BPRE)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Were you playing alone or together?
+      options:
+        - Solo
+        - Co-op, I was the host
+        - Co-op, I joined someone
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you were doing, what you expected, and what happened instead.
+      placeholder: "I talked to the nurse in the first town, the screen went black and the game froze."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: Leave empty if you don't know.
+      placeholder: |
+        1. Load my save
+        2. Walk into the building
+        3. ...
+  - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: |
+        **Drag and drop `pokecore.log` here.** If the game crashed and you restarted it, attach `pokecore-prev.log` too.
+        Screenshots or a short video help a lot as well.
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11"

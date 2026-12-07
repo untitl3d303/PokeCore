@@ -1,0 +1,155 @@
+# Construit les installeurs Windows et macOS sur les serveurs de GitHub.
+# Ce dépôt (vitrine) ne contient pas le code : il est récupéré dans le dépôt privé au même tag vX.Y.Z,
+# avec une clé de lecture seule (secret PRIVATE_REPO_KEY). Une étiquette vX.Y.Z = une Release officielle.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag ou branche du code à construire (essai, pas de Release)
+        default: master
+      version:
+        description: Numéro de version de l'essai
+        default: 0.0.0
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        # Mac Intel : file d'attente moins chargée que les Mac Apple Silicon ; fabrique quand même les 2 versions.
+        os: [windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    # Si GitHub n'a pas de Mac libre, la Release Windows sort quand même.
+    continue-on-error: ${{ matrix.os != 'windows-latest' }}
+    env:
+      PRIVATE_REPO_KEY: ${{ secrets.PRIVATE_REPO_KEY }}
+      CODE_REF: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.ref }}
+      VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.version }}
+    steps:
+      - name: Clé de lecture du code
+        if: env.PRIVATE_REPO_KEY == ''
+        run: |
+          echo "Le secret PRIVATE_REPO_KEY manque."
+          exit 1
+
+      - name: Récupérer le code (dépôt privé)
+        uses: actions/checkout@v5
+        with:
+          repository: untitl3d303/pokecore-dev
+          ref: ${{ env.CODE_REF }}
+          ssh-key: ${{ secrets.PRIVATE_REPO_KEY }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Préparer la construction
+        shell: bash
+        run: node tools/prepare-build.mjs "${VERSION#v}"
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+
+      - name: Installeur Windows
+        if: runner.os == 'Windows'
+        run: npx --yes electron-builder@26.0.12 --win nsis --publish never
+
+      - name: Icône Mac (au moins 512x512 exigé)
+        if: runner.os == 'macOS'
+        run: sips -z 1024 1024 build/icon.png --out build/icon-mac.png
+
+      - name: Installeur macOS (Apple Silicon + Intel)
+        if: runner.os == 'macOS'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx --yes electron-builder@26.0.12 --mac dmg --arm64 --x64 --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installeur-${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+          if-no-files-found: error
+
+
+  release:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    env:
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Empreinte SHA-256
+        working-directory: dist
+        run: |
+          shopt -s nullglob
+          ls *.exe > /dev/null || { echo "Pas d'installeur Windows"; exit 1; }
+          sha256sum *.exe *.dmg > SHA256.txt
+          cat SHA256.txt
+
+      - name: Attestation (preuve que les installeurs viennent de GitHub)
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/PokeCore*
+
+      - name: Analyse VirusTotal (si la clé VT_API_KEY existe)
+        if: env.VT_API_KEY != ''
+        continue-on-error: true
+        working-directory: dist
+        run: |
+          : > ../virustotal.md
+          for f in *.exe; do
+            url=$(curl -s -H "x-apikey: $VT_API_KEY" https://www.virustotal.com/api/v3/files/upload_url | jq -r .data)
+            curl -s -H "x-apikey: $VT_API_KEY" -F "file=@$f" "$url" > /dev/null
+            sum=$(sha256sum "$f" | cut -d' ' -f1)
+            echo "- Analyse VirusTotal de $f : https://www.virustotal.com/gui/file/$sum" >> ../virustotal.md
+          done
+          cat ../virustotal.md
+
+      - name: Publier la Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.exe dist/*.dmg dist/SHA256.txt)
+          tag="${{ github.ref_name }}"
+          cat > notes.md <<'NOTES'
+          **Bêta / Beta.** Installeurs construits par GitHub Actions. Apportez votre propre ROM.
+
+          - Windows : PokeCore-Setup-*.exe
+          - Mac Apple Silicon (M1+) : PokeCore-*-mac-arm64.dmg ; Mac Intel : PokeCore-*-mac-x64.dmg
+            Pas signé par Apple : la 1re fois, clic droit sur PokeCore > Ouvrir (ou Réglages > Confidentialité et sécurité > Ouvrir quand même).
+          - Vérifier un fichier : comparer avec SHA256.txt (PowerShell : Get-FileHash).
+          NOTES
+          [ -s virustotal.md ] && { echo; cat virustotal.md; } >> notes.md
+          if gh release view "$tag" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$tag" "${files[@]}" --repo "${{ github.repository }}" --title "PokeCore $tag (beta)" --notes-file notes.md
+          fi
+
+      - name: Garder les installeurs (lancement manuel)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokeCore-unofficial
+          path: dist/*
