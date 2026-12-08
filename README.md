@@ -30,7 +30,7 @@
 </p>
 
 > [!WARNING]
-> **PokeCore is in beta.** Everything you see is playable, but bugs are expected and things will change between versions. Keep a copy of your saves (`%APPDATA%\PokeCore`) and please [report what goes wrong](#reporting-a-bug): every report makes the next version better.
+> **PokeCore is in beta.** Everything you see is playable, but as a solo dev I can't thoroughly playtest every single mode and combination on my own — bugs are expected and things will change between versions. Keep a copy of your saves (`%APPDATA%\PokeCore`) and please [report what goes wrong](#reporting-a-bug): your feedback is super welcome and every report makes the next version better.
 
 > [!IMPORTANT]
 > **No game files are included.** You bring your own ROM, dumped from a cartridge you own. PokeCore reads it on your computer to get the maps, graphics, music and story. Nothing from it is uploaded, shared or copied anywhere.
