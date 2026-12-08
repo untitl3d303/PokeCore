@@ -17,12 +17,14 @@
 <p align="center">
   <a href="https://github.com/untitl3d303/PokeCore/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-0078d4?style=for-the-badge&logo=windows" alt="Download for Windows" /></a>
   <a href="https://github.com/untitl3d303/PokeCore/releases/latest"><img src="https://img.shields.io/badge/Download-macOS-555555?style=for-the-badge&logo=apple" alt="Download for macOS" /></a>
+  <a href="https://discord.gg/unPPp32UUZ"><img src="https://img.shields.io/badge/Join-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord" /></a>
 </p>
 
 <p align="center">
   <b><a href="https://github.com/untitl3d303/PokeCore/releases">Releases</a></b> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="https://github.com/untitl3d303/PokeCore/issues/new/choose">Report a bug</a> ·
+  <a href="https://discord.gg/unPPp32UUZ">Discord</a> ·
   <a href="#is-it-safe">Is it safe?</a> ·
   <a href="LICENSE">License</a>
 </p>
@@ -130,6 +132,8 @@ Paste `%APPDATA%\PokeCore` into the File Explorer address bar to open it.
 1. In PokeCore, open **⚙ → Sauvegarde → Ouvrir le dossier du journal** (*Settings → Save → Open log folder*).
 2. [Open a bug report](https://github.com/untitl3d303/PokeCore/issues/new?template=bug_report.yml) and **drag `pokecore.log` into it** (if the game crashed and you restarted it, attach `pokecore-prev.log` too).
 3. Describe what you did, what you expected and what happened. A screenshot helps a lot.
+
+Questions, ideas, or looking for people to play with? Join the [Discord](https://discord.gg/unPPp32UUZ).
 
 Your Windows user name and personal folder are already masked in the log. It never contains anything from your ROM.
 
