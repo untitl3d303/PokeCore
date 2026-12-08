@@ -35,8 +35,6 @@
 
 ## Why PokeCore?
 
-You grew up catching, training and trading on a handheld. PokeCore wants to be the one place every trainer needs for that journey, today and later:
-
 - **Play the classics together**, in the same world, each with your own story, team and save.
 - **Every way you like to play** in one launcher: a casual run, a co-op adventure, community challenges like Nuzlocke or Soul Link, or a shiny hunt with friends.
 - **Your cartridge, your rules:** everything comes from the game you own, nothing to download from shady websites.
@@ -138,7 +136,7 @@ Your Windows user name and personal folder are already masked in the log. It nev
 ## Common problems
 
 - **"Windows protected your PC" on install.** Normal for an unsigned installer: **More info → Run anyway**. See [Is it safe?](#is-it-safe)
-- **"Game not supported" when importing.** Only FireRed (`BPRF` / `BPRE`) works for now. Hacked or patched ROMs are not supported.
+- **"Game not supported" when importing.** Only FireRed (`BPRF` / `BPRE`) works for now. Hacked or patched ROMs are not supported for now.
 - **Can't connect to a friend.** Check you are both on the same version, then try again from the lobby. Some strict company or school networks block peer-to-peer connections.
 - **A PvP battle says "team not certified".** One of the teams has stats or moves that can't exist in a normal game (edited save, cheat tool). The battle can still be played for fun, but nothing is at stake.
 - **Something looks wrong after an update.** Close PokeCore and delete the `%APPDATA%\PokeCore\pokecoop-cache` folder; it is rebuilt from your ROM on the next launch. Your saves are not in it.
