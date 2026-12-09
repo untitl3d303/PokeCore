@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import type { FontData } from '@shared/battleUi'
+import { drawGameText, wrapGameText } from './gameText'
 import { advance, getDialogState, subscribeDialog } from './dialogBus'
 import { getDialogStyle, subscribeStyle, type DialogStyle } from './dialogStyle'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
@@ -10,8 +12,9 @@ interface FrameProps {
   waiting: boolean
 }
 
-// Cadre de la ROM (40x48 : gauche 16, milieu 8, droite 16), chargé une fois.
+// Cadre de la ROM (40x48 : gauche 16, milieu 8, droite 16) et police des messages, chargés une fois.
 let romFrame: string | null | undefined
+let romFont: FontData | null = null
 const frameListeners = new Set<() => void>()
 function subscribeFrame(l: () => void): () => void {
   frameListeners.add(l)
@@ -21,6 +24,7 @@ function subscribeFrame(l: () => void): () => void {
       .getBattleUi()
       .then((ui) => {
         romFrame = ui?.dialog ?? null
+        romFont = ui?.fontNormal ?? null
         frameListeners.forEach((f) => f())
       })
       .catch(() => undefined)
@@ -67,7 +71,10 @@ function RomFrame({ frame, text, waiting }: FrameProps & { frame: string }) {
         <div style={part('left')} />
         <div style={part('mid')} />
         <div style={part('right')} />
-        <div
+        {romFont ? (
+          <RomText font={romFont} text={text} />
+        ) : (
+          <div
           style={{
             position: 'absolute',
             left: px(18),
@@ -86,9 +93,32 @@ function RomFrame({ frame, text, waiting }: FrameProps & { frame: string }) {
         >
           {text}
         </div>
+        )}
         {waiting && <Arrow color="#e60808" />}
       </div>
     </div>
+  )
+}
+
+// Texte du cadre ROM avec la police de la ROM : 2 lignes de 16 pixels, gris foncé ombré de clair (comme la console).
+const S = 4
+function RomText({ font, text }: { font: FontData; text: string }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, 240 * S, 48 * S)
+    wrapGameText(font, text, 240 - 16 - 24)
+      .slice(0, 2)
+      .forEach((l, i) => drawGameText(ctx, font, l, 16, 8 + i * 16, '#636363', '#d6d6ce', S))
+  }, [font, text])
+  return (
+    <canvas
+      ref={ref}
+      width={240 * S}
+      height={48 * S}
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', imageRendering: 'pixelated' }}
+    />
   )
 }
 

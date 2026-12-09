@@ -1,3 +1,5 @@
+import { ACCENTS, SYMBOLS } from './gbaChars'
+
 // Police du jeu : largeur de chaque caractère et glyphes de 8x16 pixels (valeurs 0 à 3 : 1 = encre, 2 = ombre).
 export interface FontData {
   widths: number[]
@@ -59,16 +61,18 @@ export function hpColorRow(hp: number, max: number): 1 | 2 | 3 {
   return 3
 }
 
-// Codes de caractères du jeu pour les textes affichés dans le cadre de PV.
+// Codes de caractères du jeu (inverse de la table des textes : accents, « … », guillemets...).
+const CODES: Record<string, number> = {}
+for (const t of [SYMBOLS, ACCENTS]) for (const [k, v] of Object.entries(t)) if (v.length === 1 && CODES[v] === undefined) CODES[v] = Number(k)
+Object.assign(CODES, { '▶': 0xef, "'": 0xb4, '’': 0xb4, '‘': 0xb3, '“': 0xb1, '”': 0xb2, '«': 0xb1, '»': 0xb2, '$': 0xb7, ' ': 0x00 })
+
 export function gameCode(ch: string): number {
-  const special: Record<string, number> = { é: 0x1b, É: 0x06, '♂': 0xb5, '♀': 0xb6, '▶': 0xef, ':': 0xf0, "'": 0xb4, '’': 0xb4, '(': 0x5c, ')': 0x5d, ' ': 0x00 }
-  if (special[ch] !== undefined) return special[ch]
-  const c = ch.normalize('NFD')[0] ?? ' '
-  if (c >= '0' && c <= '9') return 0xa1 + c.charCodeAt(0) - 48
-  if (c >= 'A' && c <= 'Z') return 0xbb + c.charCodeAt(0) - 65
-  if (c >= 'a' && c <= 'z') return 0xd5 + c.charCodeAt(0) - 97
-  const others: Record<string, number> = { '/': 0xba, '.': 0xad, '-': 0xae, '!': 0xab, '?': 0xac, ',': 0xb8 }
-  return others[c] ?? 0
+  if (CODES[ch] !== undefined) return CODES[ch]
+  if (ch >= '0' && ch <= '9') return 0xa1 + ch.charCodeAt(0) - 48
+  if (ch >= 'A' && ch <= 'Z') return 0xbb + ch.charCodeAt(0) - 65
+  if (ch >= 'a' && ch <= 'z') return 0xd5 + ch.charCodeAt(0) - 97
+  const c = ch.normalize('NFD')[0] ?? ' ' // accent absent de la police : lettre de base
+  return c !== ch ? gameCode(c) : 0
 }
 
 export function textWidth(font: FontData, text: string): number {
