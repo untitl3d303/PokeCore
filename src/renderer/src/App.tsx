@@ -8,8 +8,10 @@ import { addPlayer, markStarted, newMulti, setHost, type MultiSave } from '@shar
 import { DEFAULT_START, teamMap, type LobbyState } from '@shared/coop/lobby'
 import { fromLobby, soloRoom, teamsOf, type GameRoomState } from '@shared/coop/gameRoom'
 import { dismissInvite, getTransport, useNet } from './net/session'
+import { normalizeUsername } from '@shared/coop/netProtocol'
 import { getGameRoom, leaveRoom, probeRoom, startRoom } from './net/gameRoomService'
 import JoinGameScreen from './coop/JoinGameScreen'
+import JoinSavePicker from './coop/JoinSavePicker'
 import { startAutoNetwork } from './net/autoConnect'
 import { loadPrivacy } from './settings/privacyStore'
 import { NEW_SLOT } from './SlotPicker'
@@ -34,6 +36,14 @@ export default function App() {
   // Rejoindre une partie déjà en cours ; quitFor = hôte à rejoindre après avoir quitté (et sauvegardé) ma partie.
   const [joining, setJoining] = useState<{ host: string; groupId: string } | null>(null)
   const [quitFor, setQuitFor] = useState<string | null>(null)
+  // Invitation dans une partie inconnue : choix de la sauvegarde avec laquelle j'y vais (undefined = pas encore choisi).
+  const [pickFor, setPickFor] = useState<string | null>(null)
+  const pendingSlot = useRef<string | null | undefined>(undefined)
+  const takeSlot = (): string | null => {
+    const s = pendingSlot.current ?? null
+    pendingSlot.current = undefined
+    return s
+  }
   const setMulti = (list: MultiSave[]): void => {
     multiRef.current = list
     setMultiState(list)
@@ -137,6 +147,8 @@ export default function App() {
     openJoin(host)
   }
   function openJoin(host: string): void {
+    const group = net.inGame[host] ?? net.saves[host]
+    if (!(group && multiRef.current.some((m) => m.id === group)) && pendingSlot.current === undefined) return setPickFor(host)
     const g = net.inGame[host]
     if (g) {
       dismissInvite(host)
@@ -171,7 +183,7 @@ export default function App() {
   // Rejoindre en cours : ma sauvegarde de ce groupe (ou une nouvelle histoire), avec ses membres et ses règles.
   const prepareJoin = useCallback(async (s: GameRoomState): Promise<void> => {
     const known = multiRef.current.find((m) => m.id === s.groupId)
-    const base = known ? await activateSlot(known) : newMulti(s.groupId, (await window.api.selectSlot(null)).slotId, s.host)
+    const base = known ? await activateSlot(known) : newMulti(s.groupId, (await window.api.selectSlot(takeSlot())).slotId, s.host)
     const withAll = s.members.reduce((acc, n) => addPlayer(acc, n), setHost(base, s.host))
     upsert({ ...withAll, started: true, settings: s.settings, lastPlayedAt: new Date().toISOString() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -196,20 +208,39 @@ export default function App() {
       r.host({ ...soloRoom(username, m.id, settings, DEFAULT_START), members: m.players, banned: m.banned })
       setCoop({ me: username, players: [username], start: DEFAULT_START, settings, keepRun: true })
     }
-    if (r.role !== 'host' || !r.state) return tr(`Seul l’hôte (${r.state?.host ?? '?'}) peut inviter.`, `Only the host (${r.state?.host ?? '?'}) can invite.`)
+    if (!r.state) return tr('Pas de partie en cours.', 'No game in progress.')
     r.act({ type: 'invite', by: username, name })
-    const ok = await t.send(name, { type: 'lobby-invite', groupId: r.state.groupId })
+    // pas hôte : l'hôte doit avoir accepté l'invitation avant que l'ami frappe à sa porte
+    if (r.role !== 'host' && !(await invitedByHost(name))) return tr(`${r.state.host} (hôte) ne répond pas.`, `${r.state.host} (host) is not responding.`)
+    const s = getGameRoom()?.state ?? r.state
+    const ok = await t.send(name, { type: 'lobby-invite', groupId: s.groupId, ...(s.host !== username ? { host: s.host } : {}) })
     return ok ? tr(`Invitation envoyée à ${name}.`, `Invitation sent to ${name}.`) : tr(`${name} n’est pas joignable.`, `${name} can’t be reached.`)
+  }
+  function invitedByHost(name: string): Promise<boolean> {
+    const n = normalizeUsername(name)
+    const ok = (): boolean => !!getGameRoom()?.state?.invited.includes(n) || !!getGameRoom()?.state?.members.includes(n)
+    if (ok()) return Promise.resolve(true)
+    return new Promise((done) => {
+      const r = getGameRoom()
+      let off: (() => void) | undefined
+      const timer = setTimeout(() => { off?.(); done(ok()) }, 4000)
+      off = r?.onChange(() => {
+        if (!ok()) return
+        clearTimeout(timer)
+        off?.()
+        done(true)
+      })
+    })
   }
   // Invité : première fois dans ce groupe -> nouvelle histoire à moi, retenue dans mes sauvegardes multi.
   async function guestGroup(state: LobbyState, host: string): Promise<void> {
     if (!state.groupId) return
     const known = multiRef.current.find((m) => m.id === state.groupId)
     if (known) {
-      await activateSlot(known)
+      upsert(setHost(await activateSlot(known), host))
       return
     }
-    const st = await window.api.selectSlot(null)
+    const st = await window.api.selectSlot(takeSlot())
     upsert({ ...newMulti(state.groupId, st.slotId, host), players: [host, username.toLowerCase()] })
   }
   function kicked(groupId: string): void {
@@ -236,6 +267,24 @@ export default function App() {
       </>
     )
   }
+  if (pickFor) {
+    return (
+      <JoinSavePicker
+        host={pickFor}
+        multi={multi}
+        onPick={(slot) => {
+          const h = pickFor
+          pendingSlot.current = slot
+          setPickFor(null)
+          openJoin(h)
+        }}
+        onBack={() => {
+          pendingSlot.current = undefined
+          setPickFor(null)
+        }}
+      />
+    )
+  }
   if (joining) {
     return (
       <JoinGameScreen
@@ -246,6 +295,7 @@ export default function App() {
         onReady={enterJoined}
         onBack={() => {
           leaveRoom()
+          pendingSlot.current = undefined
           setJoining(null)
         }}
       />
@@ -261,7 +311,7 @@ export default function App() {
         onMulti={upsert}
         onGuestGroup={guestGroup}
         onKicked={kicked}
-        onBack={() => { setLobbyOpen(false); setRoom(null) }}
+        onBack={() => { pendingSlot.current = undefined; setLobbyOpen(false); setRoom(null) }}
         onLaunch={(lobby, me) => {
           const g = lobby && multiRef.current.find((m) => m.id === lobby.groupId)
           if (g && lobby) upsert({ ...markStarted(g, lobby.players.map((p) => p.name)), settings: lobby.settings })

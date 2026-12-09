@@ -109,13 +109,11 @@ function InvitePanel({ onInvite, onClose }: { onInvite: (name: string) => Promis
   const f = getFriends()
   const inGame = new Set(room.state?.players.map((p) => p.name) ?? [])
   const list = (f?.friends() ?? []).filter((n) => !inGame.has(n) && !room.state?.banned.includes(n))
-  const notHost = !!room.state && room.role !== 'host'
   return (
     <Modal title={tr('Inviter dans la partie', 'Invite to the game')} onClose={onClose}>
       {!f && <p className="text-sm text-slate-400">{tr('Connecte-toi en ligne (lanceur, onglet Amis) pour inviter.', 'Go online (launcher, Friends tab) to invite.')}</p>}
-      {notHost && <p className="text-sm text-amber-300">{tr(`Seul l’hôte (${room.state?.host}) peut inviter.`, `Only the host (${room.state?.host}) can invite.`)}</p>}
       {f && list.length === 0 && <p className="text-sm text-slate-400">{tr('Aucun ami à inviter.', 'No friends to invite.')}</p>}
-      {f && !notHost && list.map((n) => (
+      {f && list.map((n) => (
         <div key={n} className="flex items-center justify-between rounded-xl bg-slate-800 px-4 py-2">
           <span className="flex items-center gap-2">
             <span className={`h-2 w-2 rounded-full ${f.isOnline(n) ? 'bg-emerald-400' : 'bg-slate-500'}`} />

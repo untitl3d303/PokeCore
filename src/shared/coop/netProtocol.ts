@@ -65,7 +65,9 @@ export type NetMessage =
   | { type: 'friend-decline' }
   | { type: 'friend-remove' }
   | { type: 'presence'; reply: boolean } // « je suis en ligne » ; reply = réponds-moi
-  | { type: 'lobby-invite'; groupId?: string } // l'expéditeur est l'hôte ; groupId = partie déjà en cours (rejoindre en jeu)
+  // groupId = partie déjà en cours (rejoindre en jeu) ; host = hôte à rejoindre quand l'expéditeur n'est pas l'hôte ; save = sauvegarde multi du salon
+  | { type: 'lobby-invite'; groupId?: string; host?: string; save?: string }
+  | { type: 'lobby-vouch'; name: string } // un joueur du salon demande à l'hôte d'accepter un ami qu'il invite
   | { type: 'lobby-join' }
   | { type: 'lobby-msg'; msg: LobbyMessage }
   | { type: 'lobby-state'; state: LobbyState }
@@ -87,7 +89,7 @@ export type NetMessage =
 
 const TYPES = new Set([
   'friend-request', 'friend-accept', 'friend-decline', 'friend-remove', 'presence',
-  'lobby-invite', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', ...TRADE_TYPES,
+  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', ...TRADE_TYPES,
   'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye'
 ])
 

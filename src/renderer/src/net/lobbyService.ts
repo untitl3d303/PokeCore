@@ -1,5 +1,5 @@
 import { createLobby, reduce, type LobbyMessage, type LobbySettings, type LobbyState } from '@shared/coop/lobby'
-import type { NetMessage } from '@shared/coop/netProtocol'
+import { isValidUsername, normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
 import type { Transport } from './transport'
 
 export type LobbyNetError = 'host-offline' | 'not-invited' | 'closed' | 'kicked' | string
@@ -29,8 +29,12 @@ export class LobbyHost {
 
   // Invite un ami (il doit répondre en rejoignant). Renvoie false s'il est hors ligne.
   async invite(friend: string): Promise<boolean> {
-    this.invited.add(friend)
-    return this.t.send(friend, { type: 'lobby-invite' })
+    this.invited.add(normalizeUsername(friend))
+    return this.t.send(friend, { type: 'lobby-invite', ...(this.state.groupId ? { save: this.state.groupId } : {}) })
+  }
+  private member(name: string): boolean {
+    const n = normalizeUsername(name)
+    return this.state.required.some((r) => normalizeUsername(r) === n) && !this.state.banned.some((b) => normalizeUsername(b) === n)
   }
 
   // Exclut un joueur (il est prévenu avant d'être retiré).
@@ -66,7 +70,7 @@ export class LobbyHost {
         void this.t.send(from, { type: 'lobby-state', state: this.state })
         return
       }
-      if (!this.invited.has(from)) {
+      if (!this.invited.has(from) && !this.member(from)) {
         void this.t.send(from, { type: 'lobby-refused', error: 'not-invited' })
         return
       }
@@ -77,6 +81,13 @@ export class LobbyHost {
       }
       this.state = next
       this.broadcast()
+    } else if (msg.type === 'lobby-vouch') {
+      // un joueur du salon invite un ami : l'hôte l'accepte
+      const n = normalizeUsername(String(msg.name ?? ''))
+      if (this.state.players.some((p) => p.id === from) && isValidUsername(n)) this.invited.add(n)
+    } else if (msg.type === 'room-probe') {
+      // un joueur de la sauvegarde la rouvre : on l'invite dans ce salon (pas de deuxième salon pour la même sauvegarde)
+      if (this.state.groupId && msg.groupId === this.state.groupId && this.member(from)) void this.invite(from)
     } else if (msg.type === 'lobby-msg') {
       if (!this.state.players.some((p) => p.id === from)) return
       // Un invité ne peut agir que pour lui-même (id remplacé), et pas se faire passer pour l'hôte.
@@ -149,6 +160,14 @@ export class LobbyClient {
 
   send(msg: LobbyMessage): void {
     if (!this.closed) void this.t.send(this.host, { type: 'lobby-msg', msg: { ...msg, id: this.me } as LobbyMessage })
+  }
+
+  // Un invité invite aussi : l'hôte est prévenu d'abord, l'ami rejoint l'hôte. Renvoie false s'il est hors ligne.
+  async invite(friend: string): Promise<boolean> {
+    if (this.closed) return false
+    await this.t.send(this.host, { type: 'lobby-vouch', name: friend })
+    const save = this.state?.groupId
+    return this.t.send(friend, { type: 'lobby-invite', host: this.host, ...(save ? { save } : {}) })
   }
 
   private handle(from: string, msg: NetMessage): void {

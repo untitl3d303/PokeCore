@@ -12,13 +12,15 @@ export interface NetSnapshot {
   username: string
   invites: string[] // hôtes qui m'ont invité à leur salon
   inGame: Record<string, string> // hôte -> sauvegarde multi : invitation à une partie déjà en cours
+  via: Record<string, string> // hôte -> ami qui m'a invité à sa place (n'importe quel joueur peut inviter)
+  saves: Record<string, string> // hôte -> sauvegarde multi de son salon (pour proposer mes sauvegardes)
   version: number // change à chaque mise à jour (pour React)
 }
 
 // Session réseau unique de l'application : survit au changement d'écran (lanceur, amis, salon).
 let transport: Transport | null = null
 let friends: FriendsService | null = null
-let snap: NetSnapshot = { status: 'offline', username: '', invites: [], inGame: {}, version: 0 }
+let snap: NetSnapshot = { status: 'offline', username: '', invites: [], inGame: {}, via: {}, saves: {}, version: 0 }
 const subs = new Set<() => void>()
 let offInvite: (() => void) | null = null
 let offStatus: (() => void) | null = null
@@ -66,10 +68,20 @@ export async function connectNetwork(username: string, make?: () => Transport): 
   transport = t
   offInvite = t.onMessage((from, msg: NetMessage) => {
     if (msg.type !== 'lobby-invite') return
+    // invité par un autre joueur que l'hôte : on rejoint l'hôte, on affiche qui a invité
+    const named = normalizeUsername(String(msg.host ?? ''))
+    const h = msg.host && isValidUsername(named) ? named : from
+    if (h === normalizeUsername(name)) return
     const inGame = { ...snap.inGame }
-    if (msg.groupId) inGame[from] = String(msg.groupId)
-    else delete inGame[from]
-    set({ invites: snap.invites.includes(from) ? snap.invites : [...snap.invites, from], inGame })
+    const via = { ...snap.via }
+    const saves = { ...snap.saves }
+    if (msg.groupId) inGame[h] = String(msg.groupId)
+    else delete inGame[h]
+    if (h !== from) via[h] = from
+    else delete via[h]
+    if (msg.save) saves[h] = String(msg.save)
+    else delete saves[h]
+    set({ invites: snap.invites.includes(h) ? snap.invites : [...snap.invites, h], inGame, via, saves })
   })
   friends = new FriendsService(t, {
     me: name,
@@ -105,8 +117,12 @@ function onLinkChange(up: boolean): void {
 
 export function dismissInvite(host: string): void {
   const inGame = { ...snap.inGame }
+  const via = { ...snap.via }
+  const saves = { ...snap.saves }
   delete inGame[host]
-  set({ invites: snap.invites.filter((h) => h !== host), inGame })
+  delete via[host]
+  delete saves[host]
+  set({ invites: snap.invites.filter((h) => h !== host), inGame, via, saves })
 }
 
 export function disconnectNetwork(): void {
@@ -120,7 +136,7 @@ export function disconnectNetwork(): void {
   friends = null
   transport = null
   offInvite = null
-  set({ status: 'offline', invites: [], inGame: {} })
+  set({ status: 'offline', invites: [], inGame: {}, via: {}, saves: {} })
 }
 
 export function useNet(): NetSnapshot {

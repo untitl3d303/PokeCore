@@ -1,5 +1,6 @@
 # Construit les installeurs Windows et macOS sur les serveurs de GitHub, à partir du code de ce dépôt.
-# Une étiquette vX.Y.Z = une Release officielle.
+# Une étiquette vX.Y.Z = une Release officielle. Elle sort dès que Windows est prêt ; les installeurs Mac
+# (file d'attente des Mac parfois longue) y sont ajoutés quand ils sont construits.
 # Signature Windows gratuite par SignPath (projets open source) : active dès que le secret SIGNPATH_API_TOKEN et la
 # variable SIGNPATH_ORGANIZATION_ID existent ; chaque signature attend l'approbation du mainteneur sur signpath.io.
 # Sans eux, les mêmes installeurs sortent non signés.
@@ -24,13 +25,7 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      matrix:
-        # Mac Intel : file d'attente moins chargée que les Mac Apple Silicon ; fabrique quand même les 2 versions.
-        os: [windows-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
-    # Si GitHub n'a pas de Mac libre, la Release Windows sort quand même.
-    continue-on-error: ${{ matrix.os != 'windows-latest' }}
+    runs-on: windows-latest
     # Le temps d'approuver les signatures sur signpath.io (le job attend).
     timeout-minutes: 300
     env:
@@ -122,43 +117,70 @@ jobs:
           rm -f dist/*.exe
           cp dist/setup-signed/*.exe dist/
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installeur-Windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+  mac:
+    # Mac Intel : file d'attente moins chargée que les Mac Apple Silicon ; fabrique quand même les 2 versions.
+    runs-on: macos-15-intel
+    # Pas de Mac libre ou échec : la Release Windows n'est pas touchée.
+    continue-on-error: true
+    timeout-minutes: 300
+    env:
+      CODE_REF: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.ref }}
+      VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.version }}
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CODE_REF }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Préparer la construction
+        run: node tools/prepare-build.mjs "${VERSION#v}"
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
       - name: Icône Mac (au moins 512x512 exigé)
-        if: runner.os == 'macOS'
         run: sips -z 1024 1024 build/icon.png --out build/icon-mac.png
 
       - name: Installeur macOS (Apple Silicon + Intel)
-        if: runner.os == 'macOS'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npx --yes electron-builder@26.0.12 --mac dmg --arm64 --x64 --publish never
 
       - uses: actions/upload-artifact@v4
         with:
-          name: installeur-${{ runner.os }}
-          path: |
-            dist/*.exe
-            dist/*.dmg
+          name: installeur-macOS
+          path: dist/*.dmg
           if-no-files-found: error
-
 
   release:
     needs: build
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       VT_API_KEY: ${{ secrets.VT_API_KEY }}
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: installeur-Windows
           path: dist
-          merge-multiple: true
 
       - name: Empreinte SHA-256
         working-directory: dist
         run: |
           shopt -s nullglob
           ls *.exe > /dev/null || { echo "Pas d'installeur Windows"; exit 1; }
-          sha256sum *.exe *.dmg > SHA256.txt
+          sha256sum *.exe > SHA256.txt
           cat SHA256.txt
 
       - name: Attestation (preuve que les installeurs viennent de GitHub)
@@ -210,3 +232,33 @@ jobs:
         with:
           name: PokeCore-unofficial
           path: dist/*
+
+  # Installeurs Mac ajoutés à la Release déjà publiée (+ leurs empreintes dans SHA256.txt).
+  mac-release:
+    needs: [mac, release]
+    if: needs.mac.result == 'success' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installeur-macOS
+          path: dist
+
+      - name: Attestation (preuve que les installeurs viennent de GitHub)
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/PokeCore*
+
+      - name: Ajouter à la Release
+        working-directory: dist
+        run: |
+          tag="${{ github.ref_name }}"
+          repo="${{ github.repository }}"
+          gh release download "$tag" --repo "$repo" --pattern SHA256.txt --clobber
+          grep -v '\.dmg$' SHA256.txt > win.txt || true
+          { cat win.txt; sha256sum *.dmg; } > SHA256.txt
+          cat SHA256.txt
+          gh release upload "$tag" *.dmg SHA256.txt --clobber --repo "$repo"

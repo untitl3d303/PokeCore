@@ -6,7 +6,8 @@ import { shinyLabel } from '@shared/rules'
 import RulesPanel from '../settings/RulesPanel'
 import { MODES } from '@shared/game'
 import { canLaunch, canLaunchWithout, createLobby, missingPlayers, reduce, type LobbyError, type LobbyMessage, type LobbyState } from '@shared/coop/lobby'
-import { banPlayer, isHost, markStarted, requiredPlayers, type MultiSave } from '@shared/coop/multiSave'
+import { normalizeUsername } from '@shared/coop/netProtocol'
+import { banPlayer, isHost, markStarted, requiredPlayers, setHost, type MultiSave } from '@shared/coop/multiSave'
 import Popup from '../Popup'
 import NetBadge from '../NetBadge'
 import { useMapLabels } from '../useMapLabels'
@@ -90,9 +91,10 @@ interface Props {
   onLaunch: (lobby?: LobbyState, me?: string) => void
 }
 
-// Invitation au salon de cette sauvegarde : de son hôte ou d'un autre membre.
-function lobbyInviter(m: MultiSave, invites: string[], inGame: Record<string, string>): string | undefined {
-  return invites.find((h) => !inGame[h] && (h === m.hostName || m.players.includes(h)))
+// Invitation au salon de cette sauvegarde : de son hôte ou d'un autre membre (qui l'a relancée sans l'hôte).
+// L'hôte de la sauvegarde ne suit qu'une invitation qui nomme cette sauvegarde (sinon il ouvre son salon).
+function lobbyInviter(m: MultiSave, invites: string[], inGame: Record<string, string>, saves: Record<string, string>, me: string): string | undefined {
+  return invites.find((h) => !inGame[h] && (saves[h] ? saves[h] === m.id : !isHost(m, me) && (h === m.hostName || m.players.includes(h))))
 }
 
 export default function LobbyScreen({ playerName, multi, join, autoInvite, onMulti, onGuestGroup, onKicked, onBack, onLaunch }: Props) {
@@ -145,7 +147,9 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
     setRole('host')
     setLobby(h.current)
     h.subscribe(setLobby)
-    for (const f of autoInvite ?? []) void h.invite(f)
+    // les autres joueurs de la sauvegarde sont invités tout de suite (ceux qui l'attendent entrent seuls)
+    const others = (m?.players ?? []).filter((n) => n !== normalizeUsername(net.username))
+    for (const f of new Set([...(autoInvite ?? []), ...others])) void h.invite(f)
   }
   async function joinOnline(hostName: string): Promise<void> {
     const t = getTransport()
@@ -182,19 +186,29 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
   // Ouverture depuis le lanceur : l'hôte crée son salon, un invité rejoint l'invitation (ou attend celle de l'hôte).
   useEffect(() => {
     if (started.current || net.status !== 'online') return
+    const inviter = multi && lobbyInviter(multi, net.invites, net.inGame, net.saves, net.username)
     if (join) {
       started.current = true
       void joinOnline(join)
+    } else if (inviter) {
+      // l'hôte, ou un autre membre qui a relancé la sauvegarde, a déjà ouvert le salon
+      started.current = true
+      void joinOnline(inviter)
     } else if (multi && isHost(multi, net.username)) {
       started.current = true
       createOnline()
-    } else if (multi && lobbyInviter(multi, net.invites, net.inGame)) {
-      // l'hôte, ou un autre membre devenu hôte après un départ, ouvre la sauvegarde
-      started.current = true
-      void joinOnline(lobbyInviter(multi, net.invites, net.inGame)!)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [net.status, net.invites, join, multi])
+  // Relancer sans l'hôte : j'ouvre le salon et je deviens l'hôte de la sauvegarde.
+  function openMyself(): void {
+    if (host.current) return
+    client.current?.leave() // invitation périmée (salon fermé) : on la laisse tomber
+    client.current = null
+    started.current = true
+    setNetError('')
+    createOnline()
+  }
   // Fermeture différée : en mode dev, React démonte/remonte une fois l'écran (StrictMode) ;
   // fermer tout de suite tuait le salon et l'invité restait bloqué sur « Connexion au salon ».
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -215,7 +229,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
       launched.current = true
       host.current?.detach()
       client.current?.detach()
-      if (multi && isHost(multi, net.username)) onMulti?.(markStarted(multi, lobby.players.map((p) => p.name)))
+      if (multi && role === 'host') onMulti?.(markStarted(setHost(multi, net.username), lobby.players.map((p) => p.name)))
       onLaunch(lobby, net.username)
     }
   }, [role, lobby, onLaunch, net.username])
@@ -226,7 +240,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
     setInvitedMsg(tr(`${name} a été exclu de la sauvegarde.`, `${name} has been kicked from the save.`))
   }
   async function invite(friend: string): Promise<void> {
-    const ok = await host.current?.invite(friend)
+    const ok = await (host.current ?? client.current)?.invite(friend)
     setInvitedMsg(ok ? tr(`Invitation envoyée à ${friend}.`, `Invitation sent to ${friend}.`) : tr(`${friend} est hors ligne.`, `${friend} is offline.`))
   }
 
@@ -259,6 +273,14 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
           <p className="text-sm text-slate-300">
             {tr('En attente de l’invitation de ', 'Waiting for the invitation from ')}<strong>{multi.hostName}</strong>{tr('… Dès qu’il ouvre cette sauvegarde, tu rejoins le salon automatiquement.', '… As soon as they open this save, you join the lobby automatically.')}
           </p>
+        )}
+        {net.status === 'online' && (!hostMe || netError) && (
+          <div className="flex flex-col gap-1">
+            <button type="button" tabIndex={-1} onClick={openMyself} className="self-start rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-bold text-slate-950 hover:brightness-110">
+              {tr('Relancer sans l’hôte', 'Relaunch without the host')}
+            </button>
+            <p className="text-xs text-slate-500">{tr('Tu ouvres le salon et tu deviens l’hôte ; les autres joueurs de la sauvegarde sont invités.', 'You open the lobby and become the host; the other players of the save are invited.')}</p>
+          </div>
         )}
         {netError && <p className="text-sm text-red-400">{netError}</p>}
         {multi.settings && (
@@ -347,7 +369,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
   const missing = missingPlayers(lobby)
   const without = role !== 'client' && canLaunchWithout(lobby)
   const canGo = canLaunch(lobby) || without
-  const friendsToInvite = (getFriends()?.friends() ?? []).filter((n) => !lobby.banned.includes(n) && (lobby.required.length === 0 || lobby.required.includes(n)))
+  const friendsToInvite = (getFriends()?.friends() ?? []).filter((n) => !lobby.banned.includes(n) && !lobby.players.some((p) => p.id === n) && (lobby.required.length === 0 || lobby.required.includes(n)))
   return (
     <Shell
       title={tr('Salon coop', 'Co-op lobby')}
@@ -472,7 +494,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
         )}
       </div>
 
-      {role === 'host' && (
+      {role !== 'demo' && (
         <>
           <div className="text-sm font-semibold text-slate-300">{tr('Inviter un ami', 'Invite a friend')}</div>
           {friendsToInvite.length === 0 && <p className="text-sm text-slate-500">{tr('Aucun ami à inviter pour l’instant.', 'No friends to invite yet.')}</p>}

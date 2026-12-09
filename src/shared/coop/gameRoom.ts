@@ -107,7 +107,7 @@ export function reduceRoom(state: GameRoomState, msg: RoomMessage): GameRoomStat
       return { ...s, players: s.players.map((p) => (p.name === name ? { ...p, team } : p)) }
     }
     case 'invite': {
-      if (!isHost) return fail(s, 'not-host')
+      if (!isHost && !s.players.some((p) => p.name === by)) return fail(s, 'not-host') // tout joueur présent peut inviter
       const name = key(msg.name)
       if (has(s.banned, name)) return fail(s, 'banned')
       return has(s.members, name) ? s : { ...s, invited: uniq([...s.invited, name]) }

@@ -39,7 +39,15 @@ export default function InviteBanner({ onJoin, inGame = false }: { onJoin?: (hos
       >
         <span className="text-2xl">✉</span>
         <span className="text-sm">
-          <strong className="text-base">{host}</strong> {net.inGame[host] ? tr('t’invite dans sa partie !', 'invites you to their game!') : tr('t’invite à son salon !', 'invites you to their lobby!')}
+          {net.via[host] ? (
+            <>
+              <strong className="text-base">{net.via[host]}</strong> {net.inGame[host] ? tr(`t’invite dans la partie de ${host} !`, `invites you to ${host}'s game!`) : tr(`t’invite au salon de ${host} !`, `invites you to ${host}'s lobby!`)}
+            </>
+          ) : (
+            <>
+              <strong className="text-base">{host}</strong> {net.inGame[host] ? tr('t’invite dans sa partie !', 'invites you to their game!') : tr('t’invite à son salon !', 'invites you to their lobby!')}
+            </>
+          )}
           {net.inGame[host] && <span className="block text-xs text-emerald-100">{tr('Partie déjà en cours : tu la rejoins directement.', 'Game already in progress: you join it directly.')}</span>}
           {inGame && onJoin && <span className="block text-xs text-emerald-100">{tr('Ta partie te proposera de sauvegarder avant.', 'Your game will offer to save first.')}</span>}
           {net.invites.length > 1 && <span className="block text-xs text-emerald-100">{tr(`+${net.invites.length - 1} autre(s) invitation(s)`, `+${net.invites.length - 1} more invitation(s)`)}</span>}

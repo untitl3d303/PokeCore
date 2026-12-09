@@ -1,0 +1,58 @@
+// Invitation acceptée dans une partie que je ne connais pas encore : avec quelle sauvegarde j'y vais ?
+// Ma progression reste à moi : si l'hôte supprime sa partie, je peux la reprendre ailleurs (ou la relancer moi-même).
+import { useEffect, useRef, useState } from 'react'
+import type { SlotSummary } from '@shared/mon'
+import type { MultiSave } from '@shared/coop/multiSave'
+import { tr } from '@shared/lang/tr'
+import { useMenuNav } from '../ui/useMenuNav'
+import { playTime } from '../SlotPicker'
+
+interface Props {
+  host: string
+  multi: MultiSave[]
+  onPick: (slotId: string | null) => void // null = nouvelle histoire
+  onBack: () => void
+}
+
+export default function JoinSavePicker({ host, multi, onPick, onBack }: Props) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [slots, setSlots] = useState<SlotSummary[] | null>(null)
+  useMenuNav(ref, { onBack })
+  useEffect(() => {
+    void window.api.listSlots().then(setSlots)
+  }, [])
+  const groupOf = (id: string): MultiSave | undefined => multi.find((m) => m.slotId === id)
+  const row = 'flex w-full flex-col items-start rounded-xl border-2 border-transparent bg-slate-800/60 px-4 py-2 text-left hover:border-[var(--accent)] hover:bg-slate-800 focus:border-[var(--accent)]'
+  return (
+    <div ref={ref} className="flex h-full w-full items-center justify-center bg-slate-900 p-6 text-slate-100">
+      <div className="flex max-h-full w-full max-w-lg flex-col gap-3">
+        <div className="text-xl font-bold text-[var(--accent)]">{tr(`Rejoindre ${host}`, `Join ${host}`)}</div>
+        <p className="text-sm text-slate-300">{tr('Avec quelle sauvegarde ? Ta progression reste dans ta sauvegarde, même si l’hôte supprime la sienne.', 'With which save? Your progress stays in your save, even if the host deletes theirs.')}</p>
+        <div className="flex flex-col gap-2 overflow-y-auto">
+          <button type="button" data-nav-default onClick={() => onPick(null)} className={row}>
+            <span className="font-bold">＋ {tr('Nouvelle histoire', 'New story')}</span>
+            <span className="text-xs text-slate-400">{tr('(nouvel emplacement, tes autres sauvegardes ne bougent pas)', '(new slot, your other saves stay untouched)')}</span>
+          </button>
+          {slots === null && <p className="text-sm text-slate-500">{tr('Chargement…', 'Loading…')}</p>}
+          {slots?.map((s) => {
+            const g = groupOf(s.id)
+            return (
+              <button key={s.id} type="button" onClick={() => onPick(s.id)} className={row}>
+                <span className="font-bold">
+                  {s.introDone ? s.trainerName : tr('Partie pas commencée', 'Not started')} <span className="text-sm font-normal text-[var(--accent)]">⏱ {playTime(s.playSeconds)}</span>
+                </span>
+                <span className="text-xs text-slate-400">
+                  🏅 {s.badges}/8 · {tr('équipe', 'team')} {s.party.length}
+                  {g ? tr(` · multi avec ${g.hostName}`, ` · co-op with ${g.hostName}`) : tr(' · solo', ' · solo')}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <button type="button" onClick={onBack} className="self-start rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold hover:bg-slate-700">
+          {tr('← Retour', '← Back')}
+        </button>
+      </div>
+    </div>
+  )
+}
