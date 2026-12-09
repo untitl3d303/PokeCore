@@ -492,7 +492,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const resolveObjects = async (objs: ObjectEvent[]): Promise<ObjectEvent[]> => {
     const vars = (await loadStory()).vars
     const scripts = res0.current?.scriptIr?.scripts
+    // copie : la scène déplace ses PNJ (setobjectxyperm, promenades, rochers) ; sans copie la carte en cache
+    // garderait ces positions à la visite suivante (policier d'Azuria resté devant la porte après le Passe Bateau)
     return objs
+      .map((o) => ({ ...o }))
       .map((o) => (o.graphicsId >= 240 && o.graphicsId <= 247 ? { ...o, graphicsId: vars[0x4010 + o.graphicsId - 240] ?? -1 } : o))
       .filter((o) => o.graphicsId >= 0)
       .map((o) => (scripts?.[String(o.script - ROM_BASE)]?.some((i) => i[0] === 'checkpartymove' && i[1] === 70) ? { ...o, pushable: true } : o))
@@ -904,7 +907,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           topImage,
           width: res.map.width,
           height: res.map.height,
-          collision: res.map.collision,
+          collision: res.map.collision.slice(), // copie : setmetatile (portes, barrières) ne doit pas rester dans la carte en cache
           anim: animData,
           doors: doorData,
           meta: metaData,
