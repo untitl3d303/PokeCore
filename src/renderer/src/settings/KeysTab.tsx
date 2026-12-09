@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import {
   ACTIONS,
+  bindingFor,
+  CAN_SHARE,
   PRESETS,
   getBindings,
   saveBindings,
@@ -10,7 +12,8 @@ import {
 import PadSection from './PadSection'
 import { tr } from '@shared/lang/tr'
 
-const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock'])
+// Maj et Ctrl peuvent servir (Courir, B...) ; Alt, Windows, Alt Gr et Verr. Maj restent interdites.
+const MODIFIERS = new Set(['Alt', 'Meta', 'AltGraph', 'CapsLock'])
 
 function labelOf(e: KeyboardEvent): string {
   if (e.key === ' ') return tr('Espace', 'Space')
@@ -49,10 +52,11 @@ export default function KeysTab(_props: Props) {
         setHint(tr('Cette touche est réservée (Entrée = interagir).', 'This key is reserved (Enter = interact).'))
         return
       }
-      const next = { code: e.keyCode, label: labelOf(e) }
+      const next = bindingFor(e.keyCode, labelOf(e))
       setBinds((prev) => {
+        const shared = (a: Action): boolean => CAN_SHARE.some(([x, y]) => (x === a && y === listening) || (y === a && x === listening))
         const clash = ACTIONS.find(
-          ({ action }) => action !== listening && prev[action].code === next.code
+          ({ action }) => action !== listening && !shared(action) && prev[action].code === next.code
         )
         const updated: Bindings = { ...prev, [listening]: next }
         if (clash) updated[clash.action] = prev[listening]
@@ -118,8 +122,8 @@ export default function KeysTab(_props: Props) {
         </ul>
         <p className="mt-3 text-xs text-slate-400">
           {tr(
-            'Les flèches marchent toujours, et Entrée interagit aussi. Dans les menus, flèches, WASD et ZQSD marchent toujours. Échap : annuler ou fermer.',
-            'Arrow keys always work, and Enter interacts too. In menus, arrows, WASD and ZQSD always work. Esc: cancel or close.'
+            'Les flèches marchent toujours, et Entrée interagit aussi. Dans les menus, flèches, WASD et ZQSD marchent toujours. Échap : annuler ou fermer. Courir et B peuvent avoir la même touche (B court aussi).',
+            'Arrow keys always work, and Enter interacts too. In menus, arrows, WASD and ZQSD always work. Esc: cancel or close. Run and B can share a key (B also runs).'
           )}
         </p>
         {hint && <p className="mt-2 text-xs text-amber-300">{hint}</p>}

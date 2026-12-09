@@ -9,6 +9,8 @@ import TextTab from './TextTab'
 import NetTab from './NetTab'
 import SoundTab from './SoundTab'
 import RunTab from './RunTab'
+import LauncherFriends from '../LauncherFriends'
+import type { RestartFn } from './RestartPanel'
 import PerfSection from './PerfSection'
 import { UI_THEMES } from './themes'
 import { HUD_COLORS, getDisplay, getHud, saveDisplay, saveHud, subscribeDisplay } from './displayStore'
@@ -16,7 +18,7 @@ import { useMenuNav } from '../ui/useMenuNav'
 import { tr } from '@shared/lang/tr'
 import type { ReactNode } from 'react'
 
-type Tab = 'keys' | 'display' | 'text' | 'theme' | 'save' | 'run' | 'net' | 'sound'
+type Tab = 'keys' | 'display' | 'text' | 'theme' | 'save' | 'run' | 'net' | 'sound' | 'friends'
 
 // Onglets rangés par familles (colonne de gauche). Rien n'a été retiré, seulement regroupé.
 const groups = (): { name: string; tabs: { id: Tab; label: string; help: string }[] }[] => [
@@ -35,7 +37,7 @@ const groups = (): { name: string; tabs: { id: Tab; label: string; help: string 
   {
     name: tr('Jeu', 'Game'),
     tabs: [
-      { id: 'run', label: tr('Partie', 'Game'), help: tr('Règles de la partie en cours', 'Rules of the current game') },
+      { id: 'run', label: tr('Partie', 'Game'), help: tr('Règles, niveau maximum, recommencer la run', 'Rules, level cap, restart the run') },
       { id: 'save', label: tr('Sauvegarde', 'Save'), help: tr('Sauvegarder, recharger, signaler un bug', 'Save, reload, report a bug') }
     ]
   },
@@ -43,6 +45,7 @@ const groups = (): { name: string; tabs: { id: Tab; label: string; help: string 
     name: tr('Son et réseau', 'Sound and network'),
     tabs: [
       { id: 'sound', label: tr('Son', 'Sound'), help: tr('Volume général, musique et effets', 'Master, music and effects volume') },
+      { id: 'friends', label: tr('Amis', 'Friends'), help: tr('Ajouter un ami, accepter une demande, inviter', 'Add a friend, accept a request, invite') },
       { id: 'net', label: tr('Réseau', 'Network'), help: tr('Serveur et relais pour le multi', 'Server and relay for multiplayer') }
     ]
   }
@@ -292,10 +295,12 @@ function ThemeTab() {
 interface Props {
   onClose: () => void
   initialTab?: Tab
+  onRestart?: RestartFn // en jeu : recommencer la run (Partie)
+  onInvite?: (name: string) => Promise<string> // en jeu : inviter un ami dans la partie (Amis)
 }
 
 // Menu Paramètres : touches, affichage (fenêtre et échelle), texte des dialogues, thème de l'interface.
-export default function SettingsMenu({ onClose, initialTab = 'keys' }: Props) {
+export default function SettingsMenu({ onClose, initialTab = 'keys', onRestart, onInvite }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab)
 
   // Clavier : flèches = bouton voisin, Entrée = cliquer, Échap / X / Retour arrière = fermer.
@@ -365,7 +370,8 @@ export default function SettingsMenu({ onClose, initialTab = 'keys' }: Props) {
             {tab === 'net' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><NetTab /></div>}
             {tab === 'sound' && <SoundTab />}
             {tab === 'save' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><SaveTab /></div>}
-            {tab === 'run' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><RunTab /></div>}
+            {tab === 'friends' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><LauncherFriends onInvite={onInvite} /></div>}
+            {tab === 'run' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><RunTab onRestart={onRestart} /></div>}
           </div>
         </div>
       </div>

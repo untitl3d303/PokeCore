@@ -32,7 +32,7 @@ import { getMulti, setMulti } from './multiStore'
 import { currentDifficulty, getRun, setRun, shinyOddsFor } from './runStore'
 import { balancedPrice, pickupTable, randomShop, randomStarters, randomStatic, starterSwaps as randomStarterSwaps } from './randomizer'
 import { rollPickup } from '@shared/randomizer/itemsRandom'
-import { boostCatchRates, boostedShinyOdds, setCoopState, xpPolicyFor } from './coopState'
+import { boostCatchRates, boostedShinyOdds, currentLevelCap, setCoopState, xpPolicyFor } from './coopState'
 import type { PlayerPos } from '@shared/coop/proximity'
 import { setXpPolicy } from './battleExp'
 import { loadAi } from './aiStore'
@@ -919,6 +919,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.saveNow, (_e, location: SaveLocation | null) => commitSave(location))
   ipcMain.handle(IPC.saveReload, () => reloadSave())
   ipcMain.handle(IPC.saveReset, () => newSlot())
+  ipcMain.handle(IPC.levelCapNow, async () => currentLevelCap(await loadSave()))
   ipcMain.handle(IPC.slotList, async () => listSlots(await loadGameNames()))
   ipcMain.handle(IPC.slotSelect, (_e, id: string | null) => (id ? selectSlot(String(id)) : newSlot()))
   ipcMain.handle(IPC.vaultList, async () => listVault(await loadGameNames()))

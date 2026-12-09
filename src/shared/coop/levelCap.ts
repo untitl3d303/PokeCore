@@ -8,6 +8,12 @@ export const BADGE_COUNT = 8
 // Indice = nombre de badges (0 à 8). Avec 8 badges : plus de plafond.
 export const LEVEL_CAPS_BY_BADGES: readonly number[] = [14, 21, 24, 29, 43, 43, 47, 50, 100]
 
+// Table de niveaux max venue des réglages : 9 entiers de 1 à 100 (la table par défaut si illisible).
+export function cleanLevelCaps(v: unknown): number[] {
+  if (!Array.isArray(v) || v.length !== LEVEL_CAPS_BY_BADGES.length) return [...LEVEL_CAPS_BY_BADGES]
+  return v.map((n, i) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(1, Math.min(100, Math.round(n))) : LEVEL_CAPS_BY_BADGES[i]))
+}
+
 export function badgeFlag(n: number): number {
   return BADGE_FLAG_BASE + n
 }
@@ -25,7 +31,7 @@ export function playerLevelCap(badges: number, table: readonly number[] = LEVEL_
   return table[i]
 }
 
-// Plafond de l'équipe : règle du DERNIER badge (le joueur le plus en retard décide).
+// Plafond de l'équipe (option « le plus en retard décide ») : règle du DERNIER badge.
 // Le plafond n'est retiré (100) que quand tous les joueurs ont leurs 8 badges.
 export function teamLevelCap(badgesPerPlayer: number[], table: readonly number[] = LEVEL_CAPS_BY_BADGES): number {
   if (badgesPerPlayer.length === 0) return playerLevelCap(0, table)

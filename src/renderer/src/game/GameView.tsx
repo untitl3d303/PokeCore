@@ -21,6 +21,7 @@ import { audio } from '../audio'
 import MapScene, { isSeamlessPending, isSurfing, setFlash, waitBorderStep, type SpriteImage } from './MapScene'
 import { decodeCached, getMapCached, loadNeighbors, prefetchAround } from './neighbors'
 import SettingsMenu from '../settings/SettingsMenu'
+import type { RestartFn } from '../settings/RestartPanel'
 import DialogBox from './DialogBox'
 import { currentLocation, setLocationProvider } from './saveLocation'
 import { closeDialog, isDialogOpen, setNameVars, openDialog, openDialogAuto, waitDialogButton } from './dialogBus'
@@ -46,7 +47,7 @@ import { tr } from '@shared/lang/tr'
 import ChoiceMenu from './ChoiceMenu'
 import CoopSessionLayer from './CoopSessionLayer'
 import { useGameRoom } from '../net/gameRoomService'
-import { getBindings, isBackKey, isPaused, setControlsPaused } from './controls'
+import { getBindings, isBackKey, isPaused, menuActionOf, setControlsPaused } from './controls'
 import { PAD_EVENT } from '../input/gamepad'
 import { BIKE_KEY, FLAG_ON_CYCLING_ROAD, keepRidingOnMap } from '@shared/bike'
 import { FLAG_RUNNING_SHOES } from '@shared/gait'
@@ -106,6 +107,7 @@ interface Props {
   quitFor?: string | null // l'appli demande de quitter (ex. « pour rejoindre X ») : on propose de sauvegarder
   onCancelQuitFor?: () => void
   onInvite?: (name: string) => Promise<string> // inviter un ami en pleine partie
+  onRestart?: RestartFn // recommencer la run (Paramètres > Partie, écran de défaite)
 }
 
 interface Dest {
@@ -125,7 +127,7 @@ async function dropMapScene(game: Phaser.Game): Promise<boolean> {
   return !game.scene.getScene('map')
 }
 
-export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInvite }: Props) {
+export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInvite, onRestart }: Props) {
   const [quitAsk, setQuitAsk] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   useEffect(() => void window.api.romWords().then(setRomWords, () => undefined), []) // ROM importée pendant la session : mots à jour
@@ -220,8 +222,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
 
   // État de l'histoire gardé en mémoire (relu une fois, écrit après chaque script).
   const starterSwaps = useRef<StarterSwap[]>([]) // Random : starters d'origine -> tirés (image et nom au labo)
+  // Relu après le discours du Prof. : le Random n'est figé qu'à ce moment-là (nouvelle partie = liste vide avant).
+  const loadStarterSwaps = (): Promise<void> => window.api.endingData().then((d) => void (starterSwaps.current = d?.starterSwaps ?? []))
+  const monPicCall = useRef(0) // dernière demande d'image : une réponse en retard (après hidemonpic) est ignorée
   useEffect(() => {
-    void window.api.endingData().then((d) => (starterSwaps.current = d?.starterSwaps ?? []))
+    void loadStarterSwaps()
   }, [])
   const sceneRef = useRef<MapScene | null>(null) // scène de la carte affichée (pilotée par les scripts d'histoire)
   // CS sur le terrain : pose du héros, bandeau avec le monstre de la case `slot` et son cri ; renvoie les sons de la ROM
@@ -323,9 +328,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       },
       monPic: (species) => {
         if (silent) return
+        const call = ++monPicCall.current
         if (!species) return setMonPic(null)
         const shownSpecies = swapStarterSpecies(species, starterSwaps.current)
-        void window.api.getBattleSprites(shownSpecies <= 251 ? shownSpecies : 0, false).then((sp) => setMonPic(sp.front))
+        void window.api.getBattleSprites(shownSpecies <= 251 ? shownSpecies : 0, false).then((sp) => {
+          if (call === monPicCall.current) setMonPic(sp.front)
+        })
       },
       setObjectMovement: (id, type) => {
         if (silent) stageOps.current.push({ k: 'movement', id, type })
@@ -439,6 +447,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       console.error('Script en erreur (interrompu) :', e) // une erreur ne doit jamais laisser le jeu gelé : on nettoie ci-dessous
     }
     if (!silent) {
+      monPicCall.current++
       setMonPic(null)
       closeDialog()
       sceneRef.current?.ensureVisible() // un fondu laissé à moitié ne doit pas laisser l'écran noir
@@ -521,10 +530,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     const onKey = (e: KeyboardEvent): void => {
       const k = e.key.toLowerCase()
       if ((k !== 'e' && k !== 'v') || e.repeat || isDialogOpen()) return
+      if (Object.values(getBindings()).some((b) => b.code === e.keyCode)) return // E ou V choisie pour une autre action
       if (settingsOpen || battleOpen || duelOpen || pcOpen || teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop || menu || choice || trainerFight || scriptedWild || nicknameFor || ending) return
       if (k === 'v') {
         // V : vélo direct (si on l'a), même sans l'avoir enregistré ; ignoré si V sert déjà à une autre action
-        if (Object.values(getBindings()).some((b) => b.code === 86)) return
         void window.api.getBag().then((b) => {
           if (b.some((i) => i.id === BIKE_KEY && i.count > 0)) toggleBike()
         })
@@ -535,6 +544,40 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  // Touches de menus choisies dans les réglages (Équipe, Sac, Badges, {#Dex}, Carte)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const a = menuActionOf(e.keyCode)
+      if (!a || e.repeat || e.ctrlKey || e.altKey || isDialogOpen() || isPaused()) return
+      if (settingsOpen || battleOpen || duelOpen || pcOpen || teamOpen || bagOpen || dexOpen || badgeFlags || mapHere !== undefined || shop || menu || choice || trainerFight || scriptedWild || nicknameFor || ending) return
+      if ((document.activeElement as HTMLElement | null)?.tagName === 'INPUT') return
+      e.preventDefault()
+      if (a === 'team') setTeamOpen(true)
+      else if (a === 'bag') setBagOpen(true)
+      else if (a === 'badges') openBadges()
+      else if (a === 'dex' && hasDex) setDexOpen(true)
+      else if (a === 'map' && hasDex) openMap()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const openBadges = (): void => {
+    void loadStory().then((st) => setBadgeFlags([...st.flags]))
+  }
+  const openMap = (): void => {
+    const t = sceneRef.current?.getTile()
+    void (async () => {
+      // Vol : badge + un monstre qui connaît l'attaque (checkpartymove renvoie 6 si personne)
+      const st = await loadStory()
+      const who = await window.api.storyOp('checkpartymove', [19])
+      flySlot.current = who
+      const nz = await window.api.nzStatus()
+      setCanFly(st.flags.includes(0x822) && who < 6 && !nz.noFly) // Nuzlocke : Vol interdit
+      setMapHere(dest && t ? { group: dest.group, index: dest.index, x: t.x, y: t.y } : null)
+    })()
+  }
 
   // Manette : vélo / Sac / Équipe (boutons sans touche du clavier, voir src/renderer/src/input/gamepad.ts)
   useEffect(() => {
@@ -1071,6 +1114,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const finishIntro = async (r: { gender: 0 | 1; rivalName: string; playerName: string }): Promise<void> => {
     setNameVars({ RIVAL: r.rivalName, PLAYER: r.playerName })
     const st = await window.api.completeIntro(r)
+    await loadStarterSwaps() // Random figé : image et nom des starters tirés au labo
     const l = st.location
     setIntro(null)
     setDest(l ? { group: l.group, index: l.index, spawn: { x: l.x, y: l.y } } : firstDest())
@@ -1180,7 +1224,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           tabIndex={-1}
           onClick={(e) => {
             e.currentTarget.blur()
-            void loadStory().then((st) => setBadgeFlags([...st.flags]))
+            openBadges()
           }}
           className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
         >
@@ -1219,16 +1263,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             tabIndex={-1}
             onClick={(e) => {
               e.currentTarget.blur()
-              const t = sceneRef.current?.getTile()
-              void (async () => {
-                // Vol : badge + un monstre qui connaît l'attaque (checkpartymove renvoie 6 si personne)
-                const st = await loadStory()
-                const who = await window.api.storyOp('checkpartymove', [19])
-                flySlot.current = who
-                const nz = await window.api.nzStatus()
-                setCanFly(st.flags.includes(0x822) && who < 6 && !nz.noFly) // Nuzlocke : Vol interdit
-                setMapHere(dest && t ? { group: dest.group, index: dest.index, x: t.x, y: t.y } : null)
-              })()
+              openMap()
             }}
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
           >
@@ -1316,7 +1351,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         </div>
       )}
       <DialogBox />
-      {settingsOpen && <SettingsMenu onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsMenu onClose={() => setSettingsOpen(false)} onRestart={onRestart} onInvite={onInvite} />}
             {choice && (
         <div className="absolute bottom-40 right-6 z-10 flex flex-col gap-1 rounded-xl border-2 border-slate-600 bg-slate-100 p-2 text-slate-900">
           {[
@@ -1453,7 +1488,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         onCloseInvite={() => setInviteOpen(false)}
         onInvite={onInvite}
       />
-      {gameOver && !spectating && <GameOverScreen onExit={onExit} onSpectate={coopRt.active ? () => setSpectating(true) : undefined} />}
+      {gameOver && !spectating && <GameOverScreen onExit={onExit} onSpectate={coopRt.active ? () => setSpectating(true) : undefined} onRestart={onRestart} />}
       {spectating && <SpectatorBar players={watchable} watch={watch} onWatch={setWatch} onExit={onExit} />}
       {ending && (
         <EndingScreen

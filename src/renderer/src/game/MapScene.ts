@@ -3,7 +3,7 @@ import { BLOB_KEY, SurfBlob } from './surfBlob'
 import { CUT_TREE_ANIM, FIELD_POSE_ANIM, FIELD_POSE_GFX, ROCK_SMASH_ANIM, type BlobDir } from '@shared/fieldFx'
 import { TILE_ANIM_MS, type Direction, type MapConnection, type ObjectEvent, type WarpEvent } from '@shared/maps'
 import type { Spawn, TransitionRequest } from '@shared/transition'
-import { getBindings, isPaused } from './controls'
+import { getBindings, isPaused, isRunHeld } from './controls'
 import { onInputReset } from '../input/inputReset'
 import { EMOTE_GLYPHS } from './emoteGlyphs'
 import { DoorFx } from './doorFx'
@@ -1368,7 +1368,7 @@ export default class MapScene extends Phaser.Scene {
   // Allure du prochain pas : B tenu + Chaussures + carte et case qui le permettent (ROM 0x805BAD8).
   private nextGait(): Gait {
     const running = canRun({
-      bHeld: this.down.has(getBindings().back.code),
+      bHeld: isRunHeld(this.down), // B ou la touche « Courir »
       shoes: this.mapData.runShoes?.() ?? false,
       mapRunOk: this.mapData.runOk !== false,
       behavior: behaviorOfAttr(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx])

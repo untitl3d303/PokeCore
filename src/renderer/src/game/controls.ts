@@ -2,7 +2,11 @@ import type { Direction } from '@shared/maps'
 import { tr } from '@shared/lang/tr'
 import { focusGame, resetInput } from '../input/inputReset'
 
-export type Action = Direction | 'interact' | 'back'
+export type Action = Direction | 'interact' | 'back' | 'run' | MenuAction
+export type MenuAction = 'team' | 'bag' | 'badges' | 'dex' | 'map'
+export const MENU_ACTIONS: MenuAction[] = ['team', 'bag', 'badges', 'dex', 'map']
+// Deux actions qui peuvent partager une touche (B court aussi sur la console).
+export const CAN_SHARE: [Action, Action][] = [['run', 'back']]
 
 export interface Binding {
   code: number
@@ -17,7 +21,13 @@ export const ACTIONS: { action: Action; readonly label: string }[] = [
   { action: 'left', get label() { return tr('Gauche', 'Left') } },
   { action: 'right', get label() { return tr('Droite', 'Right') } },
   { action: 'interact', get label() { return tr('Interagir (A)', 'Interact (A)') } },
-  { action: 'back', get label() { return tr('Retour / Courir (B)', 'Back / Run (B)') } }
+  { action: 'back', get label() { return tr('Retour / Courir (B)', 'Back / Run (B)') } },
+  { action: 'run', get label() { return tr('Courir (tenir)', 'Run (hold)') } },
+  { action: 'team', get label() { return tr('Ouvrir l’Équipe', 'Open the Team') } },
+  { action: 'bag', get label() { return tr('Ouvrir le Sac', 'Open the Bag') } },
+  { action: 'badges', get label() { return tr('Ouvrir les Badges', 'Open the Badges') } },
+  { action: 'dex', get label() { return tr('Ouvrir le {#Dex}', 'Open the {#Dex}') } },
+  { action: 'map', get label() { return tr('Ouvrir la Carte', 'Open the Map') } }
 ]
 
 const SPACE: Binding = {
@@ -27,6 +37,33 @@ const SPACE: Binding = {
   }
 }
 
+// Maj et Ctrl : nom affiché dans la langue en cours (pas celui sauvegardé).
+const SHIFT: Binding = {
+  code: 16,
+  get label() {
+    return tr('Maj', 'Shift')
+  }
+}
+const CTRL: Binding = {
+  code: 17,
+  get label() {
+    return tr('Ctrl', 'Ctrl')
+  }
+}
+const NAMED: Record<number, Binding> = { 32: SPACE, 16: SHIFT, 17: CTRL }
+export function bindingFor(code: number, label: string): Binding {
+  return NAMED[code] ?? { code, label }
+}
+
+const MENUS = {
+  run: SHIFT,
+  team: { code: 84, label: 'T' },
+  bag: { code: 73, label: 'I' },
+  badges: { code: 78, label: 'N' },
+  dex: { code: 80, label: 'P' },
+  map: { code: 77, label: 'M' }
+}
+
 export const PRESETS: Record<'azerty' | 'qwerty', Bindings> = {
   azerty: {
     up: { code: 90, label: 'Z' },
@@ -34,7 +71,8 @@ export const PRESETS: Record<'azerty' | 'qwerty', Bindings> = {
     left: { code: 81, label: 'Q' },
     right: { code: 68, label: 'D' },
     interact: SPACE,
-    back: { code: 66, label: 'B' }
+    back: { code: 66, label: 'B' },
+    ...MENUS
   },
   qwerty: {
     up: { code: 87, label: 'W' },
@@ -42,7 +80,8 @@ export const PRESETS: Record<'azerty' | 'qwerty', Bindings> = {
     left: { code: 65, label: 'A' },
     right: { code: 68, label: 'D' },
     interact: SPACE,
-    back: { code: 66, label: 'B' }
+    back: { code: 66, label: 'B' },
+    ...MENUS
   }
 }
 
@@ -59,13 +98,14 @@ function load(): Bindings {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const p = JSON.parse(raw) as Record<string, unknown>
-      // anciens réglages sans la touche B : on ajoute celle par défaut
-      if (!isBinding(p.back)) p.back = PRESETS.azerty.back
-      if (ACTIONS.every(({ action }) => isBinding(p[action]))) {
-        // Espace : nom affiché dans la langue en cours, pas celui sauvegardé
-        for (const { action } of ACTIONS) if ((p[action] as Binding).code === 32) p[action] = SPACE
-        return p as unknown as Bindings
+      // anciens réglages sans B, Courir ou les touches de menus : on ajoute celles par défaut
+      for (const { action } of ACTIONS) if (!isBinding(p[action])) p[action] = PRESETS.azerty[action]
+      // Espace, Maj, Ctrl : nom affiché dans la langue en cours, pas celui sauvegardé
+      for (const { action } of ACTIONS) {
+        const b = p[action] as Binding
+        p[action] = bindingFor(b.code, b.label)
       }
+      return p as unknown as Bindings
     }
   } catch {
     // réglages illisibles : on garde ceux par défaut
@@ -105,4 +145,16 @@ export function setControlsPaused(v: boolean): void {
 export function isBackKey(e: KeyboardEvent): boolean {
   const k = e.key.toLowerCase()
   return e.keyCode === getBindings().back.code || k === 'x' || k === 'backspace' || k === 'escape'
+}
+
+// Touche de menu (Équipe, Sac...) choisie dans les réglages, ou null.
+export function menuActionOf(keyCode: number): MenuAction | null {
+  const b = getBindings()
+  return MENU_ACTIONS.find((a) => b[a].code === keyCode) ?? null
+}
+
+// Courir : touche B ou touche « Courir », tenue.
+export function isRunHeld(held: Set<number>): boolean {
+  const b = getBindings()
+  return held.has(b.back.code) || held.has(b.run.code)
 }

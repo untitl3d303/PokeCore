@@ -31,6 +31,7 @@ export interface NuzlockeRules {
   noRepel: boolean // Repousses interdites
   monotype: boolean // une seule espèce capturable de toute la partie
   revives: number // secondes chances (0-3) : ressusciter un mort
+  rareCandies: boolean // mode Super Bonbon : 999 Super Bonbons dès le début (le niveau maximum reste conseillé)
 }
 
 export const DEFAULT_NUZLOCKE: NuzlockeRules = {
@@ -59,7 +60,8 @@ export const DEFAULT_NUZLOCKE: NuzlockeRules = {
   noFly: false,
   noRepel: false,
   monotype: false,
-  revives: 0
+  revives: 0,
+  rareCandies: false
 }
 
 const NUMBERS: Record<string, [number, number]> = { dupesLimit: [0, 20], ballLimit: [0, 999], revives: [0, 3] }

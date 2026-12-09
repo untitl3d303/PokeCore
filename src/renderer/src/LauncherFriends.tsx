@@ -18,8 +18,9 @@ const err = (e: FriendError): string => {
 
 const btn = 'rounded-xl bg-slate-800 px-3 py-1 text-sm font-semibold hover:bg-slate-700'
 
-// Amis (fenêtre « En ligne » du lanceur) : liste, présence, demandes, et création de salon coop avec un ami en un clic.
-export default function LauncherFriends({ onRoomWith }: { onRoomWith: (friend: string) => void }) {
+// Amis (fenêtre « En ligne » du lanceur, et Paramètres > Amis en pleine partie) : liste, présence, demandes,
+// salon coop avec un ami en un clic (lanceur) ou invitation dans la partie en cours (en jeu).
+export default function LauncherFriends({ onRoomWith, onInvite }: { onRoomWith?: (friend: string) => void; onInvite?: (friend: string) => Promise<string> }) {
   const net = useNet()
   const svc = getFriends()
   const [, setTick] = useState(0)
@@ -82,9 +83,16 @@ export default function LauncherFriends({ onRoomWith }: { onRoomWith: (friend: s
               <span className="text-xs text-slate-500">{on ? tr('en ligne', 'online') : tr('hors ligne', 'offline')}</span>
             </span>
             <span className="flex gap-2">
-              <button type="button" tabIndex={-1} disabled={!on} onClick={() => onRoomWith(e.name)} className="rounded-xl bg-[var(--accent)] px-3 py-1 text-sm font-semibold text-slate-950 disabled:opacity-30">
-                {tr('Salon coop', 'Co-op lobby')}
-              </button>
+              {onRoomWith && (
+                <button type="button" tabIndex={-1} disabled={!on} onClick={() => onRoomWith(e.name)} className="rounded-xl bg-[var(--accent)] px-3 py-1 text-sm font-semibold text-slate-950 disabled:opacity-30">
+                  {tr('Salon coop', 'Co-op lobby')}
+                </button>
+              )}
+              {onInvite && (
+                <button type="button" tabIndex={-1} disabled={!on} onClick={() => void onInvite(e.name).then(setMsg)} className="rounded-xl bg-[var(--accent)] px-3 py-1 text-sm font-semibold text-slate-950 disabled:opacity-30">
+                  {tr('Inviter dans la partie', 'Invite to this game')}
+                </button>
+              )}
               <button type="button" tabIndex={-1} className={btn} onClick={() => void svc.remove(e.name)}>{tr('Retirer', 'Remove')}</button>
             </span>
           </div>

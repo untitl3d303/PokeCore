@@ -23,6 +23,7 @@ import { tr } from '@shared/lang/tr'
 export default function App() {
   useSyncExternalStore(subscribeLang, getLangState) // change de langue : tout l'écran se redessine
   const [playing, setPlaying] = useState(false)
+  const [gameKey, setGameKey] = useState(0) // change = le jeu repart de zéro (Recommencer)
   const [lobbyOpen, setLobbyOpen] = useState(false)
   const [coop, setCoop] = useState<CoopLaunch | null>(null)
   const [username, setUsername] = useState('')
@@ -144,6 +145,19 @@ export default function App() {
     setRoom({ join: host })
     setLobbyOpen(true)
   }
+  // Recommencer la run (solo ou multi) : nouvel emplacement, mêmes règles, graine gardée ou remplacée.
+  // En multi, la sauvegarde du groupe pointe vers la nouvelle histoire et on reste dans la partie (keepRun : la graine choisie n'est pas écrasée).
+  async function restartRun(seed: number | null): Promise<void> {
+    const st = await window.api.getSaveStatus()
+    const run = await window.api.getRun()
+    const rnd = st.introDone ? st.random : run.random
+    await window.api.setRun({ random: rnd ? { ...rnd, seed: seed ?? rnd.seed } : null })
+    const next = await window.api.selectSlot(null)
+    const m = multiRef.current.find((x) => x.slotId === st.slotId)
+    if (m) upsert({ ...m, slotId: next.slotId, lastPlayedAt: new Date().toISOString() })
+    if (coop) setCoop({ ...coop, keepRun: true })
+    setGameKey((k) => k + 1)
+  }
   function exitGame(): void {
     leaveRoom()
     setCoop(null)
@@ -209,7 +223,9 @@ export default function App() {
     return (
       <>
         <GameView
+          key={gameKey}
           coop={coop}
+          onRestart={restartRun}
           onExit={exitGame}
           quitFor={quitFor ? tr(`pour rejoindre ${quitFor}`, `to join ${quitFor}`) : null}
           onCancelQuitFor={() => setQuitFor(null)}

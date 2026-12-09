@@ -70,6 +70,8 @@ export const SACRED_ASH = 45
 export const PP_UP = 69
 export const PP_MAX = 71
 
+export const RARE_CANDY_ITEM = 68 // Super Bonbon (numéro 3e génération)
+
 export function itemNumber(key: string): number | null {
   const m = /^item:(\d+)$/.exec(key)
   return m ? Number(m[1]) : null

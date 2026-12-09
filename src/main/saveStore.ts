@@ -19,6 +19,7 @@ import { getRun } from './runStore'
 import type { RandomOptions } from '@shared/randomizer/options'
 import { isPermadeath, nuzlockeOf } from '@shared/rules'
 import { newNuzlockeState } from '@shared/nuzlocke'
+import { RARE_CANDY_ITEM } from '@shared/itemUse'
 
 // Ajoute les champs absents des anciennes sauvegardes (sac et dex).
 function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
@@ -296,6 +297,7 @@ export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?:
     mem.gameMode = run.mode
     mem.lockedRules = { permadeath: isPermadeath(run), koMode: run.permadeath, nuzlocke: nz }
     mem.nuzlocke = newNuzlockeState(nz)
+    if (nz?.rareCandies) mem.items[`item:${RARE_CANDY_ITEM}`] = 999 // mode Super Bonbon (objet 68 de la 3e génération)
   }
   mem.location = START_LOCATION
   dirty = true

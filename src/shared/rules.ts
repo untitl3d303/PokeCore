@@ -4,12 +4,15 @@ import { DEFAULT_DIFFICULTY, DIFFICULTIES, type Difficulty } from './difficulty'
 import { MODES, type GameMode } from './game'
 import { cleanRandom, type RandomOptions } from './randomizer/options'
 import { cleanNuzlocke, DEFAULT_NUZLOCKE, type NuzlockeRules } from './nuzlocke'
+import { cleanLevelCaps, LEVEL_CAPS_BY_BADGES } from './coop/levelCap'
 
 export interface GameRules {
   mode: GameMode
   difficulty: Difficulty
   shinyOdds: number // 1 chance sur N (8192 = jeu d'origine)
   levelCap: boolean
+  levelCaps: number[] // niveau maximum selon le nombre de badges (indice 0 à 8), modifiable dans les réglages
+  capRule: 'own' | 'team' // coop : mes badges seulement, ou ceux du joueur le plus en retard
   random: RandomOptions | null // null = pas de Random
   permadeath: boolean // mode K.O. : un monstre K.O. meurt pour toujours
   nuzlocke: NuzlockeRules // règles du Nuzlocke (utilisées si mode = nuzlocke ou soullink)
@@ -21,7 +24,7 @@ export const NORMAL_SHINY = 8192
 export const MAX_SHINY_ODDS = 65536
 export const SHINY_STEPS = [8192, 4096, 2048, 1024, 512, 256, 128]
 
-export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, levelCap: false, random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false }
+export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, levelCap: false, levelCaps: [...LEVEL_CAPS_BY_BADGES], capRule: 'own', random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false }
 
 export function cleanShinyOdds(v: unknown, d = NORMAL_SHINY): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(MAX_SHINY_ODDS, Math.round(v))) : d
@@ -36,6 +39,8 @@ export function cleanRulesPatch(v: unknown): Partial<GameRules> {
   if (DIFFICULTIES.some((d) => d.id === r.difficulty)) out.difficulty = r.difficulty as Difficulty
   if ('shinyOdds' in r) out.shinyOdds = cleanShinyOdds(r.shinyOdds)
   if (typeof r.levelCap === 'boolean') out.levelCap = r.levelCap
+  if ('levelCaps' in r) out.levelCaps = cleanLevelCaps(r.levelCaps)
+  if (r.capRule === 'own' || r.capRule === 'team') out.capRule = r.capRule
   if ('random' in r) out.random = cleanRandom(r.random)
   if (typeof r.permadeath === 'boolean') out.permadeath = r.permadeath
   if ('nuzlocke' in r) out.nuzlocke = cleanNuzlocke(r.nuzlocke)

@@ -1,7 +1,8 @@
 import { tr } from '@shared/lang/tr'
+import RestartPanel, { type RestartFn } from '../settings/RestartPanel'
 
-// Partie perdue (Nuzlocke / Mode K.O.) : toute l'équipe est morte. En coop : mode spectateur, sinon retour au lanceur.
-export default function GameOverScreen({ onExit, onSpectate }: { onExit: () => void; onSpectate?: () => void }) {
+// Partie perdue (Nuzlocke / Mode K.O.) : toute l'équipe est morte. Recommencer (graine au choix), regarder les autres (coop) ou quitter.
+export default function GameOverScreen({ onExit, onSpectate, onRestart }: { onExit: () => void; onSpectate?: () => void; onRestart?: RestartFn }) {
   const btn = 'rounded-xl bg-slate-800 px-6 py-2 font-semibold hover:bg-slate-700'
   return (
     <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-black/90 text-slate-100">
@@ -11,6 +12,7 @@ export default function GameOverScreen({ onExit, onSpectate }: { onExit: () => v
           ? tr('Toute ton équipe est morte. Ta run est terminée : tu peux regarder les autres joueurs.', 'Your whole team has fainted. Your run is over: you can watch the other players.')
           : tr('Toute ton équipe est morte. Ta run est terminée.', 'Your whole team has fainted. Your run is over.')}
       </p>
+      {onRestart && <RestartPanel onRestart={onRestart} compact />}
       <div className="flex gap-3">
         {onSpectate && (
           <button

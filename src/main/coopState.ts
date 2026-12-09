@@ -1,5 +1,5 @@
 import type { SaveData } from '@shared/mon'
-import { countBadges, teamLevelCap } from '@shared/coop/levelCap'
+import { countBadges, playerLevelCap, teamLevelCap } from '@shared/coop/levelCap'
 import { boostedCatchRate, boostedShinyChance, friendsNearby, proximityBonus, type PlayerPos, type ProximityBonus } from '@shared/coop/proximity'
 import { NO_XP_POLICY, type XpPolicy } from '@shared/coop/xpPolicy'
 import { getRun } from './runStore'
@@ -27,11 +27,13 @@ export function currentBonus(): ProximityBonus | null {
   return proximityBonus(LOCAL_ID, positions)
 }
 
-// Plafond de niveau de l'équipe. Les badges des amis viendront du réseau ; en solo : ceux du joueur.
+// Niveau maximum : table des réglages, selon MES badges (par défaut) ou ceux du joueur le plus en retard (option coop).
+// Calculé à chaque appel : un badge obtenu compte dès le combat ou le Super Bonbon suivant.
 export function currentLevelCap(save: SaveData, friendBadges: number[] = friendBadgeCounts): number | null {
-  if (!getRun().levelCap) return null
+  const run = getRun()
+  if (!run.levelCap) return null
   const mine = countBadges((f) => save.story.flags.includes(f))
-  return teamLevelCap([mine, ...friendBadges])
+  return run.capRule === 'team' ? teamLevelCap([mine, ...friendBadges], run.levelCaps) : playerLevelCap(mine, run.levelCaps)
 }
 
 export function xpPolicyFor(save: SaveData): XpPolicy {

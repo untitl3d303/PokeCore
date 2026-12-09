@@ -65,6 +65,7 @@ const api: PreloadApi = {
   saveGame: (location: unknown) => ipcRenderer.invoke(IPC.saveNow, location),
   reloadSave: () => ipcRenderer.invoke(IPC.saveReload),
   resetSave: () => ipcRenderer.invoke(IPC.saveReset),
+  levelCapNow: () => ipcRenderer.invoke(IPC.levelCapNow),
   listSlots: () => ipcRenderer.invoke(IPC.slotList),
   selectSlot: (id) => ipcRenderer.invoke(IPC.slotSelect, id),
   listVault: () => ipcRenderer.invoke(IPC.vaultList),

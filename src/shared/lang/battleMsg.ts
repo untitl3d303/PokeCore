@@ -90,6 +90,7 @@ const fr = {
   notLearned: (n: string, mv: string) => `${n} n'apprend pas ${mv}.`,
   forgotLearned: (n: string, old: string, mv: string) => `${n} oublie ${old} et apprend ${mv} !`,
   expCapped: (n: string, cap: number) => `${n} ne gagne pas d'expérience : niveau maximum (${cap}) atteint.`,
+  levelCapped: (n: string, cap: number) => `${n} est au niveau maximum (${cap}). Le prochain badge le débloque.`,
   expGained: (n: string, gain: number) => `${n} gagne ${gain} points d'expérience !`,
   levelUp: (n: string, lvl: number) => `${n} monte au niveau ${lvl} !`,
   // capture et Safari
@@ -213,6 +214,7 @@ const en: BattleMsg = {
   notLearned: (n, mv) => `${n} did not learn ${mv}.`,
   forgotLearned: (n, old, mv) => `${n} forgot ${old}… And… ${n} learned ${mv}!`,
   expCapped: (n, cap) => `${n} gained no EXP. Points: level cap (${cap}) reached.`,
+  levelCapped: (n, cap) => `${n} is at the level cap (${cap}). The next Badge unlocks it.`,
   expGained: (n, gain) => `${n} gained ${gain} EXP. Points!`,
   levelUp: (n, lvl) => `${n} grew to Lv. ${lvl}!`,
   ballNames: { pokeball: '{#BALL}', greatball: 'GREAT BALL', ultraball: 'ULTRA BALL', masterball: 'MASTER BALL', safariball: 'SAFARI BALL' },

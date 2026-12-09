@@ -3,7 +3,7 @@ import { msg } from './gameLang'
 import type { SaveData } from '@shared/mon'
 import type { GameNames } from '@shared/names'
 import { BALL_FR } from '@shared/catch'
-import { applyItem, ITEM_EFFECTS, itemNumber, maxPpOf, PP_ITEMS, PP_MAX, PP_UP, REPEL_STEPS, SACRED_ASH, VITAMINS } from '@shared/itemUse'
+import { applyItem, ITEM_EFFECTS, itemNumber, RARE_CANDY_ITEM, maxPpOf, PP_ITEMS, PP_MAX, PP_UP, REPEL_STEPS, SACRED_ASH, VITAMINS } from '@shared/itemUse'
 import { STAT_IDS } from '@shared/mon'
 import { computeStats } from './dex'
 import { BALLS } from './storyOps'
@@ -20,6 +20,7 @@ import { BICYCLE_ITEM } from '@shared/bike'
 import { rodOfItem } from '@shared/fishing'
 import { nzBagRefusal } from './nuzlocke'
 import { withWords } from '@shared/lang/words'
+import { currentLevelCap } from './coopState'
 
 // Clé du sac -> numéro d'objet de la ROM (0 si inconnu).
 export function itemNumberOf(key: string): number {
@@ -227,11 +228,13 @@ async function teachTm(save: SaveData, key: string, n: number, slot: number, nam
 }
 
 // Super Bonbon (numéro 68 en 3e génération) : +1 niveau, l'expérience est recalée sur le nouveau niveau.
-const RARE_CANDY = 68
+const RARE_CANDY = RARE_CANDY_ITEM
 async function useRareCandy(save: SaveData, key: string, slot: number, names: GameNames | null): Promise<UseResult> {
   const mon = save.party[slot]
   if (!mon || (save.items[key] ?? 0) < 1) return { ok: false, message: msg().impossible }
   if (mon.level >= MAX_LEVEL) return { ok: false, message: msg().noEffect }
+  const cap = currentLevelCap(save) // niveau maximum des règles : le Super Bonbon le respecte aussi
+  if (cap !== null && mon.level >= cap) return { ok: false, message: msg().levelCapped(mon.nickname || mon.species, cap) }
   const rate = (await loadGrowth())?.growthRate[gameDex.species.get(mon.species).num] ?? 0
   const oldMax = computeStats(mon)?.hp ?? 0
   mon.level++

@@ -37,6 +37,7 @@ const optional = (): [BoolKey, string, string][] => [
   ['noFly', tr('Pas de Vol', 'No Fly'), tr('La CS Vol ne marche pas sur la carte.', 'The Fly HM does not work on the map.')],
   ['releaseStarter', tr('Relâcher le starter', 'Release the starter'), tr('Après la 1re capture sauvage, ton premier {#Mon} est relâché.', 'After the 1st wild catch, your first {#Mon} is released.')],
   ['notepadClause', tr('Jamais de PC', 'Never the PC'), tr('Capture interdite quand l’équipe est pleine.', 'Catching is forbidden when the team is full.')],
+  ['rareCandies', tr('Mode Super Bonbon', 'Rare Candy mode'), tr('999 Super Bonbons dans le Sac dès le début (ils respectent le niveau maximum s’il est coché).', '999 Rare Candies in the Bag from the start (they respect the level cap if it is on).')],
   ['monotype', tr('Une seule espèce', 'One species only'), tr('La 1re espèce capturée (et sa famille) est la seule capturable ensuite.', 'The 1st species caught (and its family) is the only one catchable afterwards.')],
 ]
 

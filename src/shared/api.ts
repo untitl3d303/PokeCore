@@ -134,6 +134,7 @@ export const IPC = {
   multiSet: 'multi:set',
   runGet: 'run:get',
   coopSet: 'coop:set',
+  levelCapNow: 'run:level-cap',
   runSet: 'run:set',
   saveNow: 'save:now',
   saveReload: 'save:reload',
@@ -255,6 +256,7 @@ export interface PreloadApi {
   saveGame: (location: SaveLocation | null) => Promise<SaveStatus>
   reloadSave: () => Promise<SaveStatus>
   resetSave: () => Promise<SaveStatus> // nouvelle partie dans un nouvel emplacement
+  levelCapNow: () => Promise<number | null> // niveau maximum en ce moment (null = pas de niveau maximum)
   listSlots: () => Promise<SlotSummary[]>
   selectSlot: (id: string | null) => Promise<SaveStatus> // null = nouvelle partie
   listVault: () => Promise<VaultMonView[]> // PC général du lanceur (toutes les sauvegardes)

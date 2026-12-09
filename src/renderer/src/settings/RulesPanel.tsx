@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { DIFFICULTIES } from '@shared/difficulty'
 import { MODES } from '@shared/game'
+import { LEVEL_CAPS_BY_BADGES } from '@shared/coop/levelCap'
 import { cleanShinyOdds, NORMAL_SHINY, SHINY_STEPS, shinyLabel, type GameRules } from '@shared/rules'
 import { defaultRandom } from '@shared/randomizer/options'
 import RandomPanel from './RandomPanel'
@@ -20,9 +21,10 @@ interface Props {
   readOnly?: boolean // invité du salon : voit les règles de l'hôte
   modeLocked?: boolean // partie déjà commencée (Paramètres > Partie)
   randomLocked?: boolean // partie déjà commencée : Random figé à la création
+  capNow?: number | null // Paramètres > Partie : niveau maximum en ce moment (undefined = pas affiché)
 }
 
-export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false }: Props) {
+export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false, capNow }: Props) {
   const [custom, setCustom] = useState(!SHINY_STEPS.includes(value.shinyOdds))
   const set = (p: Partial<GameRules>): void => {
     if (!readOnly) onChange(p)
@@ -107,7 +109,43 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
           {value.permadeath ? '☑' : '☐'} {tr('Mode K.O.', 'Faint mode')}
         </Btn>
       </Row>
-      {value.levelCap && <Help>{tr('Plafonne le niveau selon les badges (14 sans badge, 21 avec 1…). L’XP en trop est perdue.', 'Caps the level according to Badges (14 with no Badge, 21 with 1…). Extra EXP is lost.')}</Help>}
+      {value.levelCap && <Help>{tr('Plafonne le niveau selon les badges : l’XP en trop est perdue, le Super Bonbon s’arrête aussi au maximum.', 'Caps the level according to Badges: extra EXP is lost, Rare Candies also stop at the cap.')}</Help>}
+      {value.levelCap && (
+        <div className="flex flex-col gap-2 pl-[7.5rem]">
+          {capNow !== undefined && capNow !== null && (
+            <p className="text-sm text-slate-200">{tr('Niveau maximum en ce moment : ', 'Level cap right now: ')}<strong>{capNow}</strong></p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {value.levelCaps.map((lv, i) => (
+              <label key={i} className="flex flex-col items-center text-xs text-slate-400">
+                {i === 0 ? tr('0 badge', '0 Badges') : tr(`${i} badge${i > 1 ? 's' : ''}`, `${i} Badge${i > 1 ? 's' : ''}`)}
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  tabIndex={-1}
+                  disabled={readOnly}
+                  value={lv}
+                  onChange={(e) => {
+                    const n = Number(e.target.value)
+                    if (!Number.isFinite(n) || n < 1) return
+                    set({ levelCaps: value.levelCaps.map((x, j) => (j === i ? Math.min(100, Math.round(n)) : x)) })
+                  }}
+                  className="w-14 rounded-lg bg-slate-800 px-1 py-1 text-center text-slate-100"
+                />
+              </label>
+            ))}
+            <Btn on={false} onClick={() => set({ levelCaps: [...LEVEL_CAPS_BY_BADGES] })}>{tr('Par défaut', 'Default')}</Btn>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-400">{tr('En multi :', 'In multiplayer:')}</span>
+            <Btn on={value.capRule === 'own'} onClick={() => set({ capRule: 'own' })}>{tr('Mes badges', 'My Badges')}</Btn>
+            <Btn on={value.capRule === 'team'} title={tr('Le joueur qui a le moins de badges décide pour tous', 'The player with the fewest Badges decides for everyone')} onClick={() => set({ capRule: 'team' })}>
+              {tr('Le plus en retard', 'Furthest behind')}
+            </Btn>
+          </div>
+        </div>
+      )}
       {value.permadeath && <Help>{tr('Mode K.O. : un {#Mon} K.O. meurt et il est perdu à tout jamais.', 'Faint mode: a fainted {#Mon} dies and is lost forever.')}</Help>}
       {(value.mode === 'nuzlocke' || value.mode === 'soullink') && (
         <>

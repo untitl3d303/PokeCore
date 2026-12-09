@@ -82,7 +82,7 @@ export function toPlayerPos(t: PresenceTable, me: PlayerState | null): PlayerPos
 }
 
 export function friendBadgeCounts(t: PresenceTable): number[] {
-  return Object.values(t).map((v) => v.state.badges)
+  return Object.values(t).filter((v) => !v.state.spectator).map((v) => v.state.badges) // un spectateur (partie perdue) ne bloque personne
 }
 
 // Les amis présents sur une carte donnée (pour les fantômes).
