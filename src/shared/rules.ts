@@ -1,0 +1,63 @@
+// Règles d'une partie : le même menu en solo, dans le salon coop et dans Paramètres > Partie.
+import { tr } from './lang/tr'
+import { DEFAULT_DIFFICULTY, DIFFICULTIES, type Difficulty } from './difficulty'
+import { MODES, type GameMode } from './game'
+import { cleanRandom, type RandomOptions } from './randomizer/options'
+import { cleanNuzlocke, DEFAULT_NUZLOCKE, type NuzlockeRules } from './nuzlocke'
+
+export interface GameRules {
+  mode: GameMode
+  difficulty: Difficulty
+  shinyOdds: number // 1 chance sur N (8192 = jeu d'origine)
+  levelCap: boolean
+  random: RandomOptions | null // null = pas de Random
+  permadeath: boolean // mode K.O. : un monstre K.O. meurt pour toujours
+  nuzlocke: NuzlockeRules // règles du Nuzlocke (utilisées si mode = nuzlocke ou soullink)
+  pvp: boolean // coop : combat automatique quand deux joueurs se croisent du regard (après le dex)
+  teams: boolean // coop : équipes de 2 (pas de PvP entre alliés, notifs de capture aux alliés)
+}
+
+export const NORMAL_SHINY = 8192
+export const MAX_SHINY_ODDS = 65536
+export const SHINY_STEPS = [8192, 4096, 2048, 1024, 512, 256, 128]
+
+export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, levelCap: false, random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false }
+
+export function cleanShinyOdds(v: unknown, d = NORMAL_SHINY): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(MAX_SHINY_ODDS, Math.round(v))) : d
+}
+
+// Ne garde que les champs connus et valides de `v` (le reste est absent) : sert aux mises à jour partielles.
+export function cleanRulesPatch(v: unknown): Partial<GameRules> {
+  if (!v || typeof v !== 'object') return {}
+  const r = v as Record<string, unknown>
+  const out: Partial<GameRules> = {}
+  if (MODES.some((m) => m.id === r.mode)) out.mode = r.mode as GameMode
+  if (DIFFICULTIES.some((d) => d.id === r.difficulty)) out.difficulty = r.difficulty as Difficulty
+  if ('shinyOdds' in r) out.shinyOdds = cleanShinyOdds(r.shinyOdds)
+  if (typeof r.levelCap === 'boolean') out.levelCap = r.levelCap
+  if ('random' in r) out.random = cleanRandom(r.random)
+  if (typeof r.permadeath === 'boolean') out.permadeath = r.permadeath
+  if ('nuzlocke' in r) out.nuzlocke = cleanNuzlocke(r.nuzlocke)
+  if (typeof r.pvp === 'boolean') out.pvp = r.pvp
+  if (typeof r.teams === 'boolean') out.teams = r.teams
+  return out
+}
+
+export function cleanRules(v: unknown, base: GameRules = DEFAULT_RULES): GameRules {
+  return { ...base, ...cleanRulesPatch(v) }
+}
+
+export function shinyLabel(odds: number): string {
+  return odds <= 1 ? tr('Toujours', 'Always') : `1/${odds}`
+}
+
+// Un monstre K.O. est-il mort pour toujours ? (mode K.O. ou Nuzlocke/Soul Link avec la règle de base)
+export function isPermadeath(r: Pick<GameRules, 'mode' | 'permadeath' | 'nuzlocke'>): boolean {
+  return r.permadeath || ((r.mode === 'nuzlocke' || r.mode === 'soullink') && r.nuzlocke.deathOnKo)
+}
+
+// Règles Nuzlocke actives (null = pas de Nuzlocke).
+export function nuzlockeOf(r: Pick<GameRules, 'mode' | 'nuzlocke'>): NuzlockeRules | null {
+  return r.mode === 'nuzlocke' || r.mode === 'soullink' ? r.nuzlocke : null
+}

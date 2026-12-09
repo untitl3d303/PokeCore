@@ -1,0 +1,114 @@
+import { tr } from './lang/tr'
+import { trRecord } from './trLazy'
+import type { Region } from './game'
+
+export type RomGameId = 'firered' | 'emerald'
+
+export interface RomSupport {
+  game: RomGameId
+  gameName: string
+  region: Region
+}
+
+export interface RomInfo extends RomSupport {
+  title: string
+  gameCode: string
+  version: number
+  sha1: string
+  fileName: string
+  sizeBytes: number
+}
+
+// État d'une ROM retenue : présente et identique, fichier disparu, ou fichier modifié (empreinte différente).
+export type RomStatus = 'ok' | 'missing' | 'changed'
+
+export interface RomEntry {
+  region: Region
+  path: string
+  info: RomInfo
+  status: RomStatus
+}
+
+export const ROM_STATUS_LABEL = trRecord(
+  { ok: 'Valide', missing: 'Fichier introuvable', changed: 'Fichier modifié' },
+  { ok: 'Valid', missing: 'File not found', changed: 'File modified' }
+) as Record<RomStatus, string>
+
+// Langue d'après la dernière lettre du code de jeu (BPRF -> F = français).
+const LANGS: Record<string, [string, string]> = { E: ['Anglais (USA)', 'English (USA)'], F: ['Français', 'French'], D: ['Allemand', 'German'], S: ['Espagnol', 'Spanish'], I: ['Italien', 'Italian'], J: ['Japonais', 'Japanese'] }
+export function romLanguage(gameCode: string): string {
+  const l = LANGS[gameCode.slice(3, 4)]
+  return l ? tr(l[0], l[1]) : tr('Inconnue', 'Unknown')
+}
+
+export type RomImportResult =
+  | { status: 'ok'; rom: RomInfo; extra?: string }
+  | { status: 'canceled' }
+  | { status: 'error'; message: string }
+
+export const GBA_HEADER_SIZE = 0xc0
+export const GBA_ROM_SIZE = 16 * 1024 * 1024
+
+const SUPPORTED: Record<string, RomSupport> = {
+  BPRE: { game: 'firered', gameName: 'Rouge Feu (USA)', region: 'kanto' },
+  BPRF: { game: 'firered', gameName: 'Rouge Feu (FR)', region: 'kanto' },
+  // Vert Feuille : même moteur que Rouge Feu (game 'firered') ; seules les données changent (sauvages, échanges, noms...).
+  BPGE: { game: 'firered', gameName: 'Vert Feuille (USA)', region: 'kanto' },
+  BPGF: { game: 'firered', gameName: 'Vert Feuille (FR)', region: 'kanto' },
+  BPEE: { game: 'emerald', gameName: 'Émeraude (USA)', region: 'hoenn' },
+  BPEF: { game: 'emerald', gameName: 'Émeraude (FR)', region: 'hoenn' }
+}
+
+// Nom affiché d'une ROM dans la langue de l'interface (gameName, sauvegardé, reste en français).
+const GAME_NAME_EN: Record<string, string> = {
+  BPRE: 'FireRed (USA)',
+  BPRF: 'FireRed (FR)',
+  BPGE: 'LeafGreen (USA)',
+  BPGF: 'LeafGreen (FR)',
+  BPEE: 'Emerald (USA)',
+  BPEF: 'Emerald (FR)'
+}
+export function romTitle(info: { gameCode: string; gameName: string }): string {
+  return tr(info.gameName, GAME_NAME_EN[info.gameCode] ?? info.gameName)
+}
+
+export type HeaderParse =
+  | { ok: true; title: string; gameCode: string; version: number; support: RomSupport }
+  | { ok: false; error: string }
+
+function readAscii(data: Uint8Array, start: number, length: number): string {
+  let text = ''
+  for (let i = start; i < start + length; i++) {
+    if (data[i] === 0) break
+    text += String.fromCharCode(data[i])
+  }
+  return text
+}
+
+function headerChecksumOk(data: Uint8Array): boolean {
+  let chk = 0
+  for (let i = 0xa0; i <= 0xbc; i++) chk -= data[i]
+  chk = (chk - 0x19) & 0xff
+  return chk === data[0xbd]
+}
+
+export function parseRomHeader(data: Uint8Array): HeaderParse {
+  if (data.length < GBA_HEADER_SIZE) {
+    return { ok: false, error: tr('Fichier trop petit pour être une ROM GBA.', 'File too small to be a GBA ROM.') }
+  }
+  if (data[0xb2] !== 0x96) {
+    return { ok: false, error: tr("Ce fichier n'est pas une ROM GBA valide.", 'This file is not a valid GBA ROM.') }
+  }
+  if (!headerChecksumOk(data)) {
+    return { ok: false, error: tr('En-tête de la ROM corrompu (somme de contrôle incorrecte).', 'ROM header is corrupted (incorrect checksum).') }
+  }
+  const gameCode = readAscii(data, 0xac, 4)
+  const support = SUPPORTED[gameCode]
+  if (!support) {
+    return {
+      ok: false,
+      error: tr(`Jeu non supporté (code ${gameCode}). Acceptés : Rouge Feu USA/FR (BPRE, BPRF), Vert Feuille USA/FR (BPGE, BPGF) et Émeraude USA/FR (BPEE, BPEF).`, `Unsupported game (code ${gameCode}). Accepted: FireRed USA/FR (BPRE, BPRF), LeafGreen USA/FR (BPGE, BPGF) and Emerald USA/FR (BPEE, BPEF).`)
+    }
+  }
+  return { ok: true, title: readAscii(data, 0xa0, 12), gameCode, version: data[0xbc], support }
+}

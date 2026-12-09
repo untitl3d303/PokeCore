@@ -1,0 +1,243 @@
+import { useEffect, useRef, useState } from 'react'
+import type { BattleEvent, BattleMon, BattleView } from '@shared/battle'
+import { audio, SE } from '../audio'
+import { eventTimings, hpDrainMs } from '@shared/battleFx'
+import { STATS_ANIM, STATUS_ANIM } from '@shared/battleAnims'
+
+// Ce que l'écran montre pour un côté pendant que les événements du tour sont rejoués.
+export interface ShownSide {
+  mon: BattleMon | null // null : le monstre n'est pas encore entré
+  hidden: boolean // K.O. : le sprite a disparu
+  fx: string | null // nom de l'effet visuel en cours (voir BATTLE_FX)
+  fxKey: number // change à chaque effet pour le relancer
+  boxHidden?: boolean // le cadre de PV est retiré (le monstre est en train d'être rappelé)
+}
+
+// Animations de changement de monstre jouées par l'écran de combat (null = pas d'animation, on enchaîne).
+export interface SwitchHooks {
+  recall: (side: 0 | 1, slot: 0 | 1) => Promise<void> | null // retour dans la balle du monstre affiché
+  sendOut: (side: 0 | 1, reveal: () => void, slot: 0 | 1) => Promise<void> | null // lancer de balle ; reveal() quand elle s'ouvre
+}
+
+// Place à l'écran : 0 = joueur, 1 = adversaire, 2 et 3 = leurs seconds monstre en combat double.
+export type Shown4 = [ShownSide, ShownSide, ShownSide, ShownSide]
+export const posOf = (side: 0 | 1, slot: 0 | 1 = 0): 0 | 1 | 2 | 3 => (side + 2 * slot) as 0 | 1 | 2 | 3
+
+// Animation de la ROM jouée sur un seul monstre (statut, changement de stats) : numéro dans la table des animations.
+export interface ExtraAnim {
+  id: number
+  animArg?: number // changement de stats : type et stat (battleAnims.ts)
+  status?: boolean // animation de statut : son du côté du monstre touché
+}
+
+export interface MoveHook {
+  (ev: BattleEvent, extra?: ExtraAnim): Promise<void> | null // renvoie une promesse si l'animation (attaque ou extra) est jouée à part
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+const fresh = (): ShownSide => ({ mon: null, hidden: false, fx: null, fxKey: 0 })
+
+// Rejoue les événements d'un combat un par un, dans l'ordre du jeu :
+// texte « X utilise Y ! » -> animation de l'attaque -> clignotement de la cible -> chute des PV -> messages.
+export function useBattlePlayback(
+  view: BattleView | null,
+  playMove?: MoveHook,
+  switchHooks?: SwitchHooks,
+  gate = true // faux : les événements attendent (entrée des dresseurs et résumé d'équipe pas encore finis)
+): { shown: Shown4; text: string | null; busy: boolean } {
+  const [handled, setHandled] = useState(0)
+  const [, setTick] = useState(0)
+  const st = useRef<{ shown: Shown4; text: string | null }>({ shown: [fresh(), fresh(), fresh(), fresh()], text: null })
+  const running = useRef(false)
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const hookRef = useRef(playMove)
+  hookRef.current = playMove
+  const switchRef = useRef(switchHooks)
+  switchRef.current = switchHooks
+  const handledRef = useRef(0)
+
+  const pending = view ? view.events.filter((e) => e.seq > handled) : []
+  const busy = pending.length > 0
+
+  useEffect(() => {
+    if (running.current || !busy || !gate) return
+    running.current = true
+    const refresh = (): void => setTick((n) => n + 1)
+    // `side` ici = place à l'écran (posOf) : 0 ou 1 en simple, jusqu'à 3 en double
+    type Pos = 0 | 1 | 2 | 3
+    const patch = (side: Pos, p: Partial<ShownSide>): void => {
+      st.current.shown[side] = { ...st.current.shown[side], ...p }
+      refresh()
+    }
+    const fx = (side: Pos, name: string): void => patch(side, { fx: name, fxKey: st.current.shown[side].fxKey + 1 })
+    // Baisse (ou hausse) progressive de la barre de PV
+    const drain = async (side: Pos, frac: number): Promise<void> => {
+      const m = st.current.shown[side].mon
+      if (!m) return
+      const from = m.hp
+      const to = Math.max(0, Math.min(m.maxHp, Math.round(frac * m.maxHp)))
+      if (from === to) return
+      // durée proportionnelle aux dégâts ; une image par rafraîchissement d'écran, freinage en fin de course
+      const ms = hpDrainMs(from / m.maxHp, to / m.maxHp)
+      const t0 = performance.now()
+      await new Promise<void>((done) => {
+        const step = (): void => {
+          const k = Math.min(1, (performance.now() - t0) / ms)
+          const e = 1 - Math.pow(1 - k, 2) // ease-out
+          const v = from + (to - from) * e
+          const cur = st.current.shown[side].mon
+          if (cur) patch(side, { mon: { ...cur, hp: Math.round(v), hpBar: k < 1 ? v : undefined } })
+          if (k < 1) requestAnimationFrame(step)
+          else done()
+        }
+        requestAnimationFrame(step)
+      })
+    }
+
+    const play = async (ev: BattleEvent): Promise<void> => {
+      const t = eventTimings(ev)
+      if (ev.text) st.current.text = ev.text
+      // montée de niveau : fanfare de la ROM (MUS_LEVEL_UP, 257, appelée par le code du combat)
+      if (ev.text && / monte au niveau \d+/.test(ev.text)) void audio.fanfare(SE.levelUp)
+      const team = ev.side // 0 = joueur, 1 = adversaire
+      const slot = ev.slot ?? 0
+      const side = posOf(team, slot)
+      // animation de statut de la ROM (avec son) : statut infligé, endormi, dégâts de poison...
+      const statusPlayed = ev.statusAnim ? hookRef.current?.(ev, { id: STATUS_ANIM[ev.statusAnim], status: true }) ?? null : null
+      if (statusPlayed) {
+        refresh()
+        await statusPlayed
+      }
+      switch (ev.fx) {
+        case 'enter': {
+          const cur = st.current.shown[side]
+          // cri du monstre (cri lu dans la ROM), un peu après le début de l'entrée
+          const dex = ev.mon?.dexNum
+          if (dex) setTimeout(() => void audio.playCry(dex), 650)
+          if (cur.mon === null) {
+            // première entrée du combat : jouée par l'écran (Red lance sa balle)
+            patch(side, { mon: ev.mon ?? null, hidden: false })
+            fx(side, team === 1 ? 'enter-foe' : 'enter-player')
+            break
+          }
+          // changement de monstre : rappel (sauf si l'ancien est K.O.), puis lancer de balle
+          const sw = switchRef.current
+          if (!cur.hidden && sw) {
+            patch(side, { boxHidden: true })
+            const r = sw.recall(team, slot)
+            if (r) {
+              st.current.text = ev.recallText ?? (team === 0 ? `${cur.mon.name}, reviens !` : `L'adversaire retire ${cur.mon.name} !`)
+              refresh()
+              await r
+              await sleep(350)
+              st.current.text = ev.text ?? null
+            }
+            patch(side, { hidden: true, fx: null })
+          }
+          patch(side, { mon: ev.mon ?? null, hidden: true, boxHidden: false })
+          let revealed = false
+          const reveal = (): void => {
+            if (revealed) return
+            revealed = true
+            patch(side, { hidden: false })
+            fx(side, 'enter-ball')
+          }
+          const s = sw?.sendOut(team, reveal, slot) ?? null
+          if (s) await s
+          reveal()
+          break
+        }
+        case 'move': {
+          refresh()
+          await sleep(t.beforeMs) // le texte « X utilise Y ! » reste lisible avant l'animation
+          const custom = ev.failed ? null : (hookRef.current?.(ev) ?? null)
+          if (ev.failed) await sleep(t.fxMs) // attaque ratée / sans effet : pas d'animation, comme dans le jeu
+          else if (custom) await custom
+          else {
+            fx(side, team === 0 ? 'lunge-player' : 'lunge-foe')
+            await sleep(t.fxMs)
+          }
+          break
+        }
+        case 'hit':
+          if (statusPlayed) {
+            // dégâts de fin de tour (poison, brûlure...) : pas de son de coup ni de clignotement, comme le jeu
+            await drain(side, ev.frac ?? 0)
+            break
+          }
+          audio.se(ev.eff === 1 ? 'superEffective' : ev.eff === -1 ? 'notEffective' : 'effective')
+          fx(side, 'hit') // la cible clignote, puis la barre de PV descend
+          await sleep(t.fxMs)
+          await drain(side, ev.frac ?? 0)
+          break
+        case 'heal':
+          await drain(side, ev.frac ?? 1)
+          break
+        case 'faint':
+          refresh()
+          audio.se('faint')
+          // cri de K.O. (mode 5 de la ROM : plus grave, relâché)
+          if (st.current.shown[side].mon?.dexNum) void audio.playCry(st.current.shown[side].mon!.dexNum, { mode: 5, pan: team === 0 ? -0.75 : 0.75 })
+          fx(side, 'faint')
+          await sleep(t.fxMs)
+          patch(side, { hidden: true, fx: null })
+          break
+        case 'status': {
+          const m = st.current.shown[side].mon
+          // status absent = guérison (réveil, dégel...) : l'icône disparaît, sans effet visuel
+          if (m) patch(side, { mon: { ...m, status: ev.status } })
+          if (!statusPlayed && ev.status) fx(side, 'status')
+          break
+        }
+        case 'stat': {
+          // animation « changement de stats » de la ROM (son 232 hausse / 238 baisse) ; sinon effet simple
+          const p = ev.animArg !== undefined ? hookRef.current?.(ev, { id: STATS_ANIM, animArg: ev.animArg }) ?? null : null
+          if (p) {
+            refresh()
+            await p
+          } else if (ev.animArg !== undefined) fx(side, ev.up ? 'stat-up' : 'stat-down')
+          break
+        }
+        default:
+          refresh()
+          break
+      }
+      await sleep(t.waitMs)
+    }
+
+    void (async () => {
+      for (;;) {
+        const v = viewRef.current
+        const next = v?.events.find((e) => e.seq > handledRef.current)
+        if (!next) break
+        // au début du combat, comme dans le jeu : « Un X sauvage apparaît ! » puis « Go ! X ! » (adversaires d'abord, en double aussi)
+        let order = [next]
+        if (next.fx === 'enter' && st.current.shown.every((s) => s.mon === null)) {
+          const run: BattleEvent[] = []
+          for (let s = next.seq; ; s++) {
+            const e = v?.events.find((x) => x.seq === s)
+            if (!e || e.fx !== 'enter') break
+            run.push(e)
+          }
+          order = [...run.filter((e) => e.side === 1), ...run.filter((e) => e.side === 0)]
+        }
+        for (const ev of order) {
+          try {
+            await play(ev)
+          } catch {
+            // un effet raté ne doit jamais bloquer le combat
+          }
+        }
+        handledRef.current = Math.max(...order.map((e) => e.seq))
+        setHandled(handledRef.current)
+      }
+      st.current.text = null
+      running.current = false
+      refresh()
+    })()
+  }, [busy, gate])
+
+  return { shown: st.current.shown, text: st.current.text, busy }
+}

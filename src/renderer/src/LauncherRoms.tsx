@@ -1,0 +1,108 @@
+import { useEffect, useState } from 'react'
+import { REGIONS } from '@shared/game'
+import { ROM_STATUS_LABEL, romLanguage, romTitle, type RomEntry, type RomInfo } from '@shared/rom'
+import { reloadLang } from './settings/langStore'
+import { tr } from '@shared/lang/tr'
+
+export type Notice = { kind: 'ok' | 'error'; text: string } | null
+
+// Ouvre le sélecteur de fichier et renvoie un message prêt à afficher (ROM acceptée ou refusée).
+export async function pickRom(): Promise<{ rom?: RomInfo; notice: Notice }> {
+  try {
+    const result = await window.api.importRom()
+    reloadLang() // langue auto : suit la nouvelle ROM
+    if (result.status === 'ok') {
+      return { rom: result.rom, notice: { kind: 'ok', text: tr('ROM valide : ', 'Valid ROM: ') + `${romTitle(result.rom)}${result.extra ? ' · ' + result.extra : ''}` } }
+    }
+    if (result.status === 'error') return { notice: { kind: 'error', text: result.message } }
+    return { notice: null }
+  } catch {
+    return { notice: { kind: 'error', text: tr("Erreur inattendue pendant l'import.", 'Unexpected error during import.') } }
+  }
+}
+
+export function NoticeLine({ notice }: { notice: Notice }) {
+  if (!notice) return null
+  return <p className={notice.kind === 'ok' ? 'text-sm text-emerald-300' : 'text-sm text-red-400'}>{notice.text}</p>
+}
+
+// Une ROM retenue : jeu, langue, code, chemin, état ; bouton Retirer.
+export function RomRow({ e, onRemove }: { e: RomEntry; onRemove?: () => void }) {
+  const ok = e.status === 'ok'
+  const region = REGIONS.find((r) => r.id === e.region)?.name ?? e.region
+  return (
+    <div className={`flex flex-col gap-1 rounded-xl border-2 px-3 py-2 text-sm ${ok ? 'border-transparent bg-slate-800/60' : 'border-rose-500/70 bg-rose-950/30'}`}>
+      <div className="flex items-center gap-2">
+        <span className="font-semibold">{romTitle(e.info)}</span>
+        <span className="text-xs text-slate-400">({region})</span>
+        <span className={`rounded px-2 py-0.5 text-xs ${ok ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+          {ROM_STATUS_LABEL[e.status]}
+        </span>
+        {onRemove && (
+          <button type="button" tabIndex={-1} onClick={onRemove} className="ml-auto rounded-full bg-slate-800 px-3 py-1 text-xs hover:bg-slate-700">
+            {tr('Retirer', 'Remove')}
+          </button>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-x-3 text-xs text-slate-400">
+        <span>{tr('Langue : ', 'Language: ')}{romLanguage(e.info.gameCode)}</span>
+        <span>{tr('Code : ', 'Code: ')}{e.info.gameCode}</span>
+        <span>{tr('Empreinte : ', 'Fingerprint: ')}{e.info.sha1.slice(0, 8)}</span>
+      </div>
+      <div className="break-all text-xs text-slate-500">{e.path}</div>
+    </div>
+  )
+}
+
+// Panneau « ROM » du lanceur : ROM chargées, retirer, ajouter.
+export default function LauncherRoms({ onChange }: { onChange: () => void }) {
+  const [entries, setEntries] = useState<RomEntry[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState<Notice>(null)
+  const refresh = (): void => {
+    void window.api.romEntries().then(setEntries).catch(() => setEntries([]))
+  }
+  useEffect(refresh, [])
+
+  async function add(): Promise<void> {
+    setBusy(true)
+    setNotice(null)
+    const r = await pickRom()
+    setNotice(r.notice)
+    setBusy(false)
+    refresh()
+    if (r.rom) onChange()
+  }
+  async function remove(e: RomEntry): Promise<void> {
+    setEntries(await window.api.removeRom(e.region))
+    reloadLang()
+    setNotice({ kind: 'ok', text: tr(`${romTitle(e.info)} retirée (le fichier n'est pas supprimé).`, `${romTitle(e.info)} removed (the file is not deleted).`) })
+    onChange()
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          tabIndex={-1}
+          disabled={busy}
+          onClick={() => void add()}
+          className="ml-auto rounded-xl bg-[var(--accent)] px-4 py-1.5 text-sm font-semibold text-slate-950 disabled:opacity-50"
+        >
+          {busy ? tr('Lecture...', 'Reading...') : tr('Ajouter une ROM', 'Add a ROM')}
+        </button>
+      </div>
+      <p className="text-xs text-slate-400">
+        {tr(
+          "Une ROM par carte (Kanto : Rouge Feu ou Vert Feuille, Hoenn : Émeraude). Le jeu lit seulement ton fichier, il n'est jamais copié.",
+          'One ROM per region (Kanto: FireRed or LeafGreen, Hoenn: Emerald). The game only reads your file; it is never copied.'
+        )}
+      </p>
+      {entries === null && <p className="text-sm text-slate-400">{tr('Chargement…', 'Loading…')}</p>}
+      {entries?.length === 0 && <p className="text-sm text-slate-400">{tr('Aucune ROM chargée.', 'No ROM loaded.')}</p>}
+      {entries?.map((e) => <RomRow key={e.region} e={e} onRemove={() => void remove(e)} />)}
+      <NoticeLine notice={notice} />
+    </div>
+  )
+}

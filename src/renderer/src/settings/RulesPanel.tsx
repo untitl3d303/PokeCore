@@ -1,0 +1,158 @@
+import { useState } from 'react'
+import { DIFFICULTIES } from '@shared/difficulty'
+import { MODES } from '@shared/game'
+import { cleanShinyOdds, NORMAL_SHINY, SHINY_STEPS, shinyLabel, type GameRules } from '@shared/rules'
+import { defaultRandom } from '@shared/randomizer/options'
+import RandomPanel from './RandomPanel'
+import NuzlockePanel from './NuzlockePanel'
+import { tr } from '@shared/lang/tr'
+
+// Règles de la partie : le MÊME menu en solo (lanceur), dans le salon coop et dans Paramètres > Partie.
+export const chip = (on: boolean, off = false): string =>
+  `rounded-xl border-2 px-4 py-1.5 text-sm font-semibold ${off ? 'cursor-not-allowed opacity-40' : ''} ${
+    on ? 'border-[var(--accent)] bg-slate-800 shadow-lg' : 'border-transparent bg-slate-800/50 text-slate-300 hover:bg-slate-800'
+  }`
+
+interface Props {
+  value: GameRules
+  onChange: (patch: Partial<GameRules>) => void
+  coop?: boolean // Soul Link et « tirage par joueur » seulement en coop
+  readOnly?: boolean // invité du salon : voit les règles de l'hôte
+  modeLocked?: boolean // partie déjà commencée (Paramètres > Partie)
+  randomLocked?: boolean // partie déjà commencée : Random figé à la création
+}
+
+export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false }: Props) {
+  const [custom, setCustom] = useState(!SHINY_STEPS.includes(value.shinyOdds))
+  const set = (p: Partial<GameRules>): void => {
+    if (!readOnly) onChange(p)
+  }
+  const Btn = ({ on, off, onClick, children, title }: { on: boolean; off?: boolean; onClick: () => void; children: React.ReactNode; title?: string }) => (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-pressed={on}
+      title={title}
+      disabled={readOnly || off}
+      className={chip(on, off)}
+      onClick={(e) => {
+        e.currentTarget.blur()
+        onClick()
+      }}
+    >
+      {children}
+    </button>
+  )
+  const diff = DIFFICULTIES.find((d) => d.id === value.difficulty)
+  const mode = MODES.find((m) => m.id === value.mode)
+
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+      <Row label={tr('Mode', 'Mode')}>
+        {MODES.map((m) => (
+          <Btn key={m.id} on={value.mode === m.id} off={modeLocked || (m.coop && !coop)} title={m.coop && !coop ? tr('Seulement en coop', 'Co-op only') : m.description} onClick={() => set({ mode: m.id })}>
+            {m.name}
+          </Btn>
+        ))}
+      </Row>
+      {mode && <Help>{mode.description}</Help>}
+
+      <Row label={tr('Difficulté', 'Difficulty')}>
+        {DIFFICULTIES.map((d) => (
+          <Btn key={d.id} on={value.difficulty === d.id} onClick={() => set({ difficulty: d.id })}>
+            {d.name}
+          </Btn>
+        ))}
+      </Row>
+      {diff && <Help>{diff.description}</Help>}
+
+      <Row label={tr('Taux de Shiny', 'Shiny rate')}>
+        {SHINY_STEPS.map((o) => (
+          <Btn key={o} on={!custom && value.shinyOdds === o} onClick={() => { setCustom(false); set({ shinyOdds: o }) }}>
+            {shinyLabel(o)}{o === NORMAL_SHINY ? tr(' (normal)', ' (normal)') : ''}
+          </Btn>
+        ))}
+        <Btn on={custom} onClick={() => setCustom(true)}>{tr('Autre', 'Other')}</Btn>
+        {custom && (
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            {tr('1 sur', '1 in')}
+            <input
+              type="number"
+              min={1}
+              max={65536}
+              tabIndex={-1}
+              disabled={readOnly}
+              value={value.shinyOdds}
+              onChange={(e) => set({ shinyOdds: cleanShinyOdds(Number(e.target.value), value.shinyOdds) })}
+              className="w-24 rounded-lg bg-slate-800 px-2 py-1 text-slate-100"
+            />
+          </label>
+        )}
+      </Row>
+      <Help>{tr('Chance qu’un {#Mon} sauvage soit Shiny. Les amis proches donnent encore un bonus en coop.', 'Chance that a wild {#Mon} is Shiny. Close friends still give a bonus in co-op.')}</Help>
+
+      <Row label={tr('Options', 'Options')}>
+        <Btn on={value.levelCap} onClick={() => set({ levelCap: !value.levelCap })}>
+          {value.levelCap ? '☑' : '☐'} {tr('Niveau maximum', 'Level cap')}
+        </Btn>
+        <Btn
+          on={!!value.random}
+          off={randomLocked}
+          title={randomLocked ? tr('Fixé à la création de la partie', 'Fixed when the game was created') : undefined}
+          onClick={() => set({ random: value.random ? null : defaultRandom() })}
+        >
+          {value.random ? '☑' : '☐'} Random
+        </Btn>
+        <Btn on={value.permadeath} off={modeLocked} title={modeLocked ? tr('Fixé au début de la partie', 'Fixed when the game started') : tr('Un {#Mon} K.O. meurt : il est perdu à tout jamais', 'A fainted {#Mon} dies: it is lost forever')} onClick={() => set({ permadeath: !value.permadeath })}>
+          {value.permadeath ? '☑' : '☐'} {tr('Mode K.O.', 'Faint mode')}
+        </Btn>
+      </Row>
+      {value.levelCap && <Help>{tr('Plafonne le niveau selon les badges (14 sans badge, 21 avec 1…). L’XP en trop est perdue.', 'Caps the level according to Badges (14 with no Badge, 21 with 1…). Extra EXP is lost.')}</Help>}
+      {value.permadeath && <Help>{tr('Mode K.O. : un {#Mon} K.O. meurt et il est perdu à tout jamais.', 'Faint mode: a fainted {#Mon} dies and is lost forever.')}</Help>}
+      {(value.mode === 'nuzlocke' || value.mode === 'soullink') && (
+        <>
+          {modeLocked && <Help>{tr('Règles du Nuzlocke : fixées au début de la partie.', 'Nuzlocke rules: fixed when the game started.')}</Help>}
+          <NuzlockePanel value={value.nuzlocke} readOnly={readOnly || modeLocked} onChange={(n) => set({ nuzlocke: n })} />
+        </>
+      )}
+
+      {coop && (
+        <Row label={tr('Coop', 'Co-op')}>
+          <Btn on={value.pvp} title={tr('Combat automatique quand deux joueurs se croisent du regard', 'Automatic battle when two players look at each other')} onClick={() => set({ pvp: !value.pvp })}>
+            {value.pvp ? '☑' : '☐'} PvP
+          </Btn>
+          <Btn on={value.teams} title={tr('Jusqu’à 4 équipes de 2 joueurs', 'Up to 4 teams of 2 players')} onClick={() => set({ teams: !value.teams })}>
+            {value.teams ? '☑' : '☐'} {tr('Équipes', 'Teams')}
+          </Btn>
+        </Row>
+      )}
+      {coop && value.pvp && (
+        <Help>
+          {tr(
+            'PvP : après avoir reçu le {#Dex}, deux joueurs qui se croisent du regard (5 cases max) se battent. Le gagnant prend 10 000 ₽ au perdant (ou tout ce qu’il a).',
+            'PvP: after receiving the {#Dex}, two players who look at each other (5 tiles max) battle. The winner takes ₽10,000 from the loser (or everything they have).'
+          )}
+        </Help>
+      )}
+      {coop && value.teams && <Help>{tr('Équipes de 2 (4 équipes max) : pas de PvP entre alliés, captures annoncées seulement aux alliés, chat d’équipe.', 'Teams of 2 (4 teams max): no PvP between allies, catches announced only to allies, team chat.')}</Help>}
+      {randomLocked && <Help>{tr(`Random : fixé à la création de la partie${value.random ? '' : ' (aucun)'}.`, `Random: fixed when the game was created${value.random ? '' : ' (none)'}.`)}</Help>}
+
+      {value.random && (
+        <RandomPanel value={value.random} coop={coop} readOnly={readOnly || randomLocked} onChange={(r) => set({ random: r })} />
+      )}
+    </div>
+  )
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="w-28 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</span>
+      {children}
+    </div>
+  )
+}
+
+function Help({ children }: { children: React.ReactNode }) {
+  return <p className="-mt-1 pl-[7.5rem] text-xs text-slate-400">{children}</p>
+}

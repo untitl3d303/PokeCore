@@ -1,0 +1,94 @@
+import type { Reader } from './gbaMaps'
+import { encodePngRgba } from './pngRgba'
+
+// Cadre de la boîte de dialogue sur la carte (bandeau du bas, 240x48 à la console).
+// Le jeu le dessine avec 14 tuiles (0x280 octets chargés) et la 1re des 5 palettes standard des fenêtres.
+// Repérage par structure :
+//  - la table des 10 cadres au choix du joueur = 10 paires (tuiles, palette), palettes espacées de 0x20 ;
+//    les 5 palettes standard (5 x 0x20) sont juste avant cette table ;
+//  - le code qui charge les cadres de fenêtre lit, dans l'ordre : aide, dialogue, panneau, standard, journal, table.
+//    Le panneau = tuiles du 1er cadre au choix - 0x260 ; les tuiles du dialogue sont chargées juste avant lui.
+// Sortie : 40x48 = colonnes gauche (2 tuiles), milieu (1 tuile, à étirer), droite (2 tuiles), 6 rangées.
+export const FRAME_W = 40
+export const FRAME_H = 48
+
+function findUserFrames(r: Reader): number {
+  const isPtr = (v: number): boolean => v >= 0x8000000 && v < 0x8000000 + r.rom.length
+  for (let p = 0; p + 80 <= r.rom.length; p += 4) {
+    let ok = true
+    for (let i = 0; i < 10 && ok; i++) {
+      const g = r.u32(p + i * 8)
+      const q = r.u32(p + i * 8 + 4)
+      if (!isPtr(g) || !isPtr(q)) ok = false
+      else if (i > 0 && (q - r.u32(p + i * 8 - 4) !== 0x20 || g <= r.u32(p + i * 8 - 8))) ok = false
+    }
+    if (ok) return p
+  }
+  return -1
+}
+
+// Pointeurs lus par « ldr rX, [pc, #n] » dans le code, dans l'ordre.
+function ldrTargets(r: Reader, from: number, to: number): { at: number; v: number }[] {
+  const out: { at: number; v: number }[] = []
+  for (let k = Math.max(0, from); k + 2 <= to; k += 2) {
+    const ins = r.rom.readUInt16LE(k)
+    if ((ins & 0xf800) !== 0x4800) continue
+    const lit = ((k + 4) & ~3) + (ins & 0xff) * 4
+    if (lit + 4 <= r.rom.length) out.push({ at: k, v: r.u32(lit) })
+  }
+  return out
+}
+
+function findDialogTiles(r: Reader, users: number): number {
+  const signpost = r.u32(users) - 0x260
+  const table = 0x8000000 + users
+  for (let k = 0; k + 2 <= r.rom.length; k += 2) {
+    const ins = r.rom.readUInt16LE(k)
+    if ((ins & 0xf800) !== 0x4800) continue
+    const lit = ((k + 4) & ~3) + (ins & 0xff) * 4
+    if (lit + 4 > r.rom.length || r.u32(lit) !== table) continue
+    const before = ldrTargets(r, k - 0x140, k)
+    const i = before.findIndex((x) => x.v === signpost)
+    if (i > 0) return r.off(before[i - 1].v)
+  }
+  return -1
+}
+
+export function extractDialogFrame(r: Reader): Buffer | null {
+  const users = findUserFrames(r)
+  if (users < 0) return null
+  const tiles = findDialogTiles(r, users)
+  if (tiles < 0 || tiles + 0x280 > r.rom.length) return null
+  const palAt = users - 5 * 0x20
+  const pal = [...Array(16)].map((_, i) => r.rom.readUInt16LE(palAt + i * 2))
+  // Rangées du cadre (tuile, retournée verticalement) ; -1 = intérieur (couleur 1). Colonnes : g, g2, milieu, d, d2.
+  const row = (a: number[], flip: boolean): [number, boolean][] => a.map((t) => [t, flip])
+  const rows: [number, boolean][][] = [
+    row([0, 1, 2, 3, 4], false),
+    row([5, 6, -1, 8, 9], false),
+    row([10, 11, -1, 12, 13], false),
+    row([10, 11, -1, 12, 13], true),
+    row([5, 6, -1, 8, 9], true),
+    row([0, 1, 2, 3, 4], true)
+  ]
+  const rgba = Buffer.alloc(FRAME_W * FRAME_H * 4)
+  rows.forEach((cells, ty) =>
+    cells.forEach(([t, flip], tx) => {
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const sy = flip ? 7 - y : y
+          const b = t < 0 ? 0x11 : r.rom[tiles + t * 32 + sy * 4 + (x >> 1)]
+          const ci = x & 1 ? b >> 4 : b & 15
+          const o = ((ty * 8 + y) * FRAME_W + tx * 8 + x) * 4
+          if (ci === 0) continue // transparent
+          const c = pal[ci]
+          rgba[o] = Math.round(((c & 31) * 255) / 31)
+          rgba[o + 1] = Math.round((((c >> 5) & 31) * 255) / 31)
+          rgba[o + 2] = Math.round((((c >> 10) & 31) * 255) / 31)
+          rgba[o + 3] = 255
+        }
+      }
+    })
+  )
+  return encodePngRgba(FRAME_W, FRAME_H, rgba)
+}

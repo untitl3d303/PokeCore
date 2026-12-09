@@ -1,0 +1,311 @@
+import { tr } from '@shared/lang/tr'
+import { readFile } from 'fs/promises'
+import { join } from 'path'
+import {
+  compatIndex, compatibility, daycareStep, emptyDaycare, EGG_GROUP_DITTO, FLAG_PENDING_EGG, inheritIvs, levelAfter, levelsGained,
+  NO_CHOICE, pushMove, ROM_SPECIALS, withdrawCost, type DaycareData, type DaycareSlot, type DaycareTexts, type DaycareTick, type ParentInfo, type SpecialResult,
+  dexCount, HEAL_PARTY_SPECIAL, OAK_RATING_SPECIAL,
+} from '@shared/daycare'
+import { expForLevel, MAX_LEVEL } from '@shared/exp'
+import type { SaveData, StoredMon } from '@shared/mon'
+import { logEvent, stampNew } from '@shared/trust'
+import { itemNumberOf } from './bagUse'
+import { loadGameNames } from './frNames'
+import { gameDex, GEN, levelUpMoves, movesLearnedAt } from './gameData'
+import { loadGrowth } from './growthStore'
+import { cacheDirFor } from './mapCache'
+import { createMon, createWithMoves, computeStats } from './dex'
+import { Dex } from '@pkmn/dex'
+import { tradeEntry } from './gbaTrades'
+import { itemKey } from './storyOps'
+import { oakRating, romSpecial } from './romSpecials'
+import { healParty } from './heal'
+import { safariSpecial } from './safari'
+import { listRoms } from './romStore'
+import { loadSave, writeSave } from './saveStore'
+import { shinyOddsFor } from './runStore'
+import { randomTrade } from './randomizer'
+
+// Specials de la pension (Route 5 : 374 à 378 ; Île Quatre : 181 à 192) et quelques specials d'équipe/argent qu'ils utilisent.
+// Numéros identifiés dans les scripts de la ROM (cartes 17-0, 35-0, 3-15) et la table gSpecials.
+
+const SEA_INCENSE = 220 // numéros d'objets de la 3e génération
+const LAX_INCENSE = 221
+
+let texts: { sha1: string; data: DaycareTexts | null } | null = null
+async function loadTexts(): Promise<DaycareTexts | null> {
+  const rom = (await listRoms()).kanto
+  if (!rom) return null
+  if (texts?.sha1 === rom.sha1) return texts.data
+  let data: DaycareTexts | null = null
+  try {
+    data = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'daycare.json'), 'utf-8')) as DaycareTexts
+  } catch {
+    data = null
+  }
+  texts = { sha1: rom.sha1, data }
+  return data
+}
+
+const numOf = (m: StoredMon): number => gameDex.species.get(m.species).num
+
+// Espèce (numéro gen 3, = national jusqu'à 251) -> identifiant du simulateur.
+function speciesIdOf(num: number): string | null {
+  if (num < 1 || num > 251) return null
+  return Dex.species.all().find((x) => x.num === num && !x.forme)?.id ?? null
+}
+
+// Natures dans l'ordre de la ROM (personnalité % 25).
+const GEN3_NATURES = ['hardy', 'lonely', 'brave', 'adamant', 'naughty', 'bold', 'docile', 'relaxed', 'impish', 'lax', 'timid', 'hasty', 'serious', 'jolly', 'naive', 'modest', 'mild', 'quiet', 'bashful', 'rash', 'calm', 'gentle', 'sassy', 'careful', 'quirky']
+
+async function context(): Promise<{
+  rate: (m: StoredMon) => number
+  nick: (m?: StoredMon) => string
+  groups: (m: StoredMon) => number[]
+  speciesName: (num: number) => string
+}> {
+  const growth = await loadGrowth()
+  const names = await loadGameNames()
+  return {
+    rate: (m) => growth?.growthRate[numOf(m)] ?? 0,
+    nick: (m) => (m ? m.nickname || names?.species[numOf(m)] || gameDex.species.get(m.species).name : ''),
+    groups: (m) => growth?.eggGroups?.[numOf(m)] ?? [],
+    speciesName: (num) => names?.species[num] || (speciesIdOf(num) ? gameDex.species.get(speciesIdOf(num)!).name : '')
+  }
+}
+
+function parent(m: StoredMon, groups: (m: StoredMon) => number[]): ParentInfo {
+  return { species: numOf(m), gender: m.gender, trainer: m.originTrainer, eggGroups: groups(m) }
+}
+
+export async function compatOf(d: DaycareData): Promise<number> {
+  if (d.mons.length < 2) return 0
+  const c = await context()
+  return compatibility(parent(d.mons[0].mon, c.groups), parent(d.mons[1].mon, c.groups))
+}
+
+// Rend le monstre avec l'expérience des pas, ses niveaux et ses attaques (la plus ancienne oubliée), soigné.
+async function withdraw(slot: DaycareSlot, rate: number): Promise<StoredMon> {
+  const m = structuredClone(slot.mon)
+  const target = levelAfter(slot, rate)
+  m.exp = Math.min(expForLevel(rate, MAX_LEVEL), Math.max(m.exp, expForLevel(rate, m.level)) + slot.steps)
+  const ups = new Map(m.moves.map((mv, i) => [mv, m.ppUps?.[i] ?? 0]))
+  while (m.level < target) {
+    m.level++
+    logEvent(m, 'level', `niveau ${m.level} (pension)`)
+    for (const mv of await movesLearnedAt(m.species, m.level)) m.moves = pushMove(m.moves, mv)
+  }
+  if (m.ppUps) m.ppUps = m.moves.map((mv) => ups.get(mv) ?? 0)
+  m.pp = undefined // PP pleins
+  m.status = undefined
+  m.currentHp = computeStats(m)?.hp ?? m.currentHp
+  return m
+}
+
+function deposit(save: SaveData, slot: number): DaycareSlot | null {
+  const mon = save.party[slot]
+  if (!mon || mon.egg !== undefined) return null
+  save.party.splice(slot, 1)
+  return { mon, steps: 0 }
+}
+
+// Espèce de l'oeuf : la plus petite forme de la mère (ou du parent qui n'est pas Métamorph).
+async function makeEgg(save: SaveData, d: DaycareData): Promise<StoredMon | null> {
+  if (d.mons.length < 2) return null
+  const c = await context()
+  const [a, b] = d.mons.map((s) => s.mon)
+  const mother = c.groups(a).includes(EGG_GROUP_DITTO) ? b : c.groups(b).includes(EGG_GROUP_DITTO) ? a : a.gender === 'F' ? a : b
+  const father = mother === a ? b : a
+  let sp = gameDex.species.get(mother.species)
+  for (let i = 0; i < 5 && sp.prevo; i++) {
+    const p = gameDex.species.get(sp.prevo)
+    if (!p.exists || p.gen > GEN) break
+    sp = p
+  }
+  const incense = (n: number): boolean => [mother, father].some((m) => m.heldItem && itemNumberOf(m.heldItem) === n)
+  let id: string = sp.id
+  if (id === 'azurill' && !incense(SEA_INCENSE)) id = 'marill'
+  if (id === 'wynaut' && !incense(LAX_INCENSE)) id = 'wobbuffet'
+  if (id === 'nidoranf' && Math.random() < 0.5) id = 'nidoranm'
+  if (id === 'illumise' && Math.random() < 0.5) id = 'volbeat'
+  // attaques : celles du niveau 5, puis celles que les deux parents connaissent et que l'espèce apprend, puis les attaques oeuf du père
+  let moves = await levelUpMoves(id, 5)
+  const learnset = (await gameDex.learnsets.get(id)).learnset ?? {}
+  for (const mv of father.moves) {
+    if (mother.moves.includes(mv) && learnset[mv]?.some((s) => s.startsWith(`${GEN}L`))) moves = pushMove(moves, mv)
+  }
+  for (const mv of father.moves) if (learnset[mv]?.includes(`${GEN}E`)) moves = pushMove(moves, mv)
+  const growth = await loadGrowth()
+  const num = gameDex.species.get(id).num
+  const egg = createMon(id, 5, {
+    moves: moves.length > 0 ? moves : ['tackle'],
+    growthRate: growth?.growthRate[num],
+    originTrainer: save.trainerName,
+    shinyOdds: shinyOddsFor(save.shinyOdds)
+  })
+  if (!egg) return null
+  egg.ivs = inheritIvs(mother.ivs, father.ivs, Math.random)
+  egg.currentHp = computeStats(egg)?.hp ?? egg.currentHp
+  egg.egg = growth?.eggCycles?.[num] || 20
+  stampNew(egg, save, 'gift', 'oeuf de la pension')
+  return egg
+}
+
+export async function daycareSpecial(id: number, v8004: number, v8005: number): Promise<SpecialResult | null> {
+  if (ROM_SPECIALS.includes(id)) {
+    const vars = await romSpecial(id)
+    return vars ? { result: 0, vars } : null
+  }
+  const safari = await safariSpecial(id) // Parc Safari : entrée, sortie, place dans le PC
+  if (safari) return safari
+  const save = await loadSave()
+  const d = save.daycare ?? emptyDaycare()
+  const c = await context()
+  const done = async (r: SpecialResult): Promise<SpecialResult> => {
+    save.daycare = d
+    await writeSave(save)
+    return r
+  }
+  const levels = (s: DaycareSlot | undefined): SpecialResult => {
+    const n = s ? levelsGained(s, c.rate(s.mon)) : 0
+    return { result: n, str: { 0: c.nick(s?.mon), 1: String(n) } }
+  }
+  const cost = (s: DaycareSlot | undefined): SpecialResult => {
+    const p = withdrawCost(s ? levelsGained(s, c.rate(s.mon)) : 0)
+    return { result: p, vars: { 0x8005: p }, str: { 0: c.nick(s?.mon), 1: String(p) } }
+  }
+  const take = async (s: DaycareSlot | undefined, remove: () => void): Promise<SpecialResult> => {
+    if (!s || save.party.length >= 6) return { result: 0 }
+    const m = await withdraw(s, c.rate(s.mon))
+    save.party.push(m)
+    remove()
+    return done({ result: numOf(m), str: { 0: c.nick(m) } })
+  }
+  switch (id) {
+    case HEAL_PARTY_SPECIAL: healParty(save); return done({ result: 0 }) // HealPlayerParty (maman, lits, zone sanctuaire...)
+    case OAK_RATING_SPECIAL: { // GetProfOaksRatingMessage : 0x8004 = nombre pris ; texte et VAR_RESULT (complet) de la ROM
+      const r = await oakRating(v8004, save.dex.caught.includes(151))
+      return r ? { result: r.result, vars: { 0x800d: r.result }, str: { 3: r.text } } : { result: 0 }
+    }
+    case 131: return { result: save.party.length } // CalculatePlayerPartyCount
+    case 132: return { result: save.party.filter((p) => p.egg === undefined).length } // CountPartyNonEggMons
+    case 133: return { result: save.party.filter((p, i) => i !== v8004 && p.egg === undefined && p.currentHp > 0).length }
+    case 212: { // GetDexCount ; renvoie « dex national actif » : pas encore géré -> 0
+      const n = dexCount(save.dex, v8004 !== 0)
+      return { result: 0, vars: { 0x8005: n.seen, 0x8006: n.caught } }
+    }
+    case 197: return { result: save.money >= v8005 ? 1 : 0 } // IsEnoughForCostInVar0x8005
+    case 198: save.money = Math.max(0, save.money - v8005); return done({ result: 0 }) // SubtractMoneyFromVar0x8005
+    case 181: return { result: 0, str: { 0: c.nick(d.mons[0]?.mon), 1: c.nick(d.mons[1]?.mon) } } // GetDaycareMonNicknames
+    case 182: return { result: d.egg ? 1 : d.mons.length >= 2 ? 3 : d.mons.length === 1 ? 2 : 0 } // GetDaycareState
+    case 183: d.egg = false; return done({ result: 0 }) // RejectEggFromDayCare
+    case 184: { // GiveEggFromDaycare
+      const egg = await makeEgg(save, d)
+      if (egg && save.party.length < 6) save.party.push(egg)
+      d.egg = false
+      return done({ result: 0 })
+    }
+    case 185: { // SetDaycareCompatibilityString
+      const t = await loadTexts()
+      return { result: 0, str: { 3: t?.compat[compatIndex(await compatOf(d))] ?? '' } }
+    }
+    case 186: { // GetSelectedMonNicknameAndSpecies
+      const m = save.party[v8004]
+      return { result: m ? numOf(m) : 0, str: { 0: c.nick(m) } }
+    }
+    case 187: { // StoreSelectedMonInDaycare
+      const s = d.mons.length < 2 ? deposit(save, v8004) : null
+      if (s) d.mons.push(s)
+      return done({ result: 0 })
+    }
+    case 374: { // PutMonInRoute5Daycare
+      const s = d.route5 ? null : deposit(save, v8004)
+      if (s) d.route5 = s
+      return done({ result: 0 })
+    }
+    case 188: { // ChooseSendDaycareMon : écran de l'équipe (les oeufs ne peuvent pas être confiés)
+      const list = save.party.map((m, i) => ({ m, i })).filter((x) => x.m.egg === undefined)
+      return { result: 0, menu: { options: list.map((x) => tr(`${c.nick(x.m)} N.${x.m.level}`, `${c.nick(x.m)} Lv.${x.m.level}`)), values: list.map((x) => x.i), cancel: NO_CHOICE, target: 0x8004 } }
+    }
+    case 159: { // ChoosePartyMon : écran de l'équipe (échanges avec les PNJ) ; annuler = 7 (le script compare à 6)
+      return { result: 0, menu: { options: save.party.map((m) => tr(`${c.nick(m)} N.${m.level}`, `${c.nick(m)} Lv.${m.level}`)), values: save.party.map((_m, i) => i), cancel: NO_CHOICE, target: 0x8004 } }
+    }
+    case 252: { // GetInGameTradeSpeciesInfo : STR1 = espèce demandée, STR2 = espèce offerte
+      const t = randomTrade(v8004, await tradeEntry(v8004))
+      if (!t) return { result: 0 }
+      return { result: t.requested, str: { 0: c.speciesName(t.requested), 1: c.speciesName(t.offered) } }
+    }
+    case 255: { // GetTradeSpecies : espèce du monstre choisi (0 pour un oeuf)
+      const m = save.party[v8005]
+      return { result: m && m.egg === undefined ? numOf(m) : 0 }
+    }
+    case 253: { // CreateInGameTrademonstre : le monstre du PNJ remplace celui du joueur (même niveau)
+      const t = randomTrade(v8004, await tradeEntry(v8004))
+      const old = save.party[v8005]
+      const id = t ? speciesIdOf(t.offered) : null
+      if (!t || !old || !id) return { result: 0 }
+      const growth = await loadGrowth()
+      const mon = await createWithMoves(id, old.level, { originTrainer: t.otName || '?', growthRate: growth?.growthRate[t.offered] })
+      if (!mon) return { result: 0 }
+      if (t.nickname) mon.nickname = t.nickname
+      const [hp, atk, def, spe, spa, spd] = t.ivs
+      mon.ivs = { hp, atk, def, spe, spa, spd }
+      mon.nature = GEN3_NATURES[t.personality % 25]
+      mon.shiny = (((t.otId >>> 16) ^ (t.otId & 0xffff) ^ (t.personality >>> 16) ^ (t.personality & 0xffff)) & 0xffff) < 8
+      if (t.heldItem) mon.heldItem = itemKey(t.heldItem)
+      mon.currentHp = computeStats(mon)?.hp ?? mon.currentHp
+      stampNew(mon, save, 'gift', 'échange avec un PNJ')
+      save.party[v8005] = mon
+      for (const list of [save.dex.seen, save.dex.caught]) if (!list.includes(t.offered)) list.push(t.offered)
+      return done({ result: 0 })
+    }
+    case 254: return { result: 0 } // DoInGameTradeScene : pas d'animation d'échange pour l'instant
+    case 189: // ShowDaycareLevelMenu : lequel des deux reprendre (2 = annulé)
+      return {
+        result: 2,
+        menu: { options: d.mons.map((s) => tr(`${c.nick(s.mon)} N.${levelAfter(s, c.rate(s.mon))}`, `${c.nick(s.mon)} Lv.${levelAfter(s, c.rate(s.mon))}`)), values: d.mons.map((_s, i) => i), cancel: 2, target: 0x800d }
+      }
+    case 190: return levels(d.mons[v8004]) // GetNumLevelsGainedFromDaycare
+    case 377: return levels(d.route5) // GetNumLevelsGainedForRoute5DaycareMon
+    case 191: return cost(d.mons[v8004]) // GetDaycareCost
+    case 375: return cost(d.route5) // GetCostToWithdrawRoute5DaycareMon
+    case 376: return { result: d.route5 ? 1 : 0 } // IsThereMonInRoute5Daycare
+    case 192: return take(d.mons[v8004], () => d.mons.splice(v8004, 1)) // TakeMonFromDaycare
+    case 378: return take(d.route5, () => (d.route5 = undefined)) // TakeMonFromRoute5Daycare
+    default: return null
+  }
+}
+
+// Un pas du joueur (appelé avec la partie chargée ; la modifie). Renvoie null si rien n'a changé.
+export async function daycareTick(save: SaveData): Promise<DaycareTick | null> {
+  const eggs = save.party.filter((p) => p.egg !== undefined)
+  const d = save.daycare
+  if (eggs.length === 0 && (!d || (d.mons.length === 0 && !d.route5))) return null
+  const dd = d ?? emptyDaycare()
+  const r = daycareStep(dd, dd.mons.length === 2 && !dd.egg && (dd.counter ?? 0) === 255 ? await compatOf(dd) : 0, Math.random() * 100)
+  save.daycare = dd
+  const out: DaycareTick = {}
+  if (r.egg) {
+    if (!save.story.flags.includes(FLAG_PENDING_EGG)) save.story.flags.push(FLAG_PENDING_EGG)
+    out.eggReady = true
+  }
+  if (r.cycle) {
+    const fast = save.party.some((p) => p.egg === undefined && (p.ability === 'flamebody' || p.ability === 'magmaarmor'))
+    for (const e of eggs) {
+      if ((e.egg ?? 0) > 0) {
+        e.egg = Math.max(0, (e.egg ?? 0) - (fast ? 2 : 1))
+        continue
+      }
+      if (out.hatch) continue // un seul oeuf éclot par pas
+      e.egg = undefined
+      e.friendship = 120
+      const num = numOf(e)
+      for (const list of [save.dex.seen, save.dex.caught]) if (!list.includes(num)) list.push(num)
+      logEvent(e, 'gift', 'éclos')
+      const t = await loadTexts()
+      const c = await context()
+      out.hatch = { text: (t?.hatch ?? tr("{STR1} vient de sortir de l'OEUF !", '{STR1} hatched from the EGG!')).replace('{STR1}', c.nick(e)), species: num }
+    }
+  }
+  return out
+}

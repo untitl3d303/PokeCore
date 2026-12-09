@@ -1,0 +1,303 @@
+import { app } from 'electron'
+import { mkdir, readFile, writeFile } from 'fs/promises'
+import { existsSync } from 'fs'
+import { readdir, rename, unlink } from 'fs/promises'
+import { join } from 'path'
+import { newSave, STARTER_ITEMS, type SaveData, type SaveLocation, type SaveStatus, type SlotSummary, type StoredMon } from '@shared/mon'
+import { normalizePc } from '@shared/pcStorage'
+import { emptyScriptState } from '@shared/scriptVm'
+import { START_MONEY } from '@shared/shop'
+import { cleanName, getProfile } from './profileStore'
+import { gameDex } from './gameData'
+import type { GameNames } from '@shared/names'
+import type { VaultMonView } from '@shared/vault'
+import { vaultSyncSlot, vaultView } from './vaultStore'
+import { listRoms } from './romStore'
+import { cacheDirFor } from './mapCache'
+import type { NewGameState } from './gbaNewGame'
+import { getRun } from './runStore'
+import type { RandomOptions } from '@shared/randomizer/options'
+import { isPermadeath, nuzlockeOf } from '@shared/rules'
+import { newNuzlockeState } from '@shared/nuzlocke'
+
+// Ajoute les champs absents des anciennes sauvegardes (sac et dex).
+function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
+  // Anciennes sauvegardes : la liste plate `box` est rangée dans le PC.
+  data.pc = normalizePc(data.pc, data.box)
+  delete data.box
+  if (!data.items || typeof data.items !== 'object') data.items = { ...STARTER_ITEMS }
+  if (typeof data.money !== 'number') data.money = START_MONEY
+  data.story = data.story && Array.isArray(data.story.flags) ? data.story : emptyScriptState()
+  const dex = data.dex ?? { seen: [], caught: [] }
+  dex.seen = Array.isArray(dex.seen) ? dex.seen : []
+  dex.caught = Array.isArray(dex.caught) ? dex.caught : []
+  data.dex = dex
+  return data
+}
+
+// Script de nouvelle partie de la ROM (drapeaux qui cachent des PNJ au départ, ex. le Prof. Chen dans Bourg Palette).
+// Appliqué une fois ; une ancienne sauvegarde qui a déjà un monstre est laissée telle quelle (son histoire a avancé sans).
+async function initNewGame(d: SaveData): Promise<SaveData> {
+  if (d.newGameInit) return d
+  if (d.party.length > 0) {
+    d.newGameInit = true
+    return d
+  }
+  const rom = (await listRoms()).kanto
+  if (!rom) return d
+  try {
+    const ng = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'newgame.json'), 'utf-8')) as NewGameState
+    for (const f of ng.flags) if (!d.story.flags.includes(f)) d.story.flags.push(f)
+    for (const [k, v] of Object.entries(ng.vars)) if (d.story.vars[Number(k)] === undefined) d.story.vars[Number(k)] = v
+    d.newGameInit = true
+  } catch {
+    // cache pas encore construit : on réessaiera au prochain chargement
+  }
+  return d
+}
+
+const saveDir = (): string => join(app.getPath('userData'), 'pokecoop-save')
+const slotsDir = (): string => join(saveDir(), 'slots')
+const slotFile = (id: string): string => join(slotsDir(), `${id}.json`)
+
+// Emplacement actif (partie en cours). Les identifiants sont des chiffres : jamais de chemin venant du renderer.
+let activeId: string | null = null
+const validId = (id: string): boolean => /^[0-9]{1,16}$/.test(id)
+
+// L'ancienne sauvegarde unique (save.json) devient l'emplacement 1.
+async function migrateLegacy(): Promise<void> {
+  const old = join(saveDir(), 'save.json')
+  if (!existsSync(old)) return
+  await mkdir(slotsDir(), { recursive: true })
+  if (!existsSync(slotFile('1'))) await rename(old, slotFile('1'))
+}
+
+async function readSlot(id: string): Promise<SaveData | null> {
+  try {
+    const data = JSON.parse(await readFile(slotFile(id), 'utf-8')) as SaveData
+    if (data.version === 1 && Array.isArray(data.party)) return migrateSave(data)
+  } catch {
+    // illisible ou absent
+  }
+  return null
+}
+
+async function slotIds(): Promise<string[]> {
+  await migrateLegacy()
+  try {
+    return (await readdir(slotsDir())).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter(validId)
+  } catch {
+    return []
+  }
+}
+
+// La partie en cours vit en mémoire : rien n'est écrit sur le disque sans une sauvegarde manuelle (disquette du HUD ou onglet Sauvegarde).
+let mem: SaveData | null = null
+
+// Random de la partie active (lu à chaque rencontre : pas de copie de la sauvegarde).
+export function activeRandom(): RandomOptions | null {
+  return mem?.random ?? null
+}
+
+// Mode K.O. + Nuzlocke figés dans la partie active (undefined = pas encore figés : on lit run.json).
+export function activeLockedRules(): SaveData['lockedRules'] {
+  return mem?.lockedRules
+}
+let dirty = false
+let playing = false
+let playStart = 0
+let pending = 0 // secondes de jeu écoulées pas encore ajoutées à la sauvegarde
+
+function flushPlayTime(): void {
+  if (playing) {
+    pending += (Date.now() - playStart) / 1000
+    playStart = Date.now()
+  }
+}
+
+// Le jeu dit s'il est affiché (le temps de jeu ne compte que dans la partie, pas dans le menu).
+export function setPlaying(on: boolean): void {
+  flushPlayTime()
+  playing = on
+  playStart = Date.now()
+}
+
+async function ensureLoaded(trainerName = getProfile().trainerName): Promise<SaveData> {
+  if (mem) return initNewGame(mem)
+  if (!activeId) {
+    // pas de choix fait : la sauvegarde la plus récente, sinon une nouvelle partie
+    let best: { id: string; at: string } | null = null
+    for (const id of await slotIds()) {
+      const d = await readSlot(id)
+      if (d && (!best || (d.savedAt ?? '') > best.at)) best = { id, at: d.savedAt ?? '' }
+    }
+    activeId = best?.id ?? String(Date.now())
+  }
+  mem = (await readSlot(activeId)) ?? newSave(trainerName)
+  return initNewGame(mem)
+}
+
+export async function loadSave(trainerName = getProfile().trainerName): Promise<SaveData> {
+  const m = await ensureLoaded(trainerName)
+  return structuredClone(m)
+}
+
+// Met à jour la partie EN MÉMOIRE seulement.
+export async function writeSave(data: SaveData): Promise<void> {
+  mem = structuredClone(data)
+  dirty = true
+}
+
+// Sauvegarde manuelle : écrit la partie en cours dans son emplacement.
+export async function commitSave(location: SaveLocation | null): Promise<SaveStatus> {
+  const m = await ensureLoaded()
+  if (location) m.location = location
+  flushPlayTime()
+  m.playSeconds = Math.round((m.playSeconds ?? 0) + pending)
+  pending = 0
+  m.savedAt = new Date().toISOString()
+  await mkdir(slotsDir(), { recursive: true })
+  await writeFile(slotFile(activeId!), JSON.stringify(m, null, 2), 'utf-8')
+  dirty = false
+  return saveStatus()
+}
+
+// Abandonne les changements : relit la dernière sauvegarde de l'emplacement (ou repart de zéro s'il est vide).
+export async function reloadSave(): Promise<SaveStatus> {
+  await ensureLoaded()
+  mem = (await readSlot(activeId!)) ?? newSave(getProfile().trainerName)
+  dirty = false
+  pending = 0
+  return saveStatus()
+}
+
+// Nouvelle partie dans un NOUVEL emplacement (créé sur le disque à la première sauvegarde).
+export async function newSlot(): Promise<SaveStatus> {
+  activeId = String(Date.now())
+  mem = newSave(getProfile().trainerName)
+  dirty = true
+  pending = 0
+  return saveStatus()
+}
+
+// Choisit l'emplacement à jouer.
+export async function selectSlot(id: string): Promise<SaveStatus> {
+  if (!validId(id)) return saveStatus()
+  const d = await readSlot(id)
+  if (!d) return saveStatus()
+  activeId = id
+  mem = d
+  dirty = false
+  pending = 0
+  return saveStatus()
+}
+
+// Recopie les monstres (équipe + PC) d'une sauvegarde dans le PC général du lanceur.
+async function syncVault(id: string, d: SaveData): Promise<void> {
+  const mons = [...d.party, ...d.pc.boxes.flat().filter((m): m is StoredMon => m !== null)]
+  await vaultSyncSlot(id, d.trainerName, mons)
+}
+
+export async function listVault(names: GameNames | null): Promise<VaultMonView[]> {
+  const ids = await slotIds()
+  for (const id of ids) {
+    const d = await readSlot(id)
+    if (d) await syncVault(id, d)
+  }
+  return vaultView(names, new Set(ids))
+}
+
+export async function deleteSlot(id: string): Promise<void> {
+  if (!validId(id)) return
+  const last = await readSlot(id)
+  if (last) await syncVault(id, last) // les monstres restent dans le PC général
+  try {
+    await unlink(slotFile(id))
+  } catch {
+    // déjà absent
+  }
+  if (activeId === id) {
+    activeId = null
+    mem = null
+    dirty = false
+  }
+}
+
+// Menu développeur : lit une sauvegarde quelconque (la partie ouverte en mémoire si c'est elle, sinon le fichier).
+export async function devLoad(id: string): Promise<{ data: SaveData; active: boolean } | null> {
+  if (!validId(id)) return null
+  if (mem && activeId === id) return { data: structuredClone(mem), active: true }
+  const d = await readSlot(id)
+  return d ? { data: d, active: false } : null
+}
+
+// Menu développeur : écrit sur le disque, et dans la mémoire si la partie est ouverte (changement en direct).
+export async function devStore(id: string, data: SaveData): Promise<void> {
+  if (!validId(id)) return
+  if (mem && activeId === id) mem = structuredClone(data)
+  await mkdir(slotsDir(), { recursive: true })
+  await writeFile(slotFile(id), JSON.stringify(data, null, 2), 'utf-8')
+  if (mem && activeId === id) dirty = false
+}
+
+export async function listSlots(names: GameNames | null): Promise<SlotSummary[]> {
+  const out: SlotSummary[] = []
+  for (const id of await slotIds()) {
+    const d = await readSlot(id)
+    if (!d) continue
+    const party: SlotSummary['party'] = []
+    for (const p of d.party) {
+      const sp = gameDex.species.get(p.species)
+      if (!sp.exists) continue
+      party.push({ dex: sp.num, shiny: p.shiny, level: p.level, name: p.nickname ?? (names?.species[sp.num] || sp.name) })
+    }
+    const flags = d.story?.flags ?? []
+    let badges = 0
+    for (let n = 0; n < 8; n++) if (flags.includes(0x820 + n)) badges++
+    out.push({ id, trainerName: d.trainerName, savedAt: d.savedAt ?? null, playSeconds: d.playSeconds ?? 0, badges, dexCaught: d.dex.caught.length, party, introDone: d.intro !== undefined, random: d.random ?? null })
+  }
+  return out.sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? ''))
+}
+
+export async function saveStatus(): Promise<SaveStatus> {
+  const m = await ensureLoaded()
+  return {
+    exists: existsSync(slotFile(activeId!)),
+    dirty,
+    savedAt: m.savedAt ?? null,
+    location: m.location ?? null,
+    party: m.party.length,
+    introDone: m.intro !== undefined,
+    trainerName: m.trainerName,
+    dexCaught: m.dex.caught.length,
+    slotId: activeId!,
+    random: m.random ?? null,
+    gameMode: m.gameMode,
+    lockedRules: m.lockedRules
+  }
+}
+
+// Fin du discours d'ouverture : on retient le genre et le nom du rival, et on commence dans la chambre du joueur.
+export const START_LOCATION: SaveLocation = { group: 4, index: 1, x: 6, y: 6 }
+
+export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?: string): Promise<SaveStatus> {
+  const mem = await ensureLoaded()
+  if (playerName !== undefined) mem.trainerName = cleanName(playerName) || 'Red'
+  mem.intro = { gender, rivalName: rivalName.trim().slice(0, 10) || 'Blue' }
+  // Le Random choisi dans le menu des règles est figé ici, pour toute la partie.
+  if (mem.random === undefined) {
+    const r = getRun().random
+    if (r) mem.random = r
+  }
+  // Mode de jeu, Mode K.O. et règles du Nuzlocke : figés eux aussi.
+  if (!mem.lockedRules) {
+    const run = getRun()
+    const nz = nuzlockeOf(run)
+    mem.gameMode = run.mode
+    mem.lockedRules = { permadeath: isPermadeath(run), koMode: run.permadeath, nuzlocke: nz }
+    mem.nuzlocke = newNuzlockeState(nz)
+  }
+  mem.location = START_LOCATION
+  dirty = true
+  return saveStatus()
+}

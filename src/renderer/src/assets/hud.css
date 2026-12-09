@@ -1,0 +1,279 @@
+/* Style « HUD » (step 388) : écran de contrôle futuriste. Couleur au choix : rouge, bleu, vert.
+   Activé par la classe .hud sur <html> (settings/displayStore.ts) ; sans elle, l'interface reste comme avant.
+   CSS hors @layer : il passe devant les classes Tailwind (bg-slate-800, rounded-xl...) sans !important. */
+
+html.hud {
+  --hud-rgb: 255 69 69; /* trait vif */
+  --hud-soft-rgb: 255 138 138; /* trait clair */
+  --hud-vivid: #ff2a2a;
+  --hud-glow-rgb: 140 0 0; /* lueur sur les bords */
+  --hud-base: #0e0203; /* centre du fond */
+  --hud-base2: #050101; /* bord du fond */
+  --hud-btn: #a50c11; /* début du dégradé des gros boutons */
+  --hud-panel-rgb: 38 6 8; /* fond des cadres */
+  --hud-hover-rgb: 95 14 18;
+  --hud-accent: #ef4444;
+  --hud-line: rgb(var(--hud-rgb));
+  --hud-soft: rgb(var(--hud-soft-rgb));
+  --hud-dim: rgb(var(--hud-rgb) / 0.22);
+  --hud-glow: 0 0 10px rgb(var(--hud-rgb) / 0.45);
+  font-family: 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+}
+html.hud[data-hud-color='blue'] {
+  --hud-rgb: 64 140 255;
+  --hud-soft-rgb: 150 190 255;
+  --hud-vivid: #2f7bff;
+  --hud-glow-rgb: 0 45 150;
+  --hud-base: #020713;
+  --hud-base2: #010308;
+  --hud-btn: #0d3fa8;
+  --hud-panel-rgb: 6 16 40;
+  --hud-hover-rgb: 14 40 95;
+  --hud-accent: #3b82f6;
+}
+html.hud[data-hud-color='green'] {
+  --hud-rgb: 46 214 120;
+  --hud-soft-rgb: 140 236 180;
+  --hud-vivid: #22e07a;
+  --hud-glow-rgb: 0 105 45;
+  --hud-base: #020c06;
+  --hud-base2: #010503;
+  --hud-btn: #0b7a3a;
+  --hud-panel-rgb: 5 30 15;
+  --hud-hover-rgb: 12 75 38;
+  --hud-accent: #22c55e;
+}
+
+/* Fond (lanceur) : lueur douce sur les côtés, centre sombre pour bien lire */
+.hud .hud-bg {
+  background:
+    radial-gradient(ellipse at 0% 50%, rgb(var(--hud-glow-rgb) / 0.4), transparent 40%),
+    radial-gradient(ellipse at 100% 50%, rgb(var(--hud-glow-rgb) / 0.4), transparent 40%),
+    radial-gradient(ellipse at 50% 50%, var(--hud-base), var(--hud-base2) 75%);
+}
+
+/* Quadrillage fin + ligne de balayage, derrière tout */
+.hud-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(var(--hud-rgb) / 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--hud-rgb) / 0.04) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.hud-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 120px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, rgb(var(--hud-rgb) / 0.05), transparent);
+  animation: hud-scan 7s linear infinite;
+}
+@keyframes hud-scan {
+  from { top: -120px; }
+  to { top: 100%; }
+}
+.hud-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hud-frame * { vector-effect: non-scaling-stroke; }
+
+/* Le contenu du lanceur laisse voir le fond */
+.hud .hud-inner.bg-slate-900 {
+  background: transparent;
+  padding: 26px 34px 24px;
+}
+
+/* --- Titre et logo (pastille à circuits) --- */
+.hud .hud-title {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  color: var(--hud-soft);
+  text-shadow: var(--hud-glow);
+}
+.hud .hud-logo {
+  position: relative;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--hud-base), 0 0 0 4px var(--hud-line), var(--hud-glow);
+  animation: hud-pulse 2.6s ease-in-out infinite;
+}
+.hud .hud-logo-wrap { position: relative; padding: 0 14px; }
+.hud .hud-logo-wrap::before,
+.hud .hud-logo-wrap::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 6px;
+  border-top: 1px solid var(--hud-soft);
+  opacity: 0.7;
+}
+.hud .hud-logo-wrap::before { left: 0; border-left: 1px solid var(--hud-soft); }
+.hud .hud-logo-wrap::after { right: 0; border-right: 1px solid var(--hud-soft); }
+@keyframes hud-pulse {
+  50% { box-shadow: 0 0 0 2px var(--hud-base), 0 0 0 4px var(--hud-line), 0 0 20px rgb(var(--hud-rgb) / 0.8); }
+}
+.hud .hud-help { color: rgb(var(--hud-soft-rgb) / 0.55); letter-spacing: 0.06em; }
+
+/* Règle graduée sous l'en-tête */
+.hud .hud-ruler {
+  height: 8px;
+  margin: -4px 12% 0;
+  background:
+    repeating-linear-gradient(90deg, var(--hud-dim) 0 1px, transparent 1px 9px) bottom / 100% 5px no-repeat,
+    linear-gradient(var(--hud-dim), var(--hud-dim)) bottom / 100% 1px no-repeat;
+  position: relative;
+}
+.hud .hud-ruler::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  border: 5px solid transparent;
+  border-top: 7px solid var(--hud-line);
+  transform: translateX(-50%);
+}
+
+/* --- Boutons à coins coupés --- */
+.hud .hud-btn {
+  border-radius: 0;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+/* Onglets et étapes en segments penchés */
+.hud .hud-seg {
+  border-radius: 0;
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  padding-left: 1.6rem;
+  padding-right: 1.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+.hud .hud-steps { gap: 4px; }
+
+/* Grand bouton Lancer / Suivant / Fermer */
+.hud .hud-go {
+  border-radius: 0;
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  background: linear-gradient(90deg, var(--hud-btn), var(--hud-line));
+  color: #fff;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  padding-left: 2.2rem;
+  padding-right: 2.2rem;
+}
+.hud .hud-go:not(:disabled) { animation: hud-go 1.8s ease-in-out infinite; }
+@keyframes hud-go {
+  50% { filter: brightness(1.2) drop-shadow(0 0 6px rgb(var(--hud-rgb) / 0.7)); }
+}
+
+/* Cadre à coins en équerre (récapitulatif, choix, menus) */
+.hud .hud-panel,
+.hud .hud-choice {
+  border-radius: 0;
+  --c: var(--hud-line);
+  --s: 14px;
+  background:
+    linear-gradient(var(--c), var(--c)) top left / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 2px var(--s) no-repeat,
+    linear-gradient(rgb(var(--hud-panel-rgb) / 0.6), rgb(var(--hud-panel-rgb) / 0.35));
+  border: 1px solid var(--hud-dim);
+}
+.hud .hud-choice { --c: var(--hud-dim); }
+.hud .hud-choice[aria-pressed='true'] {
+  --c: var(--hud-line);
+  border-color: rgb(var(--hud-rgb) / 0.5);
+  box-shadow: inset 0 0 18px rgb(var(--hud-rgb) / 0.08), var(--hud-glow);
+}
+/* Fenêtre de menu (Paramètres, Sac, PC...) : fond plein et sombre pour bien lire */
+.hud .hud-menu {
+  --c: var(--hud-line);
+  --s: 18px;
+  border-radius: 0;
+  background:
+    linear-gradient(var(--c), var(--c)) top left / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 2px var(--s) no-repeat,
+    linear-gradient(rgb(var(--hud-rgb) / 0.035) 1px, transparent 1px) 0 0 / 22px 22px,
+    linear-gradient(90deg, rgb(var(--hud-rgb) / 0.035) 1px, transparent 1px) 0 0 / 22px 22px,
+    radial-gradient(ellipse at 50% 50%, var(--hud-base), var(--hud-base2) 80%);
+  border: 1px solid var(--hud-dim);
+  box-shadow: 0 0 40px rgb(var(--hud-glow-rgb) / 0.35);
+}
+
+/* --- Réglages généraux pour toute l'interface --- */
+.hud .rounded-xl,
+.hud .rounded-2xl,
+.hud .rounded-lg {
+  border-radius: 3px;
+}
+.hud .bg-slate-800 {
+  background-color: rgb(var(--hud-panel-rgb) / 0.7);
+  box-shadow: inset 0 0 0 1px var(--hud-dim);
+}
+.hud .bg-slate-800\/50 {
+  background-color: rgb(var(--hud-panel-rgb) / 0.45);
+  box-shadow: inset 0 0 0 1px rgb(var(--hud-rgb) / 0.12);
+}
+.hud .bg-slate-900 {
+  background-color: var(--hud-base);
+}
+.hud .hover\:bg-slate-700:hover,
+.hud .hover\:bg-slate-600:hover,
+.hud .bg-slate-700 {
+  background-color: rgb(var(--hud-hover-rgb) / 0.6);
+}
+.hud .border-slate-700,
+.hud .border-slate-800 {
+  border-color: var(--hud-dim);
+}
+.hud .bg-\[var\(--accent\)\] {
+  box-shadow: var(--hud-glow);
+}
+.hud [role='dialog'] > div {
+  box-shadow: 0 0 0 1px var(--hud-dim), 0 0 40px rgb(var(--hud-glow-rgb) / 0.35);
+}
+.hud h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+
+/* Titres de sections des Paramètres */
+.hud .set-h {
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--hud-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-scan,
+  .hud .hud-logo,
+  .hud .hud-go { animation: none; }
+}
+
+/* Icônes en traits de la barre du jeu (ui/HudIcon.tsx) : teinte du thème + légère lueur */
+.hud .hud-ico {
+  color: var(--hud-soft);
+  filter: drop-shadow(0 0 3px rgb(var(--hud-rgb) / 0.6));
+}

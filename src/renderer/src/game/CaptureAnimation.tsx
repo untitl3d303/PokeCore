@@ -1,0 +1,114 @@
+import { useEffect, useRef } from 'react'
+import { ballFrame, captureSounds, FPS, totalMs, type BallGeometry } from '@shared/ballAnim'
+import { audio } from '../audio'
+import { BALL_SPRITE_ROW, type BattleUi } from '@shared/battleUi'
+
+interface Props {
+  ball: string
+  shakes: number
+  caught: boolean
+  ui: BattleUi
+  foeSrc: string | null
+  geometry: BallGeometry
+  sceneW: number
+  sceneH: number
+  onDone: () => void
+}
+
+const S = 4 // résolution de dessin : 4 pixels écran par pixel de la console
+
+function load(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = reject
+    img.src = src
+  })
+}
+
+// Dessine l'animation de capture par-dessus le décor : balle, étincelles et monstre sauvage qui rétrécit.
+export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, geometry, sceneW, sceneH, onDone }: Props) {
+  const ref = useRef<HTMLCanvasElement>(null)
+
+  useEffect(() => {
+    let alive = true
+    let raf = 0
+    const row = BALL_SPRITE_ROW[ball] ?? 0
+    const params = { shakes, caught }
+    const sounds = captureSounds(params)
+    let nextSound = 0
+    void Promise.all([
+      ui.balls ? load(ui.balls) : Promise.resolve(null),
+      ui.particles ? load(ui.particles) : Promise.resolve(null),
+      foeSrc ? load(foeSrc) : Promise.resolve(null)
+    ]).then(([balls, particles, foe]) => {
+      const canvas = ref.current
+      const ctx = canvas?.getContext('2d')
+      if (!alive || !canvas || !ctx) return
+      ctx.imageSmoothingEnabled = false
+      const white = document.createElement('canvas')
+      white.width = 64
+      white.height = 64
+      const wctx = white.getContext('2d')
+      const start = performance.now()
+      const tick = (): void => {
+        if (!alive) return
+        const ms = performance.now() - start
+        const f = ballFrame(params, geometry, ms)
+        ctx.clearRect(0, 0, sceneW * S, sceneH * S)
+        // monstre sauvage : il blanchit puis rétrécit dans la balle (et revient si elle s'ouvre)
+        if (foe && wctx && f.foe.visible && f.foe.scale > 0) {
+          wctx.clearRect(0, 0, 64, 64)
+          wctx.globalCompositeOperation = 'source-over'
+          wctx.drawImage(foe, 0, 0, 64, 64)
+          if (f.foe.white > 0) {
+            wctx.globalCompositeOperation = 'source-atop'
+            wctx.fillStyle = `rgba(255,255,255,${f.foe.white})`
+            wctx.fillRect(0, 0, 64, 64)
+          }
+          const size = 64 * f.foe.scale
+          ctx.drawImage(white, (f.foe.x - size / 2) * S, (f.foe.y - size / 2) * S, size * S, size * S)
+        }
+        if (balls && f.ball.visible) {
+          ctx.save()
+          ctx.translate(f.ball.x * S, f.ball.y * S)
+          ctx.rotate((f.ball.rot * Math.PI) / 180)
+          if (f.ball.dim) ctx.filter = 'brightness(0.55)'
+          ctx.drawImage(balls, (f.ball.open ? 1 : 0) * 16, row * 16, 16, 16, -8 * S, -8 * S, 16 * S, 16 * S)
+          ctx.restore()
+        }
+        if (particles) {
+          for (const s of f.sparkles) {
+            ctx.save()
+            ctx.globalAlpha = Math.max(0, s.alpha)
+            ctx.translate(s.x * S, s.y * S)
+            if (s.flipX) ctx.scale(-1, 1)
+            ctx.drawImage(particles, (s.tile % 4) * 8, Math.floor(s.tile / 4) * 8, 8, 8, -4 * S, -4 * S, 8 * S, 8 * S)
+            ctx.restore()
+          }
+        }
+        // sons de la ROM au moment où le jeu les joue (lancer, absorption, rebonds, secousses, clic)
+        while (nextSound < sounds.length && sounds[nextSound].frame <= (ms * FPS) / 1000) void audio.playSe(sounds[nextSound++].se)
+        if (f.done || ms > totalMs(params) + 500) onDone()
+        else raf = requestAnimationFrame(tick)
+      }
+      raf = requestAnimationFrame(tick)
+    })
+    return () => {
+      alive = false
+      cancelAnimationFrame(raf)
+    }
+    // l'animation ne se relance que pour un nouveau lancer (le composant est recréé avec une clé)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return (
+    <canvas
+      ref={ref}
+      width={sceneW * S}
+      height={sceneH * S}
+      className="pointer-events-none absolute inset-0 h-full w-full"
+      style={{ imageRendering: 'pixelated' }}
+    />
+  )
+}

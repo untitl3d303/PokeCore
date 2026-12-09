@@ -1,0 +1,33 @@
+appId: com.untitl3d303.pokecore
+productName: PokeCore
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+win:
+  target: nsis
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  license: build/privacy.txt # page « Vie privée » affichée pendant l'installation (exigée pour la signature SignPath)
+  artifactName: PokeCore-Setup-${version}.${ext}
+mac:
+  target: dmg
+  category: public.app-category.games
+  icon: build/icon-mac.png # agrandie par sips dans release.yml
+  # pas de certificat Apple : signature « ad hoc » seulement (le joueur fait clic droit > Ouvrir la 1re fois)
+  identity: "-"
+dmg:
+  artifactName: PokeCore-${version}-mac-${arch}.${ext}
+# Fichiers du jeu dans une archive scellée : modifiée = le jeu refuse de démarrer (anti-triche, anti-bidouille).
+asar: true
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true

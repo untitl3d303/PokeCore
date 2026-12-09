@@ -1,0 +1,27 @@
+PokeCore
+Copyright (C) 2026 untitl3d303
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, version 3 (see LICENSE).
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Name and logo
+The name "PokeCore" and its logo (build/icon.png, src/renderer/src/assets/logo.jpg) identify the
+official project and are NOT licensed under the GPL. A modified or redistributed version must use
+a different name and logo and must not present itself as the official PokeCore.
+
+Game files
+PokeCore contains no game data. It reads the ROM supplied by the user, on the user's computer.
+PokeCore is an unofficial fan project, not affiliated with, endorsed or sponsored by Nintendo,
+Creatures Inc. or Game Freak. All trademarks belong to their respective owners.
+
+Third-party code
+Dependencies listed in package.json keep their own licenses (see each package in node_modules).
+
+---
+
+Nom et logo
+Le nom « PokeCore » et son logo désignent le projet officiel et ne sont PAS sous licence GPL :
+une version modifiée ou redistribuée doit changer de nom et de logo et ne pas se présenter comme
+le PokeCore officiel.

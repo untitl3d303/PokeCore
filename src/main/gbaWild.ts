@@ -1,0 +1,62 @@
+import type { WildArea, WildSlot, WildTables } from '@shared/wild'
+import type { Reader } from './gbaMaps'
+
+function validWild(r: Reader, p: number): boolean {
+  if (r.u16(p + 2) !== 0 || r.u8(p) > 120) return false
+  let any = false
+  for (const k of [4, 8, 12, 16]) {
+    const v = r.u32(p + k)
+    if (v !== 0 && !r.isPtr(v)) return false
+    if (v !== 0) any = true
+  }
+  return any
+}
+
+function readSlots(r: Reader, ptr: number, count: number): WildArea | null {
+  if (!r.isPtr(ptr)) return null
+  const info = r.off(ptr)
+  const listPtr = r.u32(info + 4)
+  if (!r.isPtr(listPtr)) return null
+  const base = r.off(listPtr)
+  const slots: WildSlot[] = []
+  for (let s = 0; s < count; s++) {
+    slots.push({
+      min: r.u8(base + s * 4),
+      max: r.u8(base + s * 4 + 1),
+      species: r.u16(base + s * 4 + 2)
+    })
+  }
+  return { rate: r.u8(info), slots }
+}
+
+// En-tête sauvage (20 o) : groupe, carte, 2 o vides, puis pointeurs terre (12 emplacements), eau (5), Éclate-Roc (5), pêche (10).
+export function extractWild(r: Reader): Record<string, WildTables> {
+  let best = 0
+  let len = 0
+  let pos = 0
+  while (pos + 20 <= r.rom.length) {
+    let n = 0
+    while (validWild(r, pos + n * 20)) n++
+    if (n > len) {
+      best = pos
+      len = n
+    }
+    pos += n > 0 ? n * 20 : 4
+  }
+  const out: Record<string, WildTables> = {}
+  if (len < 20) return out
+  for (let i = 0; i < len; i++) {
+    const o = best + i * 20
+    const t: WildTables = {}
+    const land = readSlots(r, r.u32(o + 4), 12)
+    const water = readSlots(r, r.u32(o + 8), 5)
+    const rock = readSlots(r, r.u32(o + 12), 5)
+    const fish = readSlots(r, r.u32(o + 16), 10)
+    if (land) t.land = land
+    if (water) t.water = water
+    if (rock) t.rock = rock
+    if (fish) t.fish = fish
+    if (land || water || rock || fish) out[`${r.u8(o)}-${r.u8(o + 1)}`] = t
+  }
+  return out
+}

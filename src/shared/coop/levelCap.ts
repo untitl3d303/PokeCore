@@ -1,0 +1,45 @@
+// Niveau maximum (level cap) de l'équipe en coop : logique pure.
+// Les badges sont les drapeaux d'histoire 0x820 + n (n = 0 à 7).
+export const BADGE_FLAG_BASE = 0x820
+export const BADGE_COUNT = 8
+
+// À AJUSTER : niveau plafond selon le nombre de badges possédés = niveau du dernier
+// monstre du prochain champion d'arène (valeurs usuelles de Rouge Feu, non lues dans trainers.json).
+// Indice = nombre de badges (0 à 8). Avec 8 badges : plus de plafond.
+export const LEVEL_CAPS_BY_BADGES: readonly number[] = [14, 21, 24, 29, 43, 43, 47, 50, 100]
+
+export function badgeFlag(n: number): number {
+  return BADGE_FLAG_BASE + n
+}
+
+// Nombre de badges d'un joueur à partir de ses drapeaux.
+export function countBadges(hasFlag: (flag: number) => boolean): number {
+  let n = 0
+  for (let i = 0; i < BADGE_COUNT; i++) if (hasFlag(badgeFlag(i))) n++
+  return n
+}
+
+// Plafond d'un joueur seul selon ses badges.
+export function playerLevelCap(badges: number, table: readonly number[] = LEVEL_CAPS_BY_BADGES): number {
+  const i = Math.max(0, Math.min(table.length - 1, Math.floor(badges)))
+  return table[i]
+}
+
+// Plafond de l'équipe : règle du DERNIER badge (le joueur le plus en retard décide).
+// Le plafond n'est retiré (100) que quand tous les joueurs ont leurs 8 badges.
+export function teamLevelCap(badgesPerPlayer: number[], table: readonly number[] = LEVEL_CAPS_BY_BADGES): number {
+  if (badgesPerPlayer.length === 0) return playerLevelCap(0, table)
+  return playerLevelCap(Math.min(...badgesPerPlayer), table)
+}
+
+// Gain d'XP après plafond : 0 si le niveau a déjà atteint le plafond ;
+// sinon, si xpToCap (XP restante avant d'atteindre le plafond) est donné, le gain est limité à cette valeur.
+export function cappedXpGain(level: number, cap: number, gain: number, xpToCap?: number): number {
+  if (gain <= 0 || level >= cap) return 0
+  if (xpToCap !== undefined) return Math.max(0, Math.min(gain, xpToCap))
+  return gain
+}
+
+export function isBlockedByCap(level: number, cap: number): boolean {
+  return level >= cap
+}

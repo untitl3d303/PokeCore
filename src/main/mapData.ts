@@ -1,0 +1,171 @@
+import { tr } from '@shared/lang/tr'
+import { readFile } from 'fs/promises'
+import { SURF_BLOB_ID, type BlobDir, type FieldFxMeta } from '@shared/fieldFx'
+import { join } from 'path'
+import type { Region } from '@shared/game'
+import type {
+  MapConnection,
+  MapDataResult,
+  ObjectEvent,
+  SpriteMeta,
+  SpriteSheet,
+  WarpEvent
+} from '@shared/maps'
+import type { MapAnimInfo } from '@shared/maps'
+import type { DoorCell, DoorInfo, DoorStep } from '@shared/doorAnim'
+import type { ScriptIR } from '@shared/scriptIr'
+import type { WildTables } from '@shared/wild'
+import { EMPTY_EVENTS, type MapEvents } from '@shared/mapEvents'
+import { cacheDirFor } from './mapCache'
+import { listRoms } from './romStore'
+
+export async function getMapData(
+  region: Region,
+  group: number,
+  index: number
+): Promise<MapDataResult> {
+  const valid = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 255
+  if (region !== 'kanto' || !valid(group) || !valid(index)) {
+    return { status: 'error', message: tr('Carte invalide.', 'Invalid map.') }
+  }
+  const rom = (await listRoms())[region]
+  if (!rom) return { status: 'error', message: tr('Aucune ROM importée pour cette région.', 'No ROM imported for this region.') }
+  const dir = cacheDirFor(rom.sha1)
+  try {
+    const png = await readFile(join(dir, `${group}-${index}.png`))
+    const meta = JSON.parse(await readFile(join(dir, `${group}-${index}.json`), 'utf-8')) as {
+      width: number
+      height: number
+      collision: number[]
+      ledges?: number[]
+      elevations?: number[]
+      walls?: number[]
+      wildAttr?: number[]
+      counters?: number[]
+      script?: ScriptIR
+      events?: MapEvents
+      cave?: number
+      bike?: number
+      flags19?: number
+      mapsec?: number
+      anim?: { cells: { x: number; y: number }[]; phases: number; cols: number; tickMs?: number; slot?: number[] } | null
+      doors?: { cells: DoorCell[]; open: DoorStep[]; close: DoorStep[] }
+      pcs?: { x: number; y: number; id?: number }[]
+      warps?: WarpEvent[]
+      connections?: MapConnection[]
+      objects?: ObjectEvent[]
+    }
+    const objects = meta.objects ?? []
+    let animInfo: MapAnimInfo | null = null
+    if (meta.anim) {
+      try {
+        const animPng = await readFile(join(dir, `${group}-${index}-anim.png`))
+        animInfo = { ...meta.anim, pngBase64: animPng.toString('base64') }
+      } catch {
+        // bande d'animation absente : décor fixe
+      }
+    }
+
+    let doorInfo: DoorInfo | undefined
+    if (meta.doors) {
+      try {
+        doorInfo = { ...meta.doors, pngBase64: (await readFile(join(dir, `${group}-${index}-door.png`))).toString('base64') }
+      } catch {
+        // image des portes absente : pas d'animation
+      }
+    }
+
+    if (meta.script?.meta) {
+      try {
+        meta.script.meta.pngBase64 = (await readFile(join(dir, `${group}-${index}-meta.png`))).toString('base64')
+      } catch {
+        meta.script.meta = undefined // image absente : setmetatile sans effet visible
+      }
+    }
+
+    let topPng: string | null = null
+    try {
+      topPng = (await readFile(join(dir, `${group}-${index}-top.png`))).toString('base64')
+    } catch {
+      // pas de couche « dessus » : rien ne passe devant le joueur
+    }
+
+    let spriteMeta: Record<string, SpriteMeta> = {}
+    try {
+      spriteMeta = JSON.parse(await readFile(join(dir, 'sprites.json'), 'utf-8')) as Record<
+        string,
+        SpriteMeta
+      >
+    } catch {
+      // pas de sprites dans le cache : le jeu garde les carrés
+    }
+    // 0 = joueur à pied, 2 = joueur sur Surf (planche aux pas identiques, repérée dans la ROM), 1 = joueur à vélo (planche 32x32)
+    // 4 = joueur qui pêche (12 images), 3 = pose « attaque de terrain » (CS), 1000 = monture de Surf (effet de terrain de la ROM)
+    const ids = new Set<number>([0, 1, 2, 3, 4, SURF_BLOB_ID])
+    for (const o of objects) ids.add(o.graphicsId)
+    // objets à image variable (240 à 247 = variables 0x4010 à 0x4017) : on charge les images que les scripts de la carte leur donnent
+    for (const code of Object.values(meta.script?.scripts ?? {})) {
+      for (const [op, v, val] of code) if (op === 'setvar' && v >= 0x4010 && v <= 0x4017) ids.add(val)
+    }
+    const sprites: Record<number, SpriteSheet> = {}
+    for (const id of ids) {
+      const m = spriteMeta[String(id)]
+      if (!m) continue
+      try {
+        const data = await readFile(join(dir, `spr-${id}.png`))
+        sprites[id] = { ...m, pngBase64: data.toString('base64') }
+      } catch {
+        // sprite absent : carré à la place
+      }
+    }
+
+    let surfBlobDirs: BlobDir[] | undefined
+    try {
+      surfBlobDirs = (JSON.parse(await readFile(join(dir, 'fieldfx.json'), 'utf-8')) as FieldFxMeta).blobDirs ?? undefined
+    } catch {
+      // pas d'effets de terrain dans le cache : Surf sans monture
+    }
+
+    let wildRates: { land?: number; water?: number } | undefined
+    try {
+      const wild = JSON.parse(await readFile(join(dir, 'wild.json'), 'utf-8')) as Record<string, WildTables>
+      const t = wild[`${group}-${index}`]
+      if (t) wildRates = { land: t.land?.rate, water: t.water?.rate }
+    } catch {
+      // pas de table sauvage dans le cache : aucune rencontre
+    }
+
+    return {
+      status: 'ok',
+      map: {
+        dark: meta.cave === 1,
+        bikeOk: meta.bike !== 0, // absent (vieux cache) : permis
+        runOk: meta.flags19 === undefined || (meta.flags19 & 2) !== 0, // Chaussures de course : pas dans les bâtiments
+        mapsec: meta.mapsec,
+        width: meta.width,
+        height: meta.height,
+        collision: meta.collision,
+        ledges: meta.ledges,
+        elevations: meta.elevations,
+        walls: meta.walls,
+        wildAttr: meta.wildAttr,
+        wildRates,
+        counters: meta.counters,
+        anim: animInfo,
+        doors: doorInfo,
+        topPngBase64: topPng,
+        events: meta.events ?? EMPTY_EVENTS,
+        scriptIr: meta.script ?? null,
+        pcs: meta.pcs ?? [],
+        warps: meta.warps ?? [],
+        connections: meta.connections ?? [],
+        objects,
+        sprites,
+        surfBlobDirs,
+        pngBase64: png.toString('base64')
+      }
+    }
+  } catch {
+    return { status: 'error', message: tr('Cartes absentes du cache : réimporte ta ROM.', 'Maps missing from the cache: re-import your ROM.') }
+  }
+}

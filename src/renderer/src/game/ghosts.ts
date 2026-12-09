@@ -1,0 +1,197 @@
+import Phaser from 'phaser'
+import { frameFor } from '@shared/npcMove'
+import { gaitOf, GBA_FRAME_MS, poseFrame, stepMs, stepPose } from '@shared/gait'
+import type { PlayerState } from '@shared/coop/presence'
+import { ghostSheet, planGhost } from '@shared/coop/ghostPose'
+import { ensureAvatarTexture } from './avatarTexture'
+import { assignNameColors } from '@shared/coop/nameColor'
+import { getRenderScale } from './gameScale'
+import { SurfBlob } from './surfBlob'
+import type { BlobDir } from '@shared/fieldFx'
+
+const TILE = 16
+const IDLE_MS = 120 // délai avant la pose fixe : un pas qui arrive un peu en retard ne fait pas « clignoter » l'ami
+
+interface Ghost {
+  sprite: Phaser.GameObjects.Sprite
+  label: Phaser.GameObjects.Text
+  last: PlayerState // dernier état reçu (case = fin de la file)
+  queue: PlayerState[] // pas à jouer, dans l'ordre
+  flip: boolean
+  walking: boolean
+  idle?: Phaser.Time.TimerEvent
+}
+
+// Les autres joueurs sur la carte : sprite du dresseur (de la ROM), nom au-dessus, sans collision.
+// Les positions reçues (réseau irrégulier, surtout par le relais) sont mises en FILE et jouées pas à pas :
+// un pas n'est jamais coupé, un retard est rattrapé en accélérant, un saut de plusieurs cases est instantané.
+export class GhostLayer {
+  private items = new Map<string, Ghost>()
+
+  // `frames` : nombre d'images de la planche du dresseur ; null = pas de planche (carré de secours).
+  // `surfSheet` : planche du joueur sur l'eau ; `bikeSheet` : planche à vélo (null si absentes).
+  constructor(
+    private scene: Phaser.Scene,
+    private sheet: string | null,
+    private frames: number,
+    private surfSheet: { key: string; frames: number } | null = null,
+    private bikeSheet: { key: string; frames: number } | null = null,
+    private blobDirs: BlobDir[] | null = null // monture de Surf sous l'ami assis sur sa planche
+  ) {
+    scene.input?.mouse?.disableContextMenu() // clic droit sur un ami = menu du jeu, pas celui du navigateur
+  }
+
+  // Sprite d'un joueur affiché ici (mode spectateur : la caméra le suit).
+  spriteOf(name: string): Phaser.GameObjects.Sprite | null {
+    return this.items.get(name)?.sprite ?? null
+  }
+
+  // Met à jour la liste des joueurs visibles ici (ceux d'une autre carte sont retirés).
+  set(list: [string, PlayerState][]): void {
+    const keep = new Set(list.map(([n]) => n))
+    for (const [name, g] of this.items) {
+      if (!keep.has(name)) {
+        this.scene.tweens.killTweensOf([g.sprite, g.label])
+        g.idle?.remove()
+        g.sprite.destroy()
+        g.label.destroy()
+        this.items.delete(name)
+      }
+    }
+    for (const [name, s] of list) this.place(name, s)
+    // couleurs des pseudos : choix de chacun, sinon une couleur libre (au-delà de 8 joueurs : doublons)
+    const colors = assignNameColors(list.map(([n, s]) => ({ id: n, pref: s.nameColor ?? -1 })))
+    for (const [name, g] of this.items) this.styleLabel(g.label, colors.get(name) ?? '#ffffff')
+  }
+
+  // Pseudo net : texture du texte à la résolution réelle de l'écran (caméra zoomée ×k), lissée.
+  private styleLabel(label: Phaser.GameObjects.Text, color: string): void {
+    if (label.style.color !== color) label.setColor(color)
+    const res = Math.max(2, getRenderScale() * 2)
+    if (label.style.resolution !== res) label.setResolution(res)
+    label.texture.setFilter(Phaser.Textures.FilterMode.LINEAR)
+  }
+
+  private place(name: string, s: PlayerState): void {
+    const g = this.items.get(name)
+    if (!g) {
+      const [px, py] = pixel(s)
+      const sprite = this.scene.add.sprite(px, py, (s.look && ensureAvatarTexture(this.scene, s.look)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(py / 1000).setAlpha(0.9)
+      const label = this.scene.add
+        .text(px, py - 22, name, { fontFamily: 'Arial, sans-serif', fontStyle: 'bold', fontSize: '7px', color: '#ffffff', stroke: '#000000', strokeThickness: 1.6, resolution: Math.max(2, getRenderScale() * 2) })
+        .setOrigin(0.5, 1)
+        .setDepth(50)
+      // Clic droit sur l'ami : menu « Proposer un échange / un combat » (game/PlayerMenu.tsx, événement 'pokecoop:player-menu').
+      sprite.setInteractive({ useHandCursor: false }).on('pointerdown', (p: Phaser.Input.Pointer) => {
+        if (!p.rightButtonDown()) return
+        const ev = p.event as MouseEvent
+        window.dispatchEvent(new CustomEvent('pokecoop:player-menu', { detail: { peerId: name, x: ev.clientX, y: ev.clientY } }))
+      })
+      const ng: Ghost = { sprite, label, last: s, queue: [], flip: false, walking: false }
+      this.items.set(name, ng)
+      if (this.blobDirs && this.surfSheet) {
+        const surfKey = this.surfSheet.key
+        new SurfBlob(this.scene, sprite, this.blobDirs, () => ({ on: sprite.texture.key === surfKey, dir: ng.last.dir }))
+      }
+      this.pose(ng, s, null)
+      return
+    }
+    const plan = planGhost(g.last, s)
+    g.last = s
+    if (plan === 'same') {
+      // Battement de coeur ou demi-tour : nouvelle direction, sans toucher à un pas en cours.
+      if (!g.walking && g.queue.length === 0) this.pose(g, s, null)
+      return
+    }
+    if (plan === 'jump') {
+      // Téléportation (porte, chute, gros retard) : on vide la file et on pose l'ami directement.
+      this.scene.tweens.killTweensOf([g.sprite, g.label])
+      g.queue = []
+      g.walking = false
+      g.idle?.remove()
+      const [px, py] = pixel(s)
+      g.sprite.setPosition(px, py).setDepth(py / 1000)
+      g.label.setPosition(px, py - 22)
+      this.pose(g, s, null)
+      return
+    }
+    g.queue.push(s)
+    if (!g.walking) this.next(g)
+  }
+
+  // Joue le pas suivant de la file (ou passe en pose fixe s'il n'y en a plus).
+  private next(g: Ghost): void {
+    if (!g.sprite.active) return // carte enlevée pendant le pas
+    const s = g.queue.shift()
+    if (!s) {
+      g.walking = false
+      g.idle?.remove()
+      g.idle = this.scene.time.delayedCall(IDLE_MS, () => {
+        if (!g.walking) this.pose(g, g.last, null)
+      })
+      return
+    }
+    g.idle?.remove()
+    g.walking = true
+    g.flip = !g.flip
+    // allure de l'ami (ROM : marche 16 images, course et Surf 8, vélo 6) ; en retard : plus vite pour rattraper
+    const gait = gaitOf(!!s.surf, !!s.bike, !!s.run)
+    const late = g.queue.length
+    const base = stepMs(gait)
+    const duration = late >= 3 ? base * 0.5 : late >= 1 ? base * 0.75 : base
+    const foot = g.flip ? 1 : 0
+    let shown = ''
+    const anim = (ms: number): void => {
+      const p = stepPose(gait, (ms / GBA_FRAME_MS) * (base / duration), foot, true)
+      const k = `${p.walk}${p.run}`
+      if (k === shown) return
+      shown = k
+      this.pose(g, s, p.walk, p.run)
+    }
+    anim(0)
+    let t0 = this.scene.time.now
+    const [px, py] = pixel(s)
+    this.scene.tweens.add({
+      targets: g.sprite,
+      x: px,
+      y: py,
+      duration,
+      onStart: () => (t0 = this.scene.time.now),
+      onUpdate: () => {
+        g.sprite.setDepth(g.sprite.y / 1000)
+        anim(this.scene.time.now - t0)
+      },
+      onComplete: () => this.next(g)
+    })
+    this.scene.tweens.add({ targets: g.label, x: px, y: py - 22, duration })
+  }
+
+  private pose(g: Ghost, s: PlayerState, walk: 0 | 1 | null, run = false): void {
+    if (!g.sprite.active) return
+    g.sprite.setFlipX(s.dir === 'right')
+    const kind = ghostSheet(s, !!this.surfSheet, !!this.bikeSheet)
+    const ride = kind === 'surf' ? this.surfSheet : kind === 'bike' ? this.bikeSheet : null
+    const key = s.look && !ride ? ensureAvatarTexture(this.scene, s.look) : null
+    if (key) {
+      if (g.sprite.texture.key !== key) g.sprite.setTexture(key)
+      g.sprite.setFrame(poseFrame(g.sprite.texture.frameTotal - 1, s.dir, walk, run)) // frameTotal compte __BASE
+      return
+    }
+    if (!this.sheet) return
+    if (ride) {
+      if (g.sprite.texture.key !== ride.key) g.sprite.setTexture(ride.key)
+      g.sprite.setFrame(frameFor(ride.frames, s.dir, kind === 'surf' ? null : walk))
+    } else {
+      if (g.sprite.texture.key !== this.sheet) g.sprite.setTexture(this.sheet)
+      g.sprite.setFrame(poseFrame(this.frames, s.dir, walk, run))
+    }
+  }
+
+  clear(): void {
+    this.set([])
+  }
+}
+
+function pixel(s: { x: number; y: number }): [number, number] {
+  return [s.x * TILE + TILE / 2, s.y * TILE + TILE]
+}

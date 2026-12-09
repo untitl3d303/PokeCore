@@ -1,0 +1,54 @@
+import type { SaveData } from '@shared/mon'
+import { countBadges, teamLevelCap } from '@shared/coop/levelCap'
+import { boostedCatchRate, boostedShinyChance, friendsNearby, proximityBonus, type PlayerPos, type ProximityBonus } from '@shared/coop/proximity'
+import { NO_XP_POLICY, type XpPolicy } from '@shared/coop/xpPolicy'
+import { getRun } from './runStore'
+
+// État coop côté joueur local. Aujourd'hui un seul joueur ; le réseau appellera setPlayerPositions plus tard.
+export const LOCAL_ID = 'local'
+let positions: PlayerPos[] = []
+
+let friendBadgeCounts: number[] = []
+
+export function setPlayerPositions(list: PlayerPos[]): void {
+  positions = list
+}
+
+// Appelé par le rendu à chaque changement réseau. Le rendu est exposé au réseau : on ne garde que des entiers valides.
+export function setCoopState(list: PlayerPos[], badges: number[]): void {
+  const int = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+  positions = list.filter((p) => typeof p?.id === 'string' && int(p.group) && int(p.map)).slice(0, 8)
+  friendBadgeCounts = badges.filter((b) => int(b) && b >= 0 && b <= 16).slice(0, 8)
+}
+
+// Bonus actif : null tant qu'aucun ami n'est sur la même carte (donc toujours null en solo).
+export function currentBonus(): ProximityBonus | null {
+  if (friendsNearby(LOCAL_ID, positions) === 0) return null
+  return proximityBonus(LOCAL_ID, positions)
+}
+
+// Plafond de niveau de l'équipe. Les badges des amis viendront du réseau ; en solo : ceux du joueur.
+export function currentLevelCap(save: SaveData, friendBadges: number[] = friendBadgeCounts): number | null {
+  if (!getRun().levelCap) return null
+  const mine = countBadges((f) => save.story.flags.includes(f))
+  return teamLevelCap([mine, ...friendBadges])
+}
+
+export function xpPolicyFor(save: SaveData): XpPolicy {
+  return { levelCap: currentLevelCap(save), bonus: currentBonus() }
+}
+
+export function boostCatchRates(rates: number[] | null): number[] | null {
+  const b = currentBonus()
+  return rates && b ? rates.map((r) => boostedCatchRate(r, b)) : rates
+}
+
+// Cote « 1 chance sur N » de Shiny, modifiée par la proximité.
+export function boostedShinyOdds(odds: number): number {
+  const b = currentBonus()
+  if (!b) return odds
+  const c = boostedShinyChance(1 / odds, b)
+  return c > 0 ? 1 / c : odds
+}
+
+export { NO_XP_POLICY }

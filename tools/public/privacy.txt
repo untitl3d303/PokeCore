@@ -1,0 +1,15 @@
+﻿PokeCore — Vie privée / Privacy
+
+FRANÇAIS
+PokeCore n'envoie rien à personne sans que tu le demandes, sauf ces deux choses, que tu peux couper dans Réglages > Réseau :
+1. Au lancement, il demande à GitHub (api.github.com) s'il existe une nouvelle version. Aucune donnée personnelle n'est envoyée.
+2. Il se connecte au serveur de rencontre PeerJS pour jouer à plusieurs. Seul ton nom en ligne passe par ce serveur : jamais ta ROM ni ta sauvegarde.
+Quand tu joues avec des amis, ton jeu échange directement avec le leur (position, équipe, messages du salon).
+Ta ROM, tes sauvegardes et tes réglages restent sur ton ordinateur.
+
+ENGLISH
+PokeCore does not send anything to anyone unless you ask, except these two things, which you can turn off in Settings > Network:
+1. On launch, it asks GitHub (api.github.com) whether a new version exists. No personal data is sent.
+2. It connects to the PeerJS matchmaking server to play with others. Only your online name goes through this server: never your ROM or your save.
+When you play with friends, your game talks directly to theirs (position, team, lobby messages).
+Your ROM, saves and settings stay on your computer.

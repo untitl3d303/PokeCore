@@ -1,0 +1,1538 @@
+import { useEffect, useRef, useState } from 'react'
+import { recordDynamic, resolveDynamic, type DynamicWarp } from '@shared/dynamicWarp'
+import { useMapLabels } from '../useMapLabels'
+import Phaser from 'phaser'
+import { loadAvatarParts } from './avatarTexture'
+import { resolveSpawn, type Spawn, type TransitionRequest } from '@shared/transition'
+import OakIntro from './OakIntro'
+import LoadingScreen from './LoadingScreen'
+import EvolutionScreen from './EvolutionScreen'
+import TradeLayer from './TradeLayer'
+import ChatBox from './chat/ChatBox'
+import DuelLayer from './DuelLayer'
+import type { EvoInfo } from '@shared/evolution'
+import NicknameDialog from './NicknameDialog'
+import GameOverScreen from './GameOverScreen'
+import SpectatorBar from './SpectatorBar'
+import { setSightCheck } from '../net/pvpAuto'
+import type { OakIntroPayload } from '@shared/api'
+import type { StageOp } from '@shared/scriptVm'
+import { audio } from '../audio'
+import MapScene, { isSeamlessPending, isSurfing, setFlash, waitBorderStep, type SpriteImage } from './MapScene'
+import { decodeCached, getMapCached, loadNeighbors, prefetchAround } from './neighbors'
+import SettingsMenu from '../settings/SettingsMenu'
+import DialogBox from './DialogBox'
+import { currentLocation, setLocationProvider } from './saveLocation'
+import { closeDialog, isDialogOpen, setNameVars, openDialog, openDialogAuto, waitDialogButton } from './dialogBus'
+import type { NurseTexts } from '@shared/nurse'
+import type { Direction, ObjectEvent } from '@shared/maps'
+import { ROM_BASE } from '@shared/scriptIr'
+import { clearTempFieldData, runScript, VAR_RESULT, type ScriptState } from '@shared/scriptVm'
+import { capWait } from '@shared/scriptGuards'
+import { FLAG_PENDING_EGG, MAIN_SPECIALS, ROM_SPECIALS } from '@shared/daycare'
+import type { ScriptIR } from '@shared/scriptIr'
+import { coordScriptAt, frameScript, signScriptAt, warpScript } from '@shared/eventTrigger'
+import BattleScreen from './BattleTransition'
+import { setMapCanvas } from './transitionDraw' // transition d'entrée en combat, puis l'écran de combat
+import PcScreen from './PcScreen'
+import TeamScreen from './TeamScreen'
+import BagScreen from './BagScreen'
+import ShopScreen from './ShopScreen'
+import DexScreen from './DexScreen'
+import TownMapScreen from './TownMapScreen'
+import { isConfirmKey, menuDirection } from './menuNav'
+import BadgeScreen, { BADGES } from './BadgeScreen'
+import { tr } from '@shared/lang/tr'
+import ChoiceMenu from './ChoiceMenu'
+import CoopSessionLayer from './CoopSessionLayer'
+import { useGameRoom } from '../net/gameRoomService'
+import { getBindings, isBackKey, isPaused, setControlsPaused } from './controls'
+import { PAD_EVENT } from '../input/gamepad'
+import { BIKE_KEY, FLAG_ON_CYCLING_ROAD, keepRidingOnMap } from '@shared/bike'
+import { FLAG_RUNNING_SHOES } from '@shared/gait'
+import { rodOfItem, type Rod } from '@shared/fishing'
+import { isCycling, setBikeMap, setCycling } from './bikeState'
+import { bindGameScale } from './gameScale'
+import { bindFps } from './fpsControl'
+import { useCoopGame, type CoopLaunch } from './useCoopGame'
+import { onMapAround } from '@shared/coop/presence'
+import type { HotbarSlot, SafariStatus } from '@shared/api'
+import ItemIcon from './ItemIcon'
+import { SAFARI_ENTER, SAFARI_EXIT, SAFARI_FLAG } from '@shared/safari'
+import { runSafariScript, type SafariScript } from './safariRun'
+import EndingScreen from './EndingScreen'
+import FieldMoveBand from './FieldMoveBand'
+import HudIcon from '../ui/HudIcon'
+import { FLDEFF, type FieldFxMeta } from '@shared/fieldFx'
+import { STARTER_SPECIAL, VAR_STARTER_MON, starterOf, swapStarterNames, swapStarterSpecies, type StarterSwap } from '@shared/ending'
+import { setRomWords, word } from '@shared/lang/words'
+
+// Sortie d'ascenseur retenue (gardée après un rechargement : on peut sauvegarder dans l'ascenseur).
+const DYN_KEY = 'pokecoop.dynamicWarp'
+let dynamicWarp: DynamicWarp | null = null
+function loadDynamic(): DynamicWarp | null {
+  if (dynamicWarp) return dynamicWarp
+  try {
+    const s = localStorage.getItem(DYN_KEY)
+    dynamicWarp = s ? (JSON.parse(s) as DynamicWarp) : null
+  } catch {
+    dynamicWarp = null
+  }
+  return dynamicWarp
+}
+function saveDynamic(w: DynamicWarp): void {
+  dynamicWarp = w
+  try {
+    localStorage.setItem(DYN_KEY, JSON.stringify(w))
+  } catch {
+    // stockage indisponible : on garde la valeur en mémoire
+  }
+}
+
+// Textes de secours (de nous, pas de la ROM) quand ceux de la ROM sont absents du cache.
+// Les libellés des 8 badges de Kanto (menu du PNJ qui les décrit, drapeaux 0x820 + n) viennent de BADGES.
+
+const fallbackNurse = (): NurseTexts => ({
+  greeting: tr('Bonjour ! Je peux soigner tes {#Mon}. Veux-tu que je m’en occupe ?', 'Hello! I can heal your {#Mon}. Would you like me to take care of them?'),
+  taking: tr('Très bien, je les prends un instant.', 'Very well, I will take them for a moment.'),
+  bye: tr('À bientôt !', 'See you soon!'),
+  done: tr('Voilà, tes {#Mon} sont en pleine forme.', 'There, your {#Mon} are in perfect health.')
+})
+
+export type { CoopLaunch }
+interface Props {
+  onExit: () => void
+  coop?: CoopLaunch | null // partie en ligne lancée depuis le salon
+  quitFor?: string | null // l'appli demande de quitter (ex. « pour rejoindre X ») : on propose de sauvegarder
+  onCancelQuitFor?: () => void
+  onInvite?: (name: string) => Promise<string> // inviter un ami en pleine partie
+}
+
+interface Dest {
+  group: number
+  index: number
+  spawn?: Spawn
+}
+
+// Enlève la scène de la carte affichée (le jeu Phaser, lui, reste). Phaser peut remettre l'opération à l'image suivante :
+// on attend alors qu'elle soit faite (faux si elle traîne trop).
+async function dropMapScene(game: Phaser.Game): Promise<boolean> {
+  for (let i = 0; i < 50 && game.scene.getScene('map'); i++) {
+    game.scene.remove('map')
+    if (!game.scene.getScene('map')) break
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  return !game.scene.getScene('map')
+}
+
+export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInvite }: Props) {
+  const [quitAsk, setQuitAsk] = useState(false)
+  const [inviteOpen, setInviteOpen] = useState(false)
+  useEffect(() => void window.api.romWords().then(setRomWords, () => undefined), []) // ROM importée pendant la session : mots à jour
+  const roomPaused = !!useGameRoom().state?.paused
+  const placeName = useMapLabels()
+  const host = useRef<HTMLDivElement>(null)
+  const gameRef = useRef<Phaser.Game | null>(null) // un seul jeu Phaser ; chaque carte est une scène « map »
+  const unbindScaleRef = useRef<(() => void) | null>(null)
+  const coopRt = useCoopGame(coop)
+  const coopRef = useRef(coopRt)
+  coopRef.current = coopRt
+  // Premier départ d'une nouvelle partie : Bourg Palette en solo, case commune du salon en coop.
+  const firstDest = (): Dest => (coop ? { group: coop.start.group, index: coop.start.map, spawn: { x: coop.start.x, y: coop.start.y } } : { group: 3, index: 0 })
+  const [error, setError] = useState<string | null>(null)
+  // chargement du premier démarrage : sons préparés + première carte affichée (les cartes suivantes n'affichent plus rien)
+  const [audioPct, setAudioPct] = useState(0)
+  const [audioOk, setAudioOk] = useState(false)
+  const [sceneOk, setSceneOk] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void audio.whenReady((d, t) => alive && setAudioPct(t ? d / t : 1)).then(() => alive && setAudioOk(true))
+    return () => {
+      alive = false
+    }
+  }, [])
+  const [intro, setIntro] = useState<OakIntroPayload | null>(null) // discours d'ouverture à jouer avant la partie
+  const [dest, setDest] = useState<Dest | null>(null) // null : on lit d'abord la dernière sauvegarde
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [battleOpen, setBattleOpen] = useState(false)
+  const [wildBg, setWildBg] = useState({ grass: true, water: false }) // case de la rencontre sauvage : décor de combat
+  const [pcOpen, setPcOpen] = useState(false)
+  const [evoQueue, setEvoQueue] = useState<EvoInfo[]>([]) // évolutions à jouer après un combat
+  const [tradeOpen, setTradeOpen] = useState(false) // fenêtre d'échange entre joueurs ouverte (TradeLayer)
+  const [duelOpen, setDuelOpen] = useState(false) // combat entre joueurs : préparation ou combat en cours (DuelLayer)
+  const wasInBattle = useRef(false)
+  const [choice, setChoice] = useState<((yes: boolean) => void) | null>(null) // non nul = on attend OUI / NON
+  const [scriptedWild, setScriptedWild] = useState<{ species: number; level: number; item: number; legendary: boolean; noCatch?: boolean; resolve: (r: number) => void } | null>(null) // combat sauvage lancé par un script
+  const [ending, setEnding] = useState<{ resolve: () => void } | null>(null) // Panthéon + générique (special 272)
+  const [trainerFight, setTrainerFight] = useState<{ id: number; resolve: (won: boolean) => void } | null>(null) // combat de dresseur lancé par un script
+  const [nicknameFor, setNicknameFor] = useState<{ slot: number; uid?: string; name: string; species: string; done: () => void } | null>(null) // surnom en cours de saisie (uid : monstre capturé, équipe ou PC)
+  const [gameOver, setGameOver] = useState(false) // Nuzlocke / Mode K.O. : toute l'équipe est morte
+  const [spectating, setSpectating] = useState(false) // coop : run finie, on regarde les autres
+  const [watch, setWatch] = useState<string | null>(null) // joueur regardé en mode spectateur
+  const nzNoCenters = useRef(false) // Nuzlocke : infirmières interdites
+  const [monPic, setMonPic] = useState<string | null>(null) // image du monstre montrée par un script (showmonpic)
+  const [choiceNo, setChoiceNo] = useState(false) // curseur du menu OUI / NON (faux = OUI)
+  const [teamOpen, setTeamOpen] = useState(false)
+  const fluteRate = useRef(1) // Flûte Noire / Blanche : multiplicateur des rencontres
+  const [bagOpen, setBagOpen] = useState(false)
+  const [bagKey, setBagKey] = useState<string | undefined>(undefined) // ouverture du sac sur l'objet assigné
+  const [quick, setQuick] = useState<{ id: string; name: string; count: number } | null>(null) // objet du bouton rapide
+  const [hotbar, setHotbar] = useState<(HotbarSlot | null)[]>([]) // raccourcis 1 à 0
+  const [repel, setRepel] = useState<{ steps: number; max: number } | null>(null) // compteur de pas du Repousse
+  const [dexOpen, setDexOpen] = useState(false)
+  const [badgeFlags, setBadgeFlags] = useState<number[] | null>(null)
+  const [saved, setSaved] = useState<'idle' | 'busy' | 'ok'>('idle')
+  // Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
+  const [safari, setSafari] = useState<SafariStatus | undefined>(undefined)
+  useEffect(() => {
+    void window.api.safariGet().then((r) => setSafari(r.status))
+  }, [])
+  // scripts de fin de la ROM (temps écoulé, « quitter ? », plus de balles), joués le joueur immobile
+  const runSafari = (which: SafariScript): Promise<void> =>
+    runSafariScript(
+      which,
+      (ir, entry) => play(ir, entry),
+      (fn) => sceneRef.current?.runLocked(fn) ?? fn(),
+      async (w) => {
+        const req: TransitionRequest = w.warpId !== 255 ? { kind: 'warp', group: w.group, index: w.map, warpId: w.warpId, x: 0, y: 0 } : { kind: 'pos', group: w.group, index: w.map, x: w.x, y: w.y }
+        await sceneRef.current?.scriptWarp(req)
+      }
+    ).then(async () => setSafari((await window.api.safariGet()).status))
+  const [canFly, setCanFly] = useState(false)
+  const [mapHere, setMapHere] = useState<{ group: number; index: number; x: number; y: number } | null | undefined>(undefined) // undefined = carte fermée
+  const [menu, setMenu] = useState<{ options: string[]; cancelable: boolean; resolve: (i: number) => void } | null>(null) // multichoice en cours
+  const [hasDex, setHasDex] = useState(false) // le dex est donné par le Prof. Chen (drapeau 0x829)
+  const [shop, setShop] = useState<{ items: number[]; done: () => void } | null>(null) // boutique ouverte par un boutique
+
+  // Fin d'un combat : les monstres qui ont atteint leur niveau d'évolution évoluent (B les arrête).
+  const inBattle = battleOpen || !!trainerFight || !!scriptedWild || duelOpen
+  useEffect(() => {
+    if (inBattle) {
+      wasInBattle.current = true
+      return
+    }
+    if (!wasInBattle.current) return
+    wasInBattle.current = false
+    void window.api.evoPending().then((list) => {
+      if (list.length > 0) setEvoQueue((q) => [...q, ...list])
+    })
+  }, [inBattle])
+
+  // État de l'histoire gardé en mémoire (relu une fois, écrit après chaque script).
+  const starterSwaps = useRef<StarterSwap[]>([]) // Random : starters d'origine -> tirés (image et nom au labo)
+  useEffect(() => {
+    void window.api.endingData().then((d) => (starterSwaps.current = d?.starterSwaps ?? []))
+  }, [])
+  const sceneRef = useRef<MapScene | null>(null) // scène de la carte affichée (pilotée par les scripts d'histoire)
+  // CS sur le terrain : pose du héros, bandeau avec le monstre de la case `slot` et son cri ; renvoie les sons de la ROM
+  const [fieldMove, setFieldMove] = useState<{ band: string | null; mon: string | null; num: number; done: () => void } | null>(null)
+  const destRef = useRef<Dest | null>(null)
+  destRef.current = dest
+  const flySlot = useRef(6)
+  const playFieldMove = async (slot: number): Promise<FieldFxMeta | null> => {
+    const d = destRef.current
+    const [info, fx] = await Promise.all([
+      window.api.partySlot(slot).catch(() => null),
+      d ? window.api.getFieldFx(d.group, d.index).catch(() => null) : Promise.resolve(null)
+    ])
+    const mon = info && info.num >= 1 && info.num <= 251 ? (await window.api.getBattleSprites(info.num, false).catch(() => null))?.front ?? null : null
+    const restore = (await sceneRef.current?.fieldMovePose()) ?? (() => {})
+    await new Promise<void>((done) => setFieldMove({ band: fx?.band ?? null, mon, num: info?.num ?? 0, done }))
+    restore()
+    return fx?.meta ?? null
+  }
+  const story = useRef<ScriptState | null>(null)
+  const loadStory = async (): Promise<ScriptState> => (story.current ??= await window.api.getStory())
+
+  // Joue un script ; renvoie le nombre de messages affichés. `silent` : les messages sont sautés.
+  // Positions/apparitions décidées par les scripts de chargement : rejouées quand la scène de la carte est créée.
+  const stageOps = useRef<StageOp[]>([])
+  const res0 = useRef<{ scriptIr?: ScriptIR | null } | null>(null) // données de la carte affichée
+  const curObjects = useRef<{ localId: number; flag: number }[]>([]) // objets de la carte courante (pour leurs drapeaux)
+  const namesCache = useRef<Awaited<ReturnType<typeof window.api.getNames>> | undefined>(undefined)
+
+  async function play(ir: ScriptIR, entry: number, silent = false, facePlayer: () => void = () => {}, talked?: number): Promise<number> {
+    const state = await loadStory()
+    if (sceneRef.current) state.vars[0x800c] = sceneRef.current.facingCode() // VAR_FACING : les scènes du Prof. en dépendent (où arrive le rival...)
+    if (talked !== undefined) state.vars[0x800f] = talked // VAR_LAST_TALKED : l'objet à qui on parle (removeobject 0x800F...)
+    let shown = 0
+    try {
+    await runScript(ir, entry, state, {
+      message: (text) =>
+        silent
+          ? Promise.resolve()
+          : new Promise<void>((done) => {
+              shown++
+              openDialog(swapStarterNames(text, starterSwaps.current), done)
+            }),
+      yesNo: silent ? async () => false : askYesNo,
+      showText: (text) => {
+        if (silent) return Promise.resolve()
+        shown++
+        return openDialogAuto(swapStarterNames(text, starterSwaps.current))
+      },
+      waitButton: () => (silent ? Promise.resolve() : waitDialogButton()),
+      closeText: () => closeDialog(),
+      moveObject: (target, acts) => {
+        if (!silent) sceneRef.current?.moveObject(target, acts)
+      },
+      waitMovement: (target) => (silent ? Promise.resolve() : capWait(sceneRef.current?.waitMovement(target), 20000, 'waitmovement')),
+      objectFlag: (id) => curObjects.current.find((o) => o.localId === id)?.flag ?? 0,
+      showObject: (id, v) => {
+        if (silent) stageOps.current.push({ k: 'show', id, on: v })
+        else sceneRef.current?.showObject(id, v)
+      },
+      setObjectPos: (id, x, y) => {
+        if (silent) stageOps.current.push({ k: 'pos', id, x, y })
+        else sceneRef.current?.setObjectPos(id, x, y)
+      },
+      turnObject: (t, d) => {
+        if (silent) stageOps.current.push({ k: 'turn', target: t, dir: d })
+        else sceneRef.current?.turnObject(t, d)
+      },
+      story: (op, args) => (silent && op !== 'getpartysize' && op !== 'setrespawn' ? Promise.resolve(0) : window.api.storyOp(op, args)),
+      name: async (kind, id) => {
+        const names = (namesCache.current ??= await window.api.getNames())
+        if (kind === 'species') return names?.species[id] || '...'
+        if (kind === 'item') return names?.items?.[id] || '...'
+        if (kind === 'move') return names?.moves[id] || '...'
+        const info = await window.api.partySlot(id)
+        return info?.name ?? '...'
+      },
+      choose: (options, cancelable) => (silent ? Promise.resolve(0) : new Promise<number>((resolve) => setMenu({ options, cancelable, resolve }))),
+      mart: (items) =>
+        silent
+          ? Promise.resolve()
+          : new Promise<void>((done) => {
+              closeDialog()
+              setShop({ items, done })
+            }),
+      wildBattle: (species, level, item, legendary, noCatch) =>
+        silent ? Promise.resolve(4) : new Promise<number>((resolve) => setScriptedWild({ species, level, item, legendary, noCatch, resolve })),
+      trainerSight: (id) => {
+        if (!silent) void audio.trainerEncounter(id)
+      },
+      ending: () => (silent ? Promise.resolve() : new Promise<void>((resolve) => setEnding({ resolve }))),
+      trainerBattle: (id) => (silent ? Promise.resolve(true) : new Promise<boolean>((resolve) => setTrainerFight({ id, resolve }))),
+      fieldEffect: async (id, args) => {
+        if (silent || (id !== FLDEFF.cutTree && id !== FLDEFF.rockSmash && id !== FLDEFF.strength)) return
+        const meta = await playFieldMove(args[0] ?? 0)
+        // son du rappel de la ROM : arbre coupé (121) / rocher brisé (124) ; Force n'en joue pas
+        const se = id === FLDEFF.cutTree ? meta?.cutSe : id === FLDEFF.rockSmash ? meta?.smashSe : null
+        if (se != null) void audio.playSe(se)
+      },
+      monPic: (species) => {
+        if (silent) return
+        if (!species) return setMonPic(null)
+        const shownSpecies = swapStarterSpecies(species, starterSwaps.current)
+        void window.api.getBattleSprites(shownSpecies <= 251 ? shownSpecies : 0, false).then((sp) => setMonPic(sp.front))
+      },
+      setObjectMovement: (id, type) => {
+        if (silent) stageOps.current.push({ k: 'movement', id, type })
+        else sceneRef.current?.setObjectMovement(id, type)
+      },
+      fade: (m) => (silent ? Promise.resolve() : capWait(sceneRef.current?.fadeScreen(m), 3000, 'fadescreen')),
+      door: (open, x, y) => (silent ? Promise.resolve() : capWait(sceneRef.current?.doorAnim(open, x, y), 3000, 'door')),
+      setMetatile: (x, y, id, imp) => {
+        if (silent) stageOps.current.push({ k: 'meta', x, y, id, imp })
+        else sceneRef.current?.setMetatile(x, y, id, imp)
+      },
+      warp: async (w) => {
+        const sc = sceneRef.current
+        if (!sc || silent) return
+        const req: TransitionRequest =
+          w.warpId !== 255
+            ? { kind: 'warp', group: w.group, index: w.map, warpId: w.warpId, x: 0, y: 0 }
+            : { kind: 'pos', group: w.group, index: w.map, x: w.x, y: w.y }
+        await sc.scriptWarp(req)
+      },
+      ferry: (port) => (silent ? Promise.resolve(null) : window.api.getFerryDest(port)),
+      setDynamicWarp: (w) => saveDynamic(w),
+      delay: (frames) => new Promise((done) => window.setTimeout(done, silent ? 0 : (frames * 1000) / 60)),
+      facePlayer,
+      sound: (kind, id) => {
+        if (silent) return
+        // les numéros viennent des scripts de la ROM : ce sont directement des numéros de chanson
+        if (kind === 'fanfare') void audio.fanfare(id)
+        else if (kind === 'se') void audio.playSe(id)
+        else if (kind === 'bgm') void audio.playSong(id, { loop: true })
+        else if (kind === 'fadeout') audio.fadeMusic(true, 800)
+        else if (kind === 'fadein') audio.fadeMusic(false, 800)
+        else if (kind === 'default' && dest) void audio.enterMap(dest.group, dest.index)
+      },
+      playerPos: () => sceneRef.current?.getTile(),
+      lock: () => {},
+      release: () => {},
+      knowsSpecial: (id) => MAIN_SPECIALS.includes(id) || ROM_SPECIALS.includes(id) || id === STARTER_SPECIAL || id === 272 || id === 344 || id === 345 || id === 158 || id === 343,
+      special: async (id, slot, ctx) => {
+        if (id === STARTER_SPECIAL) {
+          // GetStarterSpecies : espèce du starter choisi (VAR_STARTER_MON), table de la ROM
+          const d = await window.api.endingData()
+          return d ? starterOf(d.starters, ctx?.vars[VAR_STARTER_MON] ?? 0) : 0
+        }
+        if (ROM_SPECIALS.includes(id)) {
+          // fonction de la ROM exécutée telle quelle (ex. 347 : poubelles de Carmin, tirées au script d'arrivée, donc même en silence)
+          const r = await window.api.daycareSpecial(id, slot ?? 0, ctx?.vars[0x8005] ?? 0)
+          if (ctx && r?.vars) Object.assign(ctx.vars, r.vars)
+          return r?.result ?? 0
+        }
+        if (MAIN_SPECIALS.includes(id)) {
+          // pension (dépôt, niveaux, prix, retrait, oeuf) et équipe/argent : traités par le processus principal
+          if (silent) return 0
+          const r = await window.api.daycareSpecial(id, slot ?? 0, ctx?.vars[0x8005] ?? 0)
+          if (!r) return 0
+          if (ctx && r.str) for (const [k, v] of Object.entries(r.str)) ctx.buffers[Number(k)] = v
+          if (ctx && r.vars) Object.assign(ctx.vars, r.vars)
+          if (id === SAFARI_ENTER || id === SAFARI_EXIT) {
+            // drapeau « mode Safari » posé / retiré comme EnterSafariMode / ExitSafariMode
+            const st = await loadStory()
+            st.flags = st.flags.filter((x) => x !== SAFARI_FLAG)
+            if (id === SAFARI_ENTER) st.flags.push(SAFARI_FLAG)
+            setSafari((await window.api.safariGet()).status)
+          }
+          if (!r.menu) return r.result
+          const m = r.menu
+          const i = m.options.length > 0 ? await new Promise<number>((resolve) => setMenu({ options: m.options, cancelable: true, resolve })) : -1
+          const v = i < 0 ? m.cancel : m.values[i]
+          if (ctx) ctx.vars[m.target] = v
+          if (id === 188) await sceneRef.current?.fadeScreen(0) // l'écran de l'équipe referme le fondu noir du script
+          return v
+        }
+        const list = (id === 344 || id === 345) && slot ? ir.listMenus?.[slot] : undefined
+        if (list) {
+          // menu déroulant de la ROM (VAR_0x8004 = numéro de liste) : étages d'ascenseur... ; le script lit l'indice, 127 = annulé
+          const i = silent ? -1 : await new Promise<number>((resolve) => setMenu({ options: list, cancelable: true, resolve }))
+          const v = i < 0 ? 127 : i
+          if (ctx) ctx.vars[VAR_RESULT] = v
+          return v
+        }
+        if (id === 344 || id === 345) {
+          // liste 0 : menu des badges (PNJ qui décrit les badges) : on ne propose que ceux que le joueur a ; 127 = annulé
+          // le script lit la réponse dans VAR_RESULT (special, pas specialvar) : sans elle il redécrivait le même badge sans fin
+          const flags = silent ? [] : (await loadStory()).flags
+          const owned = BADGES.map((b, n) => ({ name: b.name, n })).filter((b) => flags.includes(0x820 + b.n))
+          const i = owned.length === 0 ? -1 : await new Promise<number>((resolve) => setMenu({ options: owned.map((b) => b.name), cancelable: true, resolve }))
+          const v = i < 0 ? 127 : owned[i].n
+          if (ctx) ctx.vars[VAR_RESULT] = v
+          return v
+        }
+        if (id === 343) {
+          // ForcePlayerOntoBike (0x80CA8A9, Piste Cyclable) : le joueur passe à vélo, musique 282
+          setCycling(true)
+          sceneRef.current?.refreshPose()
+          return 0
+        }
+        if (id === 158 && !silent) {
+          // ChangeMonNickname : interface de surnom à nous
+          const info = await window.api.partySlot(slot ?? 0)
+          if (info) await new Promise<void>((done) => setNicknameFor({ slot: slot ?? 0, name: info.name, species: info.species, done }))
+        }
+        return 0
+      },
+      flagChanged: (flag, on) => {
+        if (flag === 0x829) setHasDex(on)
+        if (silent) stageOps.current.push({ k: 'flag', flag, on })
+        else sceneRef.current?.flagChanged(flag, on)
+      },
+    })
+    } catch (e) {
+      console.error('Script en erreur (interrompu) :', e) // une erreur ne doit jamais laisser le jeu gelé : on nettoie ci-dessous
+    }
+    if (!silent) {
+      setMonPic(null)
+      closeDialog()
+      sceneRef.current?.ensureVisible() // un fondu laissé à moitié ne doit pas laisser l'écran noir
+    }
+    await window.api.setStory(state)
+    return shown
+  }
+
+  useEffect(() => {
+    void window.api.getStory().then((st) => setHasDex(st.flags.includes(0x829)))
+  }, [])
+
+  // Fin de combat (Nuzlocke / Mode K.O.) : morts, zone perdue, starter relâché, surnom à donner. Vrai = partie perdue.
+  const afterBattle = async (): Promise<boolean> => {
+    const n = await window.api.nzNotice()
+    if (n.gameOver) {
+      setGameOver(true)
+      return true
+    }
+    for (const m of n.messages) await new Promise<void>((done) => openDialog(m, done))
+    const nick = n.nickname
+    if (nick) await new Promise<void>((done) => setNicknameFor({ slot: -1, uid: nick.uid, name: nick.name, species: nick.species, done }))
+    return false
+  }
+  useEffect(() => {
+    void window.api.nzStatus().then((st) => {
+      nzNoCenters.current = st.noCenters
+      if (st.gameOver) setGameOver(true)
+    })
+  }, [])
+
+  // Défaite totale : argent perdu, équipe soignée, réveil au dernier Centre de soins visité.
+  const blackout = (vsTrainer = false): void => {
+    void window.api.blackout(vsTrainer).then((r) => {
+      // phrase de la ROM si elle est dans le cache ; sinon l'ancienne phrase
+      const msg = r.text || (r.lost > 0 ? tr(`Tu perds ${r.lost} ₽ et tu t'évanouis...`, `You lose ${r.lost} ₽ and you black out...`) : tr("Tu t'évanouis...", 'You black out...'))
+      openDialog(msg, () => setDest({ group: r.group, index: r.index, spawn: { x: r.x, y: r.y } }))
+    })
+  }
+
+  // Objets à image variable (240 à 247) : l'image est la valeur de la variable 0x4010 + n ; sans valeur, l'objet n'est pas affiché.
+  const resolveObjects = async (objs: ObjectEvent[]): Promise<ObjectEvent[]> => {
+    const vars = (await loadStory()).vars
+    const scripts = res0.current?.scriptIr?.scripts
+    return objs
+      .map((o) => (o.graphicsId >= 240 && o.graphicsId <= 247 ? { ...o, graphicsId: vars[0x4010 + o.graphicsId - 240] ?? -1 } : o))
+      .filter((o) => o.graphicsId >= 0)
+      .map((o) => (scripts?.[String(o.script - ROM_BASE)]?.some((i) => i[0] === 'checkpartymove' && i[1] === 70) ? { ...o, pushable: true } : o))
+  }
+
+  // Bouton rapide : objet assigné depuis le sac (touche E ou bouton du haut).
+  useEffect(() => {
+    void window.api.getQuickItem().then(setQuick)
+  }, [bagOpen, teamOpen, shop, battleOpen])
+
+  // Vélo : monter / descendre sur la carte en cours ; un refus s'affiche comme dans la ROM.
+  const toggleBike = (): void => {
+    const sc = sceneRef.current
+    if (!sc) return
+    const no = sc.toggleBike(story.current?.flags.includes(FLAG_ON_CYCLING_ROAD) ?? false)
+    if (no) openDialog(no)
+  }
+
+  // Pêche : face à l'eau, la canne est lancée sur la carte ; sinon le refus de la ROM s'affiche.
+  const startFishing = (rod: Rod): void => {
+    const no = sceneRef.current?.startFishing(rod)
+    if (no) openDialog(no)
+  }
+
+  const openQuick = (): void => {
+    if (!quick) return
+    if (quick.id === BIKE_KEY) return toggleBike() // objet enregistré = Bicyclette : SELECT monte / descend directement
+    const rod = rodOfItem(Number(quick.id.split(':')[1]))
+    if (rod !== null) return startFishing(rod) // canne enregistrée : SELECT pêche directement
+    setBagKey(quick.id)
+    setBagOpen(true)
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const k = e.key.toLowerCase()
+      if ((k !== 'e' && k !== 'v') || e.repeat || isDialogOpen()) return
+      if (settingsOpen || battleOpen || duelOpen || pcOpen || teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop || menu || choice || trainerFight || scriptedWild || nicknameFor || ending) return
+      if (k === 'v') {
+        // V : vélo direct (si on l'a), même sans l'avoir enregistré ; ignoré si V sert déjà à une autre action
+        if (Object.values(getBindings()).some((b) => b.code === 86)) return
+        void window.api.getBag().then((b) => {
+          if (b.some((i) => i.id === BIKE_KEY && i.count > 0)) toggleBike()
+        })
+        return
+      }
+      if (quick) openQuick()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // Manette : vélo / Sac / Équipe (boutons sans touche du clavier, voir src/renderer/src/input/gamepad.ts)
+  useEffect(() => {
+    const onPad = (e: Event): void => {
+      const what = (e as CustomEvent<string>).detail
+      if (isDialogOpen() || isPaused()) return
+      if (what === 'bag') setBagOpen(true)
+      else if (what === 'team') setTeamOpen(true)
+      else if (what === 'bike')
+        void window.api.getBag().then((b) => {
+          if (b.some((i) => i.id === BIKE_KEY && i.count > 0)) toggleBike()
+        })
+    }
+    window.addEventListener(PAD_EVENT, onPad)
+    return () => window.removeEventListener(PAD_EVENT, onPad)
+  })
+
+  const askYesNo =(): Promise<boolean> => new Promise((resolve) => setChoice(() => resolve))
+
+  // Repousse dissipé : le message bloque la carte ; s'il en reste un dans le sac, on propose de l'utiliser.
+  const repelEnded = (again?: { id: string; name: string }): void => {
+    openDialog(tr('Les effets du REPOUSSE se sont dissipés.', 'The effects of REPEL have worn off.'), () => {
+      if (!again) return
+      openDialog(tr(`Utiliser un autre ${again.name} ?`, `Use another ${again.name}?`), () => {
+        void askYesNo().then(async (yes) => {
+          if (!yes) return
+          const res = await window.api.useBagItem(again.id, 0)
+          if (res.ok) void window.api.repelStatus().then((s) => setRepel(s.steps > 0 ? s : null))
+          refreshHotbar()
+          openDialog(res.message)
+        })
+      })
+    })
+  }
+
+  // 10 raccourcis d'objets : touches physiques 1 à 0 (QWERTY 1234567890, AZERTY &é"'(-è_çà : mêmes touches)
+  const refreshHotbar = (): void => {
+    void window.api.getHotbar().then(setHotbar)
+  }
+  useEffect(() => {
+    refreshHotbar()
+    void window.api.repelStatus().then((s) => setRepel(s.steps > 0 ? s : null))
+  }, [bagOpen, teamOpen, shop, battleOpen, pcOpen])
+
+  const fireHotbar = (i: number): void => {
+    const it = hotbar[i]
+    if (!it || it.count < 1) return
+    if (it.id === BIKE_KEY) return toggleBike()
+    const rod = rodOfItem(it.num)
+    if (rod !== null) return startFishing(rod)
+    void window.api.getBag().then(async (bag) => {
+      const info = bag.find((b) => b.id === it.id)
+      if (info && info.usable && info.field) {
+        // objet de terrain : utilisé tout de suite, sans ouvrir le Sac
+        const res = await window.api.useBagItem(it.id, 0)
+        if (res.teleport) {
+          setDest({ group: res.teleport.group, index: res.teleport.index, spawn: { x: res.teleport.x, y: res.teleport.y } })
+          return
+        }
+        if (res.ok) void window.api.repelStatus().then((s) => setRepel(s.steps > 0 ? s : null))
+        refreshHotbar()
+        openDialog(res.message)
+        return
+      }
+      // objet à donner à un monstre (Potion...) : le Sac s'ouvre sur l'objet, il reste à choisir la cible
+      setBagKey(it.id)
+      setBagOpen(true)
+    })
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const m = /^Digit(\d)$/.exec(e.code)
+      if (!m || e.repeat || e.ctrlKey || e.altKey || isDialogOpen()) return
+      if (settingsOpen || battleOpen || duelOpen || pcOpen || teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop || menu || choice || trainerFight || scriptedWild || nicknameFor || ending) return
+      if ((document.activeElement as HTMLElement | null)?.tagName === 'INPUT') return
+      e.preventDefault()
+      fireHotbar((Number(m[1]) + 9) % 10) // Digit1 -> case 0 ... Digit0 -> case 9
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // OUI / NON au clavier : haut/bas (ou W/S, Z/Q), Entrée / Espace pour valider, Échap = NON
+  useEffect(() => {
+    if (!choice) return
+    setChoiceNo(false)
+    const onKey = (e: KeyboardEvent): void => {
+      // Mêmes touches que les autres menus (menuNav) : Z valide en QWERTY, reste « haut » en ZQSD.
+      const d = menuDirection(e.keyCode)
+      if (d === "up" || d === "down") {
+        e.preventDefault()
+        setChoiceNo((n) => !n)
+      } else if (isConfirmKey(e.keyCode) && !e.repeat) {
+        e.preventDefault()
+        e.stopPropagation()
+        setChoiceNo((n) => {
+          const answer = choice
+          setChoice(null)
+          answer(!n)
+          return n
+        })
+      } else if (isBackKey(e)) {
+        e.preventDefault()
+        e.stopPropagation()
+        const answer = choice
+        setChoice(null)
+        answer(false)
+      }
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [choice])
+
+  useEffect(() => {
+    setControlsPaused(quitAsk || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || pcOpen || teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
+  }, [quitAsk, quitFor, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, teamOpen, bagOpen, dexOpen, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, ending, tradeOpen, duelOpen])
+
+  // PvP automatique : murs entre deux joueurs vérifiés sur la carte affichée
+  useEffect(() => {
+    setSightCheck((ax, ay, bx, by) => sceneRef.current?.clearSight(ax, ay, bx, by) ?? false)
+  }, [])
+
+  // Mode spectateur : invisible pour les autres, la caméra suit un joueur encore en jeu (on change de carte avec lui).
+  const watchable = Object.entries(coopRt.table).filter(([, v]) => !v.state.spectator).map(([n]) => n)
+  useEffect(() => {
+    coopRef.current.spectate(spectating)
+  }, [spectating])
+  useEffect(() => {
+    if (!spectating) return
+    if (!watch || !watchable.includes(watch)) {
+      setWatch(watchable[0] ?? null)
+      return
+    }
+    const f = coopRt.table[watch]?.state
+    if (f && dest && (f.group !== dest.group || f.map !== dest.index)) setDest({ group: f.group, index: f.map, spawn: { x: f.x, y: f.y } })
+  }, [spectating, watch, coopRt.table, dest])
+  useEffect(() => {
+    sceneRef.current?.setSpectate(spectating ? watch : null)
+  }, [spectating, watch, sceneOk, dest, coopRt.table])
+  // pas de « false » entre deux menus (ça oubliait les touches et rendait le clavier au jeu en plein menu) : seulement en quittant la partie
+  useEffect(() => () => setControlsPaused(false), [])
+
+  // Sons des menus, comme la ROM (menu Start 0x806F2A4 et menus de choix) : bip 5 pour chaque mouvement du curseur, valider et retour ;
+  // ouvrir un écran = bip 5 (choix dans le menu Start), ouvrir les réglages (Échap, à la place du menu Start) = son 6.
+  const screenOpen = teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop !== null || pcOpen
+  const prevScreen = useRef(false)
+  useEffect(() => {
+    if (screenOpen && !prevScreen.current && !pcOpen) audio.se('select')
+    prevScreen.current = screenOpen
+  }, [screenOpen, pcOpen])
+  const prevSettings = useRef(false)
+  useEffect(() => {
+    if (settingsOpen && !prevSettings.current) audio.se('winOpen')
+    prevSettings.current = settingsOpen
+  }, [settingsOpen])
+  useEffect(() => {
+    const picking = menu !== null || choice !== null
+    if (!picking && !screenOpen) return
+    if (battleOpen || nicknameFor || settingsOpen) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (!picking && isDialogOpen()) return // texte d'un écran : la boîte de dialogue joue son propre bip
+      if (e.repeat && !menuDirection(e.keyCode)) return
+      if (menuDirection(e.keyCode) || isConfirmKey(e.keyCode) || isBackKey(e)) audio.se('select')
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [menu, choice, screenOpen, battleOpen, nicknameFor, settingsOpen])
+
+  useEffect(() => {
+    if (settingsOpen || battleOpen || pcOpen || teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setSettingsOpen(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [settingsOpen, battleOpen, pcOpen, teamOpen, bagOpen, dexOpen, mapHere, shop])
+  useEffect(() => {
+    void window.api.getSaveStatus().then((st) => setNameVars({ PLAYER: st.trainerName }))
+  }, [])
+  // le temps de jeu ne compte que pendant que la partie est affichée
+  useEffect(() => {
+    window.api.setPlaying(true)
+    return () => window.api.setPlaying(false)
+  }, [])
+
+  // Départ : là où la dernière sauvegarde manuelle a été faite, sinon Bourg Palette.
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const st = await window.api.getSaveStatus()
+      if (!alive) return
+      if (!st.introDone) {
+        // nouvelle partie : le discours d'ouverture du Prof. d'abord (s'il a pu être lu dans la ROM)
+        const data = await window.api.getOakIntro()
+        if (!alive) return
+        if (data) {
+          setIntro(data)
+          return
+        }
+      }
+      const l = st.location
+      setDest(l ? { group: l.group, index: l.index, spawn: { x: l.x, y: l.y } } : firstDest())
+    })()
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  // Les amis présents sur cette carte s'affichent (et bougent) dès que le réseau annonce du nouveau.
+  useEffect(() => {
+    if (dest) sceneRef.current?.setGhosts(onMapAround(coopRt.table, dest.group, dest.index, sceneRef.current?.neighborOrigins() ?? []))
+  }, [coopRt.table, dest, sceneOk])
+
+  // L'onglet Sauvegarde demande « où est le joueur ? » au moment de sauvegarder.
+  useEffect(() => {
+    setLocationProvider(() => {
+      const t = sceneRef.current?.getTile()
+      return dest && t ? { group: dest.group, index: dest.index, x: t.x, y: t.y } : null
+    })
+    return () => setLocationProvider(null)
+  }, [dest])
+
+  useEffect(() => {
+    if (!dest) return
+    fluteRate.current = 1
+    void window.api.visitMap(dest.group, dest.index)
+    // musique de la carte (numéro lu dans l'en-tête de la carte de la ROM) ; ne se relance pas si c'est la même chanson
+    void audio.enterMap(dest.group, dest.index)
+    stageOps.current = []
+    sceneRef.current = null // l'ancienne scène va être remplacée : les scripts de chargement ne doivent plus la toucher
+    const here: Dest = dest
+    let cancelled = false
+    const t0 = performance.now()
+    setError(null)
+
+    async function start(): Promise<void> {
+      try {
+        const res = await getMapCached(here.group, here.index)
+        if (cancelled) return
+        if (res.status === 'error') {
+          setError(res.message)
+          return
+        }
+        // Vélo : interdit sur cette carte (intérieur...) = on repart à pied, comme la ROM ; musique vélo selon le lieu
+        setBikeMap(here.group, here.index, res.map.mapsec)
+        if (!keepRidingOnMap(isCycling(), res.map.bikeOk)) setCycling(false)
+        // Images décodées en parallèle et gardées en cache : la voisine qu'on vient de traverser est déjà prête
+        const m = res.map
+        const mt = m.scriptIr?.meta
+        const spriteList = Object.entries(m.sprites ?? {})
+        const [image, topImage, animImg, doorImg, metaImg, spriteImgs, neighbors] = await Promise.all([
+          decodeCached(m.pngBase64),
+          m.topPngBase64 ? decodeCached(m.topPngBase64) : null,
+          m.anim ? decodeCached(m.anim.pngBase64) : null,
+          m.doors ? decodeCached(m.doors.pngBase64).catch(() => null) : null, // image de porte illisible : pas d'animation
+          mt?.pngBase64 ? decodeCached(mt.pngBase64) : null,
+          Promise.all(spriteList.map(([, s]) => decodeCached(s.pngBase64))),
+          loadNeighbors(m),
+          loadAvatarParts() // ROM importée après le lancement : le personnage composé est prêt quand même
+        ])
+        const animData = m.anim && animImg ? { image: animImg, cells: m.anim.cells, phases: m.anim.phases, cols: m.anim.cols, slot: m.anim.slot, tickMs: m.anim.tickMs } : null
+        const doorData = m.doors && doorImg ? { info: m.doors, image: doorImg } : null
+        const metaData = mt && metaImg ? { image: metaImg, ids: mt.ids, coll: mt.coll } : null
+        const sprites: Record<number, SpriteImage> = {}
+        spriteList.forEach(([key, s], i) => {
+          sprites[Number(key)] = { image: spriteImgs[i], width: s.width, height: s.height, frames: s.frames }
+        })
+        if (cancelled || !host.current) return
+        // Un seul jeu Phaser pour toute la partie : changer de carte remplace la scène, sans recréer le canvas ni le contexte WebGL.
+        let game = gameRef.current
+        if (!game) {
+          game = new Phaser.Game({
+            type: Phaser.AUTO,
+            parent: host.current,
+            width: 240,
+            height: 160,
+            pixelArt: true,
+            backgroundColor: '#000000',
+            scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+            scene: [],
+            // garde la dernière image dessinée : la transition de combat la reprend pour la déformer
+            render: { preserveDrawingBuffer: true },
+            audio: { noAudio: true } // le son passe par notre lecteur (audio/index.ts) : pas de second contexte audio par carte
+          })
+          gameRef.current = game
+          setMapCanvas(game.canvas)
+          const unbindScale = bindGameScale(game, host.current)
+          const unbindFps = bindFps(game)
+          unbindScaleRef.current = () => {
+            unbindScale()
+            unbindFps()
+          }
+        }
+        curObjects.current = res.map.objects ?? []
+        res0.current = res.map
+        const ir = res.map.scriptIr
+        const events = res.map.events
+        const firedFrames = new Set<number>()
+        // Scripts de carte au chargement et à l'arrivée (sans texte : ils posent surtout des drapeaux).
+        clearTempFieldData(await loadStory())
+        if (ir) {
+          for (const ptr of [events.scripts.load, events.scripts.transition]) {
+            if (ptr) await play(ir, ptr - ROM_BASE, true)
+          }
+          if (here.spawn) {
+            const warp = warpScript(events, (await loadStory()).vars)
+            if (warp !== null) await play(ir, warp - ROM_BASE, true)
+          }
+        }
+        // lus avant l'échange des scènes : entre l'ancienne et la nouvelle carte, plus aucune attente
+        const startFlags = (await loadStory()).flags
+        const startObjects = await resolveObjects(res.map.objects)
+        if (cancelled || !host.current) return
+        // Passage d'un bord : la carte s'est préparée pendant le pas ; on attend que le joueur ait posé le pied sur la voisine.
+        await waitBorderStep()
+        if (cancelled || !host.current) return
+        sceneRef.current = null
+        // L'ancienne carte reste affichée (et animée) jusqu'ici ; on l'échange contre la nouvelle dans la même image.
+        if (!(await dropMapScene(game))) return
+        if (cancelled) return
+        game.scene.add('map', MapScene, true, {
+          image,
+          topImage,
+          width: res.map.width,
+          height: res.map.height,
+          collision: res.map.collision,
+          anim: animData,
+          doors: doorData,
+          meta: metaData,
+          neighbors,
+          pcs: res.map.pcs,
+          onPc: () => {
+            // « X allume le PC. » (texte de la ROM) puis le menu ; l'écran s'éteint à la fermeture
+            void window.api.getNurse().then((t) => {
+              if (t?.pcBoot) openDialog(t.pcBoot, () => setPcOpen(true))
+              else setPcOpen(true)
+            })
+          },
+          flags: startFlags,
+          stageOps: stageOps.current,
+          canSpot: async (o: ObjectEvent): Promise<boolean> => {
+            const first = res.map.scriptIr?.scripts[String(o.script - ROM_BASE)]?.[0]
+            if (!first || first[0] !== 'trainerbattle') return false
+            const flags = (await loadStory()).flags
+            return !flags.includes(0x500 + first[2])
+          },
+          onTalk: async (o: ObjectEvent, facePlayer: () => void): Promise<boolean> => {
+            const ir = res.map.scriptIr
+            const entry = o.script - ROM_BASE
+            if (!ir || !ir.scripts[String(entry)]) return false
+            // le script a tourné : même sans texte (combat d'un légendaire, PNJ muet du Club Link), pas de texte de secours
+            await play(ir, entry, false, facePlayer, o.localId)
+            return true
+          },
+          onSign: async (x: number, y: number, facing: Direction): Promise<boolean> => {
+            const ptr = signScriptAt(events, x, y, facing)
+            if (ptr === null || !ir) return false
+            audio.se('select') // lire un panneau : même bip que parler (seulement s'il y a un script)
+            await play(ir, ptr - ROM_BASE)
+            return true
+          },
+          onStep:async (x: number, y: number): Promise<boolean> => {
+            const state = await loadStory()
+            const ptr = coordScriptAt(events, x, y, state.vars)
+            if (ptr === null || !ir) return false
+            await play(ir, ptr - ROM_BASE)
+            return true
+          },
+          // ROM 0x806DE94 : tout événement de case à cet endroit, quelle que soit sa variable
+          boulderSwitch: (x: number, y: number) => {
+            const c = events.coords.find((e) => e.x === x && e.y === y)
+            if (c && ir) void play(ir, c.script - ROM_BASE)
+          },
+          hasStepScript: (x: number, y: number) => !story.current || coordScriptAt(events, x, y, story.current.vars) !== null,
+          hasFrameScript: () => !story.current || frameScript(events, story.current.vars, firedFrames) !== null,
+          onFrame: async (): Promise<boolean> => {
+            const state = await loadStory()
+            const ptr = frameScript(events, state.vars, firedFrames)
+            if (ptr === null || !ir) return false
+            firedFrames.add(ptr) // un script de carte ne se relance pas deux fois par visite
+            await play(ir, ptr - ROM_BASE)
+            return true
+          },
+          onNurse: () => {
+            void window.api.getNurse().then((t) => {
+              const texts = t ?? fallbackNurse()
+              openDialog(texts.greeting, () => {
+                void askYesNo().then((yes) => {
+                  if (!yes) return openDialog(texts.bye)
+                  if (nzNoCenters.current) return openDialog(tr('Les Centres {#Mon} sont interdits par le Nuzlocke.', '{#Mon} Centers are banned by the Nuzlocke rules.'))
+                  // « je prends vos monstres » -> machine de soin animée -> soin -> « merci d'avoir attendu » -> révérence
+                  openDialog(texts.taking, () => {
+                    void (async () => {
+                      const n = await window.api.storyOp('getpartysize', [])
+                      let img: HTMLImageElement | null = null
+                      if (texts.fxPngBase64) {
+                        try {
+                          img = new Image()
+                          img.src = `data:image/png;base64,${texts.fxPngBase64}`
+                          await img.decode()
+                        } catch {
+                          img = null
+                        }
+                      }
+                      const sc = sceneRef.current
+                      if (sc) await sc.healEffect(n, img)
+                      await window.api.healParty()
+                      openDialog(texts.done, () => void sceneRef.current?.nurseBow())
+                    })()
+                  })
+                })
+              })
+            })
+          },
+          warps: res.map.warps,
+          connections: res.map.connections,
+          objects: startObjects,
+          ledges: res.map.ledges,
+          elevations: res.map.elevations,
+          walls: res.map.walls,
+          wildAttr: res.map.wildAttr,
+          wildRates: res.map.wildRates,
+          dark: res.map.dark,
+          bikeOk: res.map.bikeOk,
+          runOk: res.map.runOk,
+          runShoes: () => story.current?.flags.includes(FLAG_RUNNING_SHOES) ?? false,
+          counters: res.map.counters,
+          strengthOn: () => story.current?.flags.includes(0x805) ?? false,
+          // chute d'un rocher (ROM 0x806DE4C) : drapeau de l'objet posé (caché ici), drapeau « révélation » effacé (il apparaît en dessous)
+          boulderFell: (o: ObjectEvent) => {
+            void loadStory().then((st) => {
+              st.flags = st.flags.filter((f) => f !== o.flag && f !== o.reveal)
+              if (o.flag) st.flags.push(o.flag)
+              void window.api.setStory(st)
+            })
+          },
+          canSurf: async (): Promise<boolean> => {
+            const st = await loadStory()
+            const who = await window.api.storyOp('checkpartymove', [57])
+            if (!st.flags.includes(0x824) || who >= 6) {
+              await new Promise<void>((done) => openDialog(tr("L'eau est profonde.", 'The water is deep.'), done))
+              return false
+            }
+            return new Promise<boolean>((resolve) => {
+              openDialog(tr("L'eau est profonde.\nVoulez-vous utiliser SURF ?", 'The water is deep.\nWould you like to use SURF?'), () => {
+                void askYesNo().then(resolve)
+              })
+            })
+          },
+          sprites,
+          surfBlobDirs: m.surfBlobDirs,
+          spawn: here.spawn,
+          onMoved: (x: number, y: number, dir: Direction, run?: boolean) => coopRef.current.moved(here.group, here.index, x, y, dir, story.current?.flags ?? [], isSurfing(), isCycling(), run),
+          onEncounter: (where: { kind: 'land' | 'water'; grass: boolean }) => {
+            setWildBg({ grass: where.grass, water: where.kind === 'water' })
+            setBattleOpen(true)
+          },
+          repelTick: async (): Promise<boolean> => {
+            const r = await window.api.repelTick()
+            fluteRate.current = r.rate
+            setSafari(r.safari)
+            if (r.safariEnd) void runSafari('timeUp') // « Ding-dong! Le temps est écoulé! »
+            setRepel(r.steps > 0 ? { steps: r.steps, max: r.max } : null)
+            if (r.ended) repelEnded(r.again)
+            // pension : un oeuf attend (drapeau du jeu, que le script de la carte lit) ; un oeuf de l'équipe éclot
+            if (r.daycare?.eggReady && story.current && !story.current.flags.includes(FLAG_PENDING_EGG)) story.current.flags.push(FLAG_PENDING_EGG)
+            const hatch = r.daycare?.hatch
+            if (hatch) openDialog(tr('Oh ?', 'Huh?'), () => {
+              void audio.playCry(hatch.species)
+              openDialog(hatch.text)
+            })
+            return r.active
+          },
+          encounterRate: () => fluteRate.current,
+          fish: (rod: Rod, roll: boolean) => window.api.fish(dest?.group ?? 3, dest?.index ?? 0, rod, roll),
+          repelAllows: (kind: 'land' | 'water') => window.api.repelAllows(dest?.group ?? 3, dest?.index ?? 0, kind),
+          onTransition: async (asked: TransitionRequest): Promise<(() => void) | null> => {
+            const req = resolveDynamic(asked, loadDynamic()) // sortie d'ascenseur : étage choisi ou porte d'entrée
+            if (!req) {
+              console.warn('[porte] destination dynamique inconnue')
+              return null
+            }
+            const target = await getMapCached(req.group, req.index)
+            if (target.status === 'error') return null
+            const spawn = resolveSpawn(target.map, req)
+            if (!spawn) return null
+            const dyn = recordDynamic(req, { group: here.group, index: here.index, warps: res.map.warps }, target.map.warps)
+            return () => {
+              if (dyn) saveDynamic(dyn)
+              sceneRef.current = null // l'ancienne carte ne doit pas recevoir les amis de la nouvelle
+              setDest({ group: req.group, index: req.index, spawn })
+            }
+          }
+        })
+        // La scène peut n'exister qu'après le démarrage de Phaser : on attend un peu.
+        for (let i = 0; i < 100 && !game.scene.getScene('map'); i++) await new Promise((r) => setTimeout(r, 20))
+        sceneRef.current = (game.scene.getScene('map') as MapScene | null) ?? null
+        sceneRef.current?.setGhosts(onMapAround(coopRef.current.table, here.group, here.index, sceneRef.current?.neighborOrigins() ?? []))
+        setSceneOk(true)
+        console.info(`[carte] ${here.group}-${here.index} prête en ${Math.round(performance.now() - t0)} ms`)
+        // pendant qu'on marche : prépare les cartes voisines du prochain passage de bord
+        window.setTimeout(() => {
+          if (!cancelled) void prefetchAround(m)
+        }, 400)
+      } catch (e) {
+        console.error("Carte impossible à afficher", e)
+        if (!cancelled) setError(tr("Impossible d'afficher la carte : ", 'Unable to display the map: ') + (e instanceof Error ? e.message : String(e)))
+      }
+    }
+
+    void start()
+    return () => {
+      cancelled = true
+      // Passage d'un bord relié : l'ancienne carte reste à l'écran (joueur bloqué) jusqu'à ce que la nouvelle la remplace.
+      // Sinon (porte, vol, chargement...) on l'enlève tout de suite : plus personne ne doit pouvoir y marcher.
+      const game = gameRef.current
+      if (game && !isSeamlessPending()) void dropMapScene(game)
+    }
+  }, [dest])
+
+  // Le jeu Phaser vit aussi longtemps que l'écran de jeu.
+  useEffect(
+    () => () => {
+      unbindScaleRef.current?.()
+      unbindScaleRef.current = null
+      gameRef.current?.destroy(true)
+      gameRef.current = null
+      setMapCanvas(null)
+    },
+    []
+  )
+
+  const finishIntro = async (r: { gender: 0 | 1; rivalName: string; playerName: string }): Promise<void> => {
+    setNameVars({ RIVAL: r.rivalName, PLAYER: r.playerName })
+    const st = await window.api.completeIntro(r)
+    const l = st.location
+    setIntro(null)
+    setDest(l ? { group: l.group, index: l.index, spawn: { x: l.x, y: l.y } } : firstDest())
+  }
+
+  return (
+    <div className="relative h-full w-full bg-black">
+      {intro && <OakIntro data={intro} onDone={(r) => void finishIntro(r)} />}
+      {!intro && !error && !(audioOk && sceneOk) && <LoadingScreen pct={audioOk ? 1 : audioPct} />}
+      <div ref={host} className="h-full w-full" />
+      <div className={`absolute left-3 top-3 flex gap-2 ${spectating ? 'hidden' : ''}`}>
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur()
+            setQuitAsk(true)
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+        >
+          <HudIcon name="back" />Menu
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          disabled={saved === 'busy' || !dest}
+          title={tr('Sauvegarder la partie', 'Save the game')}
+          onClick={(e) => {
+            e.currentTarget.blur()
+            setSaved('busy')
+            void window.api.saveGame(currentLocation()).then(() => {
+              setSaved('ok')
+              window.setTimeout(() => setSaved('idle'), 1800)
+            })
+          }}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-semibold disabled:opacity-60 ${saved === 'ok' ? 'bg-emerald-500 text-slate-900' : 'bg-[var(--accent)] text-slate-950 hover:brightness-110'}`}
+        >
+          {saved === 'ok' ? <><HudIcon name="check" plain />{tr('Sauvegardé', 'Saved')}</> : <HudIcon name="save" plain />}
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur()
+            setSettingsOpen(true)
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+        >
+          <HudIcon name="settings" />{tr('Paramètres', 'Settings')}
+        </button>
+        {onInvite && (
+          <button
+            type="button"
+            tabIndex={-1}
+            title={tr('Inviter un ami dans cette partie', 'Invite a friend to this game')}
+            onClick={(e) => {
+              e.currentTarget.blur()
+              setInviteOpen(true)
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+          >
+            <HudIcon name="invite" />{tr('Inviter', 'Invite')}
+          </button>
+        )}
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur()
+            setTeamOpen(true)
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+        >
+          <HudIcon name="team" />{tr('Équipe', 'Team')}
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur()
+            setBagOpen(true)
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+        >
+          <HudIcon name="bag" />{tr('Sac', 'Bag')}
+        </button>
+        {safari && (
+          <>
+            <span className="rounded-lg bg-emerald-900/80 px-3 py-1 text-sm text-emerald-100" title={tr('Parc Safari', 'Safari Zone')}>
+              {tr(`Safari : ${safari.balls} balls · ${safari.steps} pas`, `Safari: ${safari.balls} balls · ${safari.steps} steps`)}
+            </span>
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur()
+                void runSafari('retire') // « Voulez-vous quitter le PARC SAFARI tout de suite? »
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+            >
+              {tr('Quitter le Safari', 'Leave the Safari')}
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur()
+            void loadStory().then((st) => setBadgeFlags([...st.flags]))
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+        >
+          <HudIcon name="badges" />Badges
+        </button>
+        {quick && (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur()
+              openQuick()
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1 text-sm font-semibold text-slate-950 hover:brightness-110"
+            title={tr('Touche E', 'E key')}
+          >
+            <HudIcon name="star" plain />{quick.name} ×{quick.count}
+          </button>
+        )}
+        {hasDex && (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur()
+              setDexOpen(true)
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+          >
+            <HudIcon name="dex" />{word('Dex')}
+          </button>
+        )}
+        {hasDex && (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur()
+              const t = sceneRef.current?.getTile()
+              void (async () => {
+                // Vol : badge + un monstre qui connaît l'attaque (checkpartymove renvoie 6 si personne)
+                const st = await loadStory()
+                const who = await window.api.storyOp('checkpartymove', [19])
+                flySlot.current = who
+                const nz = await window.api.nzStatus()
+                setCanFly(st.flags.includes(0x822) && who < 6 && !nz.noFly) // Nuzlocke : Vol interdit
+                setMapHere(dest && t ? { group: dest.group, index: dest.index, x: t.x, y: t.y } : null)
+              })()
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+          >
+            <HudIcon name="map" />{tr('Carte', 'Map')}
+          </button>
+        )}
+        {hotbar.some((h) => h) && (
+          <div className="flex gap-1 rounded-lg bg-slate-900/70 p-1" title={tr('Raccourcis : touches 1 à 0 (assigner depuis le Sac)', 'Shortcuts: keys 1 to 0 (assign from the Bag)')}>
+            {hotbar.map((h, i) => (
+              <button
+                key={i}
+                type="button"
+                tabIndex={-1}
+                disabled={!h || h.count < 1}
+                onClick={(e) => {
+                  e.currentTarget.blur()
+                  fireHotbar(i)
+                }}
+                title={h ? `${h.name} ×${h.count}` : tr('Vide', 'Empty')}
+                className={`relative h-9 w-9 rounded bg-slate-800/80 ${h && h.count > 0 ? 'hover:bg-slate-700' : 'opacity-40'}`}
+              >
+                {h && <ItemIcon n={h.num} size={32} />}
+                <span className="absolute left-0.5 top-0 text-[9px] font-bold text-slate-300">{(i + 1) % 10}</span>
+                {h && <span className="absolute bottom-0 right-0.5 text-[9px] font-bold text-white">{h.count}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        {repel && (
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100" title={tr("Pas restants de l'effet Repousse", 'Steps left on the Repel effect')}>
+            <HudIcon name="repel" />{tr(`Repousse : ${repel.steps} pas`, `Repel: ${repel.steps} steps`)}
+          </span>
+        )}
+      </div>
+      {coopRt.active && (
+        <div className="absolute right-3 top-3 flex flex-col gap-1 rounded-lg bg-slate-800/80 p-2 text-xs text-slate-100">
+          {coopRt.players.filter((p) => p !== coop?.me).map((p) => {
+            const f = coopRt.table[p]?.state
+            const here = !!f && !!dest && f.group === dest.group && f.map === dest.index
+            return (
+              <div key={p} className="flex items-center gap-2">
+                <span className={`h-2 w-2 rounded-full ${f ? 'bg-emerald-400' : 'bg-slate-500'}`} />
+                <span className="font-semibold">{p}</span>
+                <span className="text-slate-400">{!f ? tr('hors ligne', 'offline') : here ? tr('avec toi', 'with you') : placeName(f.group, f.map)}</span>
+                {f && !here && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.currentTarget.blur()
+                      setDest({ group: f.group, index: f.map, spawn: { x: f.x, y: f.y } })
+                    }}
+                    className="rounded-full bg-[var(--accent)] px-2 py-0.5 font-semibold text-slate-950 hover:brightness-110"
+                  >
+                    {tr('Rejoindre', 'Join')}
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <p className="absolute bottom-3 left-3 text-xs text-slate-400">
+        {tr('Espace : parler · Échap : paramètres', 'Space: talk · Esc: settings')}{import.meta.env.DEV ? tr(' · F3 : collisions', ' · F3: collisions') : ''}{coopRt.active ? tr(' · T : chat', ' · T: chat') : ''}
+      </p>
+      {coopRt.active && <ChatBox hidden={battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />}
+      {error && <p className="absolute inset-x-0 top-1/2 text-center text-red-400">{error}</p>}
+      {fieldMove && (
+        <FieldMoveBand
+          band={fieldMove.band}
+          mon={fieldMove.mon}
+          onCry={() => {
+            if (fieldMove.num) void audio.playCry(fieldMove.num)
+          }}
+          onDone={() => {
+            const f = fieldMove
+            setFieldMove(null)
+            f.done()
+          }}
+        />
+      )}
+      {monPic && (
+        <div className="pointer-events-none absolute left-6 top-6 z-10 rounded-xl border-4 border-slate-600 bg-slate-100 p-2">
+          <img src={monPic} alt="" style={{ imageRendering: 'pixelated', width: 128, height: 128 }} />
+        </div>
+      )}
+      <DialogBox />
+      {settingsOpen && <SettingsMenu onClose={() => setSettingsOpen(false)} />}
+            {choice && (
+        <div className="absolute bottom-40 right-6 z-10 flex flex-col gap-1 rounded-xl border-2 border-slate-600 bg-slate-100 p-2 text-slate-900">
+          {[
+            { label: tr('OUI', 'YES'), yes: true },
+            { label: tr('NON', 'NO'), yes: false }
+          ].map((c) => (
+            <button
+              key={c.label}
+              type="button"
+              tabIndex={-1}
+              autoFocus={c.yes}
+              onMouseEnter={() => setChoiceNo(!c.yes)}
+              className={`rounded px-6 py-1 text-left font-semibold ${choiceNo === !c.yes ? "bg-[var(--accent)] text-white" : "hover:bg-slate-200"}`}
+              onClick={() => {
+                const answer = choice
+                setChoice(null)
+                answer(c.yes)
+              }}
+            >
+              ▶ {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {teamOpen && (
+        <TeamScreen
+          onClose={() => setTeamOpen(false)}
+          onFieldMove={(id) => {
+            void (async () => {
+              if (id === 'flash') {
+                const st = await loadStory()
+                setTeamOpen(false)
+                if (!st.flags.includes(0x820)) openDialog(tr('Il faut le badge Roche pour utiliser Flash.', 'You need the Boulder Badge to use Flash.'))
+                else if (!sceneRef.current?.isDark()) openDialog(tr("Ça n'aurait aucun effet ici.", 'It would have no effect here.'))
+                else {
+                  const slot = await window.api.storyOp('checkpartymove', [148])
+                  if (slot < 6) await playFieldMove(slot)
+                  setFlash(true)
+                  openDialog(tr('FLASH éclaire la grotte !', 'FLASH lights up the cave!'))
+                }
+              }
+            })()
+          }}
+        />
+      )}
+      {shop && (
+        <ShopScreen
+          items={shop.items}
+          onClose={() => {
+            const s = shop
+            setShop(null)
+            s.done()
+          }}
+        />
+      )}
+      {menu && (
+        <ChoiceMenu
+          options={menu.options}
+          cancelable={menu.cancelable}
+          onPick={(i) => {
+            const m = menu
+            setMenu(null)
+            m.resolve(i)
+          }}
+        />
+      )}
+      {dexOpen && <DexScreen onClose={() => setDexOpen(false)} />}
+      {badgeFlags && <BadgeScreen flags={badgeFlags} onClose={() => setBadgeFlags(null)} />}
+      {mapHere !== undefined && <TownMapScreen
+          here={mapHere}
+          canFly={canFly}
+          onClose={() => setMapHere(undefined)}
+          onFly={(f) => {
+            setMapHere(undefined)
+            // comme le jeu : le monstre qui vole passe dans le bandeau avant le départ
+            void playFieldMove(flySlot.current).then(() => setDest({ group: f.group, index: f.index, spawn: { x: f.x, y: f.y } }))
+          }}
+        />}
+      {bagOpen && (
+        <BagScreen
+          initialKey={bagKey}
+          onTeleport={(t) => {
+            setBagOpen(false)
+            setBagKey(undefined)
+            setDest({ group: t.group, index: t.index, spawn: { x: t.x, y: t.y } })
+          }}
+          onBike={() => {
+            // comme la ROM : le Sac se ferme, puis on monte / descend (ou le refus s'affiche sur la carte)
+            setBagOpen(false)
+            setBagKey(undefined)
+            toggleBike()
+          }}
+          onFish={(rod) => {
+            setBagOpen(false)
+            setBagKey(undefined)
+            startFishing(rod)
+          }}
+          onClose={() => {
+            setBagOpen(false)
+            setBagKey(undefined)
+          }}
+        />
+      )}
+      {pcOpen && (
+        <PcScreen
+          onClose={() => {
+            setPcOpen(false)
+            sceneRef.current?.pcTurnOff()
+          }}
+        />
+      )}
+      {nicknameFor && (
+        <NicknameDialog
+          species={nicknameFor.species}
+          initial={nicknameFor.name}
+          onDone={(nick) => {
+            const cur = nicknameFor
+            setNicknameFor(null)
+            void (nick ? (cur.uid ? window.api.nzNick(cur.uid, nick) : window.api.setNickname(cur.slot, nick)) : Promise.resolve()).then(cur.done)
+          }}
+        />
+      )}
+      <CoopSessionLayer
+        quitAsk={quitAsk || !!quitFor}
+        quitReason={quitFor ?? undefined}
+        onAskQuit={() => setQuitAsk(true)}
+        onCancelQuit={() => {
+          setQuitAsk(false)
+          onCancelQuitFor?.()
+        }}
+        onExit={onExit}
+        save={() => window.api.saveGame(currentLocation())}
+        inviteOpen={inviteOpen}
+        onCloseInvite={() => setInviteOpen(false)}
+        onInvite={onInvite}
+      />
+      {gameOver && !spectating && <GameOverScreen onExit={onExit} onSpectate={coopRt.active ? () => setSpectating(true) : undefined} />}
+      {spectating && <SpectatorBar players={watchable} watch={watch} onWatch={setWatch} onExit={onExit} />}
+      {ending && (
+        <EndingScreen
+          onDone={() => {
+            // comme la ROM après le générique : on repart du lieu de réapparition (Bourg Palette), équipe soignée
+            void window.api.endingFinish().then((r) => {
+              ending.resolve()
+              setEnding(null)
+              setDest({ group: r.group, index: r.index, spawn: { x: r.x, y: r.y } })
+            })
+          }}
+        />
+      )}
+      {trainerFight && (
+        <BattleScreen
+          group={dest?.group ?? 3}
+          index={dest?.index ?? 0}
+          onTallGrass={false}
+          trainerId={trainerFight.id}
+          onClose={(result) => {
+            const t = trainerFight
+            setTrainerFight(null)
+            void afterBattle().then((over) => {
+              if (over) return
+              t.resolve(result === 'win')
+              if (result === 'lose') blackout(true)
+            })
+          }}
+        />
+      )}
+      {scriptedWild && (
+        <BattleScreen
+          group={dest?.group ?? 3}
+          index={dest?.index ?? 0}
+          onTallGrass={false}
+          forced={scriptedWild}
+          onClose={(result) => {
+            const w = scriptedWild
+            setScriptedWild(null)
+            // résultat comme le jeu : 1 gagné, 4 fuite (ou défaite), 7 capturé
+            void afterBattle().then((over) => {
+              if (over) return
+              w.resolve(result === 'win' ? 1 : result === 'caught' ? 7 : 4)
+              if (result === 'lose') blackout(false)
+            })
+          }}
+        />
+      )}
+      {/* échange entre joueurs : menu du clic droit sur un ami (+ « Proposer un combat »), fenêtre d'échange */}
+      <TradeLayer coop={coop} blocked={inBattle || evoQueue.length > 0 || ending !== null} onOpenChange={setTradeOpen} onEvolve={(e) => setEvoQueue((q) => [...q, e])} />
+      <DuelLayer group={dest?.group ?? 3} index={dest?.index ?? 0} blocked={battleOpen || !!trainerFight || !!scriptedWild || evoQueue.length > 0 || ending !== null || tradeOpen} onOpenChange={setDuelOpen} />
+      {evoQueue.length > 0 && !inBattle && (
+        <EvolutionScreen key={evoQueue[0].uid + evoQueue[0].to} evo={evoQueue[0]}
+          onDone={() => {
+            setEvoQueue((q) => q.slice(1))
+            // fin de l'évolution : la musique de la carte revient (la suivante relancera la sienne)
+            if (dest) void audio.enterMap(dest.group, dest.index)
+          }}
+        />
+      )}
+      {battleOpen && (
+        <BattleScreen
+          group={dest?.group ?? 3}
+          index={dest?.index ?? 0}
+          onTallGrass={wildBg.grass}
+          onWater={wildBg.water}
+          onClose={(result) => {
+            setBattleOpen(false)
+            void afterBattle().then((over) => {
+              if (!over && result === 'lose') blackout()
+            })
+            // Parc Safari : plus de balles -> fin de la partie de Safari (scripts de la ROM selon l'issue)
+            void window.api.safariGet().then((r) => {
+              setSafari(r.status)
+              if (r.status && r.status.balls === 0) void runSafari(result === 'caught' ? 'outAfterCatch' : 'outInBattle')
+            })
+          }}
+        />
+      )}
+    </div>
+  )
+}

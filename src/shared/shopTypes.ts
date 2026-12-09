@@ -1,0 +1,14 @@
+export interface ShopLine {
+  key: string // clé du sac
+  num: number // numéro d'objet de la ROM (icône)
+  name: string
+  price: number // prix d'achat
+  owned: number
+}
+export interface ShopView {
+  money: number
+  buy: ShopLine[] // ce que la boutique vend
+  sell: ShopLine[] // ce que le joueur possède et peut revendre
+  message?: string
+}
+export type ShopAct = { type: 'buy' | 'sell'; key: string; qty: number }

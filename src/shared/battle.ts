@@ -1,0 +1,192 @@
+import type { StatusAnimKey } from './battleAnims'
+export type StatusId = 'brn' | 'par' | 'slp' | 'frz' | 'psn' | 'tox'
+
+export interface BattleMon {
+  name: string
+  level: number
+  hp: number
+  maxHp: number
+  hpBar?: number // PV « à virgule » pendant la descente animée de la barre (affichage seulement)
+  status?: StatusId
+  dexNum?: number
+  shiny?: boolean
+  gender?: 'M' | 'F' // affiché ♂/♀ dans le cadre de PV
+  expPct?: number // 0 à 1 : progression vers le niveau suivant (monstre du joueur)
+}
+
+export interface BattleMove {
+  name: string
+  pp: number
+  maxPp: number
+  disabled: boolean
+  type: string // nom anglais du type, voir TYPE_FR
+  mult?: number // efficacité contre l'adversaire actuel : 0, 0.25, 0.5, 1, 2, 4 (absent = attaque de statut)
+}
+
+// Couleurs des types (cases d'attaques).
+export const TYPE_COLOR: Record<string, string> = {
+  Normal: '#9099a1', Fire: '#ff9c54', Water: '#4d90d5', Electric: '#f3d23b', Grass: '#63bc5a', Ice: '#74cec0',
+  Fighting: '#ce416b', Poison: '#ab6ac8', Ground: '#d97746', Flying: '#8fa8dd', Psychic: '#f97176', Bug: '#90c12c',
+  Rock: '#c7b78b', Ghost: '#5269ac', Dragon: '#0a6dc4', Dark: '#5a5465', Steel: '#5a8ea1'
+}
+
+export function effectLabel(mult: number): string {
+  if (mult === 0) return 'Aucun effet ×0'
+  if (mult < 1) return `Peu efficace ×${mult === 0.5 ? '½' : '¼'}`
+  if (mult === 1) return 'Neutre ×1'
+  return `Super efficace ×${mult}`
+}
+
+// Un monstre de l'équipe du joueur, dans l'ordre actuel du combat.
+// Balle du résumé d'équipe (image de la ROM : 0 normale, 1 vide, 2 statut, 3 K.O.).
+export type TrayBall = 'ok' | 'empty' | 'status' | 'fainted'
+
+/** Six balles, dans l'ordre de l'équipe : vide au-delà du dernier monstre. */
+export function trayOf(team: { hp: number; status?: string }[]): TrayBall[] {
+  return [...Array(6).keys()].map((i) => {
+    const m = team[i]
+    if (!m) return 'empty'
+    if (m.hp <= 0) return 'fainted'
+    return m.status ? 'status' : 'ok'
+  })
+}
+
+export interface PartyMember {
+  name: string
+  level: number
+  hp: number
+  maxHp: number
+  status?: StatusId
+  active: boolean
+  fainted: boolean
+  dexNum?: number // pour l'icône dans la liste (cadres modernes)
+  shiny?: boolean
+}
+
+// Un événement de combat à jouer dans l'ordre : texte + effet visuel.
+export type BattleFx = 'text' | 'enter' | 'move' | 'hit' | 'heal' | 'faint' | 'status' | 'stat'
+export interface BattleEvent {
+  seq: number // numéro croissant : sert à ne jouer chaque événement qu'une fois
+  fx: BattleFx
+  side: 0 | 1 // 0 = joueur, 1 = adversaire
+  slot?: 0 | 1 // combat double : place du monstre (0 = gauche, 1 = droite) ; absent = 0
+  targetSide?: 0 | 1 // move : côté de la cible (absent = l'autre côté)
+  targetSlot?: 0 | 1 // move : place de la cible en double
+  text?: string
+  frac?: number // PV restants (0 à 1) après l'événement (hit, heal)
+  moveName?: string // nom de l'attaque (fx = move)
+  moveType?: string
+  failed?: boolean // move : attaque ratée / sans effet / protégée : pas d'animation
+  moveNum?: number // numéro de l'attaque dans le jeu (table des animations de la ROM)
+  crit?: boolean
+  eff?: 1 | -1 // hit : super efficace (1) ou peu efficace (-1), pour le son
+  status?: StatusId
+  up?: boolean // stat : hausse ou baisse
+  animArg?: number // stat : argument de l'animation « changement de stats » de la ROM (battleAnims.ts) ; absent = stat bloquée
+  statusAnim?: StatusAnimKey // animation de statut de la ROM à jouer sur ce monstre
+  mon?: BattleMon // enter : le monstre qui arrive (PV comme dans le message du jeu)
+  recallText?: string // enter (changement) : phrase de rappel (« X, reviens ! » ou « Le dresseur retire X ! »), texte de la ROM si possible
+  recalled?: BattleMon // enter : seulement si le dresseur change volontairement de monstre : celui qui revient dans sa balle
+}
+
+export type BattleResult ='win' | 'lose' | 'flee' | 'caught'
+
+export interface BattleView {
+  turn: number
+  player: BattleMon | null
+  foe: BattleMon | null
+  moves: BattleMove[]
+  party: PartyMember[]
+  trapped?: boolean // piégé (Ligotage...) : changer de monstre est impossible
+  mustSwitch: boolean // le monstre actif est K.O. : il faut en envoyer un autre
+  log: string[]
+  events: BattleEvent[] // derniers événements (les plus récents en dernier)
+  result: BattleResult | null
+  waiting: boolean
+  balls: Record<string, number> // Balls disponibles (identifiant -> quantité)
+  items?: { key: string; name: string; count: number; target?: boolean; revive?: boolean }[] // objets de combat du sac (Attaque +, poupée...) ; target : se donne à un monstre choisi (Potion, Rappel)
+  wild: boolean // combat sauvage : la capture est possible
+  tray?: { player: TrayBall[]; foe: TrayBall[] } // combats de dresseurs : balles du résumé d'équipe affichées à l'entrée
+  captureAnim?: CaptureAnim // lancer de balle à animer (un nouvel id = un nouveau lancer)
+  learnPrompt?: LearnPrompt // un monstre veut apprendre une attaque mais en connaît déjà 4
+  askSwitch?: { trainer: string; next: string; picking: boolean } // dresseur : « Voulez-vous changer de monstre ? » avant qu'il envoie le suivant
+  // Combat double : deux monstres de chaque côté (player/foe = place 0, player2/foe2 = place 1).
+  doubles?: boolean
+  player2?: BattleMon | null
+  foe2?: BattleMon | null
+  choosing?: 0 | 1 // place du monstre du joueur qui choisit son action
+  targetPrompt?: TargetPrompt // l'attaque choisie demande une cible
+  safari?: { balls: number; menu: string[]; player: string } // Parc Safari : pas de monstre du joueur, menu BALL / APPAT / PIERRE / FUITE (ROM)
+}
+
+export type SafariAct = 'ball' | 'bait' | 'rock' | 'run'
+
+// Choix de la cible d'une attaque en combat double.
+export interface TargetPrompt {
+  move: string
+  options: { label: string; side: 0 | 1; slot: 0 | 1 }[] // réponse : { type: 'target', index } dans cette liste
+}
+
+export interface CaptureAnim {
+  id: number
+  ball: string
+  shakes: number // secousses avant le résultat (0 à 3)
+  caught: boolean
+}
+
+// Demande « oublier une attaque pour en apprendre une nouvelle ? ».
+export interface LearnPrompt {
+  mon: string // nom affiché du monstre
+  move: string // attaque à apprendre
+  known: string[] // les 4 attaques actuelles
+}
+
+export type BattleAction =
+  | { type: 'move'; index: number }
+  | { type: 'switch'; index: number } // index dans view.party
+  | { type: 'run' }
+  | { type: 'bag' }
+  | { type: 'askSwitch'; yes: boolean } // réponse à askSwitch (oui = choisir un monstre, non = continuer)
+  | { type: 'learn'; forget: number } // réponse à learnPrompt : n° (0 à 3) de l'attaque à oublier, -1 = ne pas apprendre
+  | { type: 'item'; key: string; target?: number } // objet du sac (clé « item:75 ») ; target : index dans view.party
+  | { type: 'ball'; ball: string } // lancer une Ball (identifiant Showdown : Ball, greatball...)
+  | { type: 'target'; index: number } // combat double : cible choisie dans targetPrompt.options (-1 = retour)
+  | { type: 'safari'; act: SafariAct } // Parc Safari
+
+export interface BattleSprites {
+  front: string | null
+  back: string | null
+  frontY?: number // décalage vertical de la ROM (face)
+  backY?: number // décalage vertical de la ROM (dos)
+}
+
+// État d'un monstre du joueur à la fin du combat, à écrire dans la sauvegarde.
+export interface PartyResult {
+  uid: string
+  hp: number
+  status?: StatusId
+  pp: number[]
+  exp?: number // expérience gagnée pendant le combat (total)
+  level?: number
+  moves?: string[] // attaques (identifiants Showdown) si elles ont changé
+}
+
+export const TYPE_FR: Record<string, string> = {
+  Normal: 'Normal',
+  Fighting: 'Combat',
+  Flying: 'Vol',
+  Poison: 'Poison',
+  Ground: 'Sol',
+  Rock: 'Roche',
+  Bug: 'Insecte',
+  Ghost: 'Spectre',
+  Steel: 'Acier',
+  Fire: 'Feu',
+  Water: 'Eau',
+  Grass: 'Plante',
+  Electric: 'Électrik',
+  Psychic: 'Psy',
+  Ice: 'Glace',
+  Dragon: 'Dragon',
+  Dark: 'Ténèbres'
+}

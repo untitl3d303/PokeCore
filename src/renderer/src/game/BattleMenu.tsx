@@ -1,0 +1,314 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { tr } from '@shared/lang/tr'
+import { isBackKey } from './controls'
+import { TYPE_COLOR, type BattleAction, type BattleView } from '@shared/battle'
+import { useSyncExternalStore } from 'react'
+import { getDisplay, subscribeDisplay } from '../settings/displayStore'
+import { BALL_IDS } from '@shared/catch'
+import { UI_MSG } from '@shared/lang/uiMsg'
+import { getLang, subscribeLang } from '../settings/langStore'
+import { audio } from '../audio'
+import { isConfirmKey, menuDirection, moveCursor } from './menuNav'
+import { createPortal } from 'react-dom'
+import type { BattleUi } from '@shared/battleUi'
+import GbaTextbox from './GbaTextbox'
+import ModernTextbox from './ModernTextbox'
+import { gbaUpper } from './gameText'
+
+// Petit sprite de face d'un monstre de l'équipe (cadres modernes), image de la ROM mise en cache.
+const iconCache = new Map<string, string | null>()
+function PartyIcon({ dex, shiny }: { dex: number; shiny: boolean }): React.JSX.Element {
+  const key = `${dex}-${shiny ? 1 : 0}`
+  const [src, setSrc] = useState<string | null>(iconCache.get(key) ?? null)
+  useEffect(() => {
+    if (iconCache.has(key)) {
+      setSrc(iconCache.get(key) ?? null)
+      return
+    }
+    let alive = true
+    void window.api.getBattleSprites(dex, shiny).then((s) => {
+      iconCache.set(key, s.front)
+      if (alive) setSrc(s.front)
+    })
+    return () => {
+      alive = false
+    }
+  }, [key, dex, shiny])
+  return <span className="inline-block h-10 w-10 shrink-0">{src && <img src={src} alt="" className="h-10 w-10 object-contain" style={{ imageRendering: 'pixelated' }} />}</span>
+}
+
+interface Props {
+  view: BattleView
+  onAct: (action: BattleAction) => void
+  // mode cadre GBA : le menu principal et les attaques se dessinent dans la boîte de texte de la ROM
+  gbaSlot?: HTMLElement | null
+  ui?: BattleUi | null
+}
+
+type Screen = 'main' | 'moves' | 'party' | 'bag' | 'target'
+
+// Cases au style de l'écran Équipe : carte arrondie, bordure de 2 px, fond teinté par le type s'il y en a un.
+const card = 'rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold text-slate-100 disabled:opacity-40'
+function cardTint(color: string | undefined, on: boolean): { className: string; style?: React.CSSProperties } {
+  if (color) return { className: card, style: { borderColor: on ? color : `${color}66`, backgroundColor: `${color}${on ? '40' : '1a'}` } }
+  return { className: `${card} ${on ? 'border-[var(--accent)] bg-slate-700' : 'border-slate-700 bg-slate-800 hover:bg-slate-700'}` }
+}
+
+// Couleurs des 4 cases du menu principal : Combat / Sac / monstre / Fuite.
+const MAIN_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6']
+
+// Une case du menu : ce qu'elle affiche, si elle est utilisable, et ce qu'elle fait.
+interface Entry {
+  key: string
+  label: ReactNode
+  sub?: ReactNode
+  color?: string // couleur du type (cases d'attaques)
+  disabled?: boolean
+  short?: string // libellé dans la boîte de texte du jeu (menu du Parc Safari)
+  run: () => void
+}
+
+// Menu du combat : COMBAT / SAC / monstre / FUITE, puis le choix de l'attaque ou du monstre.
+// Au clavier : flèches, WASD ou ZQSD pour se déplacer, Entrée / Espace pour valider, Échap pour revenir,
+// et les chiffres 1 à 6 restent des raccourcis.
+export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
+  const [screen, setScreen] = useState<Screen>('main')
+  const [cursor, setCursor] = useState(0)
+  const [using, setUsing] = useState<{ key: string; name: string; revive: boolean } | null>(null) // objet à donner : choix du monstre
+  const showEffect = useSyncExternalStore(subscribeDisplay, () => getDisplay().showEffect)
+  const t = UI_MSG[useSyncExternalStore(subscribeLang, getLang)] // langue des libellés (réglage Texte)
+  const glass = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
+  const ask = view.askSwitch
+  const current: Screen = view.mustSwitch || ask?.picking ? 'party' : screen
+  // Balles disponibles (stock > 0) ; la capture n'est possible que contre un monstre sauvage.
+  const balls = view.wild ? BALL_IDS.filter((id) => (view.balls[id] ?? 0) > 0).map((id): [string, number] => [id, view.balls[id]]) : []
+  const learn = view.learnPrompt
+  const who = view.safari?.player ?? view.player?.name ?? '' // au Parc Safari, c'est le joueur qui agit
+
+  const go = (s: Screen): void => {
+    setScreen(s)
+    setCursor(0)
+  }
+  const act = (action: BattleAction): void => {
+    go('main')
+    onAct(action)
+  }
+
+  let entries: Entry[]
+  if (ask && !ask.picking) {
+    entries = [
+      { key: 'yes', label: `1. ${t.yes}`, run: () => onAct({ type: 'askSwitch', yes: true }) },
+      { key: 'no', label: `2. ${t.no}`, run: () => onAct({ type: 'askSwitch', yes: false }) }
+    ]
+  } else if (learn) {
+    entries = learn.known.map((m, i) => ({ key: `${m}-${i}`, label: `${i + 1}. ${m}`, run: () => onAct({ type: 'learn', forget: i }) }))
+  } else if (view.safari && current === 'main') {
+    // Parc Safari : BALL×n / APPAT / PIERRE / FUITE (libellés de la ROM)
+    const [ball, bait, rock, run] = view.safari.menu
+    entries = [
+      { key: 'ball', label: `1. ${ball}×${view.safari.balls}`, short: `${ball}×${view.safari.balls}`, disabled: view.safari.balls <= 0, run: () => act({ type: 'safari', act: 'ball' }) },
+      { key: 'bait', label: `2. ${bait}`, short: bait, run: () => act({ type: 'safari', act: 'bait' }) },
+      { key: 'rock', label: `3. ${rock}`, short: rock, run: () => act({ type: 'safari', act: 'rock' }) },
+      { key: 'run', label: `4. ${run}`, short: run, run: () => act({ type: 'safari', act: 'run' }) }
+    ]
+  } else if (current === 'main') {
+    entries = [
+      { key: 'moves', label: `1. ${t.fight}`, color: MAIN_COLORS[0], run: () => go('moves') },
+      { key: 'bag', label: `2. ${t.bag}`, color: MAIN_COLORS[1], run: () => go('bag') },
+      { key: 'party', label: `3. ${t.partyLabel}`, color: MAIN_COLORS[2], run: () => go('party') },
+      { key: 'run', label: `4. ${t.run}`, color: MAIN_COLORS[3], run: () => act({ type: 'run' }) }
+    ]
+  } else if (current === 'moves') {
+    entries = view.moves.map((m, i) => ({
+      key: `${m.name}-${i}`,
+      label: `${i + 1}. ${m.name}`,
+      sub: `${t.types[m.type] ?? m.type} · PP ${m.pp}/${m.maxPp}${showEffect && m.mult !== undefined ? ` · ${t.effect(m.mult)}` : ''}`,
+      color: TYPE_COLOR[m.type],
+      disabled: m.disabled || m.pp === 0,
+      run: () => act({ type: 'move', index: i })
+    }))
+  } else if (current === 'bag') {
+    entries = [
+      ...balls.map(([id, count]) => ({ key: id, name: t.balls[id], count, run: (): void => act({ type: 'ball', ball: id }) })),
+      ...(view.items ?? []).map((it) => ({
+        key: it.key,
+        name: it.name,
+        count: it.count,
+        run: (): void => {
+          if (!it.target) return act({ type: 'item', key: it.key })
+          setUsing({ key: it.key, name: it.name, revive: Boolean(it.revive) })
+          go('target')
+        }
+      }))
+    ].map((e, i) => ({ key: e.key, label: `${i + 1}. ${e.name}`, sub: `x${e.count}`, run: e.run }))
+  } else {
+    const picking = current === 'target' ? using : null
+    entries = view.party.map((p, i) => ({
+      key: `${p.name}-${i}`,
+      label: (
+        <span className="flex items-center gap-2">
+          {glass && p.dexNum ? <PartyIcon dex={p.dexNum} shiny={Boolean(p.shiny)} /> : null}
+          <span>
+            {i + 1}. {p.name} {tr('Nv', 'Lv')}{p.level}
+            {p.status ? <span className="ml-2 rounded-full bg-slate-600 px-2 text-xs text-white">{t.status[p.status]}</span> : null}
+          </span>
+        </span>
+      ),
+      sub: `${p.fainted ? tr('K.O.', 'FNT') : `${tr('PV', 'HP')} ${p.hp}/${p.maxHp}`}${p.active ? tr(' · au combat', ' · in battle') : ''}`,
+      disabled: picking ? (picking.revive ? !p.fainted : p.fainted) : p.active || p.fainted,
+      run: () => (picking ? act({ type: 'item', key: picking.key, target: i }) : act({ type: 'switch', index: i }))
+    }))
+  }
+
+  // « Voulez-vous changer de monstre ? » : le curseur démarre sur NON (case 2), le joueur va sur OUI lui-même.
+  const askOpen = Boolean(ask && !ask.picking)
+  useEffect(() => {
+    if (askOpen) setCursor(1)
+  }, [askOpen, ask?.next])
+
+  const back = (): void => {
+    if (ask)onAct({ type: 'askSwitch', yes: false })
+    else if (learn) onAct({ type: 'learn', forget: -1 })
+    else if (!view.mustSwitch) go(current === 'target' ? 'bag' : 'main')
+  }
+
+  // Question « apprendre une attaque » / « changer de monstre » : touches ignorées 400 ms après l'ouverture
+  // (et touche maintenue), pour ne pas sauter la question en faisant défiler le texte.
+  const promptKey = learn ? `learn-${learn.mon}-${learn.move}` : askOpen ? `ask-${ask?.next ?? ''}` : ''
+  const promptOpenedAt = useRef(0)
+  useEffect(() => {
+    if (promptKey) promptOpenedAt.current = performance.now()
+  }, [promptKey])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (promptKey && (e.repeat || performance.now() - promptOpenedAt.current < 400)) return
+      if (isBackKey(e)) {
+        back()
+        return
+      }
+      const dir = menuDirection(e.keyCode)
+      if (dir) {
+        e.preventDefault()
+        audio.se('select')
+        setCursor((c) => moveCursor(c, dir, entries.length, 2))
+        return
+      }
+      if (isConfirmKey(e.keyCode)) {
+        e.preventDefault()
+        const entry = entries[Math.min(cursor, entries.length - 1)]
+        if (entry && !entry.disabled) {
+          audio.se('select')
+          entry.run()
+        }
+        return
+      }
+      const n = Number(e.key)
+      const entry = entries[n - 1]
+      if (n >= 1 && entry && !entry.disabled) entry.run()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const selected = Math.min(cursor, Math.max(0, entries.length - 1))
+  const grid = (
+    <div className="grid grid-cols-2 gap-2">
+      {entries.map((en, i) => (
+        <button
+          key={en.key}
+          type="button"
+          tabIndex={-1}
+          disabled={en.disabled}
+          style={cardTint(en.color, i === selected).style}
+          className={cardTint(en.color, i === selected).className}
+          onMouseEnter={() => setCursor(i)}
+          onClick={(e) => {
+            e.currentTarget.blur()
+            en.run()
+          }}
+        >
+          {en.label}
+          {en.sub ? <span className="block text-xs font-normal text-slate-400">{en.sub}</span> : null}
+        </button>
+      ))}
+    </div>
+  )
+  const link = 'mt-2 text-sm text-slate-300 underline'
+
+  if (glass && gbaSlot && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
+    return createPortal(
+      <ModernTextbox
+        layout={current === 'main' ? 1 : 2}
+        lines={current === 'main' ? [tr(`Que doit faire ${who} ?`, `What will ${who} do?`)] : []}
+        items={entries.map((en, i) => {
+          const m = current === 'moves' ? view.moves[i] : undefined
+          return {
+            label: m ? m.name : (en.short ?? t.shortMain[i]),
+            color: en.color,
+            pp: m ? ([m.pp, m.maxPp] as [number, number]) : undefined,
+            type: m ? (t.types[m.type] ?? m.type) : undefined,
+            mult: m && showEffect ? m.mult : undefined,
+            disabled: en.disabled,
+            onPick: en.run
+          }
+        })}
+        cursor={selected}
+        onHover={setCursor}
+      />,
+      gbaSlot
+    )
+  }
+  if (!glass && gbaSlot && ui?.textbox && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
+    const items = entries.map((en) => ({
+      label: current === 'main' ? en.short ?? String(t.bigMain[en.key] ?? t.run) : gbaUpper(view.moves[entries.indexOf(en)]?.name ?? ''),
+      disabled: en.disabled,
+      onPick: en.run
+    }))
+    while (current === 'moves' && items.length < 4) items.push({ label: '-', disabled: false, onPick: () => undefined })
+    const mv = current === 'moves' ? view.moves[selected] : undefined
+    return createPortal(
+      <GbaTextbox
+        ui={ui}
+        layout={current === 'main' ? 1 : 2}
+        lines={current === 'main' ? [tr('Que doit faire', 'What will'), tr(`${gbaUpper(who)} ?`, `${gbaUpper(who)} do?`)] : []}
+        items={items}
+        cursor={selected}
+        onHover={(i) => i < entries.length && setCursor(i)}
+        info={mv ? [`PP   ${mv.pp}/${mv.maxPp}`, `TYPE/${gbaUpper(t.types[mv.type] ?? mv.type)}`] : undefined}
+      />,
+      gbaSlot
+    )
+  }
+
+  if (learn) {
+    return (
+      <div className="mt-3">
+        <p className="mb-2 text-sm text-slate-200">
+          {tr(`${learn.mon} veut apprendre ${learn.move}. Quelle attaque oublier ?`, `${learn.mon} wants to learn ${learn.move}. Which move should be forgotten?`)}
+        </p>
+        {grid}
+        <button type="button" tabIndex={-1} className={link} onClick={back}>
+          {tr(`Ne pas apprendre ${learn.move} (Échap)`, `Do not learn ${learn.move} (Esc)`)}
+        </button>
+      </div>
+    )
+  }
+  if (ask && !ask.picking) return <div className="mt-3">{grid}</div>
+  if (current === 'main') return <div className="mt-3">{grid}</div>
+  return (
+    <div className="mt-3">
+      {current === 'target' && using && <p className="mb-2 text-sm text-slate-200">{t.useOn(using.name)}</p>}
+      {current === 'bag' && entries.length === 0 ? (
+        <p className="text-sm text-slate-300">{view.wild ? tr("Tu n'as plus d'objets utilisables.", 'You have no usable items left.') : tr('Aucun objet utilisable ici.', 'No usable items here.')}</p>
+      ) : (
+        grid
+      )}
+      {(!view.mustSwitch || ask) && (
+        <button type="button" tabIndex={-1} className={link} onClick={back}>
+          {tr('Retour (Échap)', 'Back (Esc)')}
+        </button>
+      )}
+    </div>
+  )
+}

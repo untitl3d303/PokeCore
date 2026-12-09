@@ -1,0 +1,51 @@
+@import 'tailwindcss';
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+/* Réglage « image lissée » : prend le pas sur les images en gros pixels (voir settings/displayStore.ts). */
+html[data-smooth='true'] img,
+html[data-smooth='true'] canvas {
+  image-rendering: auto !important;
+}
+
+/* Barres de défilement modernes (suivent le thème) : fines, arrondies, un peu plus larges qu'avant */
+* {
+  scrollbar-width: auto;
+  scrollbar-color: var(--color-slate-600) transparent;
+}
+*::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-slate-600);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--accent, var(--color-slate-400));
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Focus clavier (flèches dans les menus, voir ui/useMenuNav.ts) : contour bien visible à la couleur du thème. */
+button:focus-visible,
+a:focus-visible,
+[data-nav]:focus-visible,
+input[type='checkbox']:focus-visible,
+input[type='radio']:focus-visible {
+  outline: 3px solid var(--accent, #fbbf24);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgb(0 0 0 / 0.45);
+}

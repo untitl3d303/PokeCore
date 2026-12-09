@@ -1,0 +1,856 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { audio } from '../audio'
+import RecallAnimation from './RecallAnimation'
+import type { BattleAction, BattleSprites, BattleView } from '@shared/battle'
+import type { BattleUi } from '@shared/battleUi'
+import { DialogFrame } from './DialogBox'
+import { UI_MSG } from '@shared/lang/uiMsg'
+import { tr } from '@shared/lang/tr'
+import { getLang, subscribeLang } from '../settings/langStore'
+import type { CaptureAnim } from '@shared/battle'
+import BattleMenu from './BattleMenu'
+import CaptureAnimation from './CaptureAnimation'
+import HealthBox from './HealthBox'
+import ModernHealthBox from './ModernHealthBox'
+import GbaTextbox from './GbaTextbox'
+import ModernTextbox from './ModernTextbox'
+import { wrapGameText } from './gameText'
+import { getDisplay, subscribeDisplay } from '../settings/displayStore'
+import SendOutAnimation from './SendOutAnimation'
+import ShinySparkles from './ShinySparkles'
+import GrassSlide from './GrassSlide'
+import { hasGrassSlide, TRAINER_SLIDE_FRAMES, TRAY_ENTER_FRAMES, TRAY_SE } from '@shared/battleIntro'
+import PartyTray from './PartyTray'
+import TrainerFigure from './TrainerFigure'
+import { getDialogStyle, subscribeStyle } from './dialogStyle'
+import { useBattlePlayback, type ExtraAnim, type SwitchHooks } from './useBattlePlayback'
+import MoveAnimation, { canPlayMove, type MonFx, type MoveAnimAssets } from './MoveAnimation'
+import type { BattleEvent } from '@shared/battle'
+import type { Point } from '@shared/moveAnimVm'
+import { AnimEngine } from '@shared/animEngine'
+import { BATTLE_FX } from '@shared/battleFx'
+import { exitFrame, exitMs, type ExitKind } from '@shared/battleTransition'
+import { DOUBLE_POS, DoubleHud, SecondMon, TargetMenu, doubleCenter, useMonSprites } from './DoubleField'
+import { posOf } from './useBattlePlayback'
+
+interface Props {
+  group: number
+  index: number
+  onTallGrass: boolean
+  onWater?: boolean // rencontre en Surf : décor d'eau
+  trainerId?: number // combat de dresseur (numéro dans la table de la ROM) ; sinon combat sauvage
+  defeatText?: string // phrase de défaite du dresseur (dite par lui, image revenue, avant l'argent gagné)
+  forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean } // combat sauvage scripté (légendaire, monstre statique)
+  onClose: (result: BattleView['result']) => void
+  pvp?: { view: BattleView | null; act: (a: BattleAction) => void } // combat entre joueurs : vue reçue, choix envoyés ailleurs
+}
+
+// La scène fait 240x112 (comme l'écran du jeu au-dessus de la boîte de dialogue).
+// Les positions sont celles de la console, converties en pourcentages.
+const SCENE_W = 240
+const SCENE_H = 112
+const SPRITE = 64
+// Positions de base du jeu ; le décalage vertical de chaque espèce (lu dans la ROM) s'y ajoute.
+// (en combat double, la place 0 de chaque côté prend sa position double : DoubleField.tsx)
+const SINGLE_FOE_BASE = { x: 176, y: 40 }
+const SINGLE_PLAYER_BASE = { x: 72, y: 80 }
+const DEFAULT_FRONT_Y = 8
+// Hauteur où la balle se pose : le milieu de la plateforme de l'adversaire (mesuré sur les décors de la ROM).
+const FOE_PLATFORM_Y = 62
+const DEFAULT_BACK_Y = 10
+// Coin haut-gauche des cadres de PV (images de 128 pixels de large), en pixels de la console.
+// Positions des cadres de PV, comme dans le jeu (centres 44,30 et 158,88 des sprites de 64 pixels).
+const FOE_BOX = { x: 12, y: 14 }
+const PLAYER_BOX = { x: 126, y: 72 }
+// Cadre moderne : mêmes emplacements que les cadres du jeu.
+const MODERN_W = 76 // largeur du cadre moderne (taille 100 %), en pixels de la console
+const MODERN_FOE = { x: 14, y: 12 } // coin haut-gauche (le cadre grandit vers la droite et le bas)
+const MODERN_PLAYER = { right: 228, bottom: 108 } // coin bas-droit (le cadre grandit vers la gauche et le haut)
+
+function boxStyle(p: { x: number; y: number }, w = 128): React.CSSProperties {
+  return { left: `${(p.x / SCENE_W) * 100}%`, top: `${(p.y / SCENE_H) * 100}%`, width: `${(w / SCENE_W) * 100}%` }
+}
+
+const clampOff = (p: MonFx): MonFx => ({ ...p, x: Math.max(-80, Math.min(80, p.x)), y: Math.max(-60, Math.min(60, p.y)) })
+
+// Effets de l'animation d'attaque sur un monstre (rotation/zoom, caché, transparence).
+function fxStyle(fx: MonFx): React.CSSProperties {
+  const st: React.CSSProperties = {}
+  if (fx.transform) st.transform = fx.transform
+  if (fx.hidden) st.visibility = 'hidden'
+  if (fx.alpha !== undefined) st.opacity = fx.alpha
+  return st
+}
+
+function spriteStyle(center: { x: number; y: number }): React.CSSProperties {
+  return {
+    left: `${((center.x - SPRITE / 2) / SCENE_W) * 100}%`,
+    top: `${((center.y - SPRITE / 2) / SCENE_H) * 100}%`,
+    width: `${(SPRITE / SCENE_W) * 100}%`,
+    imageRendering: 'pixelated'
+  }
+}
+
+// Pendant le rappel : le sprite blanchit et rétrécit vers sa balle.
+function recallStyle(m: { scale: number; white: number } | null): React.CSSProperties {
+  return m ? { transform: `scale(${m.scale})`, filter: `brightness(${1 + m.white * 3})`, transformOrigin: 'center' } : {}
+}
+
+// Fondu noir de sortie de combat (opacité pilotée sans refaire le rendu de l'écran).
+function ExitFade({ kind, onDone }: { kind: ExitKind; onDone: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let alive = true
+    let raf = 0
+    const start = performance.now()
+    const tick = (): void => {
+      if (!alive) return
+      const f = exitFrame(kind, performance.now() - start)
+      if (ref.current) ref.current.style.opacity = String(f.dark)
+      if (f.done || performance.now() - start > exitMs(kind) + 400) onDone()
+      else raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => {
+      alive = false
+      cancelAnimationFrame(raf)
+    }
+    // jouée une seule fois
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return <div ref={ref} className="pointer-events-none absolute inset-0 z-50 bg-black" style={{ opacity: 0 }} />
+}
+
+export default function BattleScreen({ group, index, onTallGrass, onWater, trainerId, defeatText, forced, onClose, pvp }: Props) {
+  const style = useSyncExternalStore(subscribeStyle, getDialogStyle)
+  const t = UI_MSG[useSyncExternalStore(subscribeLang, getLang)] // langue des messages (réglage Texte)
+  const modernHud = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
+  const [view, setView] = useState<BattleView | null>(null)
+  const doubles = !!view?.doubles
+  const FOE_BASE = doubles ? DOUBLE_POS.foe[0] : SINGLE_FOE_BASE
+  const PLAYER_BASE = doubles ? DOUBLE_POS.player[0] : SINGLE_PLAYER_BASE
+  const [error, setError] = useState<string | null>(null)
+  const [background, setBackground] = useState<string | null>(null)
+  const [entryLayer, setEntryLayer] = useState<string | null>(null) // hautes herbes de l'intro (glissade herbe seulement)
+  const [anim, setAnim] = useState<CaptureAnim | null>(null) // lancer de balle en cours d'animation
+  const lastAnimId = useRef(0)
+  const [ui, setUi] = useState<BattleUi | null>(null)
+  const [gbaSlot, setGbaSlot] = useState<HTMLDivElement | null>(null) // menu dessiné dans la boîte de texte ROM
+  const hudScale = useSyncExternalStore(subscribeDisplay, () => getDisplay().hudScale)
+  // bande de texte sous la scène, comme sur la console : boîte de la ROM, ou version moderne
+  const strip: 'gba' | 'modern' | null = modernHud ? 'modern' : ui?.textbox && ui.fontNormal ? 'gba' : null
+  const gbaBox = strip !== null
+  const [assets, setAssets] = useState<MoveAnimAssets | null>(null)
+  const assetsRef = useRef<MoveAnimAssets | null>(null)
+  assetsRef.current = assets
+  // slots : place (0 ou 1) du monstre animé de chaque côté [joueur, adversaire] (toujours 0 en simple)
+  const [moveAnim, setMoveAnim] = useState<{ id: number; attacker: 0 | 1; target: 0 | 1; slots: [0 | 1, 0 | 1]; animArg?: number; status?: boolean; resolve: () => void } | null>(null)
+  const [monOff, setMonOff] = useState<[MonFx, MonFx]>([{ x: 0, y: 0 }, { x: 0, y: 0 }])
+  const offSlots = moveAnim?.slots ?? [0, 0]
+  const animBack = useRef<HTMLCanvasElement>(null)
+  const playMove = useCallback((ev: BattleEvent, extra?: ExtraAnim): Promise<void> | null => {
+    const slots: [0 | 1, 0 | 1] = [0, 0]
+    slots[ev.side] = ev.slot ?? 0
+    if (extra) {
+      // animation sur un seul monstre (statut, stats) : attaquant = cible, comme dans le jeu
+      if (!canPlayMove(assetsRef.current, extra.id)) return null
+      return new Promise<void>((resolve) =>
+        setMoveAnim({ id: extra.id, attacker: ev.side, target: ev.side, slots, animArg: extra.animArg, status: extra.status, resolve })
+      )
+    }
+    if (!ev.moveNum || !canPlayMove(assetsRef.current, ev.moveNum)) return null
+    const id = ev.moveNum
+    const target = ev.targetSide ?? (ev.side === 0 ? 1 : 0)
+    if (target !== ev.side) slots[target] = ev.targetSlot ?? 0
+    return new Promise<void>((resolve) => setMoveAnim({ id, attacker: ev.side, target, slots, resolve }))
+  }, [])
+  // Changements de monstre en cours de combat : rappel dans la balle, puis nouveau lancer de balle.
+  const [recall, setRecall] = useState<{ id: number; side: 0 | 1; resolve: () => void } | null>(null)
+  const [sendNew, setSendNew] = useState<{ id: number; side: 0 | 1; reveal: () => void; resolve: () => void; phase: 'fig' | 'ball' } | null>(null)
+  // Le dresseur (Red ou l'adversaire) qui réapparaît pour envoyer le monstre suivant
+  const [fig, setFig] = useState<{ id: number; side: 0 | 1 } | null>(null)
+  const playerBackRef = useRef<string | null>(null)
+  const trainerPicRef = useRef<string | null>(null)
+  const [recallFx, setRecallFx] = useState<[{ scale: number; white: number } | null, { scale: number; white: number } | null]>([null, null])
+  const uiRef = useRef<BattleUi | null>(null)
+  uiRef.current = ui
+  const trainerRef = useRef(trainerId)
+  trainerRef.current = trainerId
+  const switchSeq = useRef(0)
+  const switchHooks = useMemo<SwitchHooks>(
+    () => ({
+      // en double, la place 1 change sans animation de balle (le monstre apparaît directement)
+      recall: (side, slot) =>
+        !uiRef.current || slot === 1 || (side === 1 && trainerRef.current === undefined)
+          ? null
+          : new Promise<void>((resolve) => setRecall({ id: ++switchSeq.current, side, resolve })),
+      sendOut: (side, reveal, slot) =>
+        !uiRef.current || slot === 1 || (side === 1 && trainerRef.current === undefined)
+          ? null
+          : new Promise<void>((resolve) => {
+              const id = ++switchSeq.current
+              const hasFig = side === 0 ? playerBackRef.current !== null : trainerPicRef.current !== null
+              if (hasFig) setFig({ id, side })
+              setSendNew({ id, side, reveal, resolve, phase: hasFig ? 'fig' : 'ball' })
+            })
+    }),
+    []
+  )
+  // Combat de dresseur, comme le jeu : les dresseurs glissent depuis les bords (120 images), puis les résumés d'équipe
+  // arrivent ; ensuite seulement « {Dresseur} veut se battre ! » et l'envoi des monstres (les événements attendent).
+  const isTrainer = trainerId !== undefined
+  const [slid, setSlid] = useState(!isTrainer)
+  const [introOpen, setIntroOpen] = useState(!isTrainer)
+  useEffect(() => {
+    if (!isTrainer) return
+    const ms = (f: number): number => (f * 1000) / 60 + 40
+    const a = setTimeout(() => setSlid(true), ms(TRAINER_SLIDE_FRAMES))
+    const b = setTimeout(() => setIntroOpen(true), ms(TRAINER_SLIDE_FRAMES + TRAY_ENTER_FRAMES))
+    return () => {
+      clearTimeout(a)
+      clearTimeout(b)
+    }
+  }, [isTrainer])
+  const play = useBattlePlayback(view, playMove, switchHooks, introOpen)
+  const foeImg = useRef<HTMLImageElement>(null)
+  const playerImg = useRef<HTMLImageElement>(null)
+  // Joue l'effet demandé sur le sprite sans jamais le recréer (pas de clignotement parasite)
+  const played = useRef<[number, number]>([0, 0])
+  useEffect(() => {
+    const items: [HTMLImageElement | null, 0 | 1][] = [[playerImg.current, 0], [foeImg.current, 1]]
+    for (const [el, side] of items) {
+      const sh = play.shown[side]
+      const def = sh.fx ? BATTLE_FX[sh.fx] : undefined
+      // l'effet n'est joué qu'une fois, dès que le sprite existe à l'écran
+      if (el && def && played.current[side] !== sh.fxKey) {
+        played.current[side] = sh.fxKey
+        el.animate(def.keyframes, { duration: def.duration, easing: def.easing, fill: def.fill ?? 'none' })
+      }
+    }
+  })
+  const foeMon = play.busy ? play.shown[1].mon : (view?.foe ?? null)
+  const playerMon = play.busy ? play.shown[0].mon : (view?.player ?? null)
+  // combat double : second monstre de chaque côté (place 1)
+  const playerMon2 = !doubles ? null : play.busy ? play.shown[posOf(0, 1)].mon : (view?.player2 ?? null)
+  const foeMon2 = !doubles ? null : play.busy ? play.shown[posOf(1, 1)].mon : (view?.foe2 ?? null)
+  const playerSprites2 = useMonSprites(playerMon2)
+  const foeSprites2 = useMonSprites(foeMon2)
+  // Image du dresseur adverse : elle est là au début du combat, puis glisse hors de l'écran quand il envoie son monstre.
+  const [trainerPic, setTrainerPic] = useState<string | null>(null)
+  const [picState, setPicState] = useState<'in' | 'out' | 'gone' | 'back0' | 'back'>('in')
+  const [defeatSeen, setDefeatSeen] = useState(false)
+  const [leaving, setLeaving] = useState<ExitKind | null>(null)
+  useEffect(() => {
+    if (trainerId === undefined) return
+    void window.api.getTrainerPic(trainerId).then((b64) => setTrainerPic(b64 ? `data:image/png;base64,${b64}` : null))
+  }, [trainerId])
+  useEffect(() => {
+    if (picState !== 'in' || !foeMon) return
+    setPicState('out')
+    const t = setTimeout(() => setPicState('gone'), 650)
+    return () => clearTimeout(t)
+  }, [foeMon, picState])
+  // Les dresseurs glissent depuis les bords au début du combat (reconstitution : le jeu les fait entrer des côtés opposés).
+  const [entered, setEntered] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setEntered(true), 40)
+    return () => clearTimeout(t)
+  }, [])
+  // Red (ou Leaf) vu de dos : debout, puis il lance la balle (cadres 1 à 4 de la ROM) et sort de l'écran à gauche.
+  const [playerBack, setPlayerBack] = useState<string | null>(null)
+  playerBackRef.current = playerBack
+  trainerPicRef.current = trainerPic
+  const [backState, setBackState] = useState<'in' | 'throw' | 'out' | 'gone'>('in')
+  const [backFrame, setBackFrame] = useState(0)
+  useEffect(() => {
+    void window.api.getPlayerBack().then((b64) => setPlayerBack(b64 ? `data:image/png;base64,${b64}` : null))
+  }, [])
+  // Envois de monstre : la balle est lancée puis s'ouvre ; le monstre n'est affiché qu'à l'ouverture.
+  const [sendP, setSendP] = useState<'idle' | 'run' | 'done'>('idle')
+  const [sendF, setSendF] = useState<'idle' | 'run' | 'done'>('idle')
+  const [revealP, setRevealP] = useState(false)
+  const [revealF, setRevealF] = useState(false)
+  const holdP = ui !== null && sendP !== 'done' && !revealP
+  const holdF = ui !== null && trainerId !== undefined && sendF !== 'done' && !revealF
+  // « Go ! » : dès que notre monstre entre, Red lance sa balle (une seule fois par combat)
+  const playerIn = play.shown[0].mon !== null
+  const backTimers = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => {
+    if (!playerIn || backTimers.current.length > 0) return
+    setBackState('throw')
+    // durées des cadres en ms : RECONSTITUTION
+    backTimers.current = [
+      setTimeout(() => setBackFrame(1), 0),
+      setTimeout(() => setBackFrame(2), 140),
+      setTimeout(() => setBackFrame(3), 240),
+      setTimeout(() => setBackFrame(4), 340),
+      setTimeout(() => setBackState('out'), 400),
+      setTimeout(() => setBackState('gone'), 1000)
+    ]
+  }, [playerIn])
+  useEffect(() => () => backTimers.current.forEach(clearTimeout), [])
+  useEffect(() => {
+    if (playerIn && sendP === 'idle' && ui) setSendP('run')
+  }, [playerIn, sendP, ui])
+  const foeIn = play.shown[1].mon !== null
+  useEffect(() => {
+    if (foeIn && trainerId !== undefined && sendF === 'idle' && ui) setSendF('run')
+  }, [foeIn, trainerId, sendF, ui])
+  const [foeSprites, setFoeSprites] = useState<BattleSprites>({ front: null, back: null })
+  const [playerSprites, setPlayerSprites] = useState<BattleSprites>({ front: null, back: null })
+  // Étoiles Shiny : une fois à chaque entrée d'un monstre Shiny (nouveau monstre visible de ce côté)
+  const [sparkle, setSparkle] = useState<[number, number]>([0, 0])
+  const seenMon = useRef<[string | null, string | null]>([null, null])
+  const sideVisible: [boolean, boolean] = [
+    Boolean(playerMon && playerSprites.back && !holdP),
+    Boolean(foeMon && foeSprites.front && !holdF)
+  ]
+  const sideKey: [string | null, string | null] = [
+    sideVisible[0] && playerMon ? `${playerMon.dexNum}|${playerMon.name}` : null,
+    sideVisible[1] && foeMon ? `${foeMon.dexNum}|${foeMon.name}` : null
+  ]
+  const sideShiny = [Boolean(playerMon?.shiny), Boolean(foeMon?.shiny)]
+  useEffect(() => {
+    for (const side of [0, 1] as const) {
+      const k = sideKey[side]
+      if (k === seenMon.current[side]) continue
+      seenMon.current[side] = k
+      if (k && sideShiny[side]) setSparkle((s) => (side === 0 ? [s[0] + 1, s[1]] : [s[0], s[1] + 1]))
+    }
+  })
+
+  // combat entre joueurs : la vue vient du réseau / du simulateur du proposeur (net/duelService.ts)
+  const pvpView = pvp?.view
+  useEffect(() => {
+    if (pvpView) setView(pvpView)
+  }, [pvpView])
+  useEffect(() => {
+    if (pvp) return
+    let alive = true
+    const off = window.api.onBattleUpdate((v) => {
+      if (alive) setView(v)
+    })
+    const starting = trainerId !== undefined ? window.api.startTrainerBattle(trainerId) : window.api.startWildBattle(
+            group,
+            index,
+            // seulement des nombres : l'objet reçu peut porter une fonction (resolve), non transmissible par IPC
+            forced && { species: forced.species, level: forced.level, item: forced.item, legendary: forced.legendary, noCatch: !!forced.noCatch }
+          )
+    starting
+      .then((r) => {
+        if (alive && r.status === 'error') setError(r.message)
+      })
+      .catch(() => {
+        if (alive) setError(tr("Le combat n'a pas pu démarrer.", 'The battle could not start.'))
+      })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [group, index])
+
+  useEffect(() => {
+    let alive = true
+    void window.api
+      .getMoveAnim()
+      .then(async (a) => {
+        if (!a || !alive) return
+        let engine: AnimEngine | null = null
+        try {
+          const rom = await window.api.getRomBytes()
+          if (rom) engine = AnimEngine.create(rom, a.data)
+        } catch {
+          engine = null
+        }
+        if (alive) setAssets({ ...a, engine })
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void window.api
+      .getBattleUi()
+      .then((u) => {
+        if (alive) setUi(u)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void window.api
+      .getBattleBackground(group, index, onTallGrass, onWater === true)
+      .then((b) => {
+        if (!alive) return
+        setBackground(b.image)
+        setEntryLayer(b.entry && hasGrassSlide(b.terrain) ? b.entry : null)
+      })
+      .catch(() => {
+        if (alive) setBackground(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [group, index, onTallGrass, onWater])
+
+  useEffect(() => {
+    const dex = foeMon?.dexNum
+    if (!dex) {
+      setFoeSprites({ front: null, back: null })
+      return
+    }
+    let alive = true
+    void window.api.getBattleSprites(dex, Boolean(foeMon?.shiny)).then((s) => {
+      if (alive) setFoeSprites(s)
+    })
+    return () => {
+      alive = false
+    }
+  }, [foeMon?.dexNum, foeMon?.shiny])
+
+  // dex du joueur local (lu une fois au début) : Ball / point rouge sur le cadre ennemi des combats sauvages
+  const [caughtDex, setCaughtDex] = useState<Set<number> | null>(null)
+  const isPvp = Boolean(pvp)
+  useEffect(() => {
+    if (isTrainer || isPvp) return
+    let alive = true
+    void window.api.getDex().then((d) => {
+      if (alive) setCaughtDex(new Set(d.caught))
+    })
+    return () => {
+      alive = false
+    }
+  }, [isTrainer, isPvp])
+  const foeCaught = Boolean(view?.wild && !isTrainer && !isPvp && foeMon?.dexNum && caughtDex?.has(foeMon.dexNum))
+
+  useEffect(() => {
+    const dex = playerMon?.dexNum
+    if (!dex) {
+      setPlayerSprites({ front: null, back: null })
+      return
+    }
+    let alive = true
+    void window.api.getBattleSprites(dex, Boolean(playerMon?.shiny)).then((s) => {
+      if (alive) setPlayerSprites(s)
+    })
+    return () => {
+      alive = false
+    }
+  }, [playerMon?.dexNum, playerMon?.shiny])
+
+  useEffect(() => {
+    const a = view?.captureAnim
+    if (a && a.id !== lastAnimId.current) {
+      lastAnimId.current = a.id
+      setAnim(a)
+    }
+  }, [view?.captureAnim])
+
+  // lancer reçu mais pas encore mis dans `anim` (setAnim n'agit qu'au rendu suivant) : déjà occupé,
+  // sinon ce rendu-là voit « capturé et rien en cours » et la musique de capture part avant la balle
+  const animPending = !!view?.captureAnim && view.captureAnim.id !== lastAnimId.current
+  const busy = anim !== null || animPending || play.busy || sendP === 'run' || sendF === 'run' || fig !== null
+  const trainerWin = view?.result === 'win' && trainerId !== undefined
+  // le dresseur vaincu revient dire sa phrase de défaite ; Entrée passe à la suite
+  const gate = trainerWin && !!defeatText && !defeatSeen && !busy
+  // victoire : la musique de victoire de la ROM remplace celle du combat (une seule fois, quand le K.O. est fini)
+  const wonQuiet = view?.result === 'win' && !busy
+  useEffect(() => {
+    if (wonQuiet) void audio.victoryMusic(trainerRef.current)
+  }, [wonQuiet])
+  // capture : jingle de la ROM (319) puis musique de capture, comme le jeu
+  const caughtQuiet = view?.result === 'caught' && !busy
+  useEffect(() => {
+    if (caughtQuiet) void audio.caughtMusic()
+  }, [caughtQuiet])
+  const finished = !busy && !gate && (error !== null || (view !== null && view.result !== null))
+  useEffect(() => {
+    if (!gate || !trainerPic || picState !== 'gone') return
+    setPicState('back0')
+    const t = setTimeout(() => setPicState('back'), 40)
+    return () => clearTimeout(t)
+  }, [gate, trainerPic, picState])
+  const closeBattle = useCallback(
+    (result: BattleView['result']) => {
+      if (result === null) onClose(result)
+      else setLeaving((k) => k ?? result)
+    },
+    [onClose]
+  )
+  const canPick = !busy && view !== null && !view.waiting && view.result === null
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (gate && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault()
+        setDefeatSeen(true)
+        return
+      }
+      if (finished && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault()
+        closeBattle(view?.result ?? null)
+        return
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [finished, gate, closeBattle, view?.result])
+
+  let lines: string[] = [t.wildStart]
+  if (error) lines = [error]
+  else if (play.busy) lines = [play.text ?? '']
+  else if (anim) lines = [t.throwBall(t.balls[anim.ball] ?? t.balls.pokeball)]
+  else if (view) {
+    lines = view.log.slice(-3)
+    if (canPick && view.learnPrompt) lines = [t.wantsLearn(view.learnPrompt.mon, view.learnPrompt.move), t.whichForget]
+    else if (canPick && view.askSwitch) lines = view.askSwitch.picking ? [t.whichMon] : [t.willSendOut(view.askSwitch.trainer, view.askSwitch.next), t.changeMon]
+    else if (canPick && view.mustSwitch) lines = [t.whichMon]
+    else if (canPick && view.targetPrompt) lines = [t.whichTarget(view.targetPrompt.move)]
+    else if (canPick && view.doubles && view.choosing === 1 && view.player2) lines = [t.whatWillDo(view.player2.name)]
+    else if (canPick && view.player) lines = [t.whatWillDo(view.player.name)]
+    else if (canPick && view.safari) lines = [t.whatWillDo(view.safari.player)] // Parc Safari : le joueur agit lui-même
+    if (view.result === 'caught') lines = view.log.slice(-2)
+    if (gate && defeatText) lines = [defeatText]
+  }
+
+  return (
+    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-950 p-3">
+      <div
+        className={gbaBox ? 'flex flex-col overflow-hidden rounded-lg' : 'contents'}
+        style={gbaBox ? { width: `min(100%, calc((100vh - 5rem) * ${SCENE_W} / ${SCENE_H + 48}))` } : undefined}
+      >
+      <div
+        className={`relative overflow-hidden bg-gradient-to-b from-sky-300 via-sky-200 to-emerald-300 ${gbaBox ? '' : 'rounded-lg'}`}
+        style={{
+          aspectRatio: `${SCENE_W} / ${SCENE_H}`,
+          width: gbaBox ? '100%' : `min(100%, calc((100vh - 14rem) * ${SCENE_W} / ${SCENE_H}))`
+        }}
+      >
+        {background && (
+          <img
+            src={background}
+            alt=""
+            className="absolute left-0 top-0 w-full"
+            style={{ imageRendering: 'pixelated' }}
+          />
+        )}
+        <canvas ref={animBack} width={SCENE_W} height={SCENE_H} className="pointer-events-none absolute left-0 top-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
+        {entryLayer && <GrassSlide src={entryLayer} sceneW={SCENE_W} sceneH={SCENE_H} />}
+        {trainerPic && picState !== 'gone' && (
+          <img
+            src={trainerPic}
+            alt=""
+            className="absolute"
+            style={{
+              ...spriteStyle({ x: FOE_BASE.x, y: FOE_BASE.y + DEFAULT_FRONT_Y }),
+              // entrée : de -240 px à sa place, 2 px par image ; sortie : vers x = 280 en 35 images (ROM), sans fondu
+              transition: picState === 'out' ? 'transform 583ms linear' : picState === 'back0' ? 'none' : `transform ${(TRAINER_SLIDE_FRAMES * 1000) / 60}ms linear`,
+              transform: picState === 'out' || picState === 'back0' ? 'translateX(165%)' : picState === 'back' || entered ? 'none' : 'translateX(-375%)'
+            }}
+          />
+        )}
+        {playerBack && backState !== 'gone' && (
+          <div
+            className="absolute"
+            style={{
+              ...spriteStyle({ x: PLAYER_BASE.x, y: PLAYER_BASE.y + DEFAULT_BACK_Y }),
+              aspectRatio: '1 / 1',
+              backgroundImage: `url(${playerBack})`,
+              backgroundSize: '500% 100%',
+              backgroundPosition: `${backFrame * 25}% 0`,
+              transition: backState === 'out' ? 'transform 600ms ease-in' : isTrainer ? `transform ${(TRAINER_SLIDE_FRAMES * 1000) / 60}ms linear` : 'transform 600ms ease-out',
+              transform: backState === 'out' ? 'translateX(-260%)' : entered ? 'none' : isTrainer ? 'translateX(375%)' : 'translateX(260%)'
+            }}
+          />
+        )}
+        {isTrainer && slid && view?.tray && ui?.tray && ui.trayBalls && (
+          <>
+            <PartyTray side="foe" balls={view.tray.foe} tray={ui.tray} trayBalls={ui.trayBalls} leaving={picState !== 'in'} sceneW={SCENE_W} sceneH={SCENE_H} />
+            <PartyTray side="player" balls={view.tray.player} tray={ui.tray} trayBalls={ui.trayBalls} leaving={backState !== 'in'} sceneW={SCENE_W} sceneH={SCENE_H} />
+          </>
+        )}
+        {doubles && (
+          <SecondMon side={1} mon={foeMon2} shown={play.shown[posOf(1, 1)]} sprites={foeSprites2} off={offSlots[1] === 1 ? monOff[1] : null} sceneW={SCENE_W} sceneH={SCENE_H} />
+        )}
+        {foeMon && foeSprites.front && anim === null && !holdF && !play.shown[1].hidden && view?.result !== 'caught' && (
+          <img
+            ref={foeImg}
+            src={(offSlots[1] === 0 ? monOff[1].src : undefined) ?? foeSprites.front}
+            alt={foeMon.name}
+            className="absolute"
+            style={{
+              ...spriteStyle({ x: FOE_BASE.x + (offSlots[1] === 0 ? monOff[1].x : 0), y: FOE_BASE.y + (foeSprites.frontY ?? DEFAULT_FRONT_Y) + (offSlots[1] === 0 ? monOff[1].y : 0) }),
+              ...recallStyle(recallFx[1]),
+              ...(offSlots[1] === 0 ? fxStyle(monOff[1]) : {})
+            }}
+          />
+        )}
+        {playerMon && playerSprites.back && !holdP && !play.shown[0].hidden && (
+          <img
+            ref={playerImg}
+            src={(offSlots[0] === 0 ? monOff[0].src : undefined) ?? playerSprites.back}
+            alt={playerMon.name}
+            className="absolute"
+            style={{
+              ...spriteStyle({ x: PLAYER_BASE.x + (offSlots[0] === 0 ? monOff[0].x : 0), y: PLAYER_BASE.y + (playerSprites.backY ?? DEFAULT_BACK_Y) + (offSlots[0] === 0 ? monOff[0].y : 0) }),
+              ...recallStyle(recallFx[0]),
+              ...(offSlots[0] === 0 ? fxStyle(monOff[0]) : {})
+            }}
+          />
+        )}
+        {doubles && (
+          <SecondMon side={0} mon={playerMon2} shown={play.shown[posOf(0, 1)]} sprites={playerSprites2} off={offSlots[0] === 1 ? monOff[0] : null} sceneW={SCENE_W} sceneH={SCENE_H} />
+        )}
+        {!ui && view?.foe && (
+          <p className="absolute left-2 top-2 rounded bg-slate-100 px-2 py-1 text-sm font-bold text-slate-800">
+            {view.foe.name} Nv{view.foe.level} · PV {view.foe.hp}/{view.foe.maxHp}
+          </p>
+        )}
+        {!ui && view?.player && (
+          <p className="absolute bottom-2 right-2 rounded bg-slate-100 px-2 py-1 text-sm font-bold text-slate-800">
+            {view.player.name} Nv{view.player.level} · PV {view.player.hp}/{view.player.maxHp}
+          </p>
+        )}
+        {moveAnim && assets && (
+          <MoveAnimation
+            key={moveAnim.id + ':' + moveAnim.attacker}
+            assets={assets}
+            moveId={moveAnim.id}
+            attacker={moveAnim.attacker}
+            target={moveAnim.target}
+            animArg={moveAnim.animArg}
+            statusAnim={moveAnim.status}
+            center={(side) =>
+              moveAnim.slots[side] === 1
+                ? doubleCenter(side, 1, side === 1 ? foeSprites2 : playerSprites2)
+                : side === 1
+                  ? { x: FOE_BASE.x, y: FOE_BASE.y + (foeSprites.frontY ?? DEFAULT_FRONT_Y) }
+                  : { x: PLAYER_BASE.x, y: PLAYER_BASE.y + (playerSprites.backY ?? DEFAULT_BACK_Y) }
+            }
+            sceneW={SCENE_W}
+            sceneH={SCENE_H}
+            species={[
+              (moveAnim.slots[0] === 1 ? playerMon2 : playerMon)?.dexNum ?? null,
+              (moveAnim.slots[1] === 1 ? foeMon2 : foeMon)?.dexNum ?? null
+            ]}
+            monSrc={[
+              (moveAnim.slots[0] === 1 ? playerSprites2 : playerSprites).back ?? null,
+              (moveAnim.slots[1] === 1 ? foeSprites2 : foeSprites).front ?? null
+            ]}
+            back={animBack}
+            onMons={(o) => setMonOff([clampOff(o[0]), clampOff(o[1])])}
+            onDone={() => {
+              moveAnim.resolve()
+              setMoveAnim(null)
+              setMonOff([{ x: 0, y: 0 }, { x: 0, y: 0 }])
+            }}
+          />
+        )}
+        {assets?.data.shiny &&
+          ([0, 1] as const).map(
+            (side) =>
+              sparkle[side] > 0 &&
+              sideVisible[side] && (
+                <ShinySparkles
+                  key={`shiny-${side}-${sparkle[side]}`}
+                  shiny={assets.data.shiny!}
+                  gfx={assets.gfx}
+                  side={side}
+                  center={
+                    side === 1
+                      ? { x: FOE_BASE.x, y: FOE_BASE.y + (foeSprites.frontY ?? DEFAULT_FRONT_Y) }
+                      : { x: PLAYER_BASE.x, y: PLAYER_BASE.y + (playerSprites.backY ?? DEFAULT_BACK_Y) }
+                  }
+                  sceneW={SCENE_W}
+                  sceneH={SCENE_H}
+                  onDone={() => undefined}
+                />
+              )
+          )}
+        {anim && ui && (
+          <CaptureAnimation
+            key={anim.id}
+            ball={anim.ball}
+            shakes={anim.shakes}
+            caught={anim.caught}
+            ui={ui}
+            foeSrc={foeSprites.front}
+            geometry={{
+              from: { x: 28, y: 66 },
+              target: { x: FOE_BASE.x, y: FOE_BASE.y + (foeSprites.frontY ?? DEFAULT_FRONT_Y) },
+              groundY: Math.max(FOE_PLATFORM_Y, FOE_BASE.y + (foeSprites.frontY ?? DEFAULT_FRONT_Y) + 6)
+            }}
+            sceneW={SCENE_W}
+            sceneH={SCENE_H}
+            onDone={() => setAnim(null)}
+          />
+        )}
+        {ui && sendP === 'run' && (
+          <SendOutAnimation
+            key="send-player"
+            ui={ui}
+            geometry={{
+              from: { x: PLAYER_BASE.x + 22, y: PLAYER_BASE.y - 2 },
+              to: { x: PLAYER_BASE.x, y: PLAYER_BASE.y + (playerSprites.backY ?? DEFAULT_BACK_Y) },
+              delayFrames: 20,
+              arc: 26
+            }}
+            sceneW={SCENE_W}
+            sceneH={SCENE_H}
+            onReveal={() => setRevealP(true)}
+            onDone={() => setSendP('done')}
+          />
+        )}
+        {ui && sendF === 'run' && (
+          <SendOutAnimation
+            key="send-foe"
+            ui={ui}
+            geometry={{
+              from: { x: FOE_BASE.x - 8, y: FOE_BASE.y + 6 },
+              to: { x: FOE_BASE.x, y: FOE_BASE.y + (foeSprites.frontY ?? DEFAULT_FRONT_Y) },
+              delayFrames: 4,
+              arc: 14
+            }}
+            sceneW={SCENE_W}
+            sceneH={SCENE_H}
+            onReveal={() => setRevealF(true)}
+            onDone={() => setSendF('done')}
+          />
+        )}
+        {fig && (fig.side === 0 ? playerBack : trainerPic) && (
+          <TrainerFigure
+            key={'fig-' + fig.id}
+            kind={fig.side === 0 ? 'player' : 'foe'}
+            image={(fig.side === 0 ? playerBack : trainerPic) as string}
+            place={spriteStyle(
+              fig.side === 0
+                ? { x: PLAYER_BASE.x, y: PLAYER_BASE.y + DEFAULT_BACK_Y }
+                : { x: FOE_BASE.x, y: FOE_BASE.y + DEFAULT_FRONT_Y }
+            )}
+            onThrow={() => setSendNew((s) => (s && s.id === fig.id ? { ...s, phase: 'ball' } : s))}
+            onDone={() => setFig(null)}
+          />
+        )}
+        {ui && recall && (
+          <RecallAnimation
+            key={'recall-' + recall.id}
+            ui={ui}
+            geometry={
+              recall.side === 0
+                ? { from: { x: 24, y: 72 }, to: { x: PLAYER_BASE.x, y: PLAYER_BASE.y + (playerSprites.backY ?? DEFAULT_BACK_Y) }, delayFrames: 4 }
+                : { from: { x: 226, y: 22 }, to: { x: FOE_BASE.x, y: FOE_BASE.y + (foeSprites.frontY ?? DEFAULT_FRONT_Y) }, delayFrames: 4 }
+            }
+            sceneW={SCENE_W}
+            sceneH={SCENE_H}
+            onMon={(m) => setRecallFx((p) => (recall.side === 0 ? [m, p[1]] : [p[0], m]))}
+            onDone={() => {
+              recall.resolve()
+              setRecall(null)
+            }}
+          />
+        )}
+        {ui && sendNew && sendNew.phase === 'ball' && (
+          <SendOutAnimation
+            key={'send-' + sendNew.id}
+            ui={ui}
+            geometry={
+              sendNew.side === 0
+                ? {
+                    from: fig?.id === sendNew.id ? { x: PLAYER_BASE.x + 22, y: PLAYER_BASE.y - 2 } : { x: 24, y: 72 },
+                    to: { x: PLAYER_BASE.x, y: PLAYER_BASE.y + (playerSprites.backY ?? DEFAULT_BACK_Y) },
+                    delayFrames: fig?.id === sendNew.id ? 4 : 10,
+                    arc: 26
+                  }
+                : {
+                    from: fig?.id === sendNew.id ? { x: FOE_BASE.x - 8, y: FOE_BASE.y + 6 } : { x: 226, y: 22 },
+                    to: { x: FOE_BASE.x, y: FOE_BASE.y + (foeSprites.frontY ?? DEFAULT_FRONT_Y) },
+                    delayFrames: fig?.id === sendNew.id ? 4 : 10,
+                    arc: 14
+                  }
+            }
+            sceneW={SCENE_W}
+            sceneH={SCENE_H}
+            onReveal={sendNew.reveal}
+            onDone={() => {
+              sendNew.resolve()
+              setSendNew(null)
+            }}
+          />
+        )}
+        {ui && doubles && (
+          <DoubleHud
+            mons={[playerMon, foeMon, playerMon2, foeMon2]}
+            shown={play.shown}
+            hold={[holdP, holdF]}
+            ui={ui}
+            modernHud={modernHud}
+            hudScale={hudScale}
+            sceneW={SCENE_W}
+            sceneH={SCENE_H}
+          />
+        )}
+        {ui && !doubles && foeMon && !holdF && !play.shown[1].hidden && !play.shown[1].boxHidden && (
+          <div className="absolute" style={modernHud ? boxStyle(MODERN_FOE, MODERN_W * hudScale) : boxStyle(FOE_BOX)}>
+            {modernHud ? <ModernHealthBox mon={foeMon} side="foe" caught={foeCaught} /> : <HealthBox mon={foeMon} side="foe" ui={ui} caught={foeCaught} />}
+          </div>
+        )}
+        {ui && !doubles && playerMon && !holdP && !play.shown[0].hidden && !play.shown[0].boxHidden && (
+          <div className="absolute" style={
+              modernHud
+                ? {
+                    right: `${((SCENE_W - MODERN_PLAYER.right) / SCENE_W) * 100}%`,
+                    bottom: `${((SCENE_H - MODERN_PLAYER.bottom) / SCENE_H) * 100}%`,
+                    width: `${((MODERN_W * hudScale) / SCENE_W) * 100}%`
+                  }
+                : boxStyle(PLAYER_BOX)
+            }>
+            {modernHud ? <ModernHealthBox mon={playerMon} side="player" /> : <HealthBox mon={playerMon} side="player" ui={ui} />}
+          </div>
+        )}
+      </div>
+      {strip && (
+        <div className="relative w-full" style={{ aspectRatio: `${SCENE_W} / ${strip === 'modern' ? 36 : 48}` }}>
+          {strip === 'gba' && ui?.fontNormal ? (
+            <GbaTextbox ui={ui} layout={0} lines={wrapGameText(ui.fontNormal, lines.join(' '), 208).slice(-2)} />
+          ) : (
+            <ModernTextbox layout={0} lines={lines} />
+          )}
+          <div ref={setGbaSlot} className="absolute inset-0 empty:pointer-events-none" />
+        </div>
+      )}
+      </div>
+      {leaving && <ExitFade kind={leaving} onDone={() => onClose(view?.result ?? null)} />}
+      <div className="mx-auto w-full max-w-3xl">
+        {!gbaBox && <DialogFrame style={style} text={lines.join('\n')} waiting={false} />}
+        {canPick && view?.targetPrompt && (
+          <TargetMenu prompt={view.targetPrompt} onPick={(index) => void window.api.battleAct({ type: 'target', index })} />
+        )}
+        {canPick && view && !view.targetPrompt && (
+          // en double, le menu repart de zéro pour chaque monstre qui choisit
+          <BattleMenu key={view.choosing ?? 0} view={view} onAct={(a) => (pvp ? pvp.act(a) : void window.api.battleAct(a))} gbaSlot={gbaBox ? gbaSlot : null} ui={ui} />
+        )}
+        {(finished || gate) && !leaving && (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur()
+              if (gate) setDefeatSeen(true)
+              else closeBattle(view?.result ?? null)
+            }}
+            className="mt-3 w-full rounded-xl border-2 border-[var(--accent)] bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-100 hover:bg-slate-700"
+          >
+            {gate ? tr('Suite (Entrée)', 'Next (Enter)') : tr('Continuer (Entrée)', 'Continue (Enter)')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

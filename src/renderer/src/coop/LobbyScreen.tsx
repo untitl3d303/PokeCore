@@ -1,0 +1,498 @@
+import { useEffect, useRef, useState } from 'react'
+import { TEAM_COLORS, TEAM_NAMES } from '@shared/coop/teams'
+import { dismissInvite, getFriends, getTransport, useNet } from '../net/session'
+import { LobbyClient, LobbyHost } from '../net/lobbyService'
+import { shinyLabel } from '@shared/rules'
+import RulesPanel from '../settings/RulesPanel'
+import { MODES } from '@shared/game'
+import { canLaunch, canLaunchWithout, createLobby, missingPlayers, reduce, type LobbyError, type LobbyMessage, type LobbyState } from '@shared/coop/lobby'
+import { banPlayer, isHost, markStarted, requiredPlayers, type MultiSave } from '@shared/coop/multiSave'
+import Popup from '../Popup'
+import NetBadge from '../NetBadge'
+import { useMapLabels } from '../useMapLabels'
+import { useMenuNav } from '../ui/useMenuNav'
+import { tr } from '@shared/lang/tr'
+import HudFrame from '../ui/HudFrame'
+
+// Salon d'attente coop LOCAL (démonstration) : tout passe par des messages sérialisables (LobbyMessage)
+// que reduce() applique. Plus tard, ces messages iront sur le réseau au lieu de send() local.
+const DEMO_ME = 'me'
+const FAKE = 'fake'
+
+const errors = (): Record<LobbyError, string> => ({
+  'name-taken': tr('Ce nom est déjà pris.', 'This name is already taken.'),
+  'name-invalid': tr('Nom invalide.', 'Invalid name.'),
+  full: tr('Le salon est plein.', 'The lobby is full.'),
+  'not-host': tr('Seul l’hôte peut faire ça.', 'Only the host can do that.'),
+  'not-ready': tr('Tout le monde doit être prêt.', 'Everyone must be ready.'),
+  'too-few': tr('Il faut au moins 2 joueurs.', 'At least 2 players are needed.'),
+  'unknown-player': tr('Joueur inconnu.', 'Unknown player.'),
+  'already-joined': tr('Déjà dans le salon.', 'Already in the lobby.'),
+  'already-started': tr('La partie est déjà lancée.', 'The game has already started.'),
+  banned: tr('Tu as été exclu de cette sauvegarde.', 'You have been kicked from this save.'),
+  'not-member': tr('Cette sauvegarde a déjà commencé sans toi.', 'This save already started without you.'),
+  'missing-players': tr('Il manque des joueurs de la sauvegarde.', 'Some players of the save are missing.'),
+  'cannot-kick': tr('L’hôte ne peut pas être exclu.', 'The host cannot be kicked.'),
+  'team-full': tr('Cette équipe est déjà complète (2 joueurs).', 'This team is already full (2 players).')
+})
+
+const netErrors = (): Record<string, string> => ({
+  'host-offline': tr('L’hôte est hors ligne.', 'The host is offline.'),
+  'not-invited': tr('L’hôte ne t’a pas invité.', 'The host did not invite you.'),
+  timeout: tr('L’hôte ne répond pas (salon fermé ou connexion coupée). Demande-lui de te réinviter.', 'The host is not responding (lobby closed or connection lost). Ask them to invite you again.'),
+  closed: tr('L’hôte a quitté : le salon est fermé.', 'The host left: the lobby is closed.'),
+  full: tr('Le salon est plein.', 'The lobby is full.'),
+  banned: tr('L’hôte t’a exclu de cette sauvegarde : tu ne peux plus la rejoindre.', 'The host kicked you from this save: you can no longer join it.'),
+  'not-member': tr('Cette sauvegarde a déjà commencé sans toi : tu n’en fais pas partie.', 'This save already started without you: you are not part of it.'),
+  kicked: tr('L’hôte t’a exclu de cette sauvegarde : tu ne pourras plus la rejoindre.', 'The host kicked you from this save: you will no longer be able to join it.')
+})
+
+const BTN = 'rounded-xl bg-slate-800 px-5 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-30'
+const BTN_MAIN = 'rounded-xl bg-[var(--accent)] px-6 py-2 text-sm font-semibold text-slate-950'
+const CARD = 'rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-800 to-slate-900 p-4'
+
+// Même cadre que le lanceur : en-tête, onglets (Multi actif), zone défilante, boutons en bas.
+// Clavier : flèches = bouton voisin, Entrée / Espace = cliquer, Échap / X / Retour arrière = onBack.
+function Shell({ title, footer, children, onBack }: { title: string; footer?: React.ReactNode; children: React.ReactNode; onBack?: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useMenuNav(ref, { onBack })
+  return (
+    <div ref={ref} className="hud-bg relative h-full w-full overflow-hidden bg-slate-950">
+      <HudFrame />
+      <div className="hud-inner relative flex h-full w-full flex-col gap-3 overflow-y-auto overflow-x-hidden bg-slate-900 p-5 text-slate-100">
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="hud-title text-xl font-semibold tracking-wide text-[var(--accent)]">{title}</h1>
+          <NetBadge />
+        </div>
+        <div className="flex gap-2 border-b border-slate-800 pb-2">
+          {[['solo', 'Solo'], ['multi', 'Multi'], ['friends', tr('Amis', 'Friends')]].map(([id, n]) => (
+            <span key={id} className={`rounded-xl px-5 py-1.5 text-sm font-bold ${id === 'multi' ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-500 opacity-60'}`}>
+              {n}
+            </span>
+          ))}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden px-1 py-1">{children}</div>
+        {footer && <div className="flex items-center justify-between gap-3">{footer}</div>}
+      </div>
+    </div>
+  )
+}
+
+interface Props {
+  playerName: string
+  multi?: MultiSave | null // sauvegarde multi ouverte depuis le lanceur
+  join?: string | null // hôte à rejoindre tout de suite (invitation)
+  autoInvite?: string[] // amis à inviter dès la création du salon
+  onMulti?: (m: MultiSave) => void // la sauvegarde multi a changé (lancée, joueur exclu)
+  onGuestGroup?: (state: LobbyState, host: string) => Promise<void> // invité : enregistre la sauvegarde multi
+  onKicked?: (groupId: string) => void
+  onBack: () => void
+  onLaunch: (lobby?: LobbyState, me?: string) => void
+}
+
+// Invitation au salon de cette sauvegarde : de son hôte ou d'un autre membre.
+function lobbyInviter(m: MultiSave, invites: string[], inGame: Record<string, string>): string | undefined {
+  return invites.find((h) => !inGame[h] && (h === m.hostName || m.players.includes(h)))
+}
+
+export default function LobbyScreen({ playerName, multi, join, autoInvite, onMulti, onGuestGroup, onKicked, onBack, onLaunch }: Props) {
+  const placeName = useMapLabels()
+  const net = useNet()
+  const [lobby, setLobby] = useState<LobbyState | null>(null)
+  const [log, setLog] = useState<LobbyMessage[]>([])
+  const [role, setRole] = useState<'demo' | 'host' | 'client'>('demo')
+  const [netError, setNetError] = useState('')
+  const [invitedMsg, setInvitedMsg] = useState('')
+  const [alert, setAlert] = useState<{ title: string; text: string; leave?: boolean } | null>(null)
+  const [kickAsk, setKickAsk] = useState<string | null>(null)
+  const [goWithout, setGoWithout] = useState(false) // confirmation : lancer sans les absents
+  // Partie multi déjà commencée : son Random est figé (celui de la sauvegarde de l'hôte).
+  const [saved, setSaved] = useState<{ introDone: boolean; random: LobbyState['settings']['random'] } | null>(null)
+  useEffect(() => {
+    void window.api.getSaveStatus().then((st) => setSaved({ introDone: st.introDone, random: st.random }))
+  }, [])
+  const randomLocked = !!saved?.introDone
+  const multiRef = useRef(multi ?? null)
+  multiRef.current = multi ?? null
+  const registered = useRef(false)
+  const host = useRef<LobbyHost | null>(null)
+  const client = useRef<LobbyClient | null>(null)
+  const ME = role === 'demo' ? DEMO_ME : net.username
+
+  const send = (msg: LobbyMessage): void => {
+    setLog((l) => [...l.slice(-19), msg])
+    if (role === 'host') host.current?.send(msg)
+    else if (role === 'client') client.current?.send(msg)
+    else setLobby((s) => (s ? reduce(s, msg) : s))
+  }
+
+  // Hôte d'une partie déjà commencée : le salon affiche le Random figé de sa sauvegarde.
+  const lockedRandom = saved?.introDone ? JSON.stringify(saved.random) : null
+  const shownRandom = lobby ? JSON.stringify(lobby.settings.random) : null
+  useEffect(() => {
+    if (role === 'client' || lockedRandom === null || shownRandom === null || lockedRandom === shownRandom) return
+    send({ type: 'settings', id: ME, settings: { random: saved?.random ?? null } })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role, lockedRandom, shownRandom])
+
+  // Salon en ligne : l'hôte est l'autorité, les invités reçoivent son état.
+  function createOnline(): void {
+    const t = getTransport()
+    if (!t) return
+    const m = multiRef.current
+    const h = new LobbyHost(t, net.username, m?.settings ?? {}, m ? { groupId: m.id, required: requiredPlayers(m), banned: m.banned } : {})
+    host.current = h
+    setRole('host')
+    setLobby(h.current)
+    h.subscribe(setLobby)
+    for (const f of autoInvite ?? []) void h.invite(f)
+  }
+  async function joinOnline(hostName: string): Promise<void> {
+    const t = getTransport()
+    if (!t) return
+    const c = new LobbyClient(t, net.username, hostName)
+    client.current = c
+    setRole('client')
+    setNetError('')
+    c.subscribe(() => {
+      setLobby(c.state)
+      if (c.state && !registered.current) {
+        registered.current = true
+        void onGuestGroup?.(c.state, hostName)
+      }
+      if (c.error) {
+        const text = netErrors()[c.error] ?? tr('Erreur : ', 'Error: ') + c.error
+        setNetError(text)
+        if (c.error === 'kicked' && (multiRef.current?.id || c.state?.groupId)) onKicked?.(multiRef.current?.id ?? c.state!.groupId)
+        if (['kicked', 'banned', 'not-member'].includes(c.error)) setAlert({ title: c.error === 'kicked' ? tr('Tu as été exclu', 'You have been kicked') : tr('Accès refusé', 'Access denied'), text, leave: true })
+      }
+    })
+    dismissInvite(hostName)
+    await c.join()
+  }
+  function quit(): void {
+    host.current?.close()
+    client.current?.leave()
+    host.current = null
+    client.current = null
+    onBack()
+  }
+  const launched = useRef(false)
+  const started = useRef(false)
+  // Ouverture depuis le lanceur : l'hôte crée son salon, un invité rejoint l'invitation (ou attend celle de l'hôte).
+  useEffect(() => {
+    if (started.current || net.status !== 'online') return
+    if (join) {
+      started.current = true
+      void joinOnline(join)
+    } else if (multi && isHost(multi, net.username)) {
+      started.current = true
+      createOnline()
+    } else if (multi && lobbyInviter(multi, net.invites, net.inGame)) {
+      // l'hôte, ou un autre membre devenu hôte après un départ, ouvre la sauvegarde
+      started.current = true
+      void joinOnline(lobbyInviter(multi, net.invites, net.inGame)!)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [net.status, net.invites, join, multi])
+  // Fermeture différée : en mode dev, React démonte/remonte une fois l'écran (StrictMode) ;
+  // fermer tout de suite tuait le salon et l'invité restait bloqué sur « Connexion au salon ».
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    closeTimer.current = null
+    return () => {
+      closeTimer.current = setTimeout(() => {
+        if (launched.current) return // partie lancée : le salon n'est plus à fermer, les joueurs restent connectés
+        host.current?.close()
+        client.current?.leave()
+      }, 0)
+    }
+  }, [])
+  // Tout le monde entre en jeu en même temps quand l'hôte lance (mode en ligne).
+  useEffect(() => {
+    if (role !== 'demo' && lobby?.phase === 'started' && !launched.current) {
+      launched.current = true
+      host.current?.detach()
+      client.current?.detach()
+      if (multi && isHost(multi, net.username)) onMulti?.(markStarted(multi, lobby.players.map((p) => p.name)))
+      onLaunch(lobby, net.username)
+    }
+  }, [role, lobby, onLaunch, net.username])
+  async function kick(name: string): Promise<void> {
+    setKickAsk(null)
+    await host.current?.kick(name)
+    if (multi) onMulti?.(banPlayer(multi, name))
+    setInvitedMsg(tr(`${name} a été exclu de la sauvegarde.`, `${name} has been kicked from the save.`))
+  }
+  async function invite(friend: string): Promise<void> {
+    const ok = await host.current?.invite(friend)
+    setInvitedMsg(ok ? tr(`Invitation envoyée à ${friend}.`, `Invitation sent to ${friend}.`) : tr(`${friend} est hors ligne.`, `${friend} is offline.`))
+  }
+
+  const popup = (
+    <>
+      {alert && <Popup title={alert.title} text={alert.text} danger onConfirm={() => { setAlert(null); if (alert.leave) quit() }} />}
+      {kickAsk && (
+        <Popup
+          title={tr(`Exclure ${kickAsk} ?`, `Kick ${kickAsk}?`)}
+          text={tr('Il sera retiré de cette sauvegarde et ne pourra plus jamais la rejoindre. Tu ne pourras pas annuler.', 'They will be removed from this save and can never join it again. This cannot be undone.')}
+          confirmLabel={tr('Exclure', 'Kick')}
+          cancelLabel={tr('Annuler', 'Cancel')}
+          danger
+          onConfirm={() => void kick(kickAsk)}
+          onCancel={() => setKickAsk(null)}
+        />
+      )}
+    </>
+  )
+
+  if (!lobby && multi) {
+    const hostMe = isHost(multi, net.username)
+    return (
+      <Shell title={tr('Salon d’attente', 'Waiting room')} onBack={onBack} footer={<button type="button" tabIndex={-1} onClick={onBack} className={BTN}>{tr('← Retour', '← Back')}</button>}>
+        {net.status !== 'online' ? (
+          <p className="text-sm text-red-400">{tr('Hors ligne : reconnexion automatique, le salon s’ouvrira dès que la connexion revient.', 'Offline: reconnecting automatically, the lobby will open as soon as the connection is back.')}</p>
+        ) : hostMe ? (
+          <p className="text-sm text-slate-400">{tr('Création du salon…', 'Creating the lobby…')}</p>
+        ) : (
+          <p className="text-sm text-slate-300">
+            {tr('En attente de l’invitation de ', 'Waiting for the invitation from ')}<strong>{multi.hostName}</strong>{tr('… Dès qu’il ouvre cette sauvegarde, tu rejoins le salon automatiquement.', '… As soon as they open this save, you join the lobby automatically.')}
+          </p>
+        )}
+        {netError && <p className="text-sm text-red-400">{netError}</p>}
+        {multi.settings && (
+          <>
+            <div className="text-sm font-semibold text-slate-300">{tr('Réglages (hôte)', 'Settings (host)')}</div>
+            <RulesPanel value={multi.settings} onChange={() => undefined} coop readOnly modeLocked randomLocked={!!multi.settings.random} />
+          </>
+        )}
+        {popup}
+      </Shell>
+    )
+  }
+
+  if (!lobby && join) {
+    return (
+      <Shell title={tr('Salon coop', 'Co-op lobby')} onBack={onBack} footer={<button type="button" tabIndex={-1} onClick={onBack} className={BTN}>{tr('← Retour', '← Back')}</button>}>
+        <p className="text-sm text-slate-300">{tr(`Connexion au salon de ${join}…`, `Connecting to ${join}'s lobby…`)}</p>
+        {netError && <p className="text-sm text-red-400">{netError}</p>}
+        {popup}
+      </Shell>
+    )
+  }
+
+  if (!lobby) {
+    return (
+      <Shell
+        title={tr('Salon coop', 'Co-op lobby')}
+        onBack={onBack}
+        footer={
+          <>
+            <button type="button" tabIndex={-1} onClick={onBack} className={BTN}>{tr('← Retour', '← Back')}</button>
+            <button type="button" tabIndex={-1} onClick={() => { setRole('demo'); setLobby(createLobby(DEMO_ME, playerName || tr('Joueur', 'Player'))) }} className={BTN}>{tr('Démo locale', 'Local demo')}</button>
+          </>
+        }
+      >
+        {netError && <p className="text-sm text-red-400">{netError}</p>}
+        {net.status === 'online' ? (
+          <>
+            <p className="text-sm text-slate-400">{tr('Connecté en tant que ', 'Connected as ')}<strong>{net.username}</strong>{tr('. Crée une partie puis invite un ami, ou rejoins une invitation.', '. Create a game then invite a friend, or join an invitation.')}</p>
+            <button type="button" tabIndex={-1} data-nav-default onClick={createOnline} className="rounded-2xl border-2 border-[var(--accent)] bg-slate-800 px-4 py-4 text-left shadow-lg hover:bg-slate-700">
+              <div className="text-lg font-bold text-[var(--accent)]">{tr('＋ Créer une partie en ligne', '＋ Create an online game')}</div>
+              <div className="text-sm text-slate-400">{tr('Tu es l’hôte, puis tu invites tes amis.', 'You are the host, then you invite your friends.')}</div>
+            </button>
+            {net.invites.map((h) => (
+              <div key={h} className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
+                <span className="text-sm"><strong>{h}</strong> {tr('t’invite à son salon', 'invites you to their lobby')}</span>
+                <button type="button" tabIndex={-1} onClick={() => void joinOnline(h)} className="rounded-xl bg-[var(--accent)] px-4 py-1 text-sm font-semibold text-slate-950">{tr('Rejoindre', 'Join')}</button>
+              </div>
+            ))}
+          </>
+        ) : (
+          <p className="text-sm text-slate-400">{tr('Pas connecté au réseau (nom d’utilisateur dans le lanceur). Tu peux essayer la démonstration locale.', 'Not connected to the network (username in the launcher). You can try the local demo.')}</p>
+        )}
+      </Shell>
+    )
+  }
+
+  const me = lobby.players.find((p) => p.id === ME)
+  const fake = lobby.players.find((p) => p.id === FAKE)
+  const set = (s: Partial<LobbyState['settings']>): void => send({ type: 'settings', id: ME, settings: s })
+  const chip = (on: boolean): string =>
+    `rounded-xl border-2 px-4 py-1.5 text-sm font-semibold ${on ? 'border-[var(--accent)] bg-slate-800 shadow-lg' : 'border-transparent bg-slate-800/50 text-slate-300 hover:bg-slate-800'}`
+
+  if (lobby.phase === 'started' && role === 'demo') {
+    return (
+      <Shell
+        title={tr('Partie lancée', 'Game started')}
+        onBack={onBack}
+        footer={
+          <>
+            <button type="button" tabIndex={-1} onClick={onBack} className={BTN}>{tr('Quitter', 'Quit')}</button>
+            <button type="button" tabIndex={-1} data-nav-default onClick={() => onLaunch()} className={BTN_MAIN}>{tr('Entrer dans le jeu (solo pour l’instant)', 'Enter the game (solo for now)')}</button>
+          </>
+        }
+      >
+        <p className={`${CARD} text-sm text-slate-300`}>
+          {tr(
+            `Mode ${MODES.find((m) => m.id === lobby.settings.mode)?.name}, difficulté ${lobby.settings.difficulty}, Shiny ${shinyLabel(lobby.settings.shinyOdds)}, Random ${lobby.settings.random ? 'oui' : 'non'}, niveau maximum ${lobby.settings.levelCap ? 'oui' : 'non'}. Départ : ${placeName(lobby.start.group, lobby.start.map)}.`,
+            `Mode ${MODES.find((m) => m.id === lobby.settings.mode)?.name}, difficulty ${lobby.settings.difficulty}, Shiny ${shinyLabel(lobby.settings.shinyOdds)}, Random ${lobby.settings.random ? 'yes' : 'no'}, level cap ${lobby.settings.levelCap ? 'yes' : 'no'}. Start: ${placeName(lobby.start.group, lobby.start.map)}.`
+          )}
+        </p>
+      </Shell>
+    )
+  }
+
+  const missing = missingPlayers(lobby)
+  const without = role !== 'client' && canLaunchWithout(lobby)
+  const canGo = canLaunch(lobby) || without
+  const friendsToInvite = (getFriends()?.friends() ?? []).filter((n) => !lobby.banned.includes(n) && (lobby.required.length === 0 || lobby.required.includes(n)))
+  return (
+    <Shell
+      title={tr('Salon coop', 'Co-op lobby')}
+      onBack={quit}
+      footer={
+        <>
+          <button type="button" tabIndex={-1} onClick={quit} className={BTN}>{tr('← Retour', '← Back')}</button>
+          <button
+            type="button"
+            tabIndex={-1}
+            data-nav-default
+            onClick={() => (without ? setGoWithout(true) : send({ type: 'launch', id: ME }))}
+            className={`${BTN_MAIN} ${canGo ? '' : 'opacity-40'}`}
+          >
+            {tr('Lancer', 'Launch')}
+          </button>
+        </>
+      }
+    >
+      {lobby.lastError && <p className="text-sm text-red-400">{errors()[lobby.lastError]}</p>}
+      {netError && <p className="text-sm text-red-400">{netError}</p>}
+
+      <div className="text-sm font-semibold text-slate-300">{tr('Réglages (hôte)', 'Settings (host)')}</div>
+      <RulesPanel value={lobby.settings} onChange={set} coop readOnly={role === 'client'} randomLocked={randomLocked} />
+
+      <div className="text-sm font-semibold text-slate-300">
+        {tr('Joueurs', 'Players')} ({lobby.players.length}/{lobby.capacity})
+      </div>
+      {lobby.players.map((p) => (
+        <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/60 px-4 py-3">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <span className="text-base font-bold">{p.name}</span>
+            {p.id === lobby.hostId && <span className="rounded bg-amber-400/20 px-2 py-0.5 text-xs text-amber-300">{tr('Hôte', 'Host')}</span>}
+            <span className={`rounded px-2 py-0.5 text-xs ${p.ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-600/40 text-slate-300'}`}>{p.ready ? tr('Prêt', 'Ready') : tr('En attente', 'Waiting')}</span>
+            {lobby.settings.teams && (
+              <span className="flex gap-1">
+                {[1, 2, 3, 4].map((t) => {
+                  const mine = p.id === ME || role !== 'client'
+                  const on = p.team === t
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      tabIndex={-1}
+                      disabled={!mine}
+                      title={tr(`Équipe ${TEAM_NAMES[t]}`, `Team ${TEAM_NAMES[t]}`)}
+                      onClick={(e) => { e.currentTarget.blur(); send({ type: 'team', id: ME, target: p.id, team: on ? 0 : t }) }}
+                      className={`h-6 w-6 rounded-full border-2 text-[10px] font-bold ${on ? 'border-white' : 'border-transparent opacity-40'} ${mine ? 'hover:opacity-100' : 'cursor-default'}`}
+                      style={{ background: TEAM_COLORS[t] }}
+                    >
+                      {t}
+                    </button>
+                  )
+                })}
+              </span>
+            )}
+          </div>
+          {role === 'host' && p.id !== lobby.hostId && (
+            <button type="button" tabIndex={-1} onClick={() => setKickAsk(p.id)} className="rounded-xl bg-slate-800 px-3 py-1 text-sm hover:bg-rose-900">
+              {tr('Exclure', 'Kick')}
+            </button>
+          )}
+        </div>
+      ))}
+      {lobby.settings.teams && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          {tr('Clique une couleur pour choisir ton équipe (2 joueurs max). Sans choix, tu es placé au lancement.', 'Click a color to choose your team (2 players max). If you do not choose, you are placed at launch.')}
+          {role !== 'client' && (
+            <button type="button" tabIndex={-1} className={chip(false)} onClick={(e) => { e.currentTarget.blur(); send({ type: 'shuffle-teams', id: ME, seed: (Math.random() * 2 ** 31) | 0 }) }}>
+              {tr('🎲 Équipes au hasard', '🎲 Random teams')}
+            </button>
+          )}
+        </div>
+      )}
+      {missing.map((n) => (
+        <div key={n} className="flex items-center justify-between rounded-xl border border-dashed border-slate-600 px-4 py-3 text-slate-500">
+          <span>{n}</span>
+          <span className="rounded bg-amber-400/20 px-2 py-0.5 text-xs text-amber-300">{tr('Manquant', 'Missing')}</span>
+        </div>
+      ))}
+      {missing.length > 0 && (
+        <p className="text-sm text-amber-300">
+          {tr(
+            `Absent(s) : ${missing.join(', ')}. Tu peux lancer sans eux : ils reprendront où ils en étaient en revenant (en rouvrant la sauvegarde ou sur invitation).`,
+            `Absent: ${missing.join(', ')}. You can launch without them: they will pick up where they left off when they come back (by reopening the save or on invitation).`
+          )}
+        </p>
+      )}
+      {goWithout && (
+        <Popup
+          title={tr('Lancer sans tout le monde ?', 'Launch without everyone?')}
+          text={tr(
+            `${missing.join(', ')} n’${missing.length > 1 ? 'sont' : 'est'} pas là. La partie démarre quand même ; en revenant, ${missing.length > 1 ? 'ils reprendront' : 'il reprendra'} où ${missing.length > 1 ? 'ils en étaient' : 'il en était'}.`,
+            `${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not here. The game starts anyway; when they come back, they will pick up where they left off.`
+          )}
+          confirmLabel={tr('Lancer', 'Launch')}
+          cancelLabel={tr('Attendre', 'Wait')}
+          onCancel={() => setGoWithout(false)}
+          onConfirm={() => {
+            setGoWithout(false)
+            send({ type: 'launch', id: ME, force: true })
+          }}
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" tabIndex={-1} className={chip(!!me?.ready)} onClick={(e) => { e.currentTarget.blur(); send({ type: 'ready', id: ME, ready: !me?.ready }) }}>
+          {me?.ready ? tr('Plus prêt', 'Not ready') : tr('Prêt', 'Ready')}
+        </button>
+        {role !== 'demo' ? null : !fake ? (
+          <button type="button" tabIndex={-1} className={chip(false)} onClick={() => send({ type: 'join', id: FAKE, name: tr('Faux joueur', 'Fake player') })}>
+            {tr('+ Ajouter un faux joueur', '+ Add a fake player')}
+          </button>
+        ) : (
+          <>
+            <button type="button" tabIndex={-1} className={chip(fake.ready)} onClick={() => send({ type: 'ready', id: FAKE, ready: !fake.ready })}>
+              {tr('Faux joueur : ', 'Fake player: ')}{fake.ready ? tr('prêt', 'ready') : tr('pas prêt', 'not ready')}
+            </button>
+            <button type="button" tabIndex={-1} className={chip(false)} onClick={() => send({ type: 'leave', id: FAKE })}>
+              {tr('Retirer le faux joueur', 'Remove the fake player')}
+            </button>
+          </>
+        )}
+      </div>
+
+      {role === 'host' && (
+        <>
+          <div className="text-sm font-semibold text-slate-300">{tr('Inviter un ami', 'Invite a friend')}</div>
+          {friendsToInvite.length === 0 && <p className="text-sm text-slate-500">{tr('Aucun ami à inviter pour l’instant.', 'No friends to invite yet.')}</p>}
+          {friendsToInvite.map((n) => (
+            <div key={n} className="flex items-center justify-between rounded-xl bg-slate-800/60 px-4 py-3">
+              <span className="text-base font-bold">{n}</span>
+              <button type="button" tabIndex={-1} onClick={() => void invite(n)} className="rounded-xl bg-[var(--accent)] px-4 py-1 text-sm font-semibold text-slate-950">
+                {tr('Inviter', 'Invite')}
+              </button>
+            </div>
+          ))}
+          {invitedMsg && <p className="text-sm text-slate-300">{invitedMsg}</p>}
+        </>
+      )}
+
+      {popup}
+      <details className="text-xs text-slate-500">
+        <summary>{tr('Messages (prêts pour le réseau)', 'Messages (network-ready)')}</summary>
+        <pre className="mt-1 whitespace-pre-wrap">{log.map((m) => JSON.stringify(m)).join('\n')}</pre>
+      </details>
+    </Shell>
+  )
+}

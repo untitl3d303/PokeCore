@@ -1,0 +1,486 @@
+import { useCallback, useEffect, useState } from 'react'
+import { isBackKey } from './controls'
+import { STAT_IDS, type StatId } from '@shared/mon'
+import { STAT_LABELS, type TeamMonView } from '@shared/team'
+import { TYPE_COLOR, TYPE_FR as BATTLE_TYPE_FR } from '@shared/battle'
+import { isConfirmKey, menuDirection } from './menuNav'
+import ItemIcon from './ItemIcon'
+import { IvHexagon, ivColor } from './MonSummary'
+import MenuFrame from './MenuFrame'
+import { monCardFrom } from '@shared/coop/chat'
+import { MON_DRAG_TYPE } from './chat/monDrag'
+import EvolutionScreen from './EvolutionScreen'
+import MoveLearnPanel from './MoveLearnPanel'
+import type { PendingLearn } from '@shared/moveLearn'
+import type { EvoInfo } from '@shared/evolution'
+import { tr } from '@shared/lang/tr'
+
+type MenuAction = 'use' | 'give' | 'take' | 'swap' | 'evolve' | 'relearn'
+const MENU_ITEMS: { action: MenuAction; label: string }[] = [
+  { action: 'use', get label() { return tr('Soin', 'Heal') } },
+  { action: 'evolve', get label() { return tr('Évoluer', 'Evolve') } },
+  { action: 'relearn', get label() { return tr('Réapprendre une attaque', 'Relearn a move') } },
+  { action: 'give', get label() { return tr('Donner un objet', 'Give an item') } },
+  { action: 'take', get label() { return tr("Reprendre l'objet", 'Take the item') } },
+  { action: 'swap', get label() { return tr('Échanger de place', 'Swap places') } }
+]
+
+const FIELD_MOVES =new Set(['flash']) // attaques utilisables hors combat depuis l'équipe
+
+interface Props {
+  onFieldMove?: (moveId: string) => void // utiliser une attaque hors combat (Flash...)
+  onClose: () => void
+}
+
+const GENDER: Record<string, string> = { M: '♂', F: '♀', N: '' }
+
+// Barre de PV : verte, jaune sous 50 %, rouge sous 20 % (comme le jeu).
+function HpBar({ hp, max }: { hp: number; max: number }) {
+  const ratio = max > 0 ? Math.max(0, Math.min(1, hp / max)) : 0
+  const color = ratio > 0.5 ? 'bg-emerald-400' : ratio > 0.2 ? 'bg-yellow-400' : 'bg-red-500'
+  return (
+    <div className="mt-1 h-2 w-full overflow-hidden rounded bg-slate-900">
+      <div className={`h-full ${color}`} style={{ width: `${ratio * 100}%` }} />
+    </div>
+  )
+}
+
+// Teinte de la ligne : rien au-dessus de 50 % de PV, puis orange -> rouge, rouge franc si K.O.
+function hpTint(hp: number, max: number): { backgroundColor?: string; borderColor?: string } {
+  const ratio = max > 0 ? Math.max(0, Math.min(1, hp / max)) : 0
+  if (ratio > 0.5) return {}
+  const t = ratio / 0.5 // 1 = orange, 0 = rouge
+  const hue = Math.round(t * 28) // 0 = rouge, 28 = orange
+  const alpha = hp <= 0 ? 0.45 : 0.15 + (1 - t) * 0.2
+  return { backgroundColor: `hsla(${hue}, 85%, 45%, ${alpha})`, borderColor: `hsla(${hue}, 85%, 50%, ${hp <= 0 ? 0.9 : 0.4})` }
+}
+
+// Couleur d'un type donné en français (l'équipe affiche les types en français).
+const typeColorFr = (): Record<string, string> =>
+  Object.fromEntries(Object.entries(BATTLE_TYPE_FR).map(([en, fr]) => [fr, TYPE_COLOR[en]]))
+
+function TypeBadge({ type }: { type: string }) {
+  const c = TYPE_COLOR[type] ?? typeColorFr()[type] ?? '#64748b' // nom anglais (= id) ou français
+  return (
+    <span className="rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ backgroundColor: c, textShadow: '0 1px 2px rgba(0,0,0,.6)' }}>
+      {type}
+    </span>
+  )
+}
+
+export default function TeamScreen({ onClose, onFieldMove }: Props) {
+  const [team, setTeam] = useState<TeamMonView[] | null>(null)
+  const [sel, setSel] = useState(0)
+  const [swapFrom, setSwapFrom] = useState<number | null>(null) // mode « échanger » : place choisie en premier
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
+  const [panel, setPanel] = useState<'use' | 'give' | null>(null) // liste d'objets du sac
+  const [bag, setBag] = useState<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number }[]>([])
+  const [menu, setMenu] = useState<{ cursor: number; top: number } | null>(null)
+  const [msg, setMsg] = useState('')
+  const [evo, setEvo] = useState<EvoInfo | null>(null)
+  const [learn, setLearn] = useState<(PendingLearn & { all?: boolean }) | null>(null) // panneau apprendre / réapprendre
+  const [forget, setForget] = useState<{ key: string; moves: string[]; verb: string } | null>(null) // CT : attaque à oublier
+
+  const [evoByUid, setEvoByUid] = useState<Record<string, EvoInfo | null>>({}) // évolution possible de chaque équipier
+  const [dragMove, setDragMove] = useState<number | null>(null) // attaque qu'on fait glisser
+
+  const reload = useCallback(async () => {
+    const [t, b] = await Promise.all([window.api.getTeam(), window.api.getBag()])
+    setTeam(t)
+    setBag(b)
+    const evos = await Promise.all(t.map((m) => window.api.evoCheck(m.uid).catch(() => null)))
+    setEvoByUid(Object.fromEntries(t.map((m, i) => [m.uid, evos[i]])))
+  }, [])
+
+  const moveSwap = async (a: number, b: number): Promise<void> => {
+    if (a === b) return
+    const res = await window.api.swapMoves(sel, a, b)
+    if (!res.ok) setMsg(res.message)
+    await reload()
+  }
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  // Échange deux places de l'équipe ; la sélection suit le monstre déplacé.
+  const swap = async (a: number, b: number): Promise<void> => {
+    if (a === b) return
+    const res = await window.api.swapTeam(a, b)
+    setMsg(res.message)
+    if (res.ok) {
+      setSel(b)
+      await reload()
+    }
+  }
+
+  const useItem = async (key: string, forgetIdx?: number): Promise<void> => {
+    const res = await window.api.useBagItem(key, sel, forgetIdx)
+    setMsg(res.message)
+    if (res.learn) setLearn(res.learn)
+    if (res.evo) {
+      setPanel(null)
+      setEvo(res.evo)
+    }
+    if (res.forget) setForget({ key, moves: res.forget, verb: res.verb ?? tr('Oublier', 'Forget') })
+    else {
+      setForget(null)
+      if (res.ok) setPanel(null)
+      await reload()
+    }
+  }
+
+  const giveItem = async (key: string): Promise<void> => {
+    const res = await window.api.giveItem(sel, key)
+    setMsg(res.message)
+    if (res.ok) setPanel(null)
+    await reload()
+  }
+
+  const selEvo = team?.[sel] ? (evoByUid[team[sel].uid] ?? null) : null
+  const menuItems = MENU_ITEMS.filter((it) => it.action !== 'evolve' || selEvo)
+
+  // Menu déroulant d'un monstre (clic droit ou touche d'action).
+  const openMenu = useCallback((i: number) => {
+    const el = document.querySelector<HTMLElement>(`[data-mon="${i}"]`)
+    setSel(i)
+    setMenu({ cursor: 0, top: (el?.offsetTop ?? 0) + 24 })
+  }, [])
+
+  const runMenu = (action: MenuAction): void => {
+    setMenu(null)
+    if (action === 'evolve') {
+      if (selEvo) setEvo(selEvo)
+    } else if (action === 'relearn') {
+      const uid = team?.[sel]?.uid
+      if (uid) setLearn({ uid, moves: [], all: true })
+    } else if (action === 'use') setPanel('use')
+    else if (action === 'give') setPanel('give')
+    else if (action === 'swap') setSwapFrom(sel)
+    else if (action === 'take') {
+      void window.api.takeItem(sel).then((r) => {
+        setMsg(r.message)
+        return reload()
+      })
+    }
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (learn || evo) return
+      if (menu) {
+        e.preventDefault()
+        if (isBackKey(e)) {
+          setMenu(null)
+          return
+        }
+        if (isConfirmKey(e.keyCode)) {
+          const it = menuItems[menu.cursor]
+          if (it) runMenu(it.action)
+          return
+        }
+        const d = menuDirection(e.keyCode)
+        if (d === 'up' || d === 'down') {
+          const step = d === 'up' ? -1 : 1
+          setMenu({ ...menu, cursor: (menu.cursor + step + menuItems.length) % menuItems.length })
+        }
+        return
+      }
+      if (isBackKey(e)) {
+        onClose()
+        return
+      }
+      if (team && team.length > 0 && isConfirmKey(e.keyCode)) {
+        e.preventDefault()
+        openMenu(sel)
+        return
+      }
+      // flèches, WASD, ZQSD : changer de monstre
+      const dir = menuDirection(e.keyCode)
+      if (!dir || !team) return
+      e.preventDefault()
+      const step = dir === 'up' || dir === 'left' ? -1 : 1
+      setSel((s) => Math.min(team.length - 1, Math.max(0, s + step)))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onClose, team, menu, sel, openMenu, learn, evo, selEvo])
+
+  const mon = team?.[sel]
+  const [sprite, setSprite] = useState<string | null>(null)
+  const monDex = mon?.dex
+  const monShiny = mon?.shiny
+  useEffect(() => {
+    if (monDex === undefined) return
+    let alive = true
+    setSprite(null)
+    void window.api.getBattleSprites(monDex, Boolean(monShiny)).then((s) => {
+      if (alive) setSprite(s.front)
+    })
+    return () => {
+      alive = false
+    }
+  }, [monDex, monShiny])
+  const btn = 'rounded-xl bg-slate-700 px-3 py-1 text-sm text-slate-100 hover:bg-slate-600'
+
+  return (
+    <MenuFrame fit>
+      {learn && (
+        <MoveLearnPanel
+          uid={learn.uid}
+          only={learn.all ? undefined : learn.moves}
+          onDone={(m) => {
+            setLearn(null)
+            if (m) setMsg(m)
+            void reload()
+          }}
+        />
+      )}
+      {evo && !learn && (
+        <EvolutionScreen
+          evo={evo}
+          onDone={(evolved, message) => {
+            setEvo(null)
+            setMsg(evolved ? message : '')
+            void reload()
+          }}
+        />
+      )}
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">{tr('Équipe', 'Team')}</h2>
+        <button type="button" tabIndex={-1} onClick={onClose} className={btn}>
+          {tr('Fermer (Échap) · ↑↓ ou ZQSD : changer de {#Mon}', 'Close (Esc) · ↑↓ or WASD: switch {#Mon}')}
+        </button>
+      </div>
+      {team && team.length === 0 && (
+        <p className="text-slate-400">{tr("Aucun {#Mon} dans l'équipe pour l'instant (le premier arrive avec ton premier combat).", 'No {#Mon} in your team yet (the first one comes with your first battle).')}</p>
+      )}
+      {team && mon && (
+        <div className="flex min-h-0 flex-1 gap-4">
+          <div className="relative flex w-44 shrink-0 flex-col gap-2">
+            {menu && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
+                <div
+                  className="absolute left-16 z-50 w-56 rounded-xl border border-slate-600 bg-slate-900 p-1 shadow-xl"
+                  style={{ top: menu.top }}
+                >
+                  {menuItems.map((it, k) => (
+                    <button
+                      key={it.action}
+                      type="button"
+                      tabIndex={-1}
+                      onMouseEnter={() => setMenu({ ...menu, cursor: k })}
+                      onClick={() => runMenu(it.action)}
+                      className={`block w-full rounded-lg px-2 py-1 text-left text-sm ${k === menu.cursor ? 'bg-[var(--accent)] text-white' : 'text-slate-100'}`}
+                    >
+                      {it.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {team.map((m, i) => (
+              <button
+                key={m.uid}
+                data-mon={i}
+                type="button"
+                tabIndex={-1}
+                draggable
+                onDragStart={(e) => {
+                  setDragFrom(i)
+                  // glisser vers le chat coop : la fiche du monstre (IV, talent, nature, attaques)
+                  e.dataTransfer.setData(MON_DRAG_TYPE, JSON.stringify(monCardFrom(m)))
+                }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragFrom !== null) void swap(dragFrom, i)
+                  setDragFrom(null)
+                }}
+                onDragEnd={() => setDragFrom(null)}
+                onClick={(e) => {
+                  e.currentTarget.blur()
+                  if (swapFrom !== null) {
+                    void swap(swapFrom, i)
+                    setSwapFrom(null)
+                  } else setSel(i)
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setSwapFrom(null)
+                  openMenu(i)
+                }}
+                className={`rounded-xl border-2 px-2 py-1 text-left text-sm ${
+                  swapFrom === i ? 'border-sky-400 bg-slate-700' : i === sel ? 'border-[var(--accent)] bg-slate-700' : 'border-transparent bg-slate-800/60 hover:bg-slate-800'
+                } ${dragFrom === i ? 'opacity-50' : ''}`}
+                style={swapFrom === i || i === sel ? { backgroundColor: hpTint(m.hp, m.stats.hp).backgroundColor } : hpTint(m.hp, m.stats.hp)}
+              >
+                <div className="flex items-center gap-1 font-semibold">
+                  <span className="min-w-0 flex-1 truncate">
+                    {m.shiny ? '★ ' : ''}
+                    {m.name}
+                  </span>
+                  {m.heldItemNum ? <span title={m.heldItem}><ItemIcon n={m.heldItemNum} /></span> : null}
+                </div>
+                <div className="text-xs text-slate-400">
+                  {tr('N.', 'Lv.')}{m.level} · {tr('PV', 'HP')} {m.hp}/{m.stats.hp}
+                </div>
+                <HpBar hp={m.hp} max={m.stats.hp} />
+              </button>
+            ))}
+            <div className="mt-1 flex flex-col gap-1 border-t border-slate-700 pt-2 text-xs text-slate-400">
+              <span>{tr('Clic droit sur un {#Mon} : menu. Glisse-le sur un autre pour échanger.', 'Right-click a {#Mon}: menu. Drag it onto another to swap.')}</span>
+            </div>
+          </div>
+
+          <div className="flex flex-1 flex-col gap-3">
+            {msg && <p className="text-[var(--accent)]">{msg}</p>}
+            {panel && (
+              <div className="max-h-48 max-w-xl overflow-auto rounded-xl border border-slate-600 bg-slate-800 p-2">
+                <div className="mb-1 text-xs text-slate-400">
+                  {panel === 'use' ? tr('Utiliser sur ', 'Use on ') : tr('Donner à ', 'Give to ')}
+                  {mon.name} :
+                </div>
+                {forget ? (
+                  <div className="flex flex-col gap-1">
+                    {forget.moves.map((m, i) => (
+                      <button key={m + i} type="button" tabIndex={-1} className={btn} onClick={() => void useItem(forget.key, i)}>
+                        {forget.verb} {m}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  bag
+                    .filter((b) => (panel === 'use' ? b.usable : b.pocket !== 2))
+                    .map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        tabIndex={-1}
+                        className="flex w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-sm hover:bg-slate-700"
+                        onClick={() => void (panel === 'use' ? useItem(b.id) : giveItem(b.id))}
+                      >
+                        <ItemIcon n={b.num} />
+                        <span className="flex-1">{b.name}</span>
+                        <span className="text-slate-400">× {b.count}</span>
+                      </button>
+                    ))
+                )}
+              </div>
+            )}
+            <div className="flex items-center gap-4">
+              <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800">
+                {sprite && <img src={sprite} alt={mon.species} className="h-32 w-32" style={{ imageRendering: 'pixelated' }} />}
+              </div>
+              <div>
+              <div className="mb-1 w-48">
+                <div className="text-xs text-slate-400">{tr('PV', 'HP')} {mon.hp}/{mon.stats.hp}</div>
+                <HpBar hp={mon.hp} max={mon.stats.hp} />
+              </div>
+              <div className="text-xl font-semibold">
+                {mon.shiny ? '★ ' : ''}
+                {mon.name} {GENDER[mon.gender]} <span className="text-base text-slate-400">{tr('N.', 'Lv.')}{mon.level}</span>
+              </div>
+              <div className="text-sm text-slate-400">
+                {mon.species} {tr('n°', 'No.')}{mon.dex} ·{' '}
+                {mon.types.map((t) => (
+                  <span key={t} className="mr-1 inline-block">
+                    <TypeBadge type={t} />
+                  </span>
+                ))}
+                {tr(`· Capturé avec ${mon.ball} · Dresseur d'origine : ${mon.originTrainer}`, `· Caught with ${mon.ball} · Original Trainer: ${mon.originTrainer}`)}
+                {mon.metLocation && <> {tr('· Rencontré à :', '· Met at:')} {mon.metLocation}</>}
+                {mon.hmOnly && <> {tr('· Exception CS (ne combat pas)', '· HM exception (does not battle)')}</>}
+              </div>
+              <div className="text-sm">
+                {tr('Nature', 'Nature')}: {mon.nature} · {tr('Talent', 'Ability')}: {mon.ability}
+                {mon.heldItem && (
+                  <span className="ml-1 inline-flex items-center gap-1 align-middle">
+                    {tr('· Objet :', '· Held item:')} {mon.heldItemNum ? <ItemIcon n={mon.heldItemNum} /> : null}
+                    {mon.heldItem}
+                  </span>
+                )}
+                {mon.status ? tr(` · Statut : ${mon.status}`, ` · Status: ${mon.status}`) : ''}
+              </div>
+              </div>
+            </div>
+
+            <div className="flex max-w-xl items-center gap-4">
+            <table className="w-full text-left text-sm">
+              <thead className="text-slate-400">
+                <tr>
+                  <th className="py-1">Stat</th>
+                  <th>{tr('Valeur', 'Value')}</th>
+                  <th title={tr("Valeurs individuelles, cachées dans le jeu d'origine (0 à 31)", 'Individual Values, hidden in the original game (0 to 31)')}>IV</th>
+                  <th title={tr("Points d'effort", 'Effort Values')}>EV</th>
+                </tr>
+              </thead>
+              <tbody>
+                {STAT_IDS.map((id: StatId) => (
+                  <tr key={id} className="border-t border-slate-800">
+                    <td className="py-1">
+                      {STAT_LABELS[id]}
+                      {mon.natureUp === id && <span className="text-red-300"> ▲</span>}
+                      {mon.natureDown === id && <span className="text-sky-300"> ▼</span>}
+                    </td>
+                    <td>{mon.stats[id]}</td>
+                    <td className={`font-semibold ${ivColor(mon.ivs[id])}`}>{mon.ivs[id]} / 31</td>
+                    <td>{mon.evs[id]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <IvHexagon ivs={mon.ivs} />
+            </div>
+            <div className="text-sm text-slate-300">
+              {tr('Puissance Cachée', 'Hidden Power')}: <TypeBadge type={mon.hiddenPower.type} /> {mon.hiddenPower.power}
+            </div>
+
+            <div className="grid max-w-xl grid-cols-2 gap-2">
+              {mon.moves.map((m, k) => (
+                <div
+                  key={m.name}
+                  draggable
+                  onDragStart={() => setDragMove(k)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragMove !== null) void moveSwap(dragMove, k)
+                    setDragMove(null)
+                  }}
+                  onDragEnd={() => setDragMove(null)}
+                  title={tr('Glisse une attaque sur une autre pour changer leur ordre', 'Drag a move onto another to change their order')}
+                  className={`cursor-grab rounded-xl border-2 border-slate-700 bg-slate-800 p-2 text-sm ${dragMove === k ? 'opacity-50' : ''}`}
+                  style={{ borderColor: typeColorFr()[m.type], backgroundColor: typeColorFr()[m.type] ? `${typeColorFr()[m.type]}26` : undefined }}
+                >
+                  <div className="font-semibold">{m.name}</div>
+                  <div className="flex items-center gap-1 text-xs text-slate-400">
+                    <TypeBadge type={m.type} /> {m.category}
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    {tr('Puiss.', 'Pow.')} {m.power || '—'} · {tr('Préc.', 'Acc.')} {m.accuracy || '—'} · PP {m.pp}/{m.maxPp}
+                  </div>
+                  {onFieldMove && FIELD_MOVES.has(m.id) && (
+                    <button type="button" tabIndex={-1} className={`${btn} mt-1`} onClick={() => onFieldMove(m.id)}>
+                      {tr('Utiliser', 'Use')}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex max-w-xl gap-2">
+              <button type="button" tabIndex={-1} className={btn} onClick={() => setLearn({ uid: mon.uid, moves: [], all: true })}>
+                {tr('📖 Réapprendre une attaque', '📖 Relearn a move')}
+              </button>
+              {selEvo && (
+                <button type="button" tabIndex={-1} className={btn} onClick={() => setEvo(selEvo)}>
+                  {tr('✨ Évoluer', '✨ Evolve')}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </MenuFrame>
+  )
+}

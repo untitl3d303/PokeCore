@@ -1,0 +1,100 @@
+import type { MapData, MapDataResult } from '@shared/maps'
+import { neighborOrigin } from '@shared/transition'
+import type { NeighborView } from './MapScene'
+import { LruCache, cached } from './lruCache'
+
+// Cartes déjà demandées (un passage de bord relié la réutilise : pas d'attente).
+// Assez grand pour la carte actuelle, ses voisines et les voisines de ses voisines (préchargées).
+const maps = new LruCache<string, Promise<MapDataResult>>(24)
+
+export function getMapCached(group: number, index: number): Promise<MapDataResult> {
+  return cached(maps, `${group}-${index}`, () => window.api.getMap('kanto', group, index))
+}
+
+// Images déjà décodées (clé = le PNG en base64) : la voisine affichée devient la carte actuelle sans redécoder ses images,
+// et les sprites communs (joueur, PNJ) ne sont décodés qu'une fois.
+const images = new LruCache<string, Promise<HTMLImageElement>>(128)
+
+export function decodeCached(b64: string): Promise<HTMLImageElement> {
+  return cached(images, b64, async () => {
+    const img = new Image()
+    img.src = `data:image/png;base64,${b64}`
+    await img.decode()
+    return img
+  })
+}
+
+// Cartes reliées à `cur` par ses connexions (haut/bas/gauche/droite), placées selon le décalage de l'en-tête.
+export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
+  const views = await Promise.all(
+    cur.connections.map(async (c): Promise<NeighborView | null> => {
+      try {
+        const r = await getMapCached(c.group, c.index)
+        if (r.status !== 'ok') return null
+        const m = r.map
+        const { ox, oy } = neighborOrigin(c.dir, c.offset, cur.width, cur.height, m.width, m.height)
+        const blocked = new Set<number>()
+        for (const o of m.objects ?? []) {
+          // PNJ qui restent en place (pas de drapeau) : on ne marche pas dessus avant de les voir
+          if (o.flag === 0 && o.x >= 0 && o.y >= 0 && o.x < m.width && o.y < m.height) blocked.add(o.y * m.width + o.x)
+        }
+        const [image, topImage] = await Promise.all([decodeCached(m.pngBase64), m.topPngBase64 ? decodeCached(m.topPngBase64) : null])
+        const sprites: NeighborView['sprites'] = {}
+        await Promise.all(
+          Object.entries(m.sprites ?? {}).map(async ([id, s]) => {
+            const img = await decodeCached(s.pngBase64).catch(() => null)
+            if (img) sprites[Number(id)] = { image: img, width: s.width, height: s.height, frames: s.frames }
+          })
+        )
+        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, wildAttr: m.wildAttr, blocked, objects: m.objects ?? [], sprites, image, topImage }
+      } catch (e) {
+        console.error('Carte voisine illisible', c, e)
+        return null
+      }
+    })
+  )
+  return views.filter((v): v is NeighborView => v !== null)
+}
+
+// Toutes les images dont la carte a besoin quand elle devient la carte actuelle.
+function mapImages(m: MapData): string[] {
+  const out = [m.pngBase64]
+  if (m.topPngBase64) out.push(m.topPngBase64)
+  if (m.anim) out.push(m.anim.pngBase64)
+  if (m.doors) out.push(m.doors.pngBase64)
+  if (m.scriptIr?.meta?.pngBase64) out.push(m.scriptIr.meta.pngBase64)
+  for (const s of Object.values(m.sprites ?? {})) out.push(s.pngBase64)
+  return out
+}
+
+const pause = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+
+// Prépare en fond ce que demandera le prochain passage de bord : pour chaque voisine, toutes ses images,
+// et les cartes reliées à cette voisine (elles seront ses voisines à elle). Un morceau à la fois : le jeu reste fluide.
+let prefetchSeq = 0
+export async function prefetchAround(cur: MapData): Promise<void> {
+  const seq = ++prefetchSeq
+  const alive = (): boolean => seq === prefetchSeq // une nouvelle carte annule l'ancien préchargement
+  for (const c of cur.connections) {
+    if (!alive()) return
+    try {
+      const r = await getMapCached(c.group, c.index)
+      if (r.status !== 'ok') continue
+      for (const b64 of mapImages(r.map)) {
+        if (!alive()) return
+        await decodeCached(b64).catch(() => null)
+        await pause()
+      }
+      for (const c2 of r.map.connections) {
+        if (!alive()) return
+        const r2 = await getMapCached(c2.group, c2.index)
+        if (r2.status !== 'ok') continue
+        await decodeCached(r2.map.pngBase64).catch(() => null)
+        if (r2.map.topPngBase64) await decodeCached(r2.map.topPngBase64).catch(() => null)
+        await pause()
+      }
+    } catch {
+      // carte illisible : on la chargera (ou pas) au moment du passage
+    }
+  }
+}

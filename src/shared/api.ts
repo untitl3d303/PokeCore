@@ -1,0 +1,333 @@
+import type { SafariData } from './safariData'
+import type { FieldFxMeta } from './fieldFx'
+import type { EndingView } from './ending'
+import type { FishTexts } from './fishing'
+import type { DaycareTick, SpecialResult } from './daycare'
+import type { Difficulty } from './difficulty'
+import type { PerfSettings, PerfStatus } from './perf'
+import type { LangSetting, LangState } from './lang'
+import type { EvoInfo, EvoResult } from './evolution'
+import type { MoveLearnView, PendingLearn } from './moveLearn'
+import type { BrokerConfig, FriendEntry } from './coop/netProtocol'
+import type { TradeOffer, TradeOpRequest, TradeResult } from './coop/tradeProtocol'
+
+export interface ProfileData {
+  trainerName: string
+  username: string
+  broker: BrokerConfig
+  look: number[] // apparence du personnage (avatar.ts)
+  nameColor: number // couleur du pseudo en coop (-1 = au hasard, 0-7 = coop/nameColor.ts)
+}
+import type { TownMapData } from './townMap'
+import type { BattleAction, BattleSprites, BattleView } from './battle'
+import type { BattleBackground } from './battleBg'
+import type { BattleUi } from './battleUi'
+import type { GameNames } from './names'
+import type { SaveLocation, SaveStatus, SlotSummary } from './mon'
+import type { GameRules } from './rules'
+import type { MultiSave } from './coop/multiSave'
+import type { DevAction, DevCatalog, DevResult } from './dev'
+import type { MoveAnimData } from './moveAnimTypes'
+import type { ShopAct, ShopView } from './shopTypes'
+
+// Raccourci d'objet (touches 1 à 0) : clé du sac, nom, numéro ROM (icône), quantité
+export interface HotbarSlot {
+  id: string
+  name: string
+  num: number
+  count: number
+}
+
+export interface BattleTransitionInfo {
+  mapType: number // octet 0x17 de l'en-tête de carte
+  foeLevel: number
+  playerLevel: number
+  mugshot?: MugshotView | null // Conseil 4 / Champion : transition « portrait »
+}
+
+export interface MugshotView {
+  bg: string // bandes 256x160 (PNG base64)
+  foe: string | null // image de l'adversaire 64x64
+  player: string | null // image de face du joueur 64x64
+  coord: [number, number] // décalage de départ de l'adversaire
+  se: number | null
+}
+
+// Discours d'ouverture lu dans la ROM du joueur (textes et images du cache).
+export interface OakIntroMeta {
+  gender: { question: string; options: string[] } | null // « Es-tu un garçon ou une fille ? » + GARÇON / FILLE
+  rivalNames: string[] // noms proposés pour le rival (liste du jeu)
+  playerNames?: string[] // noms proposés au joueur ; le 1er (RED / GREEN selon la version) sert de nom par défaut
+  newName: string | null // première ligne de cette liste (« nouveau nom »)
+  species: number | null // monstre sorti de la Ball (Nidoran♀ dans Rouge Feu)
+  song: number | null // musique du discours
+}
+
+export interface OakIntroPayload {
+  texts: string[]
+  oak: string // images du discours (64x96, 8 bits) : Prof., garçon, fille, rival
+  red: string
+  leaf: string
+  rival: string | null
+  bg: string | null // fond 240x160
+  platform: string | null // estrade 96x32
+  ball: string | null // ui-balls.png (ligne 0 = Ball : fermée / entrouverte / ouverte)
+  meta: OakIntroMeta
+}
+
+export interface MoveAnimGfx {
+  pics: Record<string, string>
+  pals: Record<string, number[]>
+}
+import type { PcAction, PcView } from './pcStorage'
+import type { VaultMonView } from './vault'
+import type { TeamMonView } from './team'
+import type { WindowSettings } from './settings'
+import type { NurseTexts } from './nurse'
+import type { ScriptState } from './scriptVm'
+import type { Region } from './game'
+import type { MapDataResult } from './maps'
+import type { RomEntry, RomImportResult, RomInfo } from './rom'
+
+// Parc Safari : Safari Balls et pas restants
+export type SafariStatus = { balls: number; steps: number }
+
+export const IPC = {
+  romImport: 'rom:import',
+  romList: 'rom:list',
+  romEntries: 'rom:entries',
+  romRemove: 'rom:remove',
+  mapGet: 'map:get',
+  battleStart: 'battle:start',
+  battleAct: 'battle:act',
+  battleUpdate: 'battle:update',
+  duelCall: 'duel:call', // combat entre joueurs (src/main/duel.ts)
+  duelUpdate: 'duel:update',
+  battleSprites: 'battle:sprites',
+  battleBackground: 'battle:background',
+  battleTransition: 'battle:transition',
+  battleUi: 'battle:ui',
+  itemIcon: 'item:icon',
+  badgeImage: 'badge:image',
+  moveAnim: 'battle:moveanim',
+  romBytes: 'battle:rombytes',
+  avatarParts: 'avatar:parts',
+  saveStatus: 'save:status',
+  openLogs: 'app:openlogs',
+  updateCheck: 'update:check',
+  romWords: 'rom:words',
+  updateInstall: 'update:install',
+  updateProgress: 'update:progress',
+  trainerStart: 'battle:trainer',
+  partySlot: 'party:slot',
+  fieldFx: 'field:fx',
+  setNickname: 'party:nick',
+  storyOp: 'story:op',
+  namesGet: 'names:get',
+  oakIntro: 'intro:get',
+  introDone: 'intro:done',
+  profileGet: 'profile:get',
+  profileSet: 'profile:set',
+  friendsGet: 'friends:get',
+  friendsSet: 'friends:set',
+  multiGet: 'multi:get',
+  multiSet: 'multi:set',
+  runGet: 'run:get',
+  coopSet: 'coop:set',
+  runSet: 'run:set',
+  saveNow: 'save:now',
+  saveReload: 'save:reload',
+  saveReset: 'save:reset',
+  slotList: 'save:slots',
+  slotSelect: 'save:slot-select',
+  slotDelete: 'save:slot-delete',
+  vaultList: 'save:vault-list',
+  devCatalog: 'dev:catalog',
+  devGet: 'dev:get',
+  devAct: 'dev:act',
+  devOpen: 'dev:open',
+  setPlaying: 'save:playing',
+  pcGet: 'pc:get',
+  pcAct: 'pc:act',
+  teamGet: 'team:get',
+  bagGet: 'bag:get',
+  teamSwap: 'team:swap',
+  teamMoveSwap: 'team:moveSwap',
+  teamGive: 'team:give',
+  teamTake: 'team:take',
+  evoPending: 'evo:pending',
+  evoCheck: 'evo:check',
+  evoDo: 'evo:do',
+  evoDecline: 'evo:decline',
+  tradeOffers: 'trade:offers',
+  tradeOp: 'trade:op',
+  bagAssign: 'bag:assign',
+  quickGet: 'bag:quick',
+  hotbarGet: 'bag:hotbar-get',
+  hotbarSet: 'bag:hotbar-set',
+  dexGet: 'dex:get',
+  townMap: 'town:map',
+  ferryDest: 'ferry:dest',
+  mapLabels: 'map:labels',
+  townVisit: 'town:visit',
+  trainerPic: 'trainer:pic',
+  trainerMusic: 'trainer:music',
+  playerBack: 'player:back',
+  dexInfo: 'dex:info',
+  bagUse: 'bag:use',
+  moveLearnGet: 'move:learn-get',
+  moveLearnDo: 'move:learn-do',
+  repelTick: 'repel:tick',
+  repelStatus: 'repel:status',
+  safariGet: 'safari:get',
+  daycareSpecial: 'daycare:special',
+  repelAllows: 'repel:allows',
+  fish: 'fish:cast',
+  shopGet: 'shop:get',
+  shopAct: 'shop:act',
+  windowGet: 'window:get',
+  windowSet: 'window:set',
+  windowMode: 'window:mode',
+  nurseGet: 'nurse:get',
+  storyGet: 'story:get',
+  storySet: 'story:set',
+  healParty: 'party:heal',
+  nzNotice: 'nuzlocke:notice',
+  nzStatus: 'nuzlocke:status',
+  nzNick: 'nuzlocke:nick',
+  blackout: 'party:blackout',
+  endingData: 'ending:data',
+  endingFinish: 'ending:finish',
+  audioIndex: 'audio:index',
+  perfGet: 'perf:get',
+  perfSet: 'perf:set',
+  langGet: 'lang:get',
+  langSet: 'lang:set',
+  relaunch: 'app:relaunch'
+} as const
+
+export type RomList = Partial<Record<Region, RomInfo>>
+
+export type BattleStartResult = { status: 'ok' } | { status: 'error'; message: string }
+
+export interface PreloadApi {
+  platform: string
+  importRom: () => Promise<RomImportResult>
+  listRoms: () => Promise<RomList>
+  romEntries: () => Promise<RomEntry[]> // toutes les ROM retenues, avec leur état (panneau ROM)
+  removeRom: (region: Region) => Promise<RomEntry[]>
+  getMap: (region: Region, group: number, index: number) => Promise<MapDataResult>
+  startTrainerBattle: (trainerId: number) => Promise<BattleStartResult>
+  startWildBattle: (group: number, index: number, forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean }) => Promise<BattleStartResult>
+  battleAct: (action: BattleAction) => Promise<void>
+  duelCall: (req: import('./coop/duelProtocol').DuelRequest) => Promise<unknown> // combat entre joueurs (renderer : net/duelApi.ts)
+  onDuelUpdate: (cb: (u: import('./coop/duelProtocol').DuelUpdate) => void) => () => void
+  onBattleUpdate: (cb: (view: BattleView) => void) => () => void
+  getBattleSprites: (dexNum: number, shiny: boolean) => Promise<BattleSprites>
+  getBattleUi: () => Promise<BattleUi | null>
+  getBadgeImage: (n: number) => Promise<string | null> // sprite 16x16 du badge n (0-7), lu dans la ROM
+  getItemIcon: (n: number) => Promise<string | null> // icône 24x24 de l'objet n (PNG en data URL), lue dans la ROM
+  getRomBytes: () => Promise<Uint8Array | null>
+  getAvatarParts: () => Promise<Record<number, import('./avatarRom').PartSheet> | null> // planches de marche de la ROM (personnage composé)
+  getSaveStatus: () => Promise<SaveStatus>
+  openLogs: () => Promise<void>
+  checkUpdate: () => Promise<import('./update').UpdateState>
+  romWords: () => Promise<import('./lang/words').RomWords>
+  installUpdate: () => Promise<string>
+  onUpdateProgress: (cb: (percent: number) => void) => () => void
+  partySlot: (slot: number) => Promise<{ name: string; species: string; num: number } | null> // num = numéro d'espèce (1-251)
+  getFieldFx: (group: number, index: number) => Promise<{ meta: FieldFxMeta; band: string | null } | null> // bandeau des CS de la carte (extérieur / intérieur)
+  setNickname: (slot: number, nickname: string) => Promise<void>
+  storyOp: (op: string, args: number[]) => Promise<number>
+  getNames: () => Promise<GameNames | null>
+  getOakIntro: () => Promise<OakIntroPayload | null>
+  completeIntro: (r: { gender: 0 | 1; rivalName: string; playerName: string }) => Promise<SaveStatus>
+  getProfile: () => Promise<ProfileData>
+  setProfile: (p: Partial<ProfileData>) => Promise<ProfileData>
+  getFriends: () => Promise<FriendEntry[]>
+  setFriends: (list: FriendEntry[]) => Promise<FriendEntry[]>
+  getMulti: () => Promise<MultiSave[]>
+  setMulti: (list: MultiSave[]) => Promise<MultiSave[]>
+  getRun: () => Promise<GameRules>
+  // Position des amis (réseau) -> bonus de proximité et plafond de niveau côté jeu. Liste vide = solo.
+  setCoop: (positions: { id: string; group: number; map: number }[], friendBadges: number[]) => Promise<void>
+  setRun: (r: Partial<GameRules>) => Promise<GameRules>
+  saveGame: (location: SaveLocation | null) => Promise<SaveStatus>
+  reloadSave: () => Promise<SaveStatus>
+  resetSave: () => Promise<SaveStatus> // nouvelle partie dans un nouvel emplacement
+  listSlots: () => Promise<SlotSummary[]>
+  selectSlot: (id: string | null) => Promise<SaveStatus> // null = nouvelle partie
+  listVault: () => Promise<VaultMonView[]> // PC général du lanceur (toutes les sauvegardes)
+  deleteSlot: (id: string) => Promise<void>
+  openDevWindow: () => void
+  devCatalog: () => Promise<DevCatalog>
+  devGet: (slotId: string) => Promise<DevResult>
+  devAct: (slotId: string, action: DevAction) => Promise<DevResult>
+  setPlaying: (on: boolean) => void
+  getMoveAnim: () => Promise<{ data: MoveAnimData; gfx: MoveAnimGfx } | null>
+  getPc: () => Promise<PcView>
+  pcAct: (action: PcAction) => Promise<PcView>
+  getTeam: () => Promise<TeamMonView[]>
+  getDexInfo: () => Promise<{ category: string; height: number; weight: number; text: string }[] | null>
+  getDex: () => Promise<{ seen: number[]; caught: number[] }>
+  getTownMap: (here: { group: number; index: number; x: number; y: number } | null) => Promise<TownMapData | null>
+  getFerryDest: (port: number) => Promise<{ group: number; map: number; x: number; y: number } | null>
+  getMapLabels: () => Promise<Record<string, string>>
+  visitMap: (group: number, index: number) => Promise<void>
+  getTrainerPic: (trainerId: number) => Promise<string | null>
+  getTrainerMusic: (trainerId: number) => Promise<{ encounter: number; battle: number; victory: number } | null>
+  getPlayerBack: () => Promise<string | null> // bande de 5 cadres du joueur vu de dos (320x64)
+  swapTeam: (a: number, b: number) => Promise<{ ok: boolean; message: string }>
+  swapMoves: (slot: number, a: number, b: number) => Promise<{ ok: boolean; message: string }> // réordonner les attaques
+  giveItem: (slot: number, key: string) => Promise<{ ok: boolean; message: string }>
+  takeItem: (slot: number) => Promise<{ ok: boolean; message: string }>
+  evoPending: () => Promise<EvoInfo[]> // évolutions par niveau en attente (après un combat)
+  evoCheck: (uid: string) => Promise<EvoInfo | null> // évolution possible d'un monstre (équipe ou PC)
+  evoDo: (uid: string, to: string, item?: string) => Promise<EvoResult>
+  evoDecline: (uid: string) => Promise<void>
+  tradeOffers: () => Promise<TradeOffer[]> // mon équipe pour la fenêtre d'échange entre joueurs
+  tradeOp: (req: TradeOpRequest, location: import('./mon').SaveLocation | null) => Promise<TradeResult> // étape de l'échange dans la sauvegarde (journal, une fois par tx)
+  assignItem: (key: string | null) => Promise<void>
+  getQuickItem: () => Promise<{ id: string; name: string; count: number } | null>
+  // 10 raccourcis (touches 1 à 0) : null = case vide ; count 0 = objet épuisé
+  getHotbar: () => Promise<(HotbarSlot | null)[]>
+  setHotbar: (slot: number, key: string | null) => Promise<void>
+  // un pas : décompte du Repousse, pension, oeufs, pas du Parc Safari (safariEnd : le dernier pas vient d'être fait)
+  // steps/max : compteur du Repousse ; again : un Repousse du sac à proposer quand l'effet vient de se dissiper
+  repelTick: () => Promise<{ active: boolean; ended: boolean; steps: number; max: number; again?: { id: string; name: string }; rate: number; daycare?: DaycareTick; safari?: SafariStatus; safariEnd?: boolean }>
+  repelStatus: () => Promise<{ steps: number; max: number }>
+  safariGet: () => Promise<{ status?: SafariStatus; data: SafariData | null }> // Parc Safari : balles/pas restants, scripts et textes de la ROM
+  daycareSpecial: (id: number, v8004: number, v8005: number) => Promise<SpecialResult | null> // specials de la pension (MAIN_SPECIALS)
+  repelAllows: (group: number, index: number, kind?: 'land' | 'water') => Promise<boolean> // tire la rencontre (terre/eau) ; false = Repousse ou table vide
+  fish: (group: number, index: number, rod: number, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts }> // pêche : ok = l'eau de la carte a des monstres ; roll : tire celui qui mord
+  getBag: () => Promise<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number; field?: boolean; desc?: string; compat?: ('apte' | 'non' | 'connue')[] }[]>
+  getShop: (items: number[]) => Promise<ShopView>
+  shopAct: (items: number[], act: ShopAct) => Promise<ShopView>
+  useBagItem: (key: string, slot: number, forget?: number) => Promise<{ ok: boolean; message: string; forget?: string[]; evo?: EvoInfo; verb?: string; learn?: PendingLearn; teleport?: { group: number; index: number; x: number; y: number } }>
+  moveLearnGet: (uid: string, only?: string[]) => Promise<MoveLearnView | null> // attaques de niveau (ré)apprenables
+  moveLearnDo: (uid: string, moveId: string, forget?: number) => Promise<{ ok: boolean; message: string }>
+  getWindow: () => Promise<WindowSettings>
+  setWindow: (s: WindowSettings) => Promise<WindowSettings>
+  setWindowMode: (mode: 'launcher' | 'game') => Promise<void>
+  getPerf: () => Promise<PerfStatus>
+  setPerf: (s: PerfSettings) => Promise<PerfStatus>
+  getLang: () => Promise<LangState> // langue des messages écrits par l'appli
+  setLang: (v: LangSetting) => Promise<LangState>
+  relaunch: () => Promise<void>
+  getNurse: () => Promise<NurseTexts | null>
+  getStory: () => Promise<ScriptState>
+  setStory: (state: ScriptState) => Promise<void>
+  healParty: () => Promise<void>
+  // Nuzlocke / Mode K.O. : messages de fin de combat (morts, zone, starter relâché), surnom à donner, partie perdue
+  nzNotice: () => Promise<{ messages: string[]; nickname?: { uid: string; name: string; species: string }; gameOver?: boolean }>
+  nzStatus: () => Promise<{ active: boolean; permadeath: boolean; noCenters: boolean; noFly: boolean; gameOver: boolean; revivesLeft: number }>
+  nzNick: (uid: string, nickname: string) => Promise<void> // surnom d'un monstre de l'équipe ou du PC
+  endingData: () => Promise<EndingView | null> // Panthéon (équipe, musique) + générique de la ROM
+  endingFinish: () => Promise<{ group: number; index: number; x: number; y: number }> // équipe soignée, retour au lieu de réapparition
+  blackout: (vsTrainer?: boolean) => Promise<{ lost: number; group: number; index: number; x: number; y: number; text: string }>
+  getAudioIndex: () => Promise<import("./m4a/index").AudioIndex | null>
+  getBattleBackground: (group: number, index: number, onTallGrass: boolean, onWater?: boolean) => Promise<BattleBackground>
+  // infos pour choisir la transition d'entrée en combat comme le jeu (tire aussi la rencontre sauvage à l'avance)
+  getBattleTransition: (group: number, index: number, trainerId: number | null, forcedLevel: number | null) => Promise<BattleTransitionInfo | null>
+}
+

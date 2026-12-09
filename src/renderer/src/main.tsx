@@ -1,0 +1,26 @@
+import './assets/main.css'
+import './assets/hud.css'
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import App from './App'
+import DevWindow from './DevWindow'
+import { initAppearance } from './settings/displayStore'
+import { loadMyLook } from './game/avatarTexture'
+import { installGamepad } from './input/gamepad'
+import { installTextEditor } from './dev/textEditor'
+import { initLang } from './settings/langStore'
+import { setRomWords } from '@shared/lang/words'
+
+initAppearance()
+installGamepad()
+const DEV = import.meta.env.DEV // F3, F8, F9 : seulement en développement, jamais dans la version des joueurs
+if (DEV && location.hash !== '#dev') installTextEditor() // F8 : changer les textes des menus
+void loadMyLook()
+
+// Mots du jeu (lus dans la ROM) avant le premier affichage : les textes de l'appli en dépendent.
+const loadWords = (): Promise<void> => window.api.romWords().then(setRomWords, () => undefined)
+void Promise.all([initLang(), loadWords()]).then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>{DEV && location.hash === '#dev' ? <DevWindow /> : <App />}</React.StrictMode>
+  )
+)

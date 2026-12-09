@@ -1,0 +1,52 @@
+import Phaser from 'phaser'
+import { audio } from '../audio'
+import { TICK_MS, type DoorInfo, type DoorStep } from '@shared/doorAnim'
+
+const TILE = 16
+const KEY = 'door-strip'
+
+// Portes animées (images et cadence lues dans la ROM) : une image de 16x32 par porte et par vue,
+// posée par-dessus le bloc fermé de la carte, sous le joueur.
+export class DoorFx {
+  private sprites: Phaser.GameObjects.Sprite[] = []
+
+  constructor(
+    private scene: Phaser.Scene,
+    private info: DoorInfo,
+    image: HTMLImageElement
+  ) {
+    if (scene.textures.exists(KEY)) scene.textures.remove(KEY)
+    scene.textures.addSpriteSheet(KEY, image, { frameWidth: 16, frameHeight: 32 })
+    this.sprites = info.cells.map((c) => scene.add.sprite(c.x * TILE, c.y * TILE - TILE, KEY, 0).setOrigin(0, 0).setDepth(0.00002).setVisible(false))
+  }
+
+  index(x: number, y: number): number {
+    return this.info.cells.findIndex((c) => c.x === x && c.y === y)
+  }
+
+  has(x: number, y: number): boolean {
+    return this.index(x, y) >= 0
+  }
+
+  // Joue l'ouverture ou la fermeture ; la porte reste dans sa dernière vue (ouverte) jusqu'à la fermeture.
+  play(x: number, y: number, opening: boolean): Promise<void> {
+    const i = this.index(x, y)
+    if (i < 0) return Promise.resolve()
+    // son comme GetDoorSoundEffect (0x805B424) : type 0 = porte normale (241), sinon coulissante (18) ; seule l'ouverture fait du bruit
+    if (opening) audio.se(this.info.cells[i].sound === 0 ? 'door' : 'slidingDoor')
+    const steps: DoorStep[] = opening ? this.info.open : this.info.close
+    const sprite = this.sprites[i]
+    const n = this.info.cells.length
+    return new Promise((resolve) => {
+      let t = 0
+      steps.forEach((s, k) => {
+        this.scene.time.delayedCall(t, () => {
+          if (s.view < 0) sprite.setVisible(false)
+          else sprite.setFrame(s.view * n + i).setVisible(true)
+          if (k === steps.length - 1) this.scene.time.delayedCall(s.ticks * TICK_MS, resolve)
+        })
+        t += s.ticks * TICK_MS
+      })
+    })
+  }
+}

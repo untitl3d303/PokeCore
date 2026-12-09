@@ -1,0 +1,44 @@
+// Bicyclette (logique pure). Tout vient du code de la ROM Rouge Feu FR, lu avec scripts/thumbdis.mjs :
+// - objet 360 « Bicyclette » (poche Objets rares, utilisation hors combat 0x80A13D9) ;
+// - vélo permis : octet 0x18 de l'en-tête de carte (0x8055D7C lit gMapHeader + 24), refusé en Surf
+//   (0x80BD6EC : drapeaux du joueur & 0x18) ; impossible de descendre sur la Piste Cyclable (drapeau 0x830) ;
+// - vitesse : le vélo avance toujours avec l'action 49-52 (table 0x83A0904, appelée par 0x80BD474 via 0x805C20C),
+//   vitesse 2 de InitMovementNormal (0x80647BC) ; table des durées de pas 0x83A15A0 = 16, 8, 6, 4, 2 images.
+//   Marche = vitesse 0 (16 images), course 8 images, vélo 6 images par case (2+3+3+2+3+3 px). Pas d'accélération en RFVF. Durées et images : gait.ts.
+// - musique : 0x80BD774 (monter / descendre) lance la chanson 282 si 0x8056204 le permet (pas dans les lieux 97, 123, 132).
+import { trObj } from './trLazy'
+
+export const BICYCLE_ITEM = 360
+export const BIKE_KEY = `item:${BICYCLE_ITEM}`
+export const MUS_CYCLING = 282
+export const FLAG_ON_CYCLING_ROAD = 0x830
+const NO_CYCLING_MUSIC_MAPSECS = [97, 123, 132]
+
+export function cyclingMusicAllowed(mapsec: number | undefined): boolean {
+  return mapsec === undefined || !NO_CYCLING_MUSIC_MAPSECS.includes(mapsec)
+}
+
+export interface BikeContext {
+  riding: boolean
+  bikeOk: boolean // en-tête de carte
+  surfing: boolean
+  cyclingRoad: boolean // drapeau 0x830 posé
+}
+
+// Pourquoi on ne peut pas monter / descendre (null = c'est possible). Ordre des tests de 0x80A13D8.
+export function bikeRefusal(c: BikeContext): 'dismount' | 'notHere' | null {
+  if (c.riding && c.cyclingRoad) return 'dismount'
+  if (c.riding) return null // descendre : toujours possible ailleurs
+  if (!c.bikeOk || c.surfing) return 'notHere'
+  return null
+}
+
+export const BIKE_TEXT = trObj({}, {
+  notHere: ["Ce n'est pas le moment d'utiliser ça !", "This isn't the time to use that!"],
+  dismount: ['Impossible de descendre de vélo ici.', "You can't get off your bike here."]
+}) as { readonly notHere: string; readonly dismount: string }
+
+// En arrivant sur une carte où le vélo est interdit (intérieur...), la ROM remet le joueur à pied.
+export function keepRidingOnMap(riding: boolean, bikeOk: boolean | undefined): boolean {
+  return riding && bikeOk !== false
+}

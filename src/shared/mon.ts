@@ -1,0 +1,146 @@
+import { emptyPc, type PcData } from './pcStorage'
+import type { DaycareData } from './daycare'
+import { emptyScriptState, type ScriptState } from './scriptVm'
+import { START_MONEY } from './shop'
+import type { GameMode, TrustCard } from './trust'
+import type { RandomOptions } from './randomizer/options'
+import type { NuzlockeRules, NuzlockeState } from './nuzlocke'
+
+export type StatId = 'hp' | 'atk' | 'def' | 'spa' | 'spd' | 'spe'
+export type Stats = Record<StatId, number>
+
+export const STAT_IDS: StatId[] = ['hp', 'atk', 'def', 'spa', 'spd', 'spe']
+
+export interface StoredMon {
+  uid: string
+  species: string
+  nickname?: string
+  level: number
+  exp: number
+  nature: string
+  ability: string
+  ivs: Stats
+  evs: Stats
+  moves: string[]
+  shiny: boolean
+  gender: 'M' | 'F' | 'N'
+  ball: string
+  originGame: string
+  originTrainer: string
+  caughtAt: number
+  heldItem?: string
+  currentHp: number
+  status?: string // brn, par, slp, frz, psn ou tox
+  pp?: number[] // PP restants de chaque attaque (même ordre que moves)
+  ppUps?: number[] // nombre de PP Plus (0 à 3) de chaque attaque
+  tmMoves?: string[] // attaques déjà apprises par CT/CS : réapprenables gratuitement depuis l'équipe
+  friendship?: number // bonheur (0 à 255, 70 au départ) : évolutions Pichu, Golbat, Eevee...
+  evoBlock?: number // niveau auquel le joueur a refusé l'évolution (B) : plus proposée tant qu'il ne monte pas
+  illegit?: boolean // créé ou modifié par le menu dev : distingué dans le PC du lanceur
+  trust?: TrustCard // fiche d'identité et journal de vie (préparation du PvP en ligne)
+  egg?: number // oeuf : cycles de 256 pas avant éclosion (absent = monstre normal)
+  metLocation?: string // nom de la zone où il a été rencontré (capture sauvage)
+  dead?: true // mort (Mode K.O. / Nuzlocke) : reste au PC (cimetière), jamais retirable
+  hmOnly?: true // capturé grâce à l'exception CS du Nuzlocke : ne combat jamais
+}
+
+export interface SaveData {
+  money: number // PROVISOIRE : 3000 au départ
+  quickItem?: string // objet assigné au bouton rapide (clé du sac)
+  flute?: 'black' | 'white' // Flûte Noire (moins de rencontres) ou Blanche (plus) jouée
+  repelSteps?: number // pas restants de l'effet Repousse
+  repelItem?: string // dernier Repousse utilisé (clé du sac) : proposé de nouveau à la fin de l'effet
+  repelMax?: number // pas du dernier Repousse utilisé (compteur affiché)
+  hotbar?: (string | null)[] // 10 raccourcis d'objets (touches 1 à 0), clés du sac
+  safari?: { balls: number; steps: number } // au Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
+  respawn?: number // lieu de soin (setrespawn) : 1 = Bourg Palette
+  version: 1
+  gameMode?: GameMode // mode de jeu de la partie (absent = Classique)
+  tainted?: boolean // une triche a touché la partie : plus aucun monstre certifiable
+  trainerName: string
+  shinyOdds: number
+  random?: RandomOptions // Random choisi à la création (figé à la fin du discours du Prof.)
+  lockedRules?: { permadeath: boolean; koMode?: boolean; nuzlocke: NuzlockeRules | null } // koMode = case « Mode K.O. » : morts perdus à jamais, équipe morte = fin de la run // Mode K.O. + Nuzlocke figés au début de la partie
+  nuzlocke?: NuzlockeState // suivi du Nuzlocke (zones, doublons, secondes chances...)
+  party: StoredMon[]
+  pc: PcData // stockage PC : 14 boîtes de 30 places
+  story: ScriptState // drapeaux et variables de l'histoire
+  newGameInit?: boolean // le script de nouvelle partie de la ROM (PNJ cachés au départ) a été appliqué
+  items: Record<string, number> // sac : identifiant Showdown -> quantité
+  dex: { seen: number[]; caught: number[] } // numéros du dex
+  visited?: string[] // cartes de l'extérieur déjà visitées ("groupe-carte"), destinations du Vol
+  location?: SaveLocation // où le joueur se trouvait à la dernière sauvegarde manuelle
+  savedAt?: string // date de la dernière sauvegarde manuelle (ISO)
+  playSeconds?: number // temps de jeu cumulé (secondes), mis à jour à chaque sauvegarde
+  intro?: { gender: 0 | 1; rivalName: string } // présent = le discours d'ouverture du Prof. a été fait
+  daycare?: DaycareData // monstre gardés à la pension et oeuf en attente
+  duelPending?: import('./coop/duel').DuelEscrow // mise bloquée pendant un combat entre joueurs (rendue si on gagne)
+  duelsDone?: string[] // combats entre joueurs déjà réglés (jamais deux fois)
+  duelOutbox?: import('./coop/reconcile').DuelResultOut[] // résultats décidés par moi (autorité), en attente de l'accusé de l'invité
+  tradesPending?: import('./coop/reconcile').TradeRecord[] // échanges entre joueurs en attente (séquestre / décision non accusée)
+  tradesDone?: string[] // échanges entre joueurs terminés (« !tx » = annulés)
+}
+
+export interface SaveLocation {
+  group: number
+  index: number
+  x: number
+  y: number
+}
+
+export interface SaveStatus {
+  exists: boolean // un fichier de sauvegarde existe sur le disque
+  dirty: boolean // la partie en cours a des changements non sauvegardés
+  savedAt: string | null
+  location: SaveLocation | null
+  party: number // taille de l'équipe
+  introDone: boolean
+  trainerName: string // nom choisi dans le jeu (discours du Prof.)
+  dexCaught: number
+  slotId: string // emplacement de sauvegarde actif
+  random: RandomOptions | null // Random de la partie active (null = aucun)
+  gameMode?: GameMode // mode figé dans la sauvegarde active
+  lockedRules?: SaveData['lockedRules'] // Mode K.O. + Nuzlocke figés au début de la partie (Paramètres > Partie)
+}
+
+// Une sauvegarde vue depuis le lanceur (choix de la partie).
+export interface SlotSummary {
+  id: string
+  trainerName: string
+  savedAt: string | null
+  playSeconds: number
+  badges: number
+  dexCaught: number
+  party: { dex: number; shiny: boolean; level: number; name: string }[]
+  introDone: boolean
+  random: RandomOptions | null
+}
+
+// Sac de départ vide, comme dans le jeu (les objets viennent de l'histoire).
+export const STARTER_ITEMS: Record<string, number> = {}
+
+export function emptyStats(value: number): Stats {
+  return { hp: value, atk: value, def: value, spa: value, spd: value, spe: value }
+}
+
+export function newSave(trainerName: string): SaveData {
+  return { version: 1, gameMode: 'classic', money: START_MONEY, trainerName, shinyOdds: 8192, party: [], pc: emptyPc(), story: emptyScriptState(), items: { ...STARTER_ITEMS }, dex: { seen: [], caught: [] } }
+}
+
+export function calcStat(
+  id: StatId,
+  base: number,
+  iv: number,
+  ev: number,
+  level: number,
+  plus?: StatId,
+  minus?: StatId
+): number {
+  const core = Math.floor(((2 * base + iv + Math.floor(ev / 4)) * level) / 100)
+  if (id === 'hp') return base === 1 ? 1 : core + level + 10
+  const raw = core + 5
+  if (plus === minus) return raw
+  if (id === plus) return Math.floor(raw * 1.1)
+  if (id === minus) return Math.floor(raw * 0.9)
+  return raw
+}

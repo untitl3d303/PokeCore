@@ -1,0 +1,94 @@
+import { Dex } from '@pkmn/dex'
+import { addCaptured } from './captureSave'
+import { loadGameNames } from './frNames'
+import { gameDex } from './gameData'
+import { loadGrowth } from './growthStore'
+import { createWithMoves } from './dex'
+import { loadSave, writeSave } from './saveStore'
+import { randomFieldItem, randomStatic } from './randomizer'
+
+// Opérations de l'histoire qui touchent à la partie (équipe, sac) : givemon, additem...
+// Elles s'exécutent dans le processus principal, qui garde la partie en mémoire.
+
+// Les 12 balles du jeu, dans l'ordre des numéros d'objets (1 à 12) -> identifiants du combat.
+export const BALLS = ['masterball', 'ultraball', 'greatball', 'pokeball', 'safariball', 'netball', 'diveball', 'nestball', 'repeatball', 'timerball', 'luxuryball', 'premierball']
+
+export function itemKey(id: number): string {
+  return id >= 1 && id <= BALLS.length ? BALLS[id - 1] : `item:${id}`
+}
+
+// Numéro d'espèce du jeu -> espèce Showdown (les 251 premiers numéros sont ceux du dex national).
+function speciesOf(num: number): string | null {
+  if (num < 1 || num > 251) return null
+  const s = Dex.species.all().find((x) => x.num === num && !x.forme)
+  return s ? s.id : null
+}
+
+// Renvoie la valeur que le script lira (VAR_RESULT).
+export async function storyOp(op: string, a: number[]): Promise<number> {
+  const save = await loadSave()
+  switch (op) {
+    case 'givemon': {
+      const id = speciesOf(randomStatic(a[0]))
+      if (!id) return 2
+      const growth = await loadGrowth()
+      const mon = await createWithMoves(id, a[1], {
+        originTrainer: save.trainerName,
+        growthRate: growth?.growthRate[gameDex.species.get(id).num]
+      })
+      if (!mon) return 2
+      const inParty = save.party.length < 6
+      addCaptured(save, mon, 'gift')
+      await writeSave(save)
+      return inParty ? 0 : 1
+    }
+    case 'finditem': // Random : objet d'une Ball au sol (a = [script, objet d'origine])
+      return randomFieldItem(a[0], a[1])
+    case 'additem': {
+      const k = itemKey(a[0])
+      save.items[k] = (save.items[k] ?? 0) + Math.max(1, a[1])
+      await writeSave(save)
+      return 1
+    }
+    case 'removeitem': {
+      const k = itemKey(a[0])
+      if ((save.items[k] ?? 0) < a[1]) return 0
+      save.items[k] -= a[1]
+      if (save.items[k] <= 0) delete save.items[k]
+      await writeSave(save)
+      return 1
+    }
+    case 'checkitem':
+      return (save.items[itemKey(a[0])] ?? 0) >= Math.max(1, a[1]) ? 1 : 0
+    case 'checkitemtype': {
+      const key = itemKey(a[0])
+      const n = BALLS.indexOf(key) >= 0 ? BALLS.indexOf(key) + 1 : a[0]
+      return (await loadGameNames())?.itemPockets?.[n] ?? 1
+    }
+    case 'checkitemspace':
+      return 1
+    case 'setrespawn':
+      save.respawn = a[0]
+      await writeSave(save)
+      return 1
+    case 'addmoney':
+      save.money += a[0]
+      await writeSave(save)
+      return 1
+    case 'removemoney':
+      save.money = Math.max(0, save.money - a[0])
+      await writeSave(save)
+      return 1
+    case 'checkmoney':
+      return save.money >= a[0] ? 1 : 0
+    case 'getpartysize':
+      return save.party.length
+    case 'checkpartymove': {
+      const move = gameDex.moves.all().find((m) => m.num === a[0])
+      const at = move ? save.party.findIndex((p) => p.moves.includes(move.id)) : -1
+      return at >= 0 ? at : 6 // indice dans l'équipe, 6 = personne (les scripts comparent avec 6)
+    }
+    default:
+      return 0
+  }
+}

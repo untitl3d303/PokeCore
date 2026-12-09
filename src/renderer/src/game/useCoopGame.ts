@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react'
+import type { LobbySettings, StartPosition } from '@shared/coop/lobby'
+import { countBadges } from '@shared/coop/levelCap'
+import { playerSeed } from '@shared/randomizer/options'
+import { friendBadgeCounts, toPlayerPos, type Dir, type PresenceTable } from '@shared/coop/presence'
+import { getCoop, startCoop, stopCoop, type CoopSync } from '../net/coopSync'
+import { getTransport } from '../net/session'
+import { setRoom, setSpectator } from '../net/coopRoom'
+import { setPvpSpectator } from '../net/pvpAuto'
+import { clearChat, pushNotice, startChat } from '../net/chatService'
+import { getGameRoom, noticesFor } from '../net/gameRoomService'
+import { tr } from '@shared/lang/tr'
+import { teamsOf } from '@shared/coop/gameRoom'
+import { startPvpAuto } from '../net/pvpAuto'
+import type { TeamMap } from '@shared/coop/teams'
+import { getMyLook, getMyNameColor } from './avatarTexture'
+
+// Ce que le salon transmet au jeu quand l'hôte lance.
+export interface CoopLaunch {
+  me: string
+  players: string[]
+  start: StartPosition
+  settings: LobbySettings
+  teams?: TeamMap // mode Équipes : équipe de chaque joueur
+  late?: boolean // arrivé en cours de partie (bouclier PvP de 5 min)
+  keepRun?: boolean // partie solo devenue coop : ses règles restent telles quelles
+}
+
+export interface CoopRuntime {
+  active: boolean
+  table: PresenceTable // amis connus (vide en solo)
+  players: string[] // joueurs de la partie en ce moment (arrivées et départs compris)
+  moved: (group: number, map: number, x: number, y: number, dir: Dir, flags: number[], surf?: boolean, bike?: boolean, run?: boolean) => void
+  sync: CoopSync | null
+  spectate: (on: boolean) => void // run finie : invisible pour les autres, plus de PvP
+}
+
+// Partie coop : réglages du salon appliqués, positions échangées, bonus et plafond mis à jour côté jeu.
+export function useCoopGame(coop: CoopLaunch | null | undefined): CoopRuntime {
+  const [table, setTable] = useState<PresenceTable>({})
+  const sync = useRef<CoopSync | null>(null)
+  const spec = useRef(false)
+  const [players, setPlayers] = useState<string[]>([])
+
+  useEffect(() => {
+    if (!coop) return
+    // Toutes les règles du salon ; Random « par joueur » : graine mélangée avec mon nom (même calcul partout).
+    const r = coop.settings.random
+    if (!coop.keepRun) void window.api.setRun({ ...coop.settings, random: r ? { ...r, seed: playerSeed(r, coop.me) } : null })
+    setRoom({ me: coop.me, players: coop.players, teams: coop.teams, settings: coop.settings })
+    setPlayers(coop.players)
+    startChat()
+    startPvpAuto()
+    const t = getTransport()
+    if (!t) return
+    const s = startCoop(t, coop.me, coop.players)
+    sync.current = s
+    const push = (): void => {
+      setTable(s.table)
+      void window.api.setCoop(toPlayerPos(s.table, s.local), friendBadgeCounts(s.table))
+    }
+    const off = s.subscribe(push)
+    // Partie en cours : arrivées, départs, équipes et hôte suivent l'état diffusé (gameRoomService).
+    const offRoom = getGameRoom()?.onChange((prev, next) => {
+      const names = next.players.map((p) => p.name)
+      setRoom({ me: coop.me, players: names, teams: next.settings.teams ? teamsOf(next) : undefined, settings: next.settings })
+      s.setPlayers(names)
+      setPlayers(names)
+      noticesFor(prev, next).forEach(pushNotice)
+    })
+    if (coop.late && coop.settings.pvp) pushNotice(tr('Tu es protégé du PvP pendant 5 min.', 'You are protected from PvP for 5 min.'))
+    return () => {
+      off()
+      offRoom?.()
+      setRoom(null)
+      clearChat()
+      stopCoop()
+      sync.current = null
+      setTable({})
+      void window.api.setCoop([], [])
+    }
+  }, [coop])
+
+  return {
+    spectate: (on) => {
+      spec.current = on
+      setSpectator(on)
+      setPvpSpectator(on)
+      const l = sync.current?.local
+      if (l) sync.current?.setLocal({ ...l, spectator: on || undefined })
+    },
+    active: !!coop,
+    table,
+    players,
+    sync: getCoop(),
+    moved: (group, map, x, y, dir, flags, surf, bike, run) => {
+      const badges = countBadges((f) => flags.includes(f))
+      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(run ? { run: true } : {}), ...(spec.current ? { spectator: true } : {}) })
+    }
+  }
+}

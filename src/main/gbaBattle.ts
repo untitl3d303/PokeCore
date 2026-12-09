@@ -1,0 +1,120 @@
+import { decompressLz77 } from '@shared/lz77'
+import type { Reader } from './gbaMaps'
+import { encodePngRgba } from './pngRgba'
+
+interface Seg {
+  start: number
+  len: number
+}
+
+export interface BattleFile {
+  name: string
+  data: Buffer
+}
+
+export interface BattleGfx {
+  count: number
+  files: BattleFile[]
+}
+
+export function lzSize(r: Reader, v: number): number {
+  if (!r.isPtr(v)) return -1
+  const o = r.off(v)
+  if (r.u8(o) !== 0x10) return -1
+  return r.u8(o + 1) | (r.u8(o + 2) << 8) | (r.u8(o + 3) << 16)
+}
+
+export function findRuns(r: Reader, step: number, isValid: (p: number) => boolean, minLen: number): Seg[] {
+  const runs: Seg[] = []
+  let pos = 0
+  while (pos + step <= r.rom.length) {
+    let n = 0
+    while (isValid(pos + n * step)) n++
+    if (n >= minLen) runs.push({ start: pos, len: n })
+    pos += n > 0 ? n * step : 4
+  }
+  return runs
+}
+
+// Coupe une table quand l'étiquette redescend (ou saute, si `onJump`) :
+// palettes normales (étiquettes 0..N-1) et Shiny (étiquettes décalées) se suivent.
+function splitByTag(r: Reader, run: Seg, onJump = false): Seg[] {
+  const segs: Seg[] = []
+  let start = run.start
+  let prev = -1
+  for (let k = 0; k < run.len; k++) {
+    const tag = r.u16(run.start + k * 8 + 4)
+    if (k > 0 && (tag < prev || (onJump && tag > prev + 1))) {
+      segs.push({ start, len: (run.start + k * 8 - start) / 8 })
+      start = run.start + k * 8
+    }
+    prev = tag
+  }
+  segs.push({ start, len: (run.start + run.len * 8 - start) / 8 })
+  return segs
+}
+
+function findTables(r: Reader): { pics: Seg[]; pals: Seg[] } {
+  const isPic = (p: number): boolean => lzSize(r, r.u32(p)) === 0x800 && r.u16(p + 4) === 0x800
+  // Une palette peut en contenir plusieurs (Deoxys : 0x80 octets) : seule la 1re sert.
+  const isPal = (p: number): boolean => {
+    const n = lzSize(r, r.u32(p))
+    return n >= 0x20 && n <= 0x80 && n % 0x20 === 0 && r.u16(p + 6) === 0
+  }
+  const pics = findRuns(r, 8, isPic, 100)
+    .flatMap((run) => splitByTag(r, run))
+    .filter((s) => s.len >= 200)
+  const pals = findRuns(r, 8, isPal, 100)
+    .flatMap((run) => splitByTag(r, run, true))
+    .filter((s) => s.len >= 200)
+  return { pics, pals }
+}
+
+function renderMon(r: Reader, pic: Seg, pal: Seg, species: number): Buffer {
+  const tiles = decompressLz77(r.rom, r.off(r.u32(pic.start + species * 8)))
+  const palBytes = decompressLz77(r.rom, r.off(r.u32(pal.start + species * 8)))
+  const rgba = Buffer.alloc(64 * 64 * 4)
+  for (let ty = 0; ty < 8; ty++) {
+    for (let tx = 0; tx < 8; tx++) {
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const byte = tiles[(ty * 8 + tx) * 32 + y * 4 + (x >> 1)] ?? 0
+          const ci = x & 1 ? byte >> 4 : byte & 15
+          if (ci === 0) continue
+          const c = (palBytes[ci * 2] ?? 0) | ((palBytes[ci * 2 + 1] ?? 0) << 8)
+          const i = ((ty * 8 + y) * 64 + tx * 8 + x) * 4
+          rgba[i] = Math.round(((c & 31) * 255) / 31)
+          rgba[i + 1] = Math.round((((c >> 5) & 31) * 255) / 31)
+          rgba[i + 2] = Math.round((((c >> 10) & 31) * 255) / 31)
+          rgba[i + 3] = 255
+        }
+      }
+    }
+  }
+  return rgba
+}
+
+export function extractBattleGfx(r: Reader): BattleGfx | null {
+  const { pics, pals } = findTables(r)
+  if (pics.length < 2 || pals.length < 1) return null
+  const front = pics[0]
+  const back = pics[1]
+  const normal = pals[0]
+  // Table Shiny = celle qui suit immédiatement la table normale, de même longueur.
+  const shiny = pals.find((s) => s.start === normal.start + normal.len * 8 && s.len === normal.len) ?? null
+  const count = Math.min(front.len, back.len, normal.len)
+  const files: BattleFile[] = []
+  for (let id = 0; id < count; id++) {
+    try {
+      files.push({ name: `mon-f-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, front, normal, id)) })
+      files.push({ name: `mon-b-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, back, normal, id)) })
+      if (shiny && id < shiny.len) {
+        files.push({ name: `mon-f-s-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, front, shiny, id)) })
+        files.push({ name: `mon-b-s-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, back, shiny, id)) })
+      }
+    } catch {
+      // espèce illisible : ignorée
+    }
+  }
+  return { count, files }
+}

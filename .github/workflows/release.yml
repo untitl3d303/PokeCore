@@ -1,6 +1,8 @@
-# Construit les installeurs Windows et macOS sur les serveurs de GitHub.
-# Ce dépôt (vitrine) ne contient pas le code : il est récupéré dans le dépôt privé au même tag vX.Y.Z,
-# avec une clé de lecture seule (secret PRIVATE_REPO_KEY). Une étiquette vX.Y.Z = une Release officielle.
+# Construit les installeurs Windows et macOS sur les serveurs de GitHub, à partir du code de ce dépôt.
+# Une étiquette vX.Y.Z = une Release officielle.
+# Signature Windows gratuite par SignPath (projets open source) : active dès que le secret SIGNPATH_API_TOKEN et la
+# variable SIGNPATH_ORGANIZATION_ID existent ; chaque signature attend l'approbation du mainteneur sur signpath.io.
+# Sans eux, les mêmes installeurs sortent non signés.
 name: Release
 
 on:
@@ -9,8 +11,8 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Tag ou branche du code à construire (essai, pas de Release)
-        default: master
+        description: Tag ou branche à construire (essai, pas de Release)
+        default: main
       version:
         description: Numéro de version de l'essai
         default: 0.0.0
@@ -29,23 +31,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Si GitHub n'a pas de Mac libre, la Release Windows sort quand même.
     continue-on-error: ${{ matrix.os != 'windows-latest' }}
+    # Le temps d'approuver les signatures sur signpath.io (le job attend).
+    timeout-minutes: 300
     env:
-      PRIVATE_REPO_KEY: ${{ secrets.PRIVATE_REPO_KEY }}
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
       CODE_REF: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.ref }}
       VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.version }}
     steps:
-      - name: Clé de lecture du code
-        if: env.PRIVATE_REPO_KEY == ''
-        run: |
-          echo "Le secret PRIVATE_REPO_KEY manque."
-          exit 1
-
-      - name: Récupérer le code (dépôt privé)
+      - name: Récupérer le code
         uses: actions/checkout@v5
         with:
-          repository: untitl3d303/pokecore-dev
           ref: ${{ env.CODE_REF }}
-          ssh-key: ${{ secrets.PRIVATE_REPO_KEY }}
           persist-credentials: false
 
       - uses: actions/setup-node@v5
@@ -61,9 +57,70 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+      - name: Jeu Windows (dossier, pas encore d'installeur)
+        if: runner.os == 'Windows'
+        run: npx --yes electron-builder@26.0.12 --win dir --publish never
+
+      - name: Jeu à signer
+        id: app-unsigned
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-unsigned
+          path: dist/win-unpacked
+          if-no-files-found: error
+
+      - name: Signature du jeu (SignPath, à approuver sur signpath.io)
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'PokeCore' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.app-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: dist/win-signed
+
       - name: Installeur Windows
         if: runner.os == 'Windows'
-        run: npx --yes electron-builder@26.0.12 --win nsis --publish never
+        shell: bash
+        run: |
+          app=dist/win-unpacked
+          [ -d dist/win-signed ] && app=dist/win-signed
+          npx --yes electron-builder@26.0.12 --win nsis --prepackaged "$app" --publish never
+
+      - name: Installeur à signer
+        id: setup-unsigned
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-unsigned
+          path: dist/*.exe
+          if-no-files-found: error
+
+      - name: Signature de l'installeur (SignPath, à approuver sur signpath.io)
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'PokeCore' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.setup-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: dist/setup-signed
+
+      - name: Garder l'installeur signé
+        if: runner.os == 'Windows' && env.SIGNPATH_API_TOKEN != ''
+        shell: bash
+        run: |
+          rm -f dist/*.exe
+          cp dist/setup-signed/*.exe dist/
 
       - name: Icône Mac (au moins 512x512 exigé)
         if: runner.os == 'macOS'
