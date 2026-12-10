@@ -1,15 +1,22 @@
 PokeCore
-Copyright (C) 2026 untitl3d303
+Copyright (C) 2026 untitl3d303. All rights reserved except as granted below.
 
-This program is free software: you can redistribute it and/or modify it under the terms of the
-GNU General Public License as published by the Free Software Foundation, version 3 (see LICENSE).
-This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
-even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+License
+PokeCore is source-available, not open source. It is licensed under the PolyForm Strict
+License 1.0.0 (see LICENSE): you may read the code and use the software for noncommercial
+purposes, but you may NOT distribute it, change it, or reuse it in other works.
+Versions up to and including 0.4.1 were published under the GNU GPL v3.0; later versions are
+published only under the PolyForm Strict License 1.0.0.
+
+Additional permission for contributions
+In addition to the license, you may fork this repository on GitHub and make changes in that fork
+only to prepare and submit a pull request to this repository. This does not allow you to publish,
+distribute or use the modified software for any other purpose. Contributions are accepted under
+the terms in CONTRIBUTING.md.
 
 Name and logo
 The name "PokeCore" and its logo (build/icon.png, src/renderer/src/assets/logo.jpg) identify the
-official project and are NOT licensed under the GPL. A modified or redistributed version must use
-a different name and logo and must not present itself as the official PokeCore.
+official project and are not licensed to anyone.
 
 Game files
 PokeCore contains no game data. It reads the ROM supplied by the user, on the user's computer.
@@ -21,7 +28,10 @@ Dependencies listed in package.json keep their own licenses (see each package in
 
 ---
 
-Nom et logo
-Le nom « PokeCore » et son logo désignent le projet officiel et ne sont PAS sous licence GPL :
-une version modifiée ou redistribuée doit changer de nom et de logo et ne pas se présenter comme
-le PokeCore officiel.
+Licence (français)
+Le code de PokeCore est consultable, mais pas libre : licence PolyForm Strict 1.0.0 (fichier
+LICENSE). Vous pouvez lire le code et utiliser le logiciel sans but commercial ; vous ne pouvez
+PAS le redistribuer, le modifier ni le réutiliser ailleurs. Seule exception : copier le dépôt sur
+GitHub (fork) pour proposer une modification ici (pull request). Les versions jusqu'à 0.4.1
+étaient sous GPL v3.0 ; les suivantes sont uniquement sous PolyForm Strict 1.0.0.
+Le nom « PokeCore » et son logo désignent le projet officiel et ne sont cédés à personne.

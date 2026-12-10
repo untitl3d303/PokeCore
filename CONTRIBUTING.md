@@ -1,6 +1,6 @@
 # Contributing to PokeCore
 
-Thanks for helping! PokeCore is open source under the [GPL-3.0](LICENSE). Every change goes through a pull request and is reviewed and approved by the maintainer before it is merged.
+Thanks for helping! PokeCore is **source-available**: the code is public so you can read it and suggest changes, but it is not open source ([PolyForm Strict 1.0.0](LICENSE), see [NOTICE](NOTICE)). You may fork this repository on GitHub **only to prepare a pull request** to it, not to publish or reuse the code elsewhere. Every change goes through a pull request and is reviewed and approved by the maintainer before it is merged.
 
 ## Before you start
 
@@ -25,5 +25,8 @@ npm run dev
 
 - One topic per pull request, with a short description of what changes for the player and how you tested it.
 - Keep the existing style (TypeScript strict, small modules, comments in French or English).
-- By opening a pull request you agree that your contribution is published under the GPL-3.0.
 - The **PokeCore name and logo** are not covered by the license (see [NOTICE](NOTICE)).
+
+## Contribution terms
+
+By opening a pull request, you confirm that you wrote the contribution (or have the right to submit it), and you grant untitl3d303 a perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to use, copy, modify, distribute and sublicense your contribution, under any license, as part of PokeCore or otherwise. You keep the copyright on your own work.

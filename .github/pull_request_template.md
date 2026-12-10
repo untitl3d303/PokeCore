@@ -11,4 +11,4 @@
 - [ ] `npm run typecheck` and `npm run build` pass
 - [ ] No game data added (ROM, saves, sprites, music, text dumps), no hard-coded ROM address
 - [ ] Texts shown to players in French and English (`tr('…', '…')`), game words through `{#Mon}`-style tokens
-- [ ] I agree that this contribution is published under the GPL-3.0
+- [ ] I accept the contribution terms in [CONTRIBUTING.md](../CONTRIBUTING.md#contribution-terms) (I give the maintainer the rights to use my change)

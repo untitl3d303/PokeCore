@@ -15,7 +15,7 @@ mkdirSync(join(ROOT, 'build'), { recursive: true })
 cpSync(join(PUB, 'icon.png'), join(ROOT, 'build/icon.png'))
 cpSync(join(PUB, 'privacy.txt'), join(ROOT, 'build/privacy.txt'))
 
-const meta = { name: 'pokecore', productName: 'PokeCore', version, description: 'PokeCore', author: 'untitl3d303', license: 'GPL-3.0-only', private: true }
+const meta = { name: 'pokecore', productName: 'PokeCore', version, description: 'PokeCore', author: 'untitl3d303', license: 'PolyForm-Strict-1.0.0', private: true }
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 writeFileSync(join(ROOT, 'package.json'), JSON.stringify({ ...meta, ...pkg, ...meta }, null, 2) + '\n')
 const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'))

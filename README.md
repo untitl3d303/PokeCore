@@ -84,7 +84,7 @@
 
 ## Is it safe?
 
-Yes. PokeCore is free, open source ([GPL-3.0](LICENSE)), and built so you don't have to take our word for it:
+Yes. PokeCore is free, its code is public ([source-available](#license)), and it is built so you don't have to take our word for it:
 
 0. **Read the code.** Everything that goes into the installer is in this repository.
 1. **Built by GitHub, not on a personal PC.** Every official installer is built on GitHub's own servers by the workflow you can read in [`.github/workflows/release.yml`](.github/workflows/release.yml); each run is listed in the *Actions* tab.
@@ -142,7 +142,7 @@ Your Windows user name and personal folder are already masked in the log. It nev
 
 ## Common problems
 
-- **"Windows protected your PC" on install.** Can happen on a brand-new version: **More info → Run anyway**. See [Is it safe?](#is-it-safe)
+- **"Windows protected your PC" on install.** The installer is not code-signed yet: **More info → Run anyway**. See [Is it safe?](#is-it-safe)
 - **"Game not supported" when importing.** Only FireRed (`BPRF` / `BPRE`) works for now. Hacked or patched ROMs are not supported for now.
 - **Can't connect to a friend.** Check you are both on the same version, then try again from the lobby. Some strict company or school networks block peer-to-peer connections.
 - **A PvP battle says "team not certified".** One of the teams has stats or moves that can't exist in a normal game (edited save, cheat tool). The battle can still be played for fun, but nothing is at stake.
@@ -161,19 +161,14 @@ When you play with friends, your game talks directly to theirs (position, team, 
 
 Ideas, fixes and translations are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md), then open a pull request. Every change is reviewed and approved by the maintainer before it is merged.
 
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- Committers and reviewers: [untitl3d303](https://github.com/untitl3d303)
-- Approvers: [untitl3d303](https://github.com/untitl3d303)
-
-Only installers built by this repository's [release workflow](.github/workflows/release.yml) from the tagged source are signed, and each release is approved by hand. See also the [privacy](#privacy) section.
-
 ## License
 
-PokeCore is **free and open source** under the [GNU General Public License v3.0](LICENSE): you may use, study, share and modify it, as long as what you distribute stays under the same license with its source code.
+PokeCore is **free to play** and its **code is public so anyone can read it and suggest changes**, but it is **not open source**. It is licensed under the [PolyForm Strict License 1.0.0](LICENSE):
 
-The **PokeCore name and logo are not covered by the license** (see [NOTICE](NOTICE)): a modified version must use another name and logo.
+- ✅ Read the code, download and play the game (noncommercial use).
+- ✅ Fork this repository on GitHub **only to open a pull request** here (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- ❌ Redistribute PokeCore, publish a modified version, or reuse its code in another project.
+
+Versions up to 0.4.1 were published under the GPL-3.0; later versions are only under the PolyForm Strict License. The **PokeCore name and logo** are not licensed to anyone (see [NOTICE](NOTICE)).
 
 PokeCore is an unofficial fan project. It is not affiliated with, endorsed or sponsored by Nintendo, Creatures Inc. or Game Freak. All trademarks belong to their respective owners.
