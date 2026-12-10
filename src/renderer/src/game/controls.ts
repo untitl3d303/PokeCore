@@ -22,7 +22,7 @@ export const ACTIONS: { action: Action; readonly label: string }[] = [
   { action: 'right', get label() { return tr('Droite', 'Right') } },
   { action: 'interact', get label() { return tr('Interagir (A)', 'Interact (A)') } },
   { action: 'back', get label() { return tr('Retour / Courir (B)', 'Back / Run (B)') } },
-  { action: 'run', get label() { return tr('Courir (tenir)', 'Run (hold)') } },
+  { action: 'run', get label() { return tr('Courir (appuyer : marche/course)', 'Run (press: walk/run)') } },
   { action: 'team', get label() { return tr('Ouvrir l’Équipe', 'Open the Team') } },
   { action: 'bag', get label() { return tr('Ouvrir le Sac', 'Open the Bag') } },
   { action: 'badges', get label() { return tr('Ouvrir les Badges', 'Open the Badges') } },
@@ -153,8 +153,18 @@ export function menuActionOf(keyCode: number): MenuAction | null {
   return MENU_ACTIONS.find((a) => b[a].code === keyCode) ?? null
 }
 
-// Courir : touche B ou touche « Courir », tenue.
+// Course en bascule : un appui sur la touche « Courir » (Maj) lance la course, un autre la coupe.
+let runOn = false
+export const isRunToggled = (): boolean => runOn
+// Appelé à chaque touche enfoncée sur la carte (pas les répétitions de touche tenue).
+export function runKeyPressed(code: number): void {
+  const b = getBindings()
+  if (code === b.run.code && b.run.code !== b.back.code) runOn = !runOn
+}
+
+// Courir : B tenu, ou la bascule « Courir » active (si « Courir » partage la touche B : tenue, comme B).
 export function isRunHeld(held: Set<number>): boolean {
   const b = getBindings()
-  return held.has(b.back.code) || held.has(b.run.code)
+  if (held.has(b.back.code)) return true
+  return b.run.code === b.back.code ? held.has(b.run.code) : runOn
 }

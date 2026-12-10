@@ -1,3 +1,4 @@
+import { normalizeUsername } from '@shared/coop/netProtocol'
 import { cleanTradeMessage, isTradeType, txId, txOf, type TradeJournalView, type TradeMessage, type TradeOpRequest, type TradeResult } from '@shared/coop/tradeProtocol'
 import { initialTrade, tradeStep, type TradeEvent, type TradeExec, type TradeState } from '@shared/coop/tradeState'
 import { followerOnCommit, leaderAnswer, tradeSyncOut } from '@shared/coop/reconcile'
@@ -22,7 +23,7 @@ export class TradeService {
 
   constructor(
     private t: Transport,
-    private players: string[], // seuls les joueurs du salon peuvent proposer un échange
+    private players: string[] | (() => string[]), // seuls les joueurs de la partie (arrivées comprises) peuvent proposer un échange
     private opts: { blocked: () => boolean; op: (req: TradeOpRequest) => Promise<TradeResult>; onResult?: (r: TradeResult) => void }
   ) {
     this.offs.push(
@@ -110,7 +111,7 @@ export class TradeService {
       case 'trade-go':
         // « go » d'un échange qui n'est plus ouvert chez moi (coupure, redémarrage) : même chose qu'une décision
         if (live && !s.leader && (s.phase === 'open' || s.phase === 'cancelling')) break
-        if (this.players.includes(from) || this.journal.pending.some((p) => p.peer === from)) void this.syncApply(from, txOf(msg.id, msg.leaderRev, msg.followerRev))
+        if (this.isPlayer(from) || this.journal.pending.some((p) => p.peer === from)) void this.syncApply(from, txOf(msg.id, msg.leaderRev, msg.followerRev))
         return
       case 'trade-abort':
         if (this.journal.pending.some((p) => p.tx === msg.tx && p.role === 'follower' && p.peer === from) && !(live && s.snap?.tx === msg.tx && (s.phase === 'open' || s.phase === 'cancelling' || s.phase === 'executing')))
@@ -120,7 +121,7 @@ export class TradeService {
         if (this.journal.pending.some((p) => p.tx === msg.tx && p.role === 'leader' && p.peer === from)) void this.op({ op: 'ack', tx: msg.tx }).catch(() => undefined)
         return
     }
-    if (!this.players.includes(from)) return // seuls les joueurs du salon échangent en direct
+    if (!this.isPlayer(from)) return // seuls les joueurs du salon échangent en direct
     this.dispatch({ kind: 'recv', from, msg, blocked: this.opts.blocked() })
   }
 
@@ -143,6 +144,13 @@ export class TradeService {
       }
     }
     this.send(from, { type: 'trade-ack', id: txId(tx), tx }, false)
+  }
+
+  // noms comparés en minuscules (le réseau donne « bob », la liste du salon peut donner « Bob »)
+  private isPlayer(from: string): boolean {
+    const list = typeof this.players === 'function' ? this.players() : this.players
+    const n = normalizeUsername(from)
+    return list.some((p) => normalizeUsername(p) === n)
   }
 
   private say(text: string): void {
@@ -179,7 +187,7 @@ export class TradeService {
   }
 
   propose(peer: string): void {
-    this.dispatch({ kind: 'propose', peer, id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` })
+    this.dispatch({ kind: 'propose', peer: normalizeUsername(peer), id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` })
   }
 
   stop(): void {

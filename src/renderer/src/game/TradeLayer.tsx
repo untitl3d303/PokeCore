@@ -3,6 +3,7 @@ import type { EvoInfo } from '@shared/evolution'
 import type { TradeOffer } from '@shared/coop/tradeProtocol'
 import { initialTrade, type TradeState } from '@shared/coop/tradeState'
 import { getTransport } from '../net/session'
+import { getRoom, others } from '../net/coopRoom'
 import { TradeService } from '../net/tradeService'
 import PlayerMenu from './PlayerMenu'
 import { currentLocation } from './saveLocation'
@@ -33,7 +34,8 @@ export default function TradeLayer({ coop, blocked, onOpenChange, onEvolve }: Pr
   useEffect(() => {
     const t = getTransport()
     if (!coop || !t) return
-    const s = new TradeService(t, coop.players.filter((p) => p !== coop.me), {
+    // joueurs de la partie en ce moment (coopRoom suit les arrivées), sinon ceux du lancement
+    const s = new TradeService(t, () => (getRoom() ? others() : coop.players), {
       blocked: () => blockedRef.current,
       op: (req) => window.api.tradeOp(req, currentLocation()),
       onResult: (r) => r.evo && evolveRef.current(r.evo)

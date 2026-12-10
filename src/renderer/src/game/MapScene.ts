@@ -3,7 +3,7 @@ import { BLOB_KEY, SurfBlob } from './surfBlob'
 import { CUT_TREE_ANIM, FIELD_POSE_ANIM, FIELD_POSE_GFX, ROCK_SMASH_ANIM, type BlobDir } from '@shared/fieldFx'
 import { TILE_ANIM_MS, type Direction, type MapConnection, type ObjectEvent, type WarpEvent } from '@shared/maps'
 import type { Spawn, TransitionRequest } from '@shared/transition'
-import { getBindings, isPaused, isRunHeld } from './controls'
+import { getBindings, isPaused, isRunHeld, runKeyPressed } from './controls'
 import { onInputReset } from '../input/inputReset'
 import { EMOTE_GLYPHS } from './emoteGlyphs'
 import { DoorFx } from './doorFx'
@@ -141,7 +141,9 @@ function trackKeys(): void {
   if (keysTracked) return
   keysTracked = true
   window.addEventListener('keydown', (e) => {
-    if (!isPaused()) heldKeys.add(e.keyCode)
+    if (isPaused()) return
+    heldKeys.add(e.keyCode)
+    if (!e.repeat) runKeyPressed(e.keyCode) // Maj : bascule marche / course
   })
   window.addEventListener('keyup', (e) => heldKeys.delete(e.keyCode))
   // fenêtre quittée / reprise (Alt+Tab), menu ouvert ou fermé : plus aucune touche « coincée » (src/renderer/src/input/inputReset.ts)
@@ -1370,8 +1372,8 @@ export default class MapScene extends Phaser.Scene {
     const running = canRun({
       bHeld: isRunHeld(this.down), // B ou la touche « Courir »
       shoes: this.mapData.runShoes?.() ?? false,
-      mapRunOk: this.mapData.runOk !== false,
-      behavior: behaviorOfAttr(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx])
+      mapRunOk: true, // course permise partout (intérieurs compris), choix du joueur
+      behavior: 0
     })
     return gaitOf(surfing, isCycling(), running)
   }
