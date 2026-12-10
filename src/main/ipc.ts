@@ -956,6 +956,12 @@ export function registerIpc(): void {
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `item-icon-${n}.png`))
   })
 
+  ipcMain.handle(IPC.monIcon, async (_e, id: number): Promise<string | null> => {
+    const rom = (await listRoms()).kanto
+    if (!rom || !Number.isInteger(id) || id < 1 || id > 999) return null
+    return readPngDataUrl(join(cacheDirFor(rom.sha1), `mon-icon-${id}.png`))
+  })
+
   ipcMain.handle(IPC.badgeImage, async (_e, n: number): Promise<string | null> => {
     const rom = (await listRoms()).kanto
     if (!rom || !Number.isInteger(n) || n < 0 || n > 7) return null

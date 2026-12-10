@@ -34,6 +34,7 @@ import { extractBattleTextbox } from './gbaBattleTextbox'
 import { extractDialogFrame } from './gbaDialogFrame'
 import { extractBalls } from './gbaBalls'
 import { extractItemIcons } from './gbaItemIcons'
+import { extractMonIcons } from './gbaMonIcons'
 import { extractBadges } from './gbaBadges'
 import { extractRegionMap } from './gbaTownMap'
 import { extractGrowth } from './gbaBaseStats'
@@ -322,6 +323,12 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       if (icons) for (const f of icons) await writeFile(join(dir, f.name), f.data)
     } catch {
       // icônes d'objets illisibles : les menus restent sans icône
+    }
+    try {
+      const monIcons = extractMonIcons(reader)
+      if (monIcons) for (const f of monIcons) await writeFile(join(dir, f.name), f.data)
+    } catch {
+      // icônes de monstres illisibles : pas de compagnon qui suit sur la carte
     }
     try {
       // noms des lieux : la section de Bourg Palette (groupe 3, carte 0) donne le début de la table

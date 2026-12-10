@@ -30,6 +30,7 @@ const api: PreloadApi = {
   getBattleSprites: (dexNum, shiny) => ipcRenderer.invoke(IPC.battleSprites, dexNum, shiny),
   getBattleUi: () => ipcRenderer.invoke(IPC.battleUi),
   getItemIcon: (n: number) => ipcRenderer.invoke(IPC.itemIcon, n),
+  getMonIcon: (id: number) => ipcRenderer.invoke(IPC.monIcon, id),
   getBadgeImage: (n: number) => ipcRenderer.invoke(IPC.badgeImage, n),
   getMoveAnim: () => ipcRenderer.invoke(IPC.moveAnim),
   getRomBytes: () => ipcRenderer.invoke(IPC.romBytes),

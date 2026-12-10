@@ -14,6 +14,7 @@ import { teamsOf } from '@shared/coop/gameRoom'
 import { startPvpAuto } from '../net/pvpAuto'
 import type { TeamMap } from '@shared/coop/teams'
 import { getMyLook, getMyNameColor } from './avatarTexture'
+import { followerDex, onFollowerChange } from './follower'
 
 // Ce que le salon transmet au jeu quand l'hôte lance.
 export interface CoopLaunch {
@@ -41,6 +42,16 @@ export function useCoopGame(coop: CoopLaunch | null | undefined): CoopRuntime {
   const sync = useRef<CoopSync | null>(null)
   const spec = useRef(false)
   const [players, setPlayers] = useState<string[]>([])
+
+  // compagnon sorti, rangé ou changé : les amis le voient tout de suite (sans attendre un pas)
+  useEffect(
+    () =>
+      onFollowerChange(() => {
+        const l = sync.current?.local
+        if (l) sync.current?.setLocal({ ...l, pet: followerDex() ?? undefined })
+      }),
+    []
+  )
 
   useEffect(() => {
     if (!coop) return
@@ -104,7 +115,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined): CoopRuntime {
     sync: getCoop(),
     moved: (group, map, x, y, dir, flags, surf, bike, run) => {
       const badges = countBadges((f) => flags.includes(f))
-      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(run ? { run: true } : {}), ...(spec.current ? { spectator: true } : {}) })
+      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(run ? { run: true } : {}), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined })
     }
   }
 }

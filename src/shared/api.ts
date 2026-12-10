@@ -108,6 +108,7 @@ export const IPC = {
   battleTransition: 'battle:transition',
   battleUi: 'battle:ui',
   itemIcon: 'item:icon',
+  monIcon: 'mon:icon',
   badgeImage: 'badge:image',
   moveAnim: 'battle:moveanim',
   romBytes: 'battle:rombytes',
@@ -230,6 +231,7 @@ export interface PreloadApi {
   getBattleUi: () => Promise<BattleUi | null>
   getBadgeImage: (n: number) => Promise<string | null> // sprite 16x16 du badge n (0-7), lu dans la ROM
   getItemIcon: (n: number) => Promise<string | null> // icône 24x24 de l'objet n (PNG en data URL), lue dans la ROM
+  getMonIcon: (id: number) => Promise<string | null> // icône 32x64 (2 images) de l'espèce id, lue dans la ROM (compagnon)
   getRomBytes: () => Promise<Uint8Array | null>
   getAvatarParts: () => Promise<Record<number, import('./avatarRom').PartSheet> | null> // planches de marche de la ROM (personnage composé)
   getSaveStatus: () => Promise<SaveStatus>

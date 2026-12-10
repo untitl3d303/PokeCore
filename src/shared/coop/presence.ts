@@ -22,6 +22,7 @@ export interface PlayerState {
   look?: Look // apparence du personnage (10 petits entiers, voir avatar.ts)
   nameColor?: number // couleur choisie pour le pseudo (0-7), absente = au hasard
   spectator?: boolean // run finie (Mode K.O.) : spectateur invisible, ne compte plus pour le PvP ni les bonus
+  pet?: number // espèce du monstre qui le suit sur la carte (absente = rangé)
 }
 
 export interface Seen {
@@ -54,6 +55,8 @@ export function cleanState(raw: unknown): PlayerState | null {
   if (look) out.look = look
   const nc = cleanNameColor(r.nameColor)
   if (nc >= 0) out.nameColor = nc
+  const pet = int(r.pet, 1, 999)
+  if (pet !== null) out.pet = pet
   return out
 }
 

@@ -14,9 +14,13 @@ import MoveLearnPanel from './MoveLearnPanel'
 import type { PendingLearn } from '@shared/moveLearn'
 import type { EvoInfo } from '@shared/evolution'
 import { tr } from '@shared/lang/tr'
+import { followerIndex } from '@shared/follower'
+import { followerOff, setFollowerOff } from './follower'
 
-type MenuAction = 'use' | 'give' | 'take' | 'swap' | 'evolve' | 'relearn'
+type MenuAction = 'use' | 'give' | 'take' | 'swap' | 'evolve' | 'relearn' | 'follow'
 const MENU_ITEMS: { action: MenuAction; label: string }[] = [
+  // le monstre qui suit le joueur sur la carte (1er debout de l'équipe)
+  { action: 'follow', get label() { return followerOff() ? tr('Faire sortir (il te suit)', 'Let out (follows you)') : tr('Ranger (ne suit plus)', 'Put away (stops following)') } },
   { action: 'use', get label() { return tr('Soin', 'Heal') } },
   { action: 'evolve', get label() { return tr('Évoluer', 'Evolve') } },
   { action: 'relearn', get label() { return tr('Réapprendre une attaque', 'Relearn a move') } },
@@ -138,7 +142,8 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
   }
 
   const selEvo = team?.[sel] ? (evoByUid[team[sel].uid] ?? null) : null
-  const menuItems = MENU_ITEMS.filter((it) => it.action !== 'evolve' || selEvo)
+  const followSlot = team ? followerIndex(team, false) : -1
+  const menuItems = MENU_ITEMS.filter((it) => (it.action !== 'evolve' || selEvo) && (it.action !== 'follow' || sel === followSlot))
 
   // Menu déroulant d'un monstre (clic droit ou touche d'action).
   const openMenu = useCallback((i: number) => {
@@ -149,7 +154,12 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
 
   const runMenu = (action: MenuAction): void => {
     setMenu(null)
-    if (action === 'evolve') {
+    if (action === 'follow') {
+      const off = !followerOff()
+      setFollowerOff(off)
+      const name = team?.[sel]?.name ?? ''
+      setMsg(off ? tr(`${name} est rangé.`, `${name} was put away.`) : tr(`${name} te suit !`, `${name} follows you!`))
+    } else if (action === 'evolve') {
       if (selEvo) setEvo(selEvo)
     } else if (action === 'relearn') {
       const uid = team?.[sel]?.uid

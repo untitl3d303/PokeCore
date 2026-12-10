@@ -8,6 +8,7 @@ import { assignNameColors } from '@shared/coop/nameColor'
 import { getRenderScale } from './gameScale'
 import { SurfBlob } from './surfBlob'
 import type { BlobDir } from '@shared/fieldFx'
+import { Follower } from './follower'
 
 const TILE = 16
 const IDLE_MS = 120 // délai avant la pose fixe : un pas qui arrive un peu en retard ne fait pas « clignoter » l'ami
@@ -20,6 +21,8 @@ interface Ghost {
   flip: boolean
   walking: boolean
   idle?: Phaser.Time.TimerEvent
+  pet: Follower // son monstre qui le suit
+  at: { x: number; y: number } // case du dernier pas joué
 }
 
 // Les autres joueurs sur la carte : sprite du dresseur (de la ROM), nom au-dessus, sans collision.
@@ -53,6 +56,7 @@ export class GhostLayer {
       if (!keep.has(name)) {
         this.scene.tweens.killTweensOf([g.sprite, g.label])
         g.idle?.remove()
+        g.pet.destroy()
         g.sprite.destroy()
         g.label.destroy()
         this.items.delete(name)
@@ -87,7 +91,12 @@ export class GhostLayer {
         const ev = p.event as MouseEvent
         window.dispatchEvent(new CustomEvent('pokecoop:player-menu', { detail: { peerId: name, x: ev.clientX, y: ev.clientY } }))
       })
-      const ng: Ghost = { sprite, label, last: s, queue: [], flip: false, walking: false }
+      const ref: { g?: Ghost } = {}
+      const st = (): PlayerState | undefined => ref.g?.last
+      const pet = new Follower(this.scene, sprite, s.x, s.y, s.dir, false, () => !st()?.surf && !st()?.bike && !st()?.spectator, () => st()?.pet ?? null, false)
+      const ng: Ghost = { sprite, label, last: s, queue: [], flip: false, walking: false, pet, at: { x: s.x, y: s.y } }
+      ref.g = ng
+      pet.applyDex()
       this.items.set(name, ng)
       if (this.blobDirs && this.surfSheet) {
         const surfKey = this.surfSheet.key
@@ -97,7 +106,9 @@ export class GhostLayer {
       return
     }
     const plan = planGhost(g.last, s)
+    const petChanged = g.last.pet !== s.pet
     g.last = s
+    if (petChanged) g.pet.applyDex()
     if (plan === 'same') {
       // Battement de coeur ou demi-tour : nouvelle direction, sans toucher à un pas en cours.
       if (!g.walking && g.queue.length === 0) this.pose(g, s, null)
@@ -111,6 +122,8 @@ export class GhostLayer {
       g.idle?.remove()
       const [px, py] = pixel(s)
       g.sprite.setPosition(px, py).setDepth(py / 1000)
+      g.pet.snapUnder(s.x, s.y, true)
+      g.at = { x: s.x, y: s.y }
       g.label.setPosition(px, py - 22)
       this.pose(g, s, null)
       return
@@ -151,6 +164,8 @@ export class GhostLayer {
     anim(0)
     let t0 = this.scene.time.now
     const [px, py] = pixel(s)
+    g.pet.step(g.at.x, g.at.y, s.x, s.y, duration, false)
+    g.at = { x: s.x, y: s.y }
     this.scene.tweens.add({
       targets: g.sprite,
       x: px,
@@ -185,6 +200,11 @@ export class GhostLayer {
       if (g.sprite.texture.key !== this.sheet) g.sprite.setTexture(this.sheet)
       g.sprite.setFrame(poseFrame(this.frames, s.dir, walk, run))
     }
+  }
+
+  // À chaque image : les compagnons des amis avancent.
+  update(delta: number): void {
+    for (const g of this.items.values()) g.pet.update(delta)
   }
 
   clear(): void {

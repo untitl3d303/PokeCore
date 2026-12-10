@@ -26,6 +26,7 @@ import { elevationAt, elevationBlocks, nextElevation, startElevation, surfStep }
 import { wallBlocks } from '@shared/tileWalls'
 import { audio } from '../audio'
 import { GhostLayer } from './ghosts'
+import { Follower } from './follower'
 import { centeredBounds, getRenderScale, setupMapCamera } from './gameScale'
 import { darknessRects } from './darkness'
 import { ensureAvatarTexture, getMyLook } from './avatarTexture'
@@ -212,6 +213,7 @@ function toDir(dx: number, dy: number): Direction {
 export default class MapScene extends Phaser.Scene {
   private mapData!: MapSceneData
   private player!: Phaser.GameObjects.Sprite
+  private follower?: Follower // le 1er monstre de l'équipe qui suit le joueur
   private playerSheet = false
   private dbg?: Phaser.GameObjects.Graphics
   private tx = 0
@@ -414,6 +416,8 @@ export default class MapScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setDepth(startFeetY / 1000)
     this.setPose(this.facing, null)
+    // compagnon : rangé en Surf, à vélo et en mode spectateur
+    this.follower = new Follower(this, this.player, start.x, start.y, this.facing, arrived, () => !surfing && !isCycling() && !this.spectating)
     // monture de Surf sous le joueur assis (planche de Surf de la ROM seulement)
     if (this.mapData.surfBlobDirs && this.textures.exists(BLOB_KEY))
       new SurfBlob(this, this.player, this.mapData.surfBlobDirs, () => ({ on: surfing && this.player.texture.key === 'spr-2', dir: this.facing }))
@@ -1401,6 +1405,11 @@ export default class MapScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.advanceWalk(delta)
+    if (this.follower) {
+      if (!this.moving) this.follower.snapUnder(this.tx, this.ty)
+      this.follower.update(delta)
+    }
+    this.ghosts?.update(delta)
     this.updateDarkness(delta)
     if (this.camGlide) this.camGlide.t += delta
     if (isPaused()) {
@@ -1761,6 +1770,7 @@ export default class MapScene extends Phaser.Scene {
     }
     const carry = this.stepCarryFrame === this.game.loop.frame ? this.stepCarry : 0
     this.stepCarry = 0
+    this.follower?.step(px, py, nx, ny, jump ? 2 * STEP_MS : stepMs(this.gait), jump)
     this.walk = {
       x0: this.player.x,
       y0: this.player.y,
