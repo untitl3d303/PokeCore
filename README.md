@@ -4,7 +4,7 @@
 
 <h1 align="center">PokeCore</h1>
 
-<p align="center"><b>The ultimate launcher for every pocket-monster trainer: your favourite handheld adventures, rebuilt for solo and co-op play with up to 8 friends, straight from the cartridge you already own.</b></p>
+<p align="center"><b>The GBA pocket-monster adventures, rebuilt for solo and online co-op with up to 8 players, using the graphics, music and story of the cartridge you own.</b></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-beta-orange" alt="Status: beta" />
@@ -27,53 +27,80 @@
   <a href="https://discord.gg/unPPp32UUZ">Discord</a> ·
   <a href="#is-it-safe">Is it safe?</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="#code-signing-policy">Code signing policy</a> ·
   <a href="LICENSE">License</a>
 </p>
 
 > [!WARNING]
-> **PokeCore is in beta.** Everything you see is playable, but bugs are expected and things will change between versions. Keep a copy of your saves (`%APPDATA%\PokeCore`) and please [report what goes wrong](#reporting-a-bug): every report makes the next version better.
+> PokeCore is in beta. Everything described here is playable, but expect bugs and changes between versions. Keep a copy of your saves (`%APPDATA%\PokeCore`) and [report what goes wrong](#reporting-a-bug).
 
 > [!IMPORTANT]
-> **No game files are included.** You bring your own ROM, dumped from a cartridge you own. PokeCore reads it on your computer to get the maps, graphics, music and story. Nothing from it is uploaded, shared or copied anywhere.
+> No game files are included. You bring your own ROM, dumped from a cartridge you own. PokeCore reads it on your computer and never uploads, shares or copies it.
 
-## Why PokeCore?
+## Not an emulator
 
-- **Play the classics together**, in the same world, each with your own story, team and save.
-- **Every way you like to play** in one launcher: a casual run, a co-op adventure, community challenges like Nuzlocke or Soul Link, or a shiny hunt with friends.
-- **Your cartridge, your rules:** everything comes from the game you own, nothing to download from shady websites.
-- **One launcher for the whole series** as it grows: more regions and generations are on the [Roadmap](ROADMAP.md).
+An emulator runs the original game code. PokeCore doesn't. It has its own game engine, written from scratch, and only reads data out of your ROM: maps, tiles, sprites, animations, music, sound effects, texts and the event scripts that drive the story. That data is decoded once, cached on your computer, and played back by PokeCore.
+
+Because the engine is PokeCore's own, it can do things the cartridge never could: several players walking the same map, each with their own save, rule sets chosen before the run starts, a randomized world, a shiny rate you pick yourself.
 
 ## Supported games
 
-| Game | Status |
-| --- | --- |
-| **FireRed** (French `BPRF` / English `BPRE`) | ✅ Playable (beta) |
-| **Emerald** | 🛠️ In progress |
-| Other GBA/NDS titles | 🔜 Planned |
+| Game | Codes | Status |
+| --- | --- | --- |
+| FireRed | `BPRF` (French), `BPRE` (English) | Playable (beta) |
+| LeafGreen | `BPGF` (French), `BPGE` (English) | Playable (beta) |
+| Emerald | `BPEF` (French), `BPEE` (English) | In progress |
+| Other GBA and NDS titles | | Planned |
 
-## Features
+LeafGreen runs on the same engine as FireRed. Only the data changes (wild encounters, version exclusives, in-game trades), and PokeCore reads it from the ROM like everything else.
 
-### Play together
-- **2 to 8 players** in the same world, each with their own story, team and save.
-- **Group milestones:** the host leads the shared progress (doors, switches, events); the others can catch up with support, meet-up points, votes or auto-follow.
-- **Online lobby and friends list**, peer-to-peer: no server to host, no ports to open in most cases.
-- **Trades and battles** between players, with a fair-play check on every PvP team.
+PokeCore finds the data it needs by recognizing its structure in the ROM, not by jumping to hard-coded addresses. A new language or version of a supported game usually works without any change, and adding a new game mostly means teaching the readers the few structures that differ. That is how LeafGreen came almost for free after FireRed, and it is the path for Emerald and the games after it.
 
-### Game modes
-- **Classic** today. **Nuzlocke, Soul Link and co-op Shiny Hunt** are planned.
+## Co-op
 
-### Straight from your cartridge
-- Maps, sprites, music, sound effects, texts and cutscenes are all read from **your** ROM at startup and cached locally.
-- Full battle system, items, evolutions, PC storage, shops, day care.
+- 2 to 8 players in the same world, each with their own story, team and save.
+- The host leads the shared progress: doors, switches, story events. Players who fall behind can catch up through support, meet-up points, votes or auto-follow, so nobody gets stuck waiting.
+- Online lobby and friends list. Connections are peer-to-peer, so there is no server to host and usually no port to open.
+- Trades between players, with trade evolutions.
+- Optional teams of two, and optional PvP battles that start when two players see each other. Every PvP team goes through a fair-play check.
+- Rules are fixed when the run starts and apply to everyone who joins later. They can still be changed in game by a vote.
 
-### Comfort
+## Game modes
+
+- Classic: the normal adventure.
+- Nuzlocke, solo or with friends. One catch per area, a fainted monster is gone for good, and each rule can be switched on or off: dupes clause, shiny clause, level caps, no healing items, no Master Ball, no Centers, a limit on Balls you can buy, and more.
+- Soul Link: a two-player Nuzlocke. Your catches are linked to your partner's, and when one of a pair faints, the other one dies too.
+- Permadeath on its own, without the other Nuzlocke rules.
+- Level caps tied to your badge count, either your own badges or those of the player furthest behind.
+- Four difficulty levels (Normal, Hard, Hardcore, Impossible). Higher levels raise trainer levels and give them a smarter AI.
+- Co-op Shiny Hunt is planned.
+
+## Randomizer
+
+The randomizer reshuffles the world from a single seed: the same seed always gives the same world, so friends can race the same run. You choose what changes:
+
+- starters (keep them, pick your own, random, or random with two evolutions)
+- wild encounters (per slot, per area or across the whole game, optionally keeping similar strength)
+- trainer teams, including type-themed teams for gym leaders and bosses
+- gift and legendary encounters
+- in-game trades
+- items on the ground, shop stock and prices, Pickup items
+
+In co-op, everyone can share one seed, or each player can get their own draw.
+
+## Shiny rate
+
+The original game gives a 1 in 8,192 chance. You can set it per run, with presets down to 1 in 128. The shiny clause in Nuzlocke lets you catch a shiny even when the area is already used.
+
+## Everything else
+
+- Full battle system with items, held items, evolutions, TMs and move tutors.
+- PC storage, shops, day care, Safari Zone.
 - Manual saves with several slots, keyboard and gamepad remapping, themes, display and sound settings.
 
 ## Quick start
 
 1. Download `PokeCore-Setup-x.y.z.exe` from the [latest release](https://github.com/untitl3d303/PokeCore/releases/latest).
-2. Run it. On a brand-new version Windows may show **"Windows protected your PC"** (SmartScreen) until enough people have downloaded it: click **More info** then **Run anyway**. See [Is it safe?](#is-it-safe) and the [code signing policy](#code-signing-policy).
+2. Run it. On a brand-new version Windows may show **"Windows protected your PC"** (SmartScreen) until enough people have downloaded it: click **More info** then **Run anyway**. See [Is it safe?](#is-it-safe).
 
    **macOS:** download `PokeCore-x.y.z-mac-arm64.dmg` (Apple Silicon, M1 and later) or `PokeCore-x.y.z-mac-x64.dmg` (Intel Mac), open it and drag PokeCore into Applications. The app is not signed by Apple: the first time, **right-click PokeCore → Open**, or go to **System Settings → Privacy & Security → Open Anyway**. On Mac, updates open the download page instead of installing silently.
 3. Start PokeCore, click **Ajouter une ROM** (*Add a ROM*) and choose your `.gba` file.
@@ -143,7 +170,7 @@ Your Windows user name and personal folder are already masked in the log. It nev
 ## Common problems
 
 - **"Windows protected your PC" on install.** The installer is not code-signed yet: **More info → Run anyway**. See [Is it safe?](#is-it-safe)
-- **"Game not supported" when importing.** Only FireRed (`BPRF` / `BPRE`) works for now. Hacked or patched ROMs are not supported for now.
+- **"Game not supported" when importing.** FireRed (`BPRF` / `BPRE`) and LeafGreen (`BPGF` / `BPGE`) are playable; Emerald is still in progress. Hacked or patched ROMs are not supported.
 - **Can't connect to a friend.** Check you are both on the same version, then try again from the lobby. Some strict company or school networks block peer-to-peer connections.
 - **A PvP battle says "team not certified".** One of the teams has stats or moves that can't exist in a normal game (edited save, cheat tool). The battle can still be played for fun, but nothing is at stake.
 - **Something looks wrong after an update.** Close PokeCore and delete the `%APPDATA%\PokeCore\pokecoop-cache` folder; it is rebuilt from your ROM on the next launch. Your saves are not in it.
@@ -163,12 +190,10 @@ Ideas, fixes and translations are welcome: read [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## License
 
-PokeCore is **free to play** and its **code is public so anyone can read it and suggest changes**, but it is **not open source**. It is licensed under the [PolyForm Strict License 1.0.0](LICENSE):
+PokeCore is free to play and its code is public, so anyone can read it and suggest changes. It is not open source: it is licensed under the [PolyForm Strict License 1.0.0](LICENSE).
 
-- ✅ Read the code, download and play the game (noncommercial use).
-- ✅ Fork this repository on GitHub **only to open a pull request** here (see [CONTRIBUTING.md](CONTRIBUTING.md)).
-- ❌ Redistribute PokeCore, publish a modified version, or reuse its code in another project.
+You can read the code, download and play the game for noncommercial use, and fork this repository on GitHub to open a pull request here (see [CONTRIBUTING.md](CONTRIBUTING.md)). You can't redistribute PokeCore, publish a modified version, or reuse its code in another project.
 
-Versions up to 0.4.1 were published under the GPL-3.0; later versions are only under the PolyForm Strict License. The **PokeCore name and logo** are not licensed to anyone (see [NOTICE](NOTICE)).
+Versions up to 0.4.1 were published under the GPL-3.0; later versions are only under the PolyForm Strict License. The PokeCore name and logo are not licensed to anyone (see [NOTICE](NOTICE)).
 
 PokeCore is an unofficial fan project. It is not affiliated with, endorsed or sponsored by Nintendo, Creatures Inc. or Game Freak. All trademarks belong to their respective owners.
