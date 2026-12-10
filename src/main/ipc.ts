@@ -1,4 +1,5 @@
 import { tr } from '@shared/lang/tr'
+import { cleanRules } from '@shared/rules'
 import { readFile } from 'fs/promises'
 import { isOutdoorType, type FieldFxMeta } from '@shared/fieldFx'
 import { getAvatarParts } from './avatarParts'
@@ -49,7 +50,7 @@ import { openLogFolder } from './logFile'
 import { checkForUpdate, installUpdate } from './updater'
 import type { DevAction } from '@shared/dev'
 import { loadTrainer,speciesId as romSpeciesId } from './trainerBattle'
-import { finishIntro, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
+import { finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
 import { gameDex } from './gameData'
 import { loadFishTexts, pickEncounter } from './wildStore'
 import type { WildKind } from '@shared/wild'
@@ -672,6 +673,7 @@ export function registerIpc(): void {
   // Repousse : un pas décompte ; une rencontre est refusée si le monstre sauvage est plus faible que celui de tête.
   // Un pas : décompte du Repousse, expérience des monstres de la pension, oeuf, éclosion.
   ipcMain.handle(IPC.repelTick, async () => {
+    countStep()
     const save = await loadSave()
     const left = save.repelSteps ?? 0
     const rate = save.flute === 'black' ? 0.5 : save.flute === 'white' ? 1.5 : 1
@@ -911,7 +913,9 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.runGet, () => getRun())
   ipcMain.handle(IPC.coopSet, (_e, positions: PlayerPos[], badges: number[]) => setCoopState(Array.isArray(positions) ? positions : [], Array.isArray(badges) ? badges : []))
   ipcMain.handle(IPC.runSet, (_e, r: unknown) => setRun(r ?? {}))
+  ipcMain.handle(IPC.runForceGroup, (_e, r: unknown) => forceGroupRules(cleanRules(r)))
   ipcMain.handle(IPC.saveStatus, () => saveStatus())
+  ipcMain.handle(IPC.trainerCard, () => trainerCard())
   ipcMain.handle(IPC.openLogs, () => openLogFolder())
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.romWords, async () => (await loadGameNames(), getRomWords())) // mots du jeu lus dans la ROM

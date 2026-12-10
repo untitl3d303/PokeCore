@@ -46,7 +46,11 @@ export function useCoopGame(coop: CoopLaunch | null | undefined): CoopRuntime {
     if (!coop) return
     // Toutes les règles du salon ; Random « par joueur » : graine mélangée avec mon nom (même calcul partout).
     const r = coop.settings.random
-    if (!coop.keepRun) void window.api.setRun({ ...coop.settings, random: r ? { ...r, seed: playerSeed(r, coop.me) } : null })
+    // Rejoindre une sauvegarde coop impose les règles en cours, y compris à une sauvegarde déjà commencée.
+    if (!coop.keepRun) {
+      const rules = { ...coop.settings, random: r ? { ...r, seed: playerSeed(r, coop.me) } : null }
+      void window.api.setRun(rules).then(() => window.api.forceGroupRules(rules))
+    }
     setRoom({ me: coop.me, players: coop.players, teams: coop.teams, settings: coop.settings })
     setPlayers(coop.players)
     startChat()
@@ -63,6 +67,11 @@ export function useCoopGame(coop: CoopLaunch | null | undefined): CoopRuntime {
     // Partie en cours : arrivées, départs, équipes et hôte suivent l'état diffusé (gameRoomService).
     const offRoom = getGameRoom()?.onChange((prev, next) => {
       const names = next.players.map((p) => p.name)
+      // vote accepté : les nouvelles règles s'appliquent chez chacun (mode et Random ne se votent pas)
+      if (prev && JSON.stringify(prev.settings) !== JSON.stringify(next.settings)) {
+        const { random: _r, mode: _m, ...rest } = next.settings
+        void window.api.setRun(rest)
+      }
       setRoom({ me: coop.me, players: names, teams: next.settings.teams ? teamsOf(next) : undefined, settings: next.settings })
       s.setPlayers(names)
       setPlayers(names)

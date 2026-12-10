@@ -17,7 +17,8 @@ import { cacheDirFor } from './mapCache'
 import type { NewGameState } from './gbaNewGame'
 import { getRun } from './runStore'
 import type { RandomOptions } from '@shared/randomizer/options'
-import { isPermadeath, nuzlockeOf } from '@shared/rules'
+import type { TrainerCard } from '@shared/api'
+import { isPermadeath, nuzlockeOf, type GameRules } from '@shared/rules'
 import { newNuzlockeState } from '@shared/nuzlocke'
 import { RARE_CANDY_ITEM } from '@shared/itemUse'
 
@@ -114,6 +115,21 @@ function flushPlayTime(): void {
     pending += (Date.now() - playStart) / 1000
     playStart = Date.now()
   }
+}
+
+// Un pas sur la carte (compteur de la carte Dresseur) : en mémoire, enregistré à la prochaine sauvegarde.
+export function countStep(): void {
+  if (mem) mem.steps = (mem.steps ?? 0) + 1
+}
+
+// Carte Dresseur : temps de jeu (y compris la séance en cours), argent, badges, captures, pas.
+export async function trainerCard(): Promise<TrainerCard> {
+  const m = await ensureLoaded()
+  flushPlayTime()
+  const flags = m.story?.flags ?? []
+  let badges = 0
+  for (let n = 0; n < 8; n++) if (flags.includes(0x820 + n)) badges++
+  return { name: m.trainerName, playSeconds: Math.round((m.playSeconds ?? 0) + pending), money: m.money, badges, caught: m.dex.caught.length, seen: m.dex.seen.length, steps: m.steps ?? 0, flags: [...flags] }
 }
 
 // Le jeu dit s'il est affiché (le temps de jeu ne compte que dans la partie, pas dans le menu).
@@ -276,6 +292,24 @@ export async function saveStatus(): Promise<SaveStatus> {
     gameMode: m.gameMode,
     lockedRules: m.lockedRules
   }
+}
+
+// Coop : rejoindre une sauvegarde multi impose les règles figées du groupe (mode, Mode K.O., Nuzlocke, Random),
+// même si cette sauvegarde avait été commencée avec d'autres. Avant la fin du discours du Prof., setRun suffit.
+export async function forceGroupRules(r: GameRules): Promise<boolean> {
+  const mem = await ensureLoaded()
+  if (mem.intro === undefined) return false
+  const nz = nuzlockeOf(r)
+  const locked = { permadeath: isPermadeath(r), koMode: r.permadeath, nuzlocke: nz }
+  const now = JSON.stringify([mem.gameMode ?? 'classic', mem.lockedRules ?? null, mem.random ?? null])
+  if (now === JSON.stringify([r.mode, locked, r.random ?? null])) return false
+  mem.gameMode = r.mode
+  mem.lockedRules = locked
+  if (r.random) mem.random = r.random
+  else delete mem.random
+  if (nz && !mem.nuzlocke) mem.nuzlocke = newNuzlockeState(nz)
+  dirty = true
+  return true
 }
 
 // Fin du discours d'ouverture : on retient le genre et le nom du rival, et on commence dans la chambre du joueur.

@@ -109,11 +109,15 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
   const [kickAsk, setKickAsk] = useState<string | null>(null)
   const [goWithout, setGoWithout] = useState(false) // confirmation : lancer sans les absents
   // Partie multi déjà commencée : son Random est figé (celui de la sauvegarde de l'hôte).
-  const [saved, setSaved] = useState<{ introDone: boolean; random: LobbyState['settings']['random'] } | null>(null)
+  const [saved, setSaved] = useState<{ introDone: boolean; random: LobbyState['settings']['random']; slotId: string } | null>(null)
   useEffect(() => {
-    void window.api.getSaveStatus().then((st) => setSaved({ introDone: st.introDone, random: st.random }))
+    void window.api.getSaveStatus().then((st) => setSaved({ introDone: st.introDone, random: st.random, slotId: st.slotId }))
   }, [])
-  const randomLocked = !!saved?.introDone
+  // Sauvegarde multi déjà lancée : toutes ses règles sont figées (un vote en jeu peut les changer).
+  const frozen = !!multi?.started
+  // le Random de la sauvegarde active ne compte que si c'est bien celle de ce groupe
+  const mySave = !!saved && (!multi || saved.slotId === multi.slotId)
+  const randomLocked = frozen || (mySave && !!saved?.introDone)
   const multiRef = useRef(multi ?? null)
   multiRef.current = multi ?? null
   const registered = useRef(false)
@@ -129,7 +133,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
   }
 
   // Hôte d'une partie déjà commencée : le salon affiche le Random figé de sa sauvegarde.
-  const lockedRandom = saved?.introDone ? JSON.stringify(saved.random) : null
+  const lockedRandom = mySave && saved?.introDone && (!frozen || !multi?.settings?.random) ? JSON.stringify(saved.random) : null
   const shownRandom = lobby ? JSON.stringify(lobby.settings.random) : null
   useEffect(() => {
     if (role === 'client' || lockedRandom === null || shownRandom === null || lockedRandom === shownRandom) return
@@ -392,8 +396,13 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
       {lobby.lastError && <p className="text-sm text-red-400">{errors()[lobby.lastError]}</p>}
       {netError && <p className="text-sm text-red-400">{netError}</p>}
 
-      <div className="text-sm font-semibold text-slate-300">{tr('Réglages (hôte)', 'Settings (host)')}</div>
-      <RulesPanel value={lobby.settings} onChange={set} coop readOnly={role === 'client'} randomLocked={randomLocked} />
+      <div className="text-sm font-semibold text-slate-300">{frozen ? tr('Règles de la partie', 'Game rules') : tr('Réglages (hôte)', 'Settings (host)')}</div>
+      {frozen && (
+        <p className="text-xs text-slate-400">
+          {tr('Fixées au premier lancement : elles ne changent que par un vote en jeu (Paramètres > Partie). Ceux qui rejoignent les reçoivent d’office.', 'Set at the first launch: they only change through an in-game vote (Settings > Game). Players who join get them automatically.')}
+        </p>
+      )}
+      <RulesPanel value={lobby.settings} onChange={set} coop readOnly={role === 'client' || frozen} modeLocked={frozen} randomLocked={randomLocked} />
 
       <div className="text-sm font-semibold text-slate-300">
         {tr('Joueurs', 'Players')} ({lobby.players.length}/{lobby.capacity})

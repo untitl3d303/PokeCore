@@ -1014,7 +1014,7 @@ export class BattleSession {
     const rate = this.catchRates?.[meta?.dexNum ?? 0] ?? 45
     const out = throwBall(battle, ball, rate, this.foe, meta?.label ?? this.foe.species, this.trainer, this.rng)
     out.lines.forEach((l) => this.pushLog(l))
-    this.view.captureAnim = { id: ++this.animId, ball, shakes: out.shakes, caught: !!out.captured }
+    this.view.captureAnim = { id: ++this.animId, ball, shakes: out.shakes, caught: !!out.captured, failText: out.captured ? undefined : out.lines[1] }
     if (out.captured) {
       this.end('caught', undefined, out.captured)
       return

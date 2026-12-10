@@ -277,3 +277,12 @@ html.hud[data-hud-color='green'] {
   color: var(--hud-soft);
   filter: drop-shadow(0 0 3px rgb(var(--hud-rgb) / 0.6));
 }
+
+/* Nom du lieu à l'arrivée : glisse depuis le haut, reste, puis remonte (2,6 s) */
+@keyframes place-popup {
+  0% { transform: translateY(-160%); opacity: 0; }
+  12% { transform: translateY(0); opacity: 1; }
+  85% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-160%); opacity: 0; }
+}
+.place-popup { animation: place-popup 2.6s ease-out forwards; }

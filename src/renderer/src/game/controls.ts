@@ -25,7 +25,7 @@ export const ACTIONS: { action: Action; readonly label: string }[] = [
   { action: 'run', get label() { return tr('Courir (appuyer : marche/course)', 'Run (press: walk/run)') } },
   { action: 'team', get label() { return tr('Ouvrir l’Équipe', 'Open the Team') } },
   { action: 'bag', get label() { return tr('Ouvrir le Sac', 'Open the Bag') } },
-  { action: 'badges', get label() { return tr('Ouvrir les Badges', 'Open the Badges') } },
+  { action: 'badges', get label() { return tr('Ouvrir la carte Dresseur', 'Open the Trainer card') } },
   { action: 'dex', get label() { return tr('Ouvrir le {#Dex}', 'Open the {#Dex}') } },
   { action: 'map', get label() { return tr('Ouvrir la Carte', 'Open the Map') } }
 ]

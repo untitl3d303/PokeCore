@@ -134,6 +134,12 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   const [entryLayer, setEntryLayer] = useState<string | null>(null) // hautes herbes de l'intro (glissade herbe seulement)
   const [anim, setAnim] = useState<CaptureAnim | null>(null) // lancer de balle en cours d'animation
   const lastAnimId = useRef(0)
+  const [failText, setFailText] = useState<string | null>(null) // « Il s'est libéré ! » montré après la balle
+  useEffect(() => {
+    if (failText === null) return
+    const k = setTimeout(() => setFailText(null), 1400)
+    return () => clearTimeout(k)
+  }, [failText])
   const [ui, setUi] = useState<BattleUi | null>(null)
   const [gbaSlot, setGbaSlot] = useState<HTMLDivElement | null>(null) // menu dessiné dans la boîte de texte ROM
   const hudScale = useSyncExternalStore(subscribeDisplay, () => getDisplay().hudScale)
@@ -211,7 +217,9 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
       clearTimeout(b)
     }
   }, [isTrainer])
-  const play = useBattlePlayback(view, playMove, switchHooks, introOpen)
+  // balle en vol / qui secoue / message d'échec : le tour adverse attend (sinon son attaque trahit l'échec)
+  const throwing = anim !== null || failText !== null || (!!view?.captureAnim && view.captureAnim.id !== lastAnimId.current)
+  const play = useBattlePlayback(view, playMove, switchHooks, introOpen && !throwing)
   const foeImg = useRef<HTMLImageElement>(null)
   const playerImg = useRef<HTMLImageElement>(null)
   // Joue l'effet demandé sur le sprite sans jamais le recréer (pas de clignotement parasite)
@@ -505,8 +513,9 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
 
   let lines: string[] = [t.wildStart]
   if (error) lines = [error]
-  else if (play.busy) lines = [play.text ?? '']
+  else if (failText) lines = [failText]
   else if (anim) lines = [t.throwBall(t.balls[anim.ball] ?? t.balls.pokeball)]
+  else if (play.busy) lines = [play.text ?? '']
   else if (view) {
     lines = view.log.slice(-3)
     if (canPick && view.learnPrompt) lines = [t.wantsLearn(view.learnPrompt.mon, view.learnPrompt.move), t.whichForget]
@@ -689,7 +698,10 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
             }}
             sceneW={SCENE_W}
             sceneH={SCENE_H}
-            onDone={() => setAnim(null)}
+            onDone={() => {
+              if (!anim.caught && anim.failText) setFailText(anim.failText)
+              setAnim(null)
+            }}
           />
         )}
         {ui && sendP === 'run' && (

@@ -142,6 +142,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   // Premier départ d'une nouvelle partie : Bourg Palette en solo, case commune du salon en coop.
   const firstDest = (): Dest => (coop ? { group: coop.start.group, index: coop.start.map, spawn: { x: coop.start.x, y: coop.start.y } } : { group: 3, index: 0 })
   const [error, setError] = useState<string | null>(null)
+  // Nom du lieu affiché en arrivant dans une autre section (ville, route...), comme le jeu
+  const [arrival, setArrival] = useState<{ name: string; key: number } | null>(null)
+  const lastMapsec = useRef<number | null>(null)
+  useEffect(() => {
+    if (!arrival) return
+    const k = setTimeout(() => setArrival(null), 2600)
+    return () => clearTimeout(k)
+  }, [arrival])
   // chargement du premier démarrage : sons préparés + première carte affichée (les cartes suivantes n'affichent plus rien)
   const [audioPct, setAudioPct] = useState(0)
   const [audioOk, setAudioOk] = useState(false)
@@ -827,6 +835,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         }
         // Vélo : interdit sur cette carte (intérieur...) = on repart à pied, comme la ROM ; musique vélo selon le lieu
         setBikeMap(here.group, here.index, res.map.mapsec)
+        const placeLabel = placeName(here.group, here.index)
+        // noms pas encore chargés : on réessaiera à la prochaine carte
+        if (res.map.mapsec !== undefined && res.map.mapsec !== lastMapsec.current && placeLabel !== tr('lieu inconnu', 'unknown place')) {
+          lastMapsec.current = res.map.mapsec ?? null
+          setArrival((a) => ({ name: placeLabel, key: (a?.key ?? 0) + 1 }))
+        }
         if (!keepRidingOnMap(isCycling(), res.map.bikeOk)) setCycling(false)
         // Images décodées en parallèle et gardées en cache : la voisine qu'on vient de traverser est déjà prête
         const m = res.map
@@ -1231,7 +1245,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           }}
           className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
         >
-          <HudIcon name="badges" />Badges
+          <HudIcon name="badges" />{tr('Dresseur', 'Trainer')}
         </button>
         {quick && (
           <button
@@ -1334,6 +1348,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       </p>
       {coopRt.active && <ChatBox hidden={battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />}
       {error && <p className="absolute inset-x-0 top-1/2 text-center text-red-400">{error}</p>}
+      {arrival && (
+        <div key={arrival.key} className="place-popup pointer-events-none absolute left-3 top-12 z-20 rounded-lg border-2 border-slate-200/80 bg-slate-900/90 px-4 py-1.5 text-base font-bold tracking-wide text-slate-50 shadow-lg">
+          {arrival.name}
+        </div>
+      )}
       {fieldMove && (
         <FieldMoveBand
           band={fieldMove.band}

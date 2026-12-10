@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { REGION_CELL, REGION_CROP, mapsecAt, type Point, type TownMapData } from '@shared/townMap'
 import { isBackKey } from './controls'
 import MenuFrame from './MenuFrame'
@@ -88,6 +88,24 @@ export default function TownMapScreen({ here, canFly, onFly, onClose }: Props) {
               />
             )
           )}
+          {/* villes : les points rouges de la ROM sont minuscules, on les marque et on écrit leur nom */}
+          {data.fly.map((f) => {
+            const seen = data.visited.includes(`${f.group}-${f.index}`)
+            return (
+              <Fragment key={`town-${f.group}-${f.index}`}>
+                <div
+                  className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 ${seen ? 'border-white bg-red-500' : 'border-slate-200/80 bg-red-900/70'}`}
+                  style={{ left: left(f.at.x), top: top(f.at.y), width: size(7), aspectRatio: '1' }}
+                />
+                <div
+                  className={`pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded bg-slate-950/80 px-1 text-[clamp(9px,1.1vw,13px)] font-semibold leading-tight ${seen ? 'text-white' : 'text-slate-300'}`}
+                  style={{ left: left(f.at.x), top: top(f.at.y + 5) }}
+                >
+                  {f.name}
+                </div>
+              </Fragment>
+            )
+          })}
           {flyable.map((f) => (
             <button
               key={f.index}

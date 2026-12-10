@@ -1,16 +1,18 @@
 // Animations de combat qui suivent les 355 attaques dans la MÊME table de la ROM (ordre des tables Gen 3,
 // vérifié sur la ROM FR : 355 Poison, 356 Confusion, 357 Brûlure... ; 366 = tâche AnimTask_StatsChange seule).
+// La table des attaques a 356 cases (355 = case de fin), les 9 statuts suivent (vérifié sur la ROM FR :
+// bloc contigu 356-364, puis 365 Morphéo, 366 changement de stats). Ligotage : B_ANIM_TURN_TRAP (365 + 6).
 export const STATUS_ANIM = {
-  psn: 355,
-  confusion: 356,
-  brn: 357,
-  attract: 358,
-  slp: 359,
-  par: 360,
-  frz: 361,
-  curse: 362,
-  nightmare: 363,
-  wrap: 364
+  psn: 356,
+  confusion: 357,
+  brn: 358,
+  attract: 359,
+  slp: 360,
+  par: 361,
+  frz: 362,
+  curse: 363,
+  nightmare: 364,
+  wrap: 371
 } as const
 export type StatusAnimKey = keyof typeof STATUS_ANIM
 

@@ -102,7 +102,7 @@ export class SafariBattle {
       this.view.log.push(msg().throwBall(msg().ballNames.safariball))
       const m = this.setup.foeMon
       const res = attemptCatch({ hp: m.hp, maxHp: m.maxHp, catchRate: safariCatchRate(this.state.catchFactor), ball: 'safariball' }, this.rng)
-      this.view.captureAnim = { id: ++this.animId, ball: 'safariball', shakes: res.shakes, caught: res.caught }
+      this.view.captureAnim = { id: ++this.animId, ball: 'safariball', shakes: res.shakes, caught: res.caught, failText: res.caught ? undefined : msg().catchFail(res.shakes) }
       if (res.caught) {
         this.view.log.push(msg().caught(m.name))
         const captured: StoredMon = { ...this.setup.foe, nickname: undefined, ball: 'safariball', originTrainer: this.setup.player, caughtAt: Date.now(), currentHp: m.maxHp }

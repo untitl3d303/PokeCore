@@ -5,6 +5,7 @@ import { trRecord } from '../trLazy'
 import { MAX_PLAYERS, MAX_TEAMS, TEAM_SIZE, type LobbySettings, type LobbyState, type StartPosition } from './lobby'
 import { TEAM_NAMES } from './teams'
 import { normalizeUsername } from './netProtocol'
+import { cleanVotePatch, tallyVote, type RulesVote } from './rulesVote'
 
 export const PVP_JOIN_SHIELD_MS = 5 * 60 * 1000 // arrivé en cours de partie : 5 min sans PvP
 export const HOST_GRACE_MS = 8000 // hôte injoignable aussi longtemps : on en désigne un autre
@@ -27,10 +28,11 @@ export interface GameRoomState {
   settings: LobbySettings
   start: StartPosition
   paused: string | null // pause : joueur attendu (reprise automatique à son retour)
+  vote?: RulesVote | null // changement de règles proposé, en attente des voix (seul moyen de changer les règles)
   lastError: RoomError | null
 }
 
-export type RoomError = 'banned' | 'not-invited' | 'full' | 'not-host' | 'team-full' | 'unknown-player'
+export type RoomError = 'banned' | 'not-invited' | 'full' | 'not-host' | 'team-full' | 'unknown-player' | 'vote-running'
 
 export type RoomMessage =
   | { type: 'join'; by: string }
@@ -39,6 +41,8 @@ export type RoomMessage =
   | { type: 'invite'; by: string; name: string }
   | { type: 'pause'; by: string; waitFor: string }
   | { type: 'resume'; by: string }
+  | { type: 'vote'; by: string; patch: unknown } // propose un changement de règles
+  | { type: 'ballot'; by: string; yes: boolean } // vote pour / contre le changement proposé
 
 const key = normalizeUsername
 const uniq = (l: string[]): string[] => [...new Set(l.map(key).filter(Boolean))]
@@ -95,8 +99,10 @@ export function reduceRoom(state: GameRoomState, msg: RoomMessage): GameRoomStat
       if (by !== name && !isHost) return fail(s, 'not-host')
       if (!s.players.some((p) => p.name === name)) return fail(s, 'unknown-player')
       const players = s.players.filter((p) => p.name !== name)
-      if (name !== s.host) return { ...s, players }
-      return { ...s, players, host: players[0]?.name ?? '', epoch: s.epoch + 1 }
+      const voted = s.vote ? tallyVote(s.settings, { ...s.vote, yes: s.vote.yes.filter((n) => n !== name), no: s.vote.no.filter((n) => n !== name) }, players.length) : null
+      const after = voted ? { ...s, players, settings: voted.settings, vote: voted.vote } : { ...s, players }
+      if (name !== s.host) return after
+      return { ...after, host: players[0]?.name ?? '', epoch: s.epoch + 1 }
     }
     case 'team': {
       const name = key(msg.name)
@@ -118,6 +124,21 @@ export function reduceRoom(state: GameRoomState, msg: RoomMessage): GameRoomStat
     case 'resume':
       if (!isHost) return fail(s, 'not-host')
       return { ...s, paused: null }
+    case 'vote': {
+      if (!s.players.some((p) => p.name === by)) return fail(s, 'unknown-player')
+      if (s.vote) return fail(s, 'vote-running')
+      const patch = cleanVotePatch(msg.patch, s.settings)
+      if (Object.keys(patch).length === 0) return s
+      const r = tallyVote(s.settings, { by, patch, yes: [by], no: [] }, s.players.length)
+      return { ...s, settings: r.settings, vote: r.vote }
+    }
+    case 'ballot': {
+      if (!s.vote || !s.players.some((p) => p.name === by)) return s
+      const yes = s.vote.yes.filter((n) => n !== by)
+      const no = s.vote.no.filter((n) => n !== by)
+      const r = tallyVote(s.settings, { ...s.vote, yes: msg.yes ? [...yes, by] : yes, no: msg.yes ? no : [...no, by] }, s.players.length)
+      return { ...s, settings: r.settings, vote: r.vote }
+    }
   }
 }
 
@@ -171,6 +192,10 @@ export function roomNotices(prev: GameRoomState | null, next: GameRoomState, me:
   if (next.host && next.host !== prev.host) out.push(next.host === m ? tr('Tu es le nouvel hôte.', 'You are the new host.') : tr(`${next.host} est le nouvel hôte.`, `${next.host} is the new host.`))
   if (next.paused && next.paused !== prev.paused) out.push(tr(`Partie en pause : en attente de ${next.paused}.`, `Game paused: waiting for ${next.paused}.`))
   if (!next.paused && prev.paused) out.push(tr('La partie reprend.', 'The game resumes.'))
+  if (next.vote && !prev.vote) out.push(tr(`${next.vote.by} propose de changer les règles : vote dans Paramètres > Partie.`, `${next.vote.by} proposes a rules change: vote in Settings > Game.`))
+  const changed = JSON.stringify(prev.settings) !== JSON.stringify(next.settings)
+  if (changed) out.push(tr('Vote accepté : nouvelles règles appliquées.', 'Vote passed: new rules applied.'))
+  else if (prev.vote && !next.vote) out.push(tr('Vote refusé : les règles ne changent pas.', 'Vote rejected: the rules stay the same.'))
   return out
 }
 
@@ -187,6 +212,7 @@ export const ROOM_ERROR_TEXT = trRecord(
     'not-host': 'Seul l’hôte peut faire ça.',
     'team-full': 'Cette équipe est complète.',
     'unknown-player': 'Joueur inconnu.',
+    'vote-running': 'Un vote est déjà en cours.',
     'host-offline': 'L’hôte n’est plus en ligne.',
     timeout: 'L’hôte ne répond pas.',
     closed: 'La partie est terminée.'
@@ -198,6 +224,7 @@ export const ROOM_ERROR_TEXT = trRecord(
     'not-host': 'Only the host can do that.',
     'team-full': 'This team is full.',
     'unknown-player': 'Unknown player.',
+    'vote-running': 'A vote is already running.',
     'host-offline': 'The host is no longer online.',
     timeout: 'The host is not responding.',
     closed: 'The game has ended.'

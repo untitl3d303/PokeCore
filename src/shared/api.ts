@@ -113,6 +113,7 @@ export const IPC = {
   romBytes: 'battle:rombytes',
   avatarParts: 'avatar:parts',
   saveStatus: 'save:status',
+  trainerCard: 'save:trainer-card',
   openLogs: 'app:openlogs',
   updateCheck: 'update:check',
   romWords: 'rom:words',
@@ -136,6 +137,7 @@ export const IPC = {
   coopSet: 'coop:set',
   levelCapNow: 'run:level-cap',
   runSet: 'run:set',
+  runForceGroup: 'run:force-group',
   saveNow: 'save:now',
   saveReload: 'save:reload',
   saveReset: 'save:reset',
@@ -231,6 +233,7 @@ export interface PreloadApi {
   getRomBytes: () => Promise<Uint8Array | null>
   getAvatarParts: () => Promise<Record<number, import('./avatarRom').PartSheet> | null> // planches de marche de la ROM (personnage composé)
   getSaveStatus: () => Promise<SaveStatus>
+  getTrainerCard: () => Promise<TrainerCard>
   openLogs: () => Promise<void>
   checkUpdate: () => Promise<import('./update').UpdateState>
   romWords: () => Promise<import('./lang/words').RomWords>
@@ -253,6 +256,7 @@ export interface PreloadApi {
   // Position des amis (réseau) -> bonus de proximité et plafond de niveau côté jeu. Liste vide = solo.
   setCoop: (positions: { id: string; group: number; map: number }[], friendBadges: number[]) => Promise<void>
   setRun: (r: Partial<GameRules>) => Promise<GameRules>
+  forceGroupRules: (r: GameRules) => Promise<boolean> // coop : la sauvegarde prend le mode, le Mode K.O., le Nuzlocke et le Random du groupe
   saveGame: (location: SaveLocation | null) => Promise<SaveStatus>
   reloadSave: () => Promise<SaveStatus>
   resetSave: () => Promise<SaveStatus> // nouvelle partie dans un nouvel emplacement
@@ -333,3 +337,15 @@ export interface PreloadApi {
   getBattleTransition: (group: number, index: number, trainerId: number | null, forcedLevel: number | null) => Promise<BattleTransitionInfo | null>
 }
 
+
+// Carte Dresseur (onglet Dresseur) : chiffres de la partie active.
+export interface TrainerCard {
+  name: string
+  playSeconds: number
+  money: number
+  badges: number
+  caught: number
+  seen: number
+  steps: number
+  flags: number[] // drapeaux de l'histoire (badges 0x820 + n)
+}

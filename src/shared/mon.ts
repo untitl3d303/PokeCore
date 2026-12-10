@@ -72,6 +72,7 @@ export interface SaveData {
   location?: SaveLocation // où le joueur se trouvait à la dernière sauvegarde manuelle
   savedAt?: string // date de la dernière sauvegarde manuelle (ISO)
   playSeconds?: number // temps de jeu cumulé (secondes), mis à jour à chaque sauvegarde
+  steps?: number // nombre de pas faits sur la carte (carte Dresseur)
   intro?: { gender: 0 | 1; rivalName: string } // présent = le discours d'ouverture du Prof. a été fait
   daycare?: DaycareData // monstre gardés à la pension et oeuf en attente
   duelPending?: import('./coop/duel').DuelEscrow // mise bloquée pendant un combat entre joueurs (rendue si on gagne)

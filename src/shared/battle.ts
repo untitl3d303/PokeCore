@@ -132,6 +132,7 @@ export interface CaptureAnim {
   ball: string
   shakes: number // secousses avant le résultat (0 à 3)
   caught: boolean
+  failText?: string // balle ratée : « Il s'est libéré ! », affiché après l'animation, avant le tour adverse
 }
 
 // Demande « oublier une attaque pour en apprendre une nouvelle ? ».
