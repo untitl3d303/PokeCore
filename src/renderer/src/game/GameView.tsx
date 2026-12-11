@@ -772,7 +772,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   // le temps de jeu ne compte que pendant que la partie est affichée
   useEffect(() => {
     window.api.setPlaying(true)
-    return () => window.api.setPlaying(false)
+    return () => {
+      window.api.setPlaying(false)
+      // retour au launcher : musique et effets coupés (une chanson encore en préparation ne démarrera pas)
+      audio.stopSong(300)
+      audio.stopSe()
+      audio.setMapMusicOverride(null)
+    }
   }, [])
 
   // Départ : là où la dernière sauvegarde manuelle a été faite, sinon Bourg Palette.
