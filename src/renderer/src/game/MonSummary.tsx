@@ -103,6 +103,7 @@ export function MonSummary({ mon }: { mon: TeamMonView }) {
         {tr('Objet', 'Held item')}: {mon.heldItemNum ? <ItemIcon n={mon.heldItemNum} /> : null} {mon.heldItem ?? '—'}
       </div>
       <div>{tr('Attaques', 'Moves')}: {mon.moves.map((m) => m.name).join(', ') || '—'}</div>
+      {mon.link && <div className="text-[var(--accent)]">{mon.link}</div>}
       <table className="w-full">
         <thead>
           <tr className="text-slate-400">

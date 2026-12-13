@@ -1,5 +1,6 @@
 // Combat du Parc Safari : le joueur n'envoie pas de monstre ; il lance une Safari Ball, un APPÂT ou une PIERRE, ou fuit.
 // Règles de la ROM : src/shared/safari.ts. Le monstre sauvage décide de fuir avant l'action du joueur (IA 0x80C942C).
+import { noteWildFled } from './shinyHunt'
 import { msg } from './gameLang'
 import { attemptCatch, type Rng } from '@shared/catch'
 import type { BattleMon, BattleResult, BattleView, SafariAct } from '@shared/battle'
@@ -24,6 +25,7 @@ export class SafariBattle {
   private animId = 0
   private balls: number
   rng: Rng = Math.random
+  rule: () => string | null = () => null // Nuzlocke : raison d'interdire la Safari Ball (null = permis)
 
   constructor(
     private setup: SafariSetup,
@@ -69,10 +71,11 @@ export class SafariBattle {
     return this.view
   }
 
-  start(): void {
+  start(notice = ''): void {
     const name = this.setup.foeMon.name
     this.view.log.push(msg().wild(name))
     this.view.events.push({ seq: ++this.seq, fx: 'enter', side: 1, mon: this.setup.foeMon, text: msg().wild(name) })
+    if (notice) this.say(notice)
     this.emit()
   }
 
@@ -88,6 +91,12 @@ export class SafariBattle {
     if (kind === 'run') {
       this.say(msg().fled, false)
       return this.end('flee')
+    }
+    const refused = kind === 'ball' ? this.rule() : null
+    if (refused) {
+      // Nuzlocke : balle refusée, rien n'est consommé et le monstre ne joue pas
+      this.say(refused)
+      return this.emit()
     }
     this.view.waiting = true
     this.view.turn++
@@ -123,6 +132,7 @@ export class SafariBattle {
     }
     if (flees) {
       this.say(msg().wildFled(this.setup.foeMon.name))
+      noteWildFled() // Shiny Hunt : casse la chaîne de cette espèce
       return this.end('flee')
     }
     const w = watch(this.state, this.setup.catchRate)

@@ -36,7 +36,8 @@ export default function LauncherMulti({ saves, slots, onOpen, onCreate, onJoin, 
   const [del, setDel] = useState<MultiSave | null>(null)
   const [solo, setSolo] = useState<MultiSave | null>(null)
   const online = net.status === 'online'
-  const sorted = [...saves].sort((a, b) => (b.lastPlayedAt ?? b.createdAt).localeCompare(a.lastPlayedAt ?? a.createdAt))
+  // Salon créé mais jamais lancé : pas une vraie sauvegarde, on ne l'affiche pas.
+  const sorted = saves.filter((m) => m.started).sort((a, b) => (b.lastPlayedAt ?? b.createdAt).localeCompare(a.lastPlayedAt ?? a.createdAt))
 
   const open = (m: MultiSave): void => {
     if (m.kicked)
@@ -93,7 +94,6 @@ export default function LauncherMulti({ saves, slots, onOpen, onCreate, onJoin, 
                 <span className="text-base font-bold">{m.players.length > 0 ? m.players.join(' · ') : m.hostName}</span>
                 {hostMe && <span className="rounded bg-amber-400/20 px-2 py-0.5 text-xs text-amber-300">{tr('Hôte', 'Host')}</span>}
                 {m.kicked && <span className="rounded bg-rose-500/20 px-2 py-0.5 text-xs text-rose-300">{tr('Exclu', 'Kicked')}</span>}
-                {!m.started && <span className="rounded bg-slate-600/40 px-2 py-0.5 text-xs text-slate-300">{tr('Pas encore lancée', 'Not started yet')}</span>}
               </div>
               <div className="text-xs text-slate-400">
                 {tr('Hôte : ', 'Host: ')}{m.hostName} · {slot ? `${slot.trainerName} · 🏅 ${slot.badges}/8` : tr('nouvelle histoire', 'new story')} · {tr('Dernière partie : ', 'Last played: ')}{when(m.lastPlayedAt)}

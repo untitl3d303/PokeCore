@@ -5,6 +5,8 @@ import { START_MONEY } from './shop'
 import type { GameMode, TrustCard } from './trust'
 import type { RandomOptions } from './randomizer/options'
 import type { NuzlockeRules, NuzlockeState } from './nuzlocke'
+import type { ShinyHuntSave } from './shinyHunt'
+import type { SoulLinkSave } from './soulLink'
 
 export type StatId = 'hp' | 'atk' | 'def' | 'spa' | 'spd' | 'spe'
 export type Stats = Record<StatId, number>
@@ -42,6 +44,8 @@ export interface StoredMon {
   metLocation?: string // nom de la zone où il a été rencontré (capture sauvage)
   dead?: true // mort (Mode K.O. / Nuzlocke) : reste au PC (cimetière), jamais retirable
   hmOnly?: true // capturé grâce à l'exception CS du Nuzlocke : ne combat jamais
+  linkZone?: string // Soul Link : zone de la 1re rencontre, lie ce monstre aux captures des autres joueurs dans la même zone
+  tradedIn?: true // reçu par échange : ne compte pas pour le dex Shiny (sauf évolution par échange)
 }
 
 export interface SaveData {
@@ -62,6 +66,8 @@ export interface SaveData {
   random?: RandomOptions // Random choisi à la création (figé à la fin du discours du Prof.)
   lockedRules?: { permadeath: boolean; koMode?: boolean; nuzlocke: NuzlockeRules | null } // koMode = case « Mode K.O. » : morts perdus à jamais, équipe morte = fin de la run // Mode K.O. + Nuzlocke figés au début de la partie
   nuzlocke?: NuzlockeState // suivi du Nuzlocke (zones, doublons, secondes chances...)
+  soulLink?: SoulLinkSave // Soul Link : mes captures liées + celles des autres joueurs (soulLink.ts)
+  shinyHunt?: ShinyHuntSave // dex Shiny (pour toujours), dernières captures Shiny, chaîne de captures
   party: StoredMon[]
   pc: PcData // stockage PC : 14 boîtes de 30 places
   story: ScriptState // drapeaux et variables de l'histoire

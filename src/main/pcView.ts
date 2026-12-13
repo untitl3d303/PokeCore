@@ -4,8 +4,11 @@ import { gameDex } from './gameData'
 import type { GameNames } from '@shared/names'
 import { speciesName } from './frNames'
 import { teamMonView } from './teamView'
+import { linkLabel } from './soulLink'
 
-function monView(mon: StoredMon, names: GameNames | null, withDetail = true): PcMonView {
+function monView(mon: StoredMon, names: GameNames | null, withDetail = true, save?: SaveData): PcMonView {
+  const detail = withDetail ? (teamMonView(mon, names) ?? undefined) : undefined
+  const link = save ? linkLabel(save, mon) : undefined
   return {
     uid: mon.uid,
     name: mon.nickname ?? speciesName(names, mon.species) ?? mon.species,
@@ -15,14 +18,14 @@ function monView(mon: StoredMon, names: GameNames | null, withDetail = true): Pc
     hp: mon.currentHp,
     status: mon.status,
     dead: mon.dead,
-    detail: withDetail ? (teamMonView(mon, names) ?? undefined) : undefined
+    detail: detail && link ? { ...detail, link } : detail
   }
 }
 
 export function buildPcView(save: SaveData, names: GameNames | null, message?: string): PcView {
   return {
-    party: save.party.map((m) => monView(m, names)),
-    boxes: save.pc.boxes.map((box, b) => box.map((m) => (m ? monView(m, names, b === save.pc.current) : null))),
+    party: save.party.map((m) => monView(m, names, true, save)),
+    boxes: save.pc.boxes.map((box, b) => box.map((m) => (m ? monView(m, names, b === save.pc.current, save) : null))),
     names: save.pc.names,
     current: save.pc.current,
     revivesLeft: save.nuzlocke?.revivesLeft,

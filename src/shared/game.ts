@@ -1,6 +1,7 @@
 import { trObj } from './trLazy'
 export type Region = 'kanto' | 'hoenn'
-export type GameMode = 'classic' | 'nuzlocke' | 'soullink'
+// 'soullink' : ancien mode, devenu l'option soulLink du Nuzlocke (gardé pour les vieilles sauvegardes)
+export type GameMode = 'classic' | 'nuzlocke' | 'soullink' | 'shinyhunt'
 
 export interface RegionInfo {
   id: Region
@@ -24,10 +25,10 @@ export const MODES: ModeInfo[] = [
   trObj({ id: 'classic' as GameMode, coop: false }, { name: ['Classique', 'Classic'], description: ['Aventure normale, sans règle spéciale.', 'Normal adventure, no special rules.'] }),
   trObj({ id: 'nuzlocke' as GameMode, coop: false }, {
     name: ['Nuzlocke', 'Nuzlocke'],
-    description: ['1 capture par zone, mort définitive, Dupes Clause, Level Cap.', '1 catch per area, permanent death, Dupes Clause, Level Cap.']
+    description: ['1 capture par zone, mort définitive, Dupes Clause, Level Cap ; Soul Link en coop.', '1 catch per area, permanent death, Dupes Clause, Level Cap; Soul Link in co-op.']
   }),
-  trObj({ id: 'soullink' as GameMode, coop: true }, {
-    name: ['Soul Link', 'Soul Link'],
-    description: ['Nuzlocke à deux : si un {#Mon} lié meurt, celui de ton ami aussi.', "Nuzlocke for two: if a linked {#Mon} dies, your friend's does too."]
+  trObj({ id: 'shinyhunt' as GameMode, coop: false }, {
+    name: ['Shiny Hunt', 'Shiny Hunt'],
+    description: ['Remplir le {#Dex} de Shiny : ensemble (coop) ou en compétition (rival), chaîne de captures en option.', 'Fill the {#Dex} with Shiny: together (co-op) or competing (rival), optional catch combo.']
   })
 ]

@@ -9,7 +9,7 @@ import {
   type EncounterCheck, type NuzlockeRules, type NuzlockeState
 } from '@shared/nuzlocke'
 import { isPermadeath, nuzlockeOf } from '@shared/rules'
-import { ITEM_EFFECTS, itemNumber, REPEL_STEPS, SACRED_ASH } from '@shared/itemUse'
+import { ITEM_EFFECTS, itemNumber, RARE_CANDY_ITEM, REPEL_STEPS, SACRED_ASH } from '@shared/itemUse'
 import { getRun } from './runStore'
 import { activeLockedRules } from './saveStore'
 import { gameDex, GEN } from './gameData'
@@ -21,6 +21,7 @@ import { computeStats } from './dex'
 import { DEX_FLAG } from '@shared/coop/pvp'
 import { loadGameNames, speciesName } from './frNames'
 import type { BattleSession } from './battle'
+import { cleanSoulLinkSave, zoneBlocked, type SoulLinkSave } from '@shared/soulLink'
 
 // Côté jeu du Nuzlocke et du Mode K.O. : règles actives, 1re rencontre par zone, morts, interdictions.
 
@@ -31,9 +32,13 @@ export interface ActiveRules {
 }
 
 // Règles figées dans la sauvegarde (début de partie), sinon celles du menu (run.json).
-export function rulesOf(save: Pick<SaveData, 'lockedRules'> | null | undefined): ActiveRules {
+export function rulesOf(save: (Pick<SaveData, 'lockedRules'> & { gameMode?: SaveData['gameMode'] }) | null | undefined): ActiveRules {
   const l = save?.lockedRules
-  if (l) return { permadeath: !!l.permadeath, koMode: !!l.koMode, nz: l.nuzlocke ? cleanNuzlocke(l.nuzlocke) : null }
+  if (l) {
+    const nz = l.nuzlocke ? cleanNuzlocke(l.nuzlocke) : null
+    if (nz && save?.gameMode === 'soullink') nz.soulLink = true // ancien mode Soul Link
+    return { permadeath: !!l.permadeath, koMode: !!l.koMode, nz }
+  }
   const r = getRun()
   return { permadeath: isPermadeath(r), koMode: r.permadeath, nz: nuzlockeOf(r) }
 }
@@ -41,6 +46,12 @@ export function rulesOf(save: Pick<SaveData, 'lockedRules'> | null | undefined):
 // Règles de la partie ouverte, sans lire la sauvegarde (pour les fonctions synchrones : évolutions...).
 export function currentRules(): ActiveRules {
   return rulesOf({ lockedRules: activeLockedRules() })
+}
+
+// Soul Link : tables de liens (les miennes et celles des autres joueurs).
+export function soulState(save: SaveData): SoulLinkSave {
+  save.soulLink = cleanSoulLinkSave(save.soulLink)
+  return save.soulLink
 }
 
 export function stateOf(save: SaveData, nz: NuzlockeRules | null): NuzlockeState {
@@ -128,16 +139,24 @@ export async function nzWildStart(save: SaveData, group: number, index: number, 
   if (!nz) return ''
   const family = familyOf(foe.species)
   const check =
-    kind === 'wild'
+    kind === 'wild' || kind === 'safari' // Parc Safari : 1re rencontre aussi (une seule zone, ou une par carte avec les sous-zones)
       ? checkEncounter(stateOf(save, nz), nz, {
           zone: z.key,
           family,
           shiny: foe.shiny,
-          hasBalls: hasBalls(save),
+          hasBalls: kind === 'safari' || hasBalls(save), // Safari Balls fournies à l'entrée
           ownedFamilies: ownedFamilies(save),
           learnsHm: nz.hmException ? await learnsHm(foe.species) : false
         })
       : null
+  // Soul Link : la capture liée d'un autre joueur dans cette zone est déjà perdue -> la mienne mourrait aussitôt
+  const lost = nz.soulLink && check?.counts && check.canCatch ? zoneBlocked(soulState(save), z.key) : null
+  if (check && lost) {
+    check.canCatch = false
+    check.reason = lost.entry.failed
+      ? tr(`Soul Link : ${lost.who} n'a rien capturé ici, capture interdite.`, `Soul Link: ${lost.who} caught nothing here, catching is forbidden.`)
+      : tr(`Soul Link : ${lost.entry.name} de ${lost.who} (lié à cette zone) est mort, capture interdite.`, `Soul Link: ${lost.who}'s ${lost.entry.name} (linked to this area) is dead, catching is forbidden.`)
+  }
   ctx = { zone: z.key, check, kind, species: foe.species, family, partyFull: save.party.length >= PARTY_MAX }
   return check?.reason ? tr(`Nuzlocke : ${check.reason}`, `Nuzlocke: ${check.reason}`) : ''
 }
@@ -170,6 +189,18 @@ export function nzSession(session: BattleSession, save: SaveData, wild: boolean)
     if (!r.nz || !c || !st) return null
     if (c.check && !c.check.canCatch) return c.check.reason || tr('Capture interdite par le Nuzlocke.', 'Catching is banned by the Nuzlocke.')
     return ballRefusal(st, r.nz, { ball: key, species: c.species, family: c.family, partyFull: c.partyFull })
+  }
+}
+
+// Parc Safari : refus de lancer une Safari Ball (1re rencontre, légendaires, équipe pleine...). null = permis.
+export function nzSafariRule(save: SaveData): () => string | null {
+  const r = rulesOf(save)
+  const c = ctx
+  const st = r.nz ? stateOf(save, r.nz) : null
+  return () => {
+    if (!r.nz || !c || !st) return null
+    if (c.check && !c.check.canCatch) return c.check.reason || tr('Capture interdite par le Nuzlocke.', 'Catching is banned by the Nuzlocke.')
+    return ballRefusal(st, r.nz, { ball: 'safariball', species: c.species, family: c.family, partyFull: c.partyFull })
   }
 }
 
@@ -216,6 +247,7 @@ export async function nzSettle(save: SaveData, _result: BattleResult, results: P
     }
     if (captured) {
       if (c?.check?.hm) captured.hmOnly = true
+      if (nz.soulLink && c?.check?.counts) captured.linkZone = c.zone // Soul Link : lié aux captures des autres dans cette zone
       if (nz.monotype && !st.speciesLock) st.speciesLock = familyOf(captured.species)
       if (nz.releaseStarter && !st.starterReleased && c?.kind === 'wild' && hasDex(save)) {
         st.starterReleased = true
@@ -264,6 +296,14 @@ export function nzBuyRefusal(save: SaveData, key: string, qty: number): string |
 export function nzNoteBuy(save: SaveData, key: string, qty: number): void {
   const nz = rulesOf(save).nz
   if (nz && nz.ballLimit > 0 && isBall(key)) stateOf(save, nz).ballsBought += qty
+}
+
+// Mode Super Bonbon : les Super Bonbons ne s'usent pas (infinis) et ne se revendent pas.
+export function infiniteCandy(save: SaveData, key: string): boolean {
+  return !!rulesOf(save).nz?.rareCandies && key === `item:${RARE_CANDY_ITEM}`
+}
+export function nzSellRefusal(save: SaveData, key: string): string | null {
+  return infiniteCandy(save, key) ? tr('Mode Super Bonbon : ils ne se revendent pas.', 'Rare Candy mode: they cannot be sold.') : null
 }
 
 // Ce que le jeu (renderer) doit savoir pour ses menus.

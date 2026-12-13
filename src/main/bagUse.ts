@@ -18,7 +18,7 @@ import type { EvoInfo } from '@shared/evolution'
 import { gainFriendship, isStone, levelEvolution, stoneEvolution } from './evolve'
 import { BICYCLE_ITEM } from '@shared/bike'
 import { rodOfItem } from '@shared/fishing'
-import { nzBagRefusal } from './nuzlocke'
+import { infiniteCandy, nzBagRefusal } from './nuzlocke'
 import { withWords } from '@shared/lang/words'
 import { currentLevelCap } from './coopState'
 
@@ -243,8 +243,10 @@ async function useRareCandy(save: SaveData, key: string, slot: number, names: Ga
   mon.exp = expForLevel(rate, mon.level)
   const newMax = computeStats(mon)?.hp ?? oldMax
   mon.currentHp = Math.min(newMax, mon.currentHp + Math.max(0, newMax - oldMax))
-  save.items[key] -= 1
-  if (save.items[key] <= 0) delete save.items[key]
+  if (!infiniteCandy(save, key)) { // mode Super Bonbon : jamais consommé
+    save.items[key] -= 1
+    if (save.items[key] <= 0) delete save.items[key]
+  }
   const label = (id: string): string => names?.moves[gameDex.moves.get(id).num] || gameDex.moves.get(id).name
   const out = [msg().levelUp(mon.nickname || mon.species, mon.level)]
   const deferred = learnOrDefer(mon, await movesLearnedAt(mon.species, mon.level), names, out)

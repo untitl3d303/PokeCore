@@ -69,6 +69,7 @@ export function journalView(save: SaveData, names: GameNames | null): TradeJourn
 function received(save: SaveData, gave: StoredMon, got: StoredMon, partner: string, names: GameNames | null): TradeResult {
   logEvent(gave, 'trade', `donné à ${partner}`)
   logEvent(got, 'trade', `reçu de ${partner}`)
+  got.tradedIn = true // dex Shiny : un Shiny reçu ne compte pas
   if (got.egg === undefined) {
     const n = gameDex.species.get(got.species).num
     for (const list of [save.dex.seen, save.dex.caught]) if (!list.includes(n)) list.push(n)

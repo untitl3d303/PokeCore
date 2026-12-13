@@ -86,6 +86,8 @@ import type { WindowSettings } from './settings'
 import type { NurseTexts } from './nurse'
 import type { ScriptState } from './scriptVm'
 import type { Region } from './game'
+import type { ShinyHuntView } from './shinyHunt'
+import type { LinkTable } from './soulLink'
 import type { MapDataResult } from './maps'
 import type { RomEntry, RomImportResult, RomInfo } from './rom'
 
@@ -198,6 +200,8 @@ export const IPC = {
   healParty: 'party:heal',
   nzNotice: 'nuzlocke:notice',
   nzStatus: 'nuzlocke:status',
+  soulLinkSync: 'soullink:sync',
+  shinyHunt: 'shinyhunt:get',
   nzNick: 'nuzlocke:nick',
   blackout: 'party:blackout',
   endingData: 'ending:data',
@@ -330,6 +334,8 @@ export interface PreloadApi {
   nzNotice: () => Promise<{ messages: string[]; nickname?: { uid: string; name: string; species: string }; gameOver?: boolean }>
   nzStatus: () => Promise<{ active: boolean; permadeath: boolean; noCenters: boolean; noFly: boolean; gameOver: boolean; revivesLeft: number }>
   nzNick: (uid: string, nickname: string) => Promise<void> // surnom d'un monstre de l'équipe ou du PC
+  soulLinkSync: (partners: Record<string, LinkTable> | null) => Promise<{ active: boolean; table: LinkTable; messages: string[]; gameOver?: boolean }> // Soul Link : tables des autres -> ma table + messages
+  getShinyHunt: () => Promise<ShinyHuntView> // mode Shiny Hunt : dex Shiny, dernières captures, chaîne
   endingData: () => Promise<EndingView | null> // Panthéon (équipe, musique) + générique de la ROM
   endingFinish: () => Promise<{ group: number; index: number; x: number; y: number }> // équipe soignée, retour au lieu de réapparition
   blackout: (vsTrainer?: boolean) => Promise<{ lost: number; group: number; index: number; x: number; y: number; text: string }>

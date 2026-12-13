@@ -6,6 +6,7 @@ import { cleanShinyOdds, NORMAL_SHINY, SHINY_STEPS, shinyLabel, type GameRules }
 import { defaultRandom } from '@shared/randomizer/options'
 import RandomPanel from './RandomPanel'
 import NuzlockePanel from './NuzlockePanel'
+import ShinyHuntPanel from './ShinyHuntPanel'
 import { tr } from '@shared/lang/tr'
 
 // Règles de la partie : le MÊME menu en solo (lanceur), dans le salon coop et dans Paramètres > Partie.
@@ -147,20 +148,39 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
         </div>
       )}
       {value.permadeath && <Help>{tr('Mode K.O. : un {#Mon} K.O. meurt et il est perdu à tout jamais.', 'Faint mode: a fainted {#Mon} dies and is lost forever.')}</Help>}
-      {(value.mode === 'nuzlocke' || value.mode === 'soullink') && (
+      {value.mode === 'nuzlocke' && (
         <>
           {modeLocked && <Help>{tr('Règles du Nuzlocke : fixées au début de la partie.', 'Nuzlocke rules: fixed when the game started.')}</Help>}
-          <NuzlockePanel value={value.nuzlocke} readOnly={readOnly || modeLocked} onChange={(n) => set({ nuzlocke: n })} />
+          <NuzlockePanel value={value.nuzlocke} coop={coop} readOnly={readOnly || modeLocked} onChange={(n) => set({ nuzlocke: n })} />
+        </>
+      )}
+      {value.mode === 'shinyhunt' && (
+        <>
+          {modeLocked && <Help>{tr('Réglages du Shiny Hunt : fixés au début de la partie.', 'Shiny Hunt settings: fixed when the game started.')}</Help>}
+          <ShinyHuntPanel value={value.shinyHunt} odds={value.shinyOdds} coop={coop} teams={coop && value.teams} readOnly={readOnly || modeLocked} onChange={(s) => set({ shinyHunt: s })} />
         </>
       )}
 
       {coop && (
-        <Row label={tr('Coop', 'Co-op')}>
+        <Row label={tr('Équipes', 'Teams')}>
+          <Btn on={value.teams} title={tr('Jusqu’à 4 équipes de 2 joueurs', 'Up to 4 teams of 2 players')} onClick={() => set({ teams: !value.teams })}>
+            {value.teams ? '☑' : '☐'} {tr('Jouer en équipes', 'Play in teams')}
+          </Btn>
+        </Row>
+      )}
+      {coop && value.teams && (
+        <Help>
+          {tr(
+            'Équipes de 2 (4 équipes max) : captures annoncées seulement aux alliés, chat d’équipe, pas de PvP entre alliés, classement par équipe en Shiny Hunt Rival.',
+            'Teams of 2 (4 teams max): catches announced only to allies, team chat, no PvP between allies, team ranking in Shiny Hunt Rival.'
+          )}
+        </Help>
+      )}
+
+      {coop && (
+        <Row label="PvP">
           <Btn on={value.pvp} title={tr('Combat automatique quand deux joueurs se croisent du regard', 'Automatic battle when two players look at each other')} onClick={() => set({ pvp: !value.pvp })}>
             {value.pvp ? '☑' : '☐'} PvP
-          </Btn>
-          <Btn on={value.teams} title={tr('Jusqu’à 4 équipes de 2 joueurs', 'Up to 4 teams of 2 players')} onClick={() => set({ teams: !value.teams })}>
-            {value.teams ? '☑' : '☐'} {tr('Équipes', 'Teams')}
           </Btn>
         </Row>
       )}
@@ -172,7 +192,6 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
           )}
         </Help>
       )}
-      {coop && value.teams && <Help>{tr('Équipes de 2 (4 équipes max) : pas de PvP entre alliés, captures annoncées seulement aux alliés, chat d’équipe.', 'Teams of 2 (4 teams max): no PvP between allies, catches announced only to allies, team chat.')}</Help>}
       {randomLocked && <Help>{tr(`Random : fixé à la création de la partie${value.random ? '' : ' (aucun)'}.`, `Random: fixed when the game was created${value.random ? '' : ' (none)'}.`)}</Help>}
 
       {value.random && (

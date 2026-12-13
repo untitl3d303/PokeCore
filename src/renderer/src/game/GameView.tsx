@@ -40,6 +40,8 @@ import TeamScreen from './TeamScreen'
 import BagScreen from './BagScreen'
 import ShopScreen from './ShopScreen'
 import DexScreen from './DexScreen'
+import ShinyHuntPanel, { ChainBadge } from './ShinyHuntPanel'
+import { startSoulLink } from '../net/soulLinkService'
 import TownMapScreen from './TownMapScreen'
 import { isConfirmKey, menuDirection } from './menuNav'
 import BadgeScreen, { BADGES } from './BadgeScreen'
@@ -480,6 +482,22 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     if (nick) await new Promise<void>((done) => setNicknameFor({ slot: -1, uid: nick.uid, name: nick.name, species: nick.species, done }))
     return false
   }
+  // Soul Link : liens appliqués hors combat et hors dialogue ; messages montrés dans la boîte de dialogue.
+  const linkBusy = useRef(false)
+  linkBusy.current = battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null || gameOver
+  useEffect(
+    () =>
+      startSoulLink({
+        busy: () => linkBusy.current || isDialogOpen(),
+        show: (messages, over) => {
+          void (async () => {
+            for (const m of messages) await new Promise<void>((done) => openDialog(m, done))
+            if (over) setGameOver(true)
+          })()
+        }
+      }),
+    []
+  )
   useEffect(() => {
     void window.api.nzStatus().then((st) => {
       nzNoCenters.current = st.noCenters
@@ -1321,8 +1339,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           </span>
         )}
       </div>
+      <div className="absolute right-3 top-3 flex flex-col items-end gap-2">
       {coopRt.active && (
-        <div className="absolute right-3 top-3 flex flex-col gap-1 rounded-lg bg-slate-800/80 p-2 text-xs text-slate-100">
+        <div className="flex flex-col gap-1 rounded-lg bg-slate-800/80 p-2 text-xs text-slate-100">
           {coopRt.players.filter((p) => p !== coop?.me).map((p) => {
             const f = coopRt.table[p]?.state
             const here = !!f && !!dest && f.group === dest.group && f.map === dest.index
@@ -1349,6 +1368,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           })}
         </div>
       )}
+      <ChainBadge />
+      </div>
+      <ShinyHuntPanel hidden={battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />
       <p className="absolute bottom-3 left-3 text-xs text-slate-400">
         {tr('Espace : parler · Échap : paramètres', 'Space: talk · Esc: settings')}{import.meta.env.DEV ? tr(' · F3 : collisions', ' · F3: collisions') : ''}{coopRt.active ? tr(' · T : chat', ' · T: chat') : ''}
       </p>

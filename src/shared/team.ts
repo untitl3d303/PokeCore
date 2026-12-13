@@ -39,6 +39,7 @@ export interface TeamMonView {
   originTrainer: string
   metLocation?: string // zone de rencontre (capture sauvage)
   hmOnly?: boolean // exception CS du Nuzlocke : ne combat pas
+  link?: string // Soul Link : « lié à ... »
 }
 
 export const STAT_LABELS = trRecord(

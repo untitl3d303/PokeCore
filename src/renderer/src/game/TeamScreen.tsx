@@ -402,6 +402,7 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
                 {tr(`· Capturé avec ${mon.ball} · Dresseur d'origine : ${mon.originTrainer}`, `· Caught with ${mon.ball} · Original Trainer: ${mon.originTrainer}`)}
                 {mon.metLocation && <> {tr('· Rencontré à :', '· Met at:')} {mon.metLocation}</>}
                 {mon.hmOnly && <> {tr('· Exception CS (ne combat pas)', '· HM exception (does not battle)')}</>}
+                {mon.link && <> · {mon.link}</>}
               </div>
               <div className="text-sm">
                 {tr('Nature', 'Nature')}: {mon.nature} · {tr('Talent', 'Ability')}: {mon.ability}

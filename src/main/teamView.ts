@@ -5,12 +5,13 @@ import { maxPpOf } from '@shared/itemUse'
 import { gameDex } from './gameData'
 import { computeStats } from './dex'
 import { itemLabel, itemNumberOf } from './bagUse'
+import { linkLabel } from './soulLink'
 
 export function buildTeamView(save: SaveData, names: GameNames | null): TeamMonView[] {
   const out: TeamMonView[] = []
   for (const p of save.party) {
     const v = teamMonView(p, names)
-    if (v) out.push(v)
+    if (v) out.push({ ...v, link: linkLabel(save, p) })
   }
   return out
 }

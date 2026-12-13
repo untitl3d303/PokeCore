@@ -77,8 +77,10 @@ import { refreshLang, setLangSetting } from './gameLang'
 import { moneyLost, type HealInfo } from './gbaHeal'
 import { VAR_TEMP, type ScriptState } from '@shared/scriptVm'
 import type { NurseTexts } from '@shared/nurse'
-import { canFight, healRevived, nzSession, nzSettle, nzStatus, nzWildStart } from './nuzlocke'
+import { canFight, healRevived, nzSafariRule, nzSession, nzSettle, nzStatus, nzWildStart } from './nuzlocke'
 import { registerNuzlockeIpc } from './nuzlockeIpc'
+import { registerSoulLinkIpc } from './soulLink'
+import { applyChainIvs, registerShinyHuntIpc, settleShiny, wildShinyOdds } from './shinyHunt'
 
 let current: BattleSession | null = null
 let safariCur: SafariBattle | null = null // combat du Parc Safari en cours (à la place de `current`)
@@ -91,6 +93,7 @@ async function saveBattleResult(result: BattleResult, results: PartyResult[], ca
   const save = await loadSave()
   if (result === 'win') save.money += prize
   if (captured) addCaptured(save, captured)
+  settleShiny(save, result, captured) // Shiny Hunt : chaîne de captures, dex Shiny
   await nzSettle(save, result, results, captured) // Nuzlocke / Mode K.O. : zone, capture, morts (avant le soin de défaite)
   for (const p of save.party) {
     const r = results.find((x) => x.uid === p.uid)
@@ -189,6 +192,8 @@ async function readPngDataUrl(path: string): Promise<string | null> {
 export function registerIpc(): void {
   void refreshLang()
   registerNuzlockeIpc()
+  registerShinyHuntIpc()
+  registerSoulLinkIpc()
   ipcMain.handle(IPC.romImport, async (event): Promise<RomImportResult> => {
     const options: OpenDialogOptions = {
       title: tr('Choisir une ROM GBA', 'Choose a GBA ROM'),
@@ -276,7 +281,8 @@ export function registerIpc(): void {
         return fr ? { ...mon, nickname: fr } : mon
       }
       const diff = currentDifficulty()
-      const foe = await createWithMoves(enc.species, scaleLevel(enc.level, diff), { growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(shinyOddsFor(save.shinyOdds)) })
+      const foe = await createWithMoves(enc.species, scaleLevel(enc.level, diff), { growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
+      if (foe) applyChainIvs(save, foe) // Shiny Hunt : IV parfaits garantis par la chaîne
       if (save.party.length === 0 || !foe) return { status: 'error', message: tr('Impossible de créer le combat.', 'Could not create the battle.') }
       if (!save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
       const nzMsg = await nzWildStart(save, group, index, foe, forced ? 'forced' : save.safari ? 'safari' : 'wild')
@@ -306,11 +312,12 @@ export function registerIpc(): void {
           },
           (result, captured) => void saveBattleResult(result, [], captured)
         )
+        safari.rule = nzSafariRule(save) // Nuzlocke : 1re rencontre du Parc (une zone, ou une par carte en sous-zones)
         markSeen(save, foe.species)
         await writeSave(save)
         current = null
         safariCur = safari
-        safari.start()
+        safari.start(nzMsg)
         return { status: 'ok' }
       }
       safariCur = null

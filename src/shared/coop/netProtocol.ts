@@ -6,6 +6,8 @@ import type { DuelMsg } from './duelProtocol'
 import type { ChatMsg } from './chat'
 import type { GameRoomState, RoomMessage } from './gameRoom'
 import { TRADE_TYPES, type TradeMessage } from './tradeProtocol'
+import type { ShinyNetMsg } from '../shinyHunt'
+import type { SoulLinkMsg } from '../soulLink'
 
 export const PEER_PREFIX = 'pokecoop-v1-'
 export const USERNAME_MIN = 3
@@ -77,6 +79,8 @@ export type NetMessage =
   | { type: 'pos'; state: PlayerState } // position en jeu (envoyée à chaque pas et en battement de coeur)
   | { type: 'duel'; m: DuelMsg } // combat entre joueurs (duelProtocol.ts)
   | { type: 'chat'; m: ChatMsg } // chat de salon / d'équipe (chat.ts)
+  | ShinyNetMsg // mode Shiny Hunt : mon dex Shiny (shinyHunt.ts)
+  | SoulLinkMsg // Soul Link : ma table de captures liées (soulLink.ts)
   | TradeMessage // échange de monstre entre joueurs (tradeProtocol.ts)
   // Partie en cours (gameRoom.ts) : rejoindre, revenir, quitter, hôte transféré.
   | { type: 'room-probe'; groupId: string } // « cette sauvegarde est-elle en cours chez toi ? »
@@ -89,7 +93,7 @@ export type NetMessage =
 
 const TYPES = new Set([
   'friend-request', 'friend-accept', 'friend-decline', 'friend-remove', 'presence',
-  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', ...TRADE_TYPES,
+  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', 'shiny', ...TRADE_TYPES,
   'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye'
 ])
 

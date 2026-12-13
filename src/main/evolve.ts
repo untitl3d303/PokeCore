@@ -8,6 +8,7 @@ import { computeStats } from './dex'
 import { speciesName } from './frNames'
 import { learnOrDefer } from './moveTutor'
 import { currentRules } from './nuzlocke'
+import { noteShinyEvolution } from './shinyHunt'
 
 // Pierres d'évolution de la 3e génération (numéros d'objet vérifiés dans la ROM FR : 93 à 98).
 const STONES: Record<string, number> = {
@@ -175,6 +176,7 @@ export async function applyEvolution(save: SaveData, uid: string, to: string, it
   if (mon.currentHp > 0) mon.currentHp = Math.min(newMax, mon.currentHp + Math.max(0, newMax - oldMax))
   logEvent(mon, 'evolve', `${oldSp.id} -> ${newSp.id} (niveau ${mon.level})`)
   for (const list of [save.dex.seen, save.dex.caught]) if (!list.includes(newSp.num)) list.push(newSp.num)
+  noteShinyEvolution(save, mon, trade) // dex Shiny : la nouvelle espèce compte (sauf Shiny reçu par échange)
 
   const out = [msg().evolved(before.fromName, before.toName)]
   const label = (id: string): string => names?.moves[gameDex.moves.get(id).num] || gameDex.moves.get(id).name

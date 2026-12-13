@@ -27,6 +27,9 @@ export type StageOp =
   | { k: 'meta'; x: number; y: number; id: number; imp: boolean }
 
 export const VAR_RESULT = 0x800d
+const VAR_LAST_TALKED = 0x800f // objet à qui l'on parle
+const FLAG_SPECIAL_WILD = 0x807 // FLAG_SYS_SPECIAL_WILD_BATTLE : posé par le script autour d'un combat contre un monstre fixe (vu sur la ROM : setflag 2055)
+const OUTCOME_CAUGHT = 7
 export const VAR_BASE = 0x4000 // en dessous : une valeur ; à partir de là : un numéro de variable
 export const VAR_TEMP = 0x8000 // à partir de là : variable temporaire (non sauvegardée)
 export const STD_FIND_ITEM = 1 // script standard « trouver un objet » : objet dans 0x8000, quantité dans 0x8001 (vérifié sur la ROM FR)
@@ -134,6 +137,18 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
     wild = null
     vars[VAR_RESULT] = w && host.wildBattle ? await host.wildBattle(w.species, w.level, w.item, legendary) : 4
     outcome = vars[VAR_RESULT]
+    // Retour du combat : le jeu joue le script ON_RESUME de la carte tant que FLAG_SYS_SPECIAL_WILD_BATTLE est posé ;
+    // pour les monstres fixes (Électhor, Ronflex, Mewtwo...) il retire l'objet parlé s'il a été capturé. Sans ça, il reste là.
+    if (outcome === OUTCOME_CAUGHT && flags.has(FLAG_SPECIAL_WILD)) hideObject(vars[VAR_LAST_TALKED] ?? 0)
+  }
+  // removeobject : cache l'objet et pose son drapeau « caché » (il ne revient pas au prochain chargement de la carte)
+  const hideObject = (id: number): void => {
+    host.showObject?.(id, false)
+    const f = host.objectFlag?.(id) ?? 0
+    if (f > 0) {
+      flags.add(f)
+      host.flagChanged?.(f, true)
+    }
   }
   // special 342 (0x807F928, StartMarowakBattle, Tour de Lavanville 6e) : CheckBagHasItem(0x167 = SCOPE SYLPHE). Avec le Scope : combat contre
   // le monstre de setwildbattle, non capturable (type GHOST de la ROM) ; fin 0x807FC14 : VAR_RESULT = 0 si gagné, sinon 1 (le joueur
@@ -222,17 +237,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         }
         case 'waitmovement': case 'waitmovementat': await host.waitMovement?.(getVar(a[0]) === 0x7f ? 255 : getVar(a[0])); break
         case 'addobject': case 'addobjectat': case 'showobjectat': host.showObject?.(getVar(a[0]), true); break
-        case 'removeobject': case 'removeobjectat': case 'hideobjectat': {
-          const id = getVar(a[0])
-          host.showObject?.(id, false)
-          // comme le jeu d'origine : un objet retiré pose son drapeau « caché » et ne revient pas au prochain chargement de la carte
-          const f = host.objectFlag?.(id) ?? 0
-          if (f > 0) {
-            flags.add(f)
-            host.flagChanged?.(f, true)
-          }
-          break
-        }
+        case 'removeobject': case 'removeobjectat': case 'hideobjectat': hideObject(getVar(a[0])); break
         case 'setobjectmovementtype': host.setObjectMovement?.(a[0], a[1]); break
         case 'setobjectxy': case 'setobjectxyperm': host.setObjectPos?.(a[0], a[1], a[2]); break
         case 'turnobject': host.turnObject?.(a[0], FACING[a[1]] ?? 'down'); break

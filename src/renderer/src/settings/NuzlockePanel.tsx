@@ -1,11 +1,12 @@
 import { tr } from '@shared/lang/tr'
 import { cleanNuzlocke, type NuzlockeRules } from '@shared/nuzlocke'
 
-// Sous-menu du Nuzlocke (et du Soul Link) : règles de base + règles optionnelles. Mêmes règles pour tout le salon.
+// Sous-menu du Nuzlocke : règles de base + règles optionnelles + Soul Link (coop). Mêmes règles pour tout le salon.
 interface Props {
   value: NuzlockeRules
   onChange: (r: NuzlockeRules) => void
   readOnly: boolean
+  coop: boolean // Soul Link : seulement en coop
 }
 
 type BoolKey = { [K in keyof NuzlockeRules]: NuzlockeRules[K] extends boolean ? K : never }[keyof NuzlockeRules]
@@ -47,7 +48,7 @@ const numbers = (): [NumKey, string, string, number][] => [
   ['revives', tr('Secondes chances', 'Second chances'), tr('Ressusciter un mort au PC (0 à 3).', 'Revive a dead {#Mon} at the PC (0 to 3).'), 3],
 ]
 
-export default function NuzlockePanel({ value: r, onChange, readOnly }: Props) {
+export default function NuzlockePanel({ value: r, onChange, readOnly, coop }: Props) {
   const put = (p: Partial<NuzlockeRules>): void => {
     if (!readOnly) onChange(cleanNuzlocke({ ...r, ...p }))
   }
@@ -77,6 +78,24 @@ export default function NuzlockePanel({ value: r, onChange, readOnly }: Props) {
           </label>
         ))}
         <p className="text-xs text-slate-400">{tr('Passe la souris sur une règle pour son explication.', 'Hover a rule to see its explanation.')}</p>
+      </Box>
+      <Box title="Soul Link" wide>
+        <label title={coop ? '' : tr('Seulement en coop', 'Co-op only')} className={`flex items-center gap-2 text-sm ${readOnly || !coop ? 'opacity-70' : 'cursor-pointer'}`}>
+          <input type="checkbox" tabIndex={-1} disabled={readOnly || !coop} checked={r.soulLink && coop} onChange={(e) => put({ soulLink: e.target.checked })} className="h-4 w-4 accent-[var(--accent)]" />
+          {tr('Soul Link (coop)', 'Soul Link (co-op)')}
+        </label>
+        <p className="text-xs text-slate-400">
+          {tr(
+            'Une aventure à plusieurs : les {#Mon} capturés dans une même zone sont liés. Si l’un meurt, l’autre aussi ; si l’un va au PC, l’autre aussi ; et ainsi de suite.',
+            'An adventure together: {#Mon} caught in the same area are linked. If one dies, so does the other; if one goes to the PC, so does the other; and so on.'
+          )}
+        </p>
+        <p className="text-xs text-slate-400">
+          {tr(
+            'Toutes les règles du Nuzlocke s’appliquent. Une capture hors règle de zone (Shiny, exception CS, doublon) n’est liée à rien. Zone ratée chez un ami : ta capture liée meurt.',
+            'All Nuzlocke rules apply. A catch outside the area rule (Shiny, HM exception, dupe) is linked to nothing. Area failed by a friend: your linked catch dies.'
+          )}
+        </p>
       </Box>
       <Box title={tr('Règles optionnelles', 'Optional rules')} wide>
         <div className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">{optional().map(Chk)}</div>
