@@ -36,6 +36,17 @@
 > [!IMPORTANT]
 > No game files are included. You bring your own ROM, dumped from a cartridge you own. PokeCore reads it on your computer and never uploads, shares or copies it.
 
+## Screenshots
+
+<p align="center">
+  <a href=".github/screenshots/lobby-settings.png"><img src=".github/screenshots/lobby-settings.png" alt="Co-op lobby: mode, difficulty, shiny rate and level cap" width="49%" /></a>
+  <a href=".github/screenshots/lobby-nuzlocke.png"><img src=".github/screenshots/lobby-nuzlocke.png" alt="Co-op lobby: Nuzlocke and Soul Link rules" width="49%" /></a>
+  <a href=".github/screenshots/lobby-randomizer.png"><img src=".github/screenshots/lobby-randomizer.png" alt="Co-op lobby: randomizer options" width="49%" /></a>
+  <a href=".github/screenshots/lobby-players.png"><img src=".github/screenshots/lobby-players.png" alt="Co-op lobby: players and friend invites" width="49%" /></a>
+</p>
+
+<p align="center"><sub>Only the launcher is shown here. Everything you see in game (maps, monsters, battles, music) is read from your own ROM, and I don't have the rights to publish those images.</sub></p>
+
 ## Not an emulator
 
 An emulator runs the original game code. PokeCore doesn't. It has its own game engine, written from scratch, and only reads data out of your ROM: maps, tiles, sprites, animations, music, sound effects, texts and the event scripts that drive the story. That data is decoded once, cached on your computer, and played back by PokeCore.
