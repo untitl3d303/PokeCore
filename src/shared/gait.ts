@@ -13,7 +13,6 @@ import type { Direction } from './maps'
 
 export type Gait = 'walk' | 'run' | 'bike' | 'surf'
 
-export const FLAG_RUNNING_SHOES = 0x82f
 export const RUN_DISALLOWED_BEHAVIOR = 0x0a
 export const GBA_FRAME_MS = 1000 / 59.7275 // une image de la GBA
 

@@ -3,7 +3,7 @@ import { Dex } from '@pkmn/dex'
 import { readdir, readFile } from 'fs/promises'
 import { join } from 'path'
 import { cacheDirFor } from './mapCache'
-import { listRoms } from './romStore'
+import { activeRom } from './romStore'
 import { STD_FIND_ITEM } from '@shared/scriptVm'
 import { balancedPrice, isRegularShop, mapFieldItems, mapPickup, mapShops, shopKey, type PickupEntry } from '@shared/randomizer/itemsRandom'
 import { gameDex } from './gameData'
@@ -131,7 +131,7 @@ let scan: { sha1: string; data: ItemScan } | null = null
 
 // Parcourt une fois les scripts des cartes du cache (pas de nouvelle extraction).
 async function itemScan(): Promise<ItemScan | null> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return null
   if (scan?.sha1 === rom.sha1) return scan.data
   const dir = cacheDirFor(rom.sha1)
@@ -161,7 +161,7 @@ let fieldMap = new Map<string, number>()
 export async function randomFieldItem(script: number, item: number): Promise<number> {
   const o = activeRandom()
   if (!o || o.fieldItems.mode === 'unchanged') return item
-  const key = `${o.seed}:${o.fieldItems.mode}:${o.fieldItems.banBad}`
+  const key = `${(await activeRom())?.sha1}:${o.seed}:${o.fieldItems.mode}:${o.fieldItems.banBad}` // clé par ROM : Kanto et Hoenn ont leurs objets
   if (key !== fieldKey) {
     const s = await itemScan()
     if (!s) return item
@@ -177,7 +177,7 @@ let shopsMap = new Map<string, number[]>()
 export async function randomShop(items: number[]): Promise<{ items: number[]; balance: boolean }> {
   const o = activeRandom()
   if (!o || o.shops.mode === 'unchanged' || isRegularShop(items)) return { items, balance: false }
-  const key = JSON.stringify([o.seed, o.shops])
+  const key = JSON.stringify([(await activeRom())?.sha1, o.seed, o.shops])
   if (key !== shopsKey) {
     const s = await itemScan()
     if (!s) return { items, balance: false }
@@ -192,7 +192,7 @@ export { balancedPrice }
 
 // Table du talent Ramassage (ROM, pickup.json), changée par le Random si demandé.
 export async function pickupTable(): Promise<PickupEntry[]> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return []
   let table: PickupEntry[] = []
   try {

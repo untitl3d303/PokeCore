@@ -17,6 +17,26 @@ export async function removeRom(region: Region): Promise<void> {
   await dropRom(storePath(), region)
 }
 
+// Région de la partie active (posée par saveStore à chaque changement de partie) : toutes les lectures de ROM passent par elle.
+let activeRegion: Region = 'kanto'
+
+export function setActiveRegion(r: Region | undefined): void {
+  activeRegion = r === 'hoenn' ? 'hoenn' : 'kanto'
+}
+
+export function getActiveRegion(): Region {
+  return activeRegion
+}
+
+// ROM de la région jouée (undefined = pas importée, disparue ou modifiée).
+export async function activeRom(): Promise<RomInfo | undefined> {
+  return (await listRoms())[activeRegion]
+}
+
+export async function activeRomPath(): Promise<string | null> {
+  return romPathOf(activeRegion)
+}
+
 export async function romPathOf(region: Region): Promise<string | null> {
   return (await loadStore(storePath()))[region]?.path ?? null
 }

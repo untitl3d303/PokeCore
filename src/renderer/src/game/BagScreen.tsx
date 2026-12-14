@@ -9,13 +9,13 @@ import EvolutionScreen from './EvolutionScreen'
 import MoveLearnPanel from './MoveLearnPanel'
 import type { PendingLearn } from '@shared/moveLearn'
 import type { EvoInfo } from '@shared/evolution'
-import { BIKE_KEY } from '@shared/bike'
+import { bikeOfKey } from '@shared/bike'
 import { rodOfItem, type Rod } from '@shared/fishing'
 
 interface Props {
   onClose: () => void
   onTeleport?: (t: { group: number; index: number; x: number; y: number }) => void // Corde Sortie
-  onBike?: () => void // Bicyclette : le Sac se ferme et le joueur monte / descend
+  onBike?: (key: string) => void // vélo (Bicyclette, Course, Cross) : le Sac se ferme et le joueur monte / descend
   onFish?: (rod: Rod) => void // Cannes : le Sac se ferme et le joueur pêche (ou le refus s'affiche sur la carte)
   initialKey?: string // objet assigné : ouvre le sac directement sur lui, prêt à choisir le monstre
 }
@@ -122,8 +122,8 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, initial
         }
         return
       }
-      if (it.id === BIKE_KEY && onBike) {
-        onBike()
+      if (bikeOfKey(it.id) && onBike) {
+        onBike(it.id)
         return
       }
       const rod = rodOfItem(it.num)

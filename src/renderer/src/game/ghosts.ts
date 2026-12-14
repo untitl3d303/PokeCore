@@ -80,7 +80,7 @@ export class GhostLayer {
     const g = this.items.get(name)
     if (!g) {
       const [px, py] = pixel(s)
-      const sprite = this.scene.add.sprite(px, py, (s.look && ensureAvatarTexture(this.scene, s.look)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(py / 1000).setAlpha(0.9)
+      const sprite = this.scene.add.sprite(px, py, (s.look && ensureAvatarTexture(this.scene, s.look)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(py / 1000).setAlpha(0.9).setData('player', true)
       const label = this.scene.add
         .text(px, py - 22, name, { fontFamily: 'Arial, sans-serif', fontStyle: 'bold', fontSize: '7px', color: '#ffffff', stroke: '#000000', strokeThickness: 1.6, resolution: Math.max(2, getRenderScale() * 2) })
         .setOrigin(0.5, 1)

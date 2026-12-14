@@ -10,12 +10,18 @@ import {
   type MapEntry,
   type SpriteMeta
 } from '@shared/maps'
-import { createReader, findMapTable, renderMap } from './gbaMaps'
+import { createReader, engineOf, findMapTable, renderMap } from './gbaMaps'
+import { profileOf } from '@shared/gameProfile'
 import { extractBattleGfx } from './gbaBattle'
 import { extractBattleBgs } from './gbaBattleBg'
 import { extractMoveAnims } from './gbaMoveAnim'
 import { extractOakIntro } from './gbaOakIntro'
+import { extractBirchIntro } from './gbaBirchIntro'
 import { extractMoney, extractTrainers } from './gbaTrainers'
+import { extractBattleMusic } from './gbaBattleMusic'
+import { extractWeather } from './gbaWeather'
+import { findFlashRadii } from './gbaFlash'
+import { extractEasyChat } from './gbaEasyChat'
 import { extractListMenus, extractMultichoice } from './gbaMultichoice'
 import { extractFishTexts, extractMenuWords, extractPocketNames } from './gbaStdStrings'
 import { extractHeal } from './gbaHeal'
@@ -27,8 +33,9 @@ import { extractAudio } from './gbaAudio'
 import { extractTrainerPics } from './gbaTrainerPics'
 import { extractPlayerBack } from './gbaPlayerPics'
 import { extractBattleTexts } from './gbaBattleText'
-import { extractTms } from './gbaTms'
+import { extractTms, extractTutorMoves } from './gbaTms'
 import { extractDex } from './gbaDex'
+import { findHoennDex } from './gbaDexOrder'
 import { extractBattleUi } from './gbaBattleUi'
 import { extractBattleTextbox } from './gbaBattleTextbox'
 import { extractDialogFrame } from './gbaDialogFrame'
@@ -48,7 +55,9 @@ import { extractNurse } from './gbaNurse'
 import { extractHealFx } from './gbaHealFx'
 import { extractFieldFx } from './gbaFieldFx'
 import { extractMugshots } from './gbaMugshot'
-import { pcBlocks } from '@shared/pcAnim'
+import { PC_ON_SPECIALS, pcBlocks, pcPairs, type PcEffect } from '@shared/pcAnim'
+import { extractPcEffect } from './gbaPcEffect'
+import { extractPcItems } from './gbaPcItems'
 import { buildTable, findStdTable } from './gbaScripts'
 import { buildScriptIr } from './scriptIr'
 import { eventScriptRoots, readMapEvents } from './gbaEvents'
@@ -56,6 +65,17 @@ import { readScriptText } from './gbaText'
 import { encodePng } from './png'
 import { findPickupTable } from './gbaPickup'
 import { encodePngRgba } from './pngRgba'
+import { findTruck } from './gbaTruck'
+import { extractWallClock } from './gbaWallClock'
+import { extractSlotMachine } from './gbaSlotMachineGfx'
+import { extractStarterChoose } from './gbaStarterChoose'
+import { extractWallyBattle } from './gbaWallyBattle'
+import { extractPokenavTutorial } from './gbaPokenav'
+import { extractBattleTent } from './gbaBattleTent'
+import { gridSpecialIds, layoutBlocks } from './romMauville'
+import { MAUVILLE_GYM_SPECIALS } from '@shared/mauville'
+import { extractStepCallbacks } from './gbaStepCallbacks'
+import { stepBlocks } from '@shared/stepFx'
 import type { BattleBgMapInfo, BattleBgMeta } from '@shared/battleBg'
 
 export function cacheDirFor(sha1: string): string {
@@ -72,15 +92,42 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
   }
   try {
     const reader = createReader(await readFile(romPath))
+    const prof = profileOf(engineOf(reader))
     const table = findMapTable(reader)
     if (!table) return { status: 'error', message: tr('Table des cartes introuvable dans cette ROM.', 'Map table not found in this ROM.') }
     await mkdir(dir, { recursive: true })
-    const opTable = buildTable()
+    const opTable = buildTable(prof.engine)
     const std = findStdTable(reader, opTable) ?? []
     const multiTable = extractMultichoice(reader)
     const listMenus = extractListMenus(reader)
     const stdStrings = extractPocketNames(reader)
     const maps: MapEntry[] = []
+    let truck: ReturnType<typeof findTruck> = null
+    try {
+      truck = findTruck(reader) // camion de départ d'Émeraude : scène d'arrivée
+    } catch {
+      truck = null
+    }
+    let pcFx: PcEffect | null = null
+    try {
+      pcFx = extractPcEffect(reader) // écran du PC qui s'allume (blocs éteint / allumé par lieu)
+      if (pcFx) await writeFile(join(dir, 'pcEffect.json'), JSON.stringify(pcFx))
+    } catch {
+      pcFx = null
+    }
+    const pairs = pcPairs(pcFx)
+    let stepFx: ReturnType<typeof extractStepCallbacks> = null // cendres, sols fendus (setstepcallback)
+    try {
+      if (engineOf(reader) === 'emerald') stepFx = extractStepCallbacks(reader)
+    } catch {
+      stepFx = null // fonctions illisibles : herbe et sols restent tels quels
+    }
+    try {
+      const pcItems = extractPcItems(reader) // PC du joueur : objets de départ et places
+      if (pcItems) await writeFile(join(dir, 'pcItems.json'), JSON.stringify(pcItems))
+    } catch {
+      // PC du joueur sans objets de départ (30 places)
+    }
     const bgMaps: Record<string, BattleBgMapInfo> = {}
     for (let g = 0; g < table.groups.length; g++) {
       for (let i = 0; i < table.groups[g].length; i++) {
@@ -101,11 +148,27 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
           // blocs posés par les scripts (setmetatile) : on les dessine à part pour que la scène puisse les mettre en place
           const metaIds = new Set<number>()
           for (const code of Object.values(script.scripts)) for (const ins of code) if (ins[0] === 'setmetatile') metaIds.add(ins[3] & 0x3ff)
-          for (const p of m.pcs) for (const b of pcBlocks(p.id)) metaIds.add(b) // écran du PC qui s'allume
+          for (const p of m.pcs) for (const b of pcBlocks(pairs, p.id)) metaIds.add(b) // écran du PC qui s'allume
+          // PC allumé par un script (chambre : specials 214 / EM217) : tous les blocs éteint / allumé de la ROM
+          if (Object.values(script.scripts).some((c) => c.some((ins) => ins[0] === 'special' && PC_ON_SPECIALS.includes(ins[1] as number))))
+            for (const p of pcFx?.places ?? []) metaIds.add(p.off).add(p.on)
+          // arène de Voltère : specials qui posent des blocs (exécutés dans la ROM) -> grille de départ et blocs possibles
+          const gridMap = Object.values(script.scripts).some((c) => c.some((ins) => ins[0] === 'special' && MAUVILLE_GYM_SPECIALS.includes(ins[1] as number)))
+          if (gridMap) {
+            const scripted = Object.values(script.scripts).flat().filter((ins) => ins[0] === 'setmetatile').map((ins) => ({ x: ins[1] as number, y: ins[2] as number, id: (ins[3] as number) & 0x3ff, imp: ins[4] !== 0 }))
+            for (const b of gridSpecialIds(reader, table.groups[g][i], scripted)) metaIds.add(b)
+          }
+          // fonctions « à chaque pas » de la carte : herbe balayée, trous des sols fendus (blocs de la ROM)
+          const stepIds = Object.values(script.scripts).flat().filter((ins) => ins[0] === 'setstepcallback').map((ins) => ins[1] as number)
+          const stepHere = stepFx && stepBlocks(stepFx, stepIds).length > 0 ? stepFx : undefined
+          if (stepHere) for (const b of stepBlocks(stepHere, stepIds)) metaIds.add(b)
+          const truckHere = truck && truck.group === g && truck.index === i ? truck.info : undefined
+          for (const d of truckHere?.door ?? []) metaIds.add(d.closed) // porte du camion fermée pendant la scène
           if (metaIds.size > 0) m = renderMap(reader, table.groups[g][i], [...metaIds].sort((a, b) => a - b)) ?? m
           if (m.meta) await writeFile(join(dir, `${g}-${i}-meta.png`), encodePngRgba(m.meta.width, m.meta.height, m.meta.pixels))
           await writeFile(join(dir, `${g}-${i}.png`), encodePng(m.width * 16, m.height * 16, m.pixels))
           if (m.top) await writeFile(join(dir, `${g}-${i}-top.png`), encodePngRgba(m.width * 16, m.height * 16, m.top))
+          if (m.border) await writeFile(join(dir, `${g}-${i}-border.png`), encodePngRgba(m.border.width, m.border.height, m.border.pixels))
           if (m.anim) await writeFile(join(dir, `${g}-${i}-anim.png`), encodePng(m.anim.width, m.anim.height, m.anim.pixels))
           if (m.doors) {
             try {
@@ -130,6 +193,10 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
               doors: m.doors ? { cells: m.doors.cells, open: m.doors.open, close: m.doors.close } : undefined,
               anim: m.anim ? { cells: m.anim.cells, phases: m.anim.phases, cols: m.anim.cols, tickMs: m.anim.tickMs, slot: m.anim.slot } : null,
               cave: m.cave,
+              weather: m.weather || undefined,
+              truck: truckHere,
+              stepFx: stepHere,
+              blocks: gridMap || stepHere ? layoutBlocks(reader, table.groups[g][i]).blocks : undefined,
               bike: m.bike,
               flags19: m.flags19,
               mapsec: m.mapsec,
@@ -139,8 +206,9 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
               objects
             })
           )
-          maps.push({ group: g, index: i, width: m.width, height: m.height, mapsec: m.mapsec, blocked: m.blocked })
-          bgMaps[`${g}-${i}`] = { type: reader.u8(table.groups[g][i] + 0x17), grass: m.collision.includes(3) }
+          const type = reader.u8(table.groups[g][i] + 0x17)
+          maps.push({ group: g, index: i, width: m.width, height: m.height, mapsec: m.mapsec, blocked: m.blocked, type })
+          bgMaps[`${g}-${i}`] = { type, grass: m.collision.includes(3) }
         } catch {
           // carte illisible : ignorée
         }
@@ -150,7 +218,7 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       const meta: Record<number, SpriteMeta> = {}
       for (const s of extractSprites(reader)) {
         await writeFile(join(dir, `spr-${s.id}.png`), s.png)
-        meta[s.id] = { width: s.width, height: s.height, frames: s.frames }
+        meta[s.id] = { width: s.width, height: s.height, frames: s.frames, ...(s.still ? { still: true } : {}) }
       }
       try {
         // effets de terrain : monture de Surf (planche SURF_BLOB_ID), bandeaux des CS, sons de Coupe / Éclate-Roc
@@ -231,9 +299,31 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       if (trainers) {
         await writeFile(join(dir, "trainers.json"), JSON.stringify(trainers))
         for (const f of extractTrainerPics(reader, trainers.map((t) => t.pic))) await writeFile(join(dir, f.name), f.data)
+        try {
+          const music = extractBattleMusic(reader, trainers) // musiques de combat / victoire / rencontre / capture
+          if (music) await writeFile(join(dir, 'battleMusic.json'), JSON.stringify(music))
+        } catch {
+          // musiques de combat : valeurs de Rouge Feu par défaut
+        }
       }
     } catch {
       // dresseurs illisibles : pas de combats de dresseurs
+    }
+    try {
+      const words = prof.engine === 'emerald' ? extractEasyChat(reader) : null // phrase à la mode de Myokara
+      if (words) await writeFile(join(dir, 'easychat.json'), JSON.stringify(words))
+    } catch {
+      // mots illisibles : phrase vide
+    }
+    try {
+      const weather = extractWeather(reader) // teintes (ombre), brouillard, cases météo
+      if (weather) {
+        for (const f of weather.files) await writeFile(join(dir, f.name), f.data)
+        weather.data.flash = findFlashRadii(reader) ?? undefined // obscurité des grottes (Flash par niveaux)
+        await writeFile(join(dir, 'weather.json'), JSON.stringify(weather.data))
+      }
+    } catch {
+      // météo illisible : terrain toujours sans effet
     }
     try {
       const mug = extractMugshots(reader)
@@ -252,12 +342,17 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
     try {
       const dex = extractDex(reader)
       if (dex) await writeFile(join(dir, 'dex.json'), JSON.stringify(dex))
+      // dex régional : Hoenn en Émeraude (ordre lu dans la ROM), Kanto (n° 1 à 151) en Rouge Feu / Vert Feuille
+      const regional = prof.engine === 'emerald' ? findHoennDex(reader) : Array.from({ length: 151 }, (_, i) => i + 1)
+      if (regional) await writeFile(join(dir, 'regionalDex.json'), JSON.stringify(regional))
     } catch {
       // descriptions du dex illisibles : le dex n'affiche que le nom
     }
     try {
       const tms = extractTms(reader)
       if (tms) await writeFile(join(dir, 'tms.json'), JSON.stringify(tms))
+      const tutors = extractTutorMoves(reader)
+      if (tutors) await writeFile(join(dir, 'tutors.json'), JSON.stringify(tutors))
     } catch {
       // table des CT illisible : les CT ne s'enseignent pas
     }
@@ -287,6 +382,60 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       }
     } catch {
       // discours d'ouverture illisible : la partie démarre sans
+    }
+    try {
+      const birch = extractBirchIntro(reader)
+      if (birch) {
+        await writeFile(join(dir, 'birch-intro.json'), JSON.stringify({ texts: birch.texts, meta: birch.meta }))
+        for (const f of birch.files) await writeFile(join(dir, f.name), f.data)
+      }
+    } catch {
+      // discours du Prof. Seko illisible (Émeraude) : la partie démarre sans
+    }
+    try {
+      const wc = extractWallClock(reader)
+      if (wc) {
+        await writeFile(join(dir, 'wallclock.json'), JSON.stringify(wc.meta))
+        for (const f of wc.files) await writeFile(join(dir, f.name), f.data)
+      }
+    } catch {
+      // horloge murale illisible (Émeraude) : le script continue sans écran
+    }
+    try {
+      const sc = extractStarterChoose(reader)
+      if (sc) {
+        await writeFile(join(dir, 'starter-choose.json'), JSON.stringify(sc.meta))
+        for (const f of sc.files) await writeFile(join(dir, f.name), f.data)
+      }
+    } catch {
+      // sac du Prof. Seko illisible (Émeraude) : le script continue sans écran (aucun starter)
+    }
+    try {
+      const pn = prof.engine === 'emerald' ? extractPokenavTutorial(reader) : null
+      if (pn) await writeFile(join(dir, 'pokenav.json'), JSON.stringify(pn))
+    } catch {
+      // textes du PokéNav illisibles (Émeraude) : le tutoriel passe sans écran
+    }
+    try {
+      const wb = extractWallyBattle(reader)
+      if (wb) await writeFile(join(dir, 'wally-battle.json'), JSON.stringify(wb))
+    } catch {
+      // capture guidée de Timmy illisible (Émeraude) : le script continue sans combat
+    }
+    try {
+      const tent = prof.engine === 'emerald' ? extractBattleTent(reader) : null
+      if (tent) await writeFile(join(dir, 'battle-tent.json'), JSON.stringify(tent))
+    } catch {
+      // Tente de combat de Poivressel illisible (Émeraude) : l'accueil refuse le défi
+    }
+    try {
+      const slot = prof.engine === 'emerald' ? extractSlotMachine(reader) : null
+      if (slot) {
+        await writeFile(join(dir, 'slot-machine.json'), JSON.stringify(slot.meta))
+        for (const f of slot.files) await writeFile(join(dir, f.name), f.data)
+      }
+    } catch {
+      // machines à sous illisibles (Émeraude) : le joueur garde ses jetons, la machine ne s'allume pas
     }
     try {
       const anims = extractMoveAnims(reader)
@@ -331,9 +480,9 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       // icônes de monstres illisibles : pas de compagnon qui suit sur la carte
     }
     try {
-      // noms des lieux : la section de Bourg Palette (groupe 3, carte 0) donne le début de la table
-      const first = maps.find((m) => m.group === 3 && m.index === 0)?.mapsec
-      const last = Math.max(0, ...maps.filter((m) => m.group === 3).map((m) => m.mapsec))
+      // noms des lieux : la section du village de départ (Bourg Palette 3.0, Bourg-en-Vol 0.9) donne le début de la table
+      const first = maps.find((m) => m.group === prof.home.group && m.index === prof.home.index)?.mapsec
+      const last = Math.max(0, ...maps.filter((m) => m.group === prof.townGroup).map((m) => m.mapsec))
       if (first !== undefined) {
         const mapNames = extractMapNames(reader, first, last - first + 1)
         if (mapNames) await writeFile(join(dir, 'mapnames.json'), JSON.stringify(mapNames))
@@ -343,10 +492,11 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
     }
     try {
       // carte de la région (écran Carte / Vol) : image + grille des lieux de la ROM
-      const pallet = maps.find((m) => m.group === 3 && m.index === 0)?.mapsec
+      const pallet = maps.find((m) => m.group === prof.home.group && m.index === prof.home.index)?.mapsec
       const region = pallet === undefined ? null : extractRegionMap(reader, pallet)
       if (region) {
-        await writeFile(join(dir, 'regionmap.png'), region.png)
+        // une image par carte : Kanto puis les Îles Sevii 1-2-3, 4-5, 6-7 ; Hoenn : une seule
+        for (let k = 0; k < region.pngs.length; k++) await writeFile(join(dir, `regionmap-${k}.png`), region.pngs[k])
         if (region.icon) await writeFile(join(dir, 'regionmap-icon.png'), region.icon)
         await writeFile(join(dir, 'regionmap.json'), JSON.stringify(region.info))
       }

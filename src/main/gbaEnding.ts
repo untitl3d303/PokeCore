@@ -5,8 +5,8 @@
 import { readFile } from 'fs/promises'
 import { createReader, type Reader } from './gbaMaps'
 import { decode } from './gbaText'
-import { findSpecialTable } from './romSpecials'
-import { romPathOf } from './romStore'
+import { specialFunc } from './romSpecials'
+import { activeRomPath } from './romStore'
 import { GAME_CLEAR_SPECIAL, STARTER_SPECIAL } from '@shared/ending'
 
 const BASE = 0x08000000
@@ -54,11 +54,7 @@ function blTargets(r: Reader, f: number): number[] {
   return out
 }
 
-function specialFn(r: Reader, id: number): number | null {
-  const t = findSpecialTable(r)
-  if (!t || id >= t.count) return null
-  return (r.u32(t.start + id * 4) & ~1) - BASE
-}
+const specialFn = specialFunc
 
 export function findStarters(r: Reader): number[] {
   const f = specialFn(r, STARTER_SPECIAL)
@@ -136,7 +132,7 @@ export function extractEnding(r: Reader): EndingData {
 
 let cached: { path: string; data: EndingData } | null = null
 export async function endingData(): Promise<EndingData | null> {
-  const path = await romPathOf('kanto')
+  const path = await activeRomPath()
   if (!path) return null
   if (cached?.path !== path) cached = { path, data: extractEnding(createReader(await readFile(path))) }
   return cached.data

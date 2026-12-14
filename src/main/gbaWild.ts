@@ -1,5 +1,7 @@
 import type { WildArea, WildSlot, WildTables } from '@shared/wild'
 import type { Reader } from './gbaMaps'
+import { findDexOrder } from './gbaDexOrder'
+import { nationalOf } from '@shared/dexOrder'
 
 function validWild(r: Reader, p: number): boolean {
   if (r.u16(p + 2) !== 0 || r.u8(p) > 120) return false
@@ -12,7 +14,7 @@ function validWild(r: Reader, p: number): boolean {
   return any
 }
 
-function readSlots(r: Reader, ptr: number, count: number): WildArea | null {
+function readSlots(r: Reader, ptr: number, count: number, order: number[] | null): WildArea | null {
   if (!r.isPtr(ptr)) return null
   const info = r.off(ptr)
   const listPtr = r.u32(info + 4)
@@ -23,7 +25,7 @@ function readSlots(r: Reader, ptr: number, count: number): WildArea | null {
     slots.push({
       min: r.u8(base + s * 4),
       max: r.u8(base + s * 4 + 1),
-      species: r.u16(base + s * 4 + 2)
+      species: nationalOf(order, r.u16(base + s * 4 + 2)) // numéro national (la ROM range par numéro interne)
     })
   }
   return { rate: r.u8(info), slots }
@@ -45,13 +47,14 @@ export function extractWild(r: Reader): Record<string, WildTables> {
   }
   const out: Record<string, WildTables> = {}
   if (len < 20) return out
+  const order = findDexOrder(r)
   for (let i = 0; i < len; i++) {
     const o = best + i * 20
     const t: WildTables = {}
-    const land = readSlots(r, r.u32(o + 4), 12)
-    const water = readSlots(r, r.u32(o + 8), 5)
-    const rock = readSlots(r, r.u32(o + 12), 5)
-    const fish = readSlots(r, r.u32(o + 16), 10)
+    const land = readSlots(r, r.u32(o + 4), 12, order)
+    const water = readSlots(r, r.u32(o + 8), 5, order)
+    const rock = readSlots(r, r.u32(o + 12), 5, order)
+    const fish = readSlots(r, r.u32(o + 16), 10, order)
     if (land) t.land = land
     if (water) t.water = water
     if (rock) t.rock = rock

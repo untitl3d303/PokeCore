@@ -1,4 +1,5 @@
 import type { Reader } from './gbaMaps'
+import { findDexOrder } from './gbaDexOrder'
 import { findCryTable, findSongTable } from '@shared/m4a/find'
 import { M4aRom } from '@shared/m4a/rom'
 import { readSongHeader } from '@shared/m4a/seq'
@@ -30,6 +31,7 @@ export function extractAudio(r: Reader, mapHeaders: Record<string, number>): Aud
     cryTable: cries?.start ?? -1,
     cryCount: cries?.count ?? 0,
     cryReverseTable: cries?.reverseStart ?? -1,
+    dexOrder: findDexOrder(r) ?? undefined,
     mapMusic
   }
 }

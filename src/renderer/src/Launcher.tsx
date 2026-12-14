@@ -29,7 +29,7 @@ const inZone = (el: Element | null): boolean => !!el?.closest('[data-navzone]')
 
 interface Props {
   username: string
-  onLaunch: (slot: string) => Promise<void>
+  onLaunch: (slot: string, region: Region) => Promise<void>
   multi: MultiSave[]
   onOpenMulti: (m: MultiSave) => void
   onCreateRoom: (invite?: string) => void
@@ -162,8 +162,9 @@ export default function Launcher(p: Props) {
   const isNew = slot === NEW_SLOT
   const steps: StepId[] = ['save', ...(isNew ? (['map', 'diff'] as StepId[]) : []), 'go']
   const cur: StepId | 'none' = tab === 'solo' ? steps[Math.min(step, steps.length - 1)] : 'none'
-  const effRegion: Region = isNew ? region : 'kanto'
-  const canPlay = effRegion === 'kanto' && !!roms.kanto
+  const slotRegion = (id: string): Region => slots.find((s) => s.id === id)?.region ?? 'kanto'
+  const effRegion: Region = isNew ? region : slotRegion(slot)
+  const canPlay = !!roms[effRegion]
   const last = cur === 'go'
   const canNext = cur === 'map' || last ? canPlay : true
   const pickSlot = (id: string): void => {
@@ -174,7 +175,7 @@ export default function Launcher(p: Props) {
   const clickSlot = (id: string): void => {
     pickSlot(id)
     if (id === NEW_SLOT) return
-    if (roms.kanto) void p.onLaunch(id)
+    if (roms[slotRegion(id)]) void p.onLaunch(id, slotRegion(id))
     else {
       setStep(1)
       setReached(1)
@@ -196,7 +197,7 @@ export default function Launcher(p: Props) {
       setReached((r) => Math.max(r, step + 1))
     } else {
       remember()
-      void p.onLaunch(slot)
+      void p.onLaunch(slot, effRegion)
     }
   }
   const back = (): void => setStep((s) => Math.max(0, s - 1))
@@ -238,7 +239,7 @@ export default function Launcher(p: Props) {
     }
   })
 
-  const regionInfo = REGIONS.find((r) => r.id === effRegion)!
+  const regionInfo = REGIONS.find((r) => r.id === effRegion) ?? REGIONS[0]
   const slotInfo = soloSlots.find((s) => s.id === slot)
   const diffInfo = DIFFICULTIES.find((d) => d.id === difficulty)!
 
@@ -319,6 +320,7 @@ export default function Launcher(p: Props) {
                   <div className="flex items-center gap-2 text-lg font-bold">
                     {r.name}
                     {roms[r.id] && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{tr('ROM prête', 'ROM ready')}</span>}
+                    {r.id === 'hoenn' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('en construction', 'under construction')}</span>}
                   </div>
                   <div className="text-sm text-slate-400">{r.game}</div>
                 </Choice>
@@ -367,7 +369,11 @@ export default function Launcher(p: Props) {
               </div>
               {!canPlay && (
                 <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-sm text-red-400">{tr('Il faut la ROM Rouge Feu ou Vert Feuille pour lancer.', 'You need the FireRed or LeafGreen ROM to launch.')}</p>
+                  <p className="text-sm text-red-400">
+                    {effRegion === 'hoenn'
+                      ? tr('Il faut la ROM Émeraude pour lancer.', 'You need the Emerald ROM to launch.')
+                      : tr('Il faut la ROM Rouge Feu ou Vert Feuille pour lancer.', 'You need the FireRed or LeafGreen ROM to launch.')}
+                  </p>
                   <button type="button" tabIndex={-1} disabled={busy} onClick={() => void handleImport()} className="rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-50">
                     {busy ? tr('Lecture...', 'Reading...') : tr('Importer une ROM', 'Import a ROM')}
                   </button>

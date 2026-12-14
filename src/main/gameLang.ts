@@ -4,7 +4,7 @@ import { join } from 'path'
 import { normalizeLangSetting, resolveLang, type Lang, type LangSetting, type LangState } from '@shared/lang'
 import { setTrLang } from '@shared/lang/tr'
 import { BATTLE_MSG, type BattleMsg } from '@shared/lang/battleMsg'
-import { listRoms } from './romStore'
+import { getActiveRegion, listRoms } from './romStore'
 
 // Réglage « Langue du jeu » (lang.json) et langue en cours, recalculée au démarrage, au changement de réglage et de ROM.
 const file = (): string => join(app.getPath('userData'), 'lang.json')
@@ -33,7 +33,8 @@ export async function refreshLang(): Promise<LangState> {
   setting = loadSetting()
   let code: string | undefined
   try {
-    code = (await listRoms()).kanto?.gameCode
+    const roms = await listRoms() // ROM de la partie active, sinon n'importe laquelle
+    code = (roms[getActiveRegion()] ?? roms.kanto ?? roms.hoenn)?.gameCode
   } catch {
     code = undefined
   }

@@ -1,11 +1,13 @@
 import type { BattleTexts } from '@shared/battleTexts'
-import type { Reader } from './gbaMaps'
+import { engineOf, type Reader } from './gbaMaps'
 import { chr } from './gbaText'
 import { titleCase } from './gbaNames'
 
 // Textes de combat de dresseur, retrouvés par leur contenu (ROM française et USA : une liste de motifs par langue) :
 // - « {20} veut se battre ! » et « {20} envoie {6} ! » : {20} = classe + nom du dresseur, {6} = monstre (codes du jeu) ;
 // - noms des classes de dresseurs : entrées de 13 octets, la 81e est « RIVAL » (classe du rival, vérifiée sur la ROM, même mot dans les deux langues).
+// Arguments des commandes FC (charmap de la 3e génération) : 04 couleurs = 3, 0B musique et 10 bruitage = 2, 07/09/0A/0F/15-18 = 0, autres 1.
+const FC_ARGS: Record<number, number> = { 0x04: 3, 0x07: 0, 0x09: 0, 0x0a: 0, 0x0b: 2, 0x0f: 0, 0x10: 2, 0x15: 0, 0x16: 0, 0x17: 0, 0x18: 0 }
 function encode(s: string): number[] {
   return [...s].map((c) => (c === ' ' ? 0 : c >= 'A' && c <= 'Z' ? 0xbb + c.charCodeAt(0) - 65 : 0xd5 + c.charCodeAt(0) - 97))
 }
@@ -21,7 +23,7 @@ function template(r: Reader, start: number, map: Record<number, string> = { 0x20
       out += map[code] ?? ''
     } else if (b === 0xfe || b === 0xfa) out += '\n'
     else if (b === 0xfb) out += '\n\n'
-    else if (b === 0xfc) i++
+    else if (b === 0xfc) i += 1 + (FC_ARGS[r.u8(start + i + 1)] ?? 1) // commande de texte (pause, musique...) et ses arguments
     else if (b === 0xb7) out += '₽'
     else out += chr(b) ?? ''
   }
@@ -102,7 +104,9 @@ function extractEnd(r: Reader): Partial<BattleTexts> {
 
 // Table des textes de combat (gBattleStringsTable) : 374 pointeurs à la suite, le premier vers « {24} » seul
 // (texte de défaite du dresseur, FD 24 FF). Même ordre en FR et en US : un texte = une place fixe (STRINGID - 12).
+// Émeraude : 369 textes (mêmes places pour ceux utilisés ici).
 const STR_COUNT = 374
+const STR_MIN = 369
 function stringTable(r: Reader): number | null {
   const lose = Buffer.from([0xfd, 0x24, 0xff])
   for (let j = r.rom.indexOf(lose); j >= 0; j = r.rom.indexOf(lose, j + 1)) {
@@ -112,7 +116,7 @@ function stringTable(r: Reader): number | null {
       if (q % 4 !== 0) continue
       let n = 0
       while (n < STR_COUNT && r.isPtr(r.u32(q + n * 4))) n++
-      if (n === STR_COUNT) return q
+      if (n >= STR_MIN) return q
     }
   }
   return null
@@ -147,6 +151,12 @@ function extractAbilityTexts(r: Reader): Partial<BattleTexts> {
   const def = { 0x19: '{ABILITY}', 0x10: '{HOLDER}', 0x0f: '{TARGET}' }
   out.abilityHurt = at(195, def)
   out.abilityLove = at(298, def)
+  // Émeraude : STRINGID_DONTLEAVEBIRCH (227) -> place 215, fuite refusée au 1er combat (vérifié FR/US : romEmerald.test.ts)
+  if (engineOf(r) === 'emerald') out.dontLeaveBirch = at(215, {})
+  // Émeraude, capture guidée de Timmy : STRINGID_WALLYUSEDITEM 258, GOTCHAPKMNCAUGHTWALLY 268, YOUTHROWABALLNOWRIGHT 333
+  if (engineOf(r) === 'emerald') out.wally = { usedItem: at(246, { 0x16: '{ITEM}' }), caught: at(256, { 0x06: '{MON}' }), throwNow: at(321, {}) }
+  // météo du terrain au début du combat : STRINGID_ITISRAINING 272, SANDSTORMISRAGING 273, SUNLIGHTSTRONG 241 (mêmes n° RF / Émeraude)
+  out.weatherStarts = { rain: at(260, {}), sandstorm: at(261, {}), sun: at(229, {}) }
   return out
 }
 
@@ -168,21 +178,40 @@ export function extractBattleTexts(r: Reader): BattleTexts | null {
     [0xfd, 0x20, 0x00, ...encode('sent out'), 0xfe, 0xfd, 0x06, 0xab, 0xff]
   ])
   if (w < 0 || s < 0) return null
-  // table des classes : on part de « RIVAL » (entrée 81)
+  const classNames = rivalClassTable(r) ?? emeraldClassTable(r)
+  return classNames ? { classNames, wants: template(r, w), sendsOut: template(r, s), ...extractEnd(r), ...extractAbilityTexts(r) } : null
+}
+
+function namesAt(r: Reader, base: number, max: number): string[] {
+  const names: string[] = []
+  for (let k = 0; k < max; k++) {
+    const n = className(r, base + k * 13)
+    if (n === null) break
+    names.push(titleCase(n))
+  }
+  return names
+}
+
+// Rouge Feu / Vert Feuille : on part de « RIVAL » (entrée 81, plus de 100 classes)
+function rivalClassTable(r: Reader): string[] | null {
   const rival = Buffer.from([...encode('RIVAL'), 0xff])
-  let from = 0
-  for (;;) {
-    const i = r.rom.indexOf(rival, from)
-    if (i < 0) return null
-    from = i + 1
+  for (let i = r.rom.indexOf(rival); i >= 0; i = r.rom.indexOf(rival, i + 1)) {
     const base = i - 81 * 13
     if (base < 0) continue
-    const names: string[] = []
-    for (let k = 0; k < 120; k++) {
-      const n = className(r, base + k * 13)
-      if (n === null) break
-      names.push(titleCase(n))
-    }
-    if (names.length >= 100 && names[81] === 'Rival') return { classNames: names, wants: template(r, w), sendsOut: template(r, s), ...extractEnd(r), ...extractAbilityTexts(r) }
+    const names = namesAt(r, base, 120)
+    if (names.length >= 100 && names[81] === 'Rival') return names
   }
+  return null
+}
+
+// Émeraude : 66 classes ; les deux premières (dresseur 1 et 2) et celle du rival (0x32) portent le même nom
+// (« DRESSEUR » / « {PKMN} TRAINER »), deux blocs de 13 octets identiques qui se suivent.
+function emeraldClassTable(r: Reader): string[] | null {
+  const rom = r.rom
+  for (let base = 0; base + 26 <= rom.length; base++) {
+    if (rom[base] === 0xff || rom[base] !== rom[base + 13] || rom.compare(rom, base, base + 13, base + 13, base + 26) !== 0) continue
+    const names = namesAt(r, base, 80)
+    if (names.length >= 60 && names.length < 100 && names[0] === names[0x32] && !names.slice(2).every((n) => n === names[0])) return names
+  }
+  return null
 }

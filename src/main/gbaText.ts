@@ -43,7 +43,8 @@ export function decode(r: Reader, start: number, short = false): string | null {
       i += 1
       subs++
       // codes de substitution : remplacés à l'affichage (nom du joueur choisi dans le lanceur, tampons de noms)
-      out += code === 1 ? '{PLAYER}' : code === 6 ? '{RIVAL}' : code >= 2 && code <= 4 ? '{STR' + (code - 1) + '}' : '...'
+      // code 5 ({KUN}) : suffixe japonais, vide dans les versions françaises et anglaises
+      out += code === 1 ? '{PLAYER}' : code === 6 ? '{RIVAL}' : code >= 2 && code <= 4 ? '{STR' + (code - 1) + '}' : code === 5 ? '' : '...'
       continue
     }
     total++

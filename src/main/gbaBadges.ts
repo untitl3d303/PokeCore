@@ -6,6 +6,8 @@ import { encodePngRgba } from './pngRgba'
 // Badges de la carte de dresseur : une image LZ77 de 0x400 octets (8 badges de 16x16, 4 bits, tuiles sur 16 colonnes),
 // rangée juste à côté (dans le code) de deux grosses images LZ77 de la carte (0x1400 et 0x1800 octets).
 // Palette : voir findBadgePalette.
+// Émeraude référence deux jeux (carte Hoenn, et carte Kanto reçue en lien), déclarés dans cet ordre et chargés par le même bout de
+// code : parmi les images de 0x400 octets de ce bout, on garde la plus basse en adresse, donc les badges de Hoenn. Rouge Feu ne référence que celui de Kanto.
 export interface BadgeFile {
   name: string // badge-N.png (N de 0 à 7, 16x16)
   data: Buffer
@@ -16,20 +18,23 @@ export function findBadgeTiles(r: Reader): number | null {
   for (let p = 0; p + 4 <= r.rom.length; p += 4) {
     if (lzSize(r, r.u32(p)) !== 0x400) continue
     let big = 0
+    let best = r.off(r.u32(p))
     for (let d = -0x40; d <= 0x40; d += 4) {
       const q = p + d
       if (q < 0 || q + 4 > r.rom.length) continue
       const s = lzSize(r, r.u32(q))
       if (s === 0x1400 || s === 0x1800) big++
+      if (s === 0x400) best = Math.min(best, r.off(r.u32(q))) // autre jeu de badges du même bout de code (Émeraude : Hoenn)
     }
-    if (big >= 2) return r.off(r.u32(p))
+    if (big >= 2) return best
   }
   return null
 }
 
 // Palette des badges : la carte de dresseur dessine les badges sur le fond 3 avec la palette 3, chargée par
 // LoadPalette(pal, 48, 32) : dans le code, « ldr r0, =pal » suivi de « mov r1, #48 » (0x2130). Deux appels (carte Hoenn reçue
-// en lien / carte Kanto) pointent sur deux copies identiques rangées juste avant les tuiles ; on garde la dernière (Kanto).
+// en lien / carte Kanto) pointent sur deux copies identiques rangées juste avant les tuiles. Émeraude : deux palettes différentes
+// (Hoenn puis Kanto, même ordre que les tuiles) : on garde la plus basse en adresse, celle des badges de Hoenn.
 // Vérifié sur Rouge Feu FR (code 0x808AF5C, palettes 0x83C7104/0x83C7124) : les tuiles n'utilisent que les couleurs 1-4
 // (blanc, gris) et 15 (contour) ; les couleurs 5-14 de la palette ne servent à aucun pixel (vérifié sur la ROM).
 // Les badges de la carte de dresseur de Rouge Feu sont donc argentés.
@@ -43,7 +48,7 @@ function findBadgePalette(r: Reader, tiles: number): number | null {
     const v = r.u32(lit)
     if (!r.isPtr(v)) continue
     const p = r.off(v)
-    if (p >= tiles - 0x800 && p + 0x20 <= tiles && r.u16(p + 2) === 0x7fff) found = p
+    if (p >= tiles - 0x800 && p + 0x20 <= tiles && r.u16(p + 2) === 0x7fff && (found === null || p < found)) found = p
   }
   return found
 }

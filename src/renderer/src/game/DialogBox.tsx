@@ -5,6 +5,8 @@ import { advance, getDialogState, subscribeDialog } from './dialogBus'
 import { getDialogStyle, subscribeStyle, type DialogStyle } from './dialogStyle'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
 import HudTextbox from './HudTextbox'
+import { getMapRegion } from './neighbors'
+import type { Region } from '@shared/game'
 
 interface FrameProps {
   style: DialogStyle
@@ -12,13 +14,16 @@ interface FrameProps {
   waiting: boolean
 }
 
-// Cadre de la ROM (40x48 : gauche 16, milieu 8, droite 16) et police des messages, chargés une fois.
+// Cadre de la ROM (40x48 : gauche 16, milieu 8, droite 16) et police des messages, chargés une fois par région
+// (Kanto et Hoenn viennent de deux ROM différentes).
 let romFrame: string | null | undefined
 let romFont: FontData | null = null
+let frameRegion: Region | null = null
 const frameListeners = new Set<() => void>()
 function subscribeFrame(l: () => void): () => void {
   frameListeners.add(l)
-  if (romFrame === undefined) {
+  if (romFrame === undefined || frameRegion !== getMapRegion()) {
+    frameRegion = getMapRegion()
     romFrame = null
     void window.api
       .getBattleUi()

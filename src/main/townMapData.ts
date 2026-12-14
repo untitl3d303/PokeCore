@@ -1,8 +1,9 @@
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { cellCenter, cellsOf, spotOf, type RegionMapInfo, type TownMapData } from '@shared/townMap'
+import { profileOf } from '@shared/gameProfile'
 import { cacheDirFor } from './mapCache'
-import { listRoms } from './romStore'
+import { activeRom, getActiveRegion } from './romStore'
 import { loadSave, writeSave } from './saveStore'
 
 interface IndexMap {
@@ -11,8 +12,15 @@ interface IndexMap {
   width: number
   height: number
   mapsec: number
+  type?: number
 }
 type Fixed = Omit<TownMapData, 'visited' | 'here'> & { maps: IndexMap[] }
+
+// Groupe des villes et routes de la ROM active (Kanto 3, Hoenn 0) et nom de la région.
+function regionOf(): { group: number; name: string } {
+  const hoenn = getActiveRegion() === 'hoenn'
+  return { group: profileOf(hoenn ? 'emerald' : 'firered').townGroup, name: hoenn ? 'Hoenn' : 'Kanto' }
+}
 let memo: { sha1: string; data: Fixed } | null = null
 
 async function readJson<T>(path: string): Promise<T | null> {
@@ -28,13 +36,14 @@ async function readJson<T>(path: string): Promise<T | null> {
 async function buildFixed(sha1: string): Promise<Fixed | null> {
   const dir = cacheDirFor(sha1)
   const info = await readJson<RegionMapInfo>(join(dir, 'regionmap.json'))
-  let image: string
+  if (!info?.pages) return null // ancien cache (une seule carte) : l'extraction suivante le refait
+  const images: string[] = []
   try {
-    image = (await readFile(join(dir, 'regionmap.png'))).toString('base64')
+    for (let k = 0; k < info.pages.length; k++) images.push((await readFile(join(dir, `regionmap-${k}.png`))).toString('base64'))
   } catch {
     return null
   }
-  if (!info) return null
+  const { group, name: region } = regionOf()
   let icon: string | null = null
   try {
     icon = (await readFile(join(dir, 'regionmap-icon.png'))).toString('base64')
@@ -46,35 +55,39 @@ async function buildFixed(sha1: string): Promise<Fixed | null> {
   const heal = await readJson<{ heal: { group: number; map: number; x: number; y: number }[] }>(join(dir, 'heal.json'))
   const fly: Fixed['fly'] = []
   for (const h of heal?.heal ?? []) {
-    if (h.group !== 3 || fly.some((f) => f.index === h.map)) continue
-    const m = maps.find((q) => q.group === 3 && q.index === h.map)
-    // comme dans le jeu, on ne vole que vers les villes (une seule case sur la carte), pas vers les Centres des routes
-    if (!m || cellsOf(info.grid, m.mapsec).length !== 1) continue
-    const at = m ? spotOf(info, m.mapsec, h.x / m.width, h.y / m.height) : null
-    if (m && at) fly.push({ group: 3, index: h.map, x: h.x, y: h.y, name: names[String(m.mapsec)] ?? '', at })
+    if (h.group !== group || fly.some((f) => f.index === h.map)) continue
+    const m = maps.find((q) => q.group === group && q.index === h.map)
+    if (!m) continue
+    const at = spotOf(info, m.mapsec, h.x / m.width, h.y / m.height)
+    // comme dans le jeu, on ne vole que vers les villes (type bourg ou ville de l'en-tête), pas vers les Centres des routes
+    // (ancien cache sans type : une seule case sur la carte)
+    if (!at || (m.type !== undefined ? m.type !== 1 && m.type !== 2 : cellsOf(info.pages[at.page].grid, m.mapsec, info.width).length !== 1)) continue
+    fly.push({ group, index: h.map, x: h.x, y: h.y, name: names[String(m.mapsec)] ?? '', at })
   }
   const cityCells = new Set(
     fly.flatMap((f) => {
-      const sec = maps.find((q) => q.group === 3 && q.index === f.index)?.mapsec
-      return sec === undefined ? [] : cellsOf(info.grid, sec).map((c) => `${c.cx},${c.cy}`)
+      const sec = maps.find((q) => q.group === group && q.index === f.index)?.mapsec
+      return sec === undefined ? [] : cellsOf(info.pages[f.at.page].grid, sec, info.width).map((c) => `${f.at.page},${c.cx},${c.cy}`)
     })
   )
   const dungeons: Fixed['dungeons'] = []
-  info.dungeons.forEach((sec, i) => {
-    if (sec === info.none) return
-    const cx = i % 22
-    const cy = Math.floor(i / 22)
-    const c = cellCenter(cx, cy)
-    // à côté d'une ville : l'icône se met dans le coin, comme sur la carte du jeu
-    dungeons.push({ mapsec: sec, at: cityCells.has(`${cx},${cy}`) ? { x: c.x + 3, y: c.y + 3 } : c })
-  })
-  return { image, icon, info, names, fly, dungeons, maps }
+  info.pages.forEach((pg, page) =>
+    pg.dungeons.forEach((sec, i) => {
+      if (sec === info.none) return
+      const cx = i % info.width
+      const cy = Math.floor(i / info.width)
+      const c = cellCenter(info, cx, cy)
+      // à côté d'une ville : l'icône se met dans le coin, comme sur la carte du jeu
+      dungeons.push({ mapsec: sec, at: cityCells.has(`${page},${cx},${cy}`) ? { page, x: c.x + 3, y: c.y + 3 } : { page, ...c } })
+    })
+  )
+  return { region, images, icon, info, names, fly, dungeons, maps }
 }
 
 export async function getTownMap(here?: { group: number; index: number; x: number; y: number } | null): Promise<TownMapData | null> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return null
-  if (memo?.sha1 !== rom.sha1) {
+  if (memo?.sha1 !== rom.sha1 || memo.data.region !== regionOf().name) {
     const data = await buildFixed(rom.sha1)
     if (!data) return null
     memo = { sha1: rom.sha1, data }
@@ -88,9 +101,9 @@ export async function getTownMap(here?: { group: number; index: number; x: numbe
 
 // Note qu'on est passé par une carte de l'extérieur (pour pouvoir y voler plus tard).
 export async function markVisited(group: number, index: number): Promise<void> {
-  if (group !== 3 || !Number.isInteger(index) || index < 0 || index > 255) return
+  if (group !== regionOf().group || !Number.isInteger(index) || index < 0 || index > 255) return
   const save = await loadSave()
-  const key = `3-${index}`
+  const key = `${group}-${index}`
   if (save.visited?.includes(key)) return
   save.visited = [...(save.visited ?? []), key]
   await writeSave(save)

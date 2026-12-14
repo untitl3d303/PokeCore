@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { mkdir, readFile, stat, writeFile } from 'fs/promises'
 import { dirname } from 'path'
 import type { Region } from '@shared/game'
+import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import type { RomInfo, RomStatus } from '@shared/rom'
 
 // Fichier roms.json : la ROM retenue pour chaque carte (chemin + empreinte sha1).
@@ -56,7 +57,7 @@ export async function checkAll(file: string): Promise<{ region: Region; entry: S
   let dirty = false
   for (const region of ['kanto', 'hoenn'] as const) {
     const entry = data[region]
-    if (!entry) continue
+    if (!entry || (region === 'hoenn' && !HOENN_PLAYABLE)) continue // version publique : Hoenn caché
     const res = await checkStored(entry)
     if (res.fresh) {
       Object.assign(entry, res.fresh)

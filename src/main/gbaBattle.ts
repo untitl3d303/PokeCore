@@ -1,5 +1,7 @@
 import { decompressLz77 } from '@shared/lz77'
 import type { Reader } from './gbaMaps'
+import { findDexOrder } from './gbaDexOrder'
+import { nationalOf } from '@shared/dexOrder'
 import { encodePngRgba } from './pngRgba'
 
 interface Seg {
@@ -55,7 +57,11 @@ function splitByTag(r: Reader, run: Seg, onJump = false): Seg[] {
 }
 
 function findTables(r: Reader): { pics: Seg[]; pals: Seg[] } {
-  const isPic = (p: number): boolean => lzSize(r, r.u32(p)) === 0x800 && r.u16(p + 4) === 0x800
+  // Morphéo (interne 385) : ses 4 formes dans une seule image (0x2000 octets) ; seule la 1re sert.
+  const isPic = (p: number): boolean => {
+    const n = lzSize(r, r.u32(p))
+    return n >= 0x800 && n <= 0x2000 && n % 0x800 === 0 && r.u16(p + 4) === 0x800
+  }
   // Une palette peut en contenir plusieurs (Deoxys : 0x80 octets) : seule la 1re sert.
   const isPal = (p: number): boolean => {
     const n = lzSize(r, r.u32(p))
@@ -104,13 +110,16 @@ export function extractBattleGfx(r: Reader): BattleGfx | null {
   const shiny = pals.find((s) => s.start === normal.start + normal.len * 8 && s.len === normal.len) ?? null
   const count = Math.min(front.len, back.len, normal.len)
   const files: BattleFile[] = []
-  for (let id = 0; id < count; id++) {
+  const order = findDexOrder(r)
+  for (let internal = 0; internal < count; internal++) {
+    const id = internal === 0 ? 0 : nationalOf(order, internal) // fichiers nommés par numéro national
+    if (internal > 0 && id === 0) continue // place vide (anciens Zarbi)
     try {
-      files.push({ name: `mon-f-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, front, normal, id)) })
-      files.push({ name: `mon-b-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, back, normal, id)) })
-      if (shiny && id < shiny.len) {
-        files.push({ name: `mon-f-s-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, front, shiny, id)) })
-        files.push({ name: `mon-b-s-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, back, shiny, id)) })
+      files.push({ name: `mon-f-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, front, normal, internal)) })
+      files.push({ name: `mon-b-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, back, normal, internal)) })
+      if (shiny && internal < shiny.len) {
+        files.push({ name: `mon-f-s-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, front, shiny, internal)) })
+        files.push({ name: `mon-b-s-${id}.png`, data: encodePngRgba(64, 64, renderMon(r, back, shiny, internal)) })
       }
     } catch {
       // espèce illisible : ignorée

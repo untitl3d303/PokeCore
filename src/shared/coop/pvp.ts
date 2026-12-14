@@ -4,7 +4,6 @@ import type { PlayerState } from './presence'
 
 export const PVP_STEAL = 10000 // ₽ volés au perdant (ou tout ce qu'il a)
 export const PVP_SIGHT = 5 // cases max entre les deux joueurs
-export const DEX_FLAG = 0x829
 
 const STEP: Record<PlayerState['dir'], [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
 

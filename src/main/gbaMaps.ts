@@ -4,12 +4,11 @@ import { extractDoors, type DoorGfx } from './gbaDoors'
 import type { DoorCell, DoorStep } from '@shared/doorAnim'
 import { wallCodeOf } from '@shared/tileWalls'
 import type { Direction, MapConnection, ObjectEvent, WarpEvent } from '@shared/maps'
+import { commonBehavior, engineOfCode, profileOf, type Engine, type GameProfile } from '@shared/gameProfile'
+import { tileFlagsOf } from './gbaTileFlags'
 
 
 const BASE = 0x08000000
-const PRIMARY_TILES = 640
-const PRIMARY_METATILES = 640
-const PRIMARY_PALETTES = 7
 const MAX_RENDER_BLOCKS = 30000
 
 const WATER_MIN = 0x10
@@ -32,6 +31,15 @@ export interface Reader {
   u32: (o: number) => number
   isPtr: (v: number) => boolean
   off: (v: number) => number
+}
+
+// Moteur de la ROM lu dans l'en-tête (code de jeu en 0xAC) : Rouge Feu / Vert Feuille ou Émeraude.
+export function engineOf(r: Reader): Engine {
+  return engineOfCode(r.rom.toString('latin1', 0xac, 0xb0))
+}
+
+export function gameProfileOf(r: Reader): GameProfile {
+  return profileOf(engineOf(r))
 }
 
 export function createReader(rom: Buffer): Reader {
@@ -186,10 +194,12 @@ export interface RenderedMap {
   anim: MapAnimation | null
   doors: RenderedDoors | null // portes animées sur les cases de passage
   top: Buffer | null // RGBA : décor par-dessus le joueur
+  border: { pixels: Buffer; width: number; height: number; bw: number; bh: number } | null // RGBA : blocs affichés hors de la carte
   width: number
   height: number
   mapsec: number
   cave: number // octet « grotte » de l'en-tête (1 = carte sombre qui demande Flash)
+  weather: number // octet 0x16 de l'en-tête : météo (shared/weather)
   bike: number // octet 0x18 de l'en-tête : vélo permis (lu par le code de la ROM FR en 0x8055D7C : gMapHeader + 24)
   flags19: number // octet 0x19 de l'en-tête : bit 1 = course permise (lu par 0x80BD634 : gMapHeader + 25 & 2)
   pixels: Buffer
@@ -281,6 +291,13 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
   return out
 }
 
+  const prof = gameProfileOf(r)
+  const PRIMARY_TILES = prof.primaryTiles
+  const PRIMARY_METATILES = prof.primaryMetatiles
+  const PRIMARY_PALETTES = prof.primaryPalettes
+  // Émeraude : pas de champ « rencontre / terrain » dans les attributs ; le jeu lit une table d'indicateurs par comportement
+  // (bit 0 rencontres, bit 1 eau surfable), retrouvée dans la ROM.
+  const tileFlags = prof.engine === 'emerald' ? tileFlagsOf(r) : null
   const layout = r.off(r.u32(headerOffset))
   const width = r.u32(layout)
   const height = r.u32(layout + 4)
@@ -363,11 +380,19 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
 
   // Type de couche d'une case (bits 29-30 des attributs) : 0 normal (2e couche par-dessus le joueur),
   // 1 couvert (tout sous le joueur), 2 séparé (2e couche par-dessus le joueur).
-  const layerTypeOf = (id: number): number => {
+  // Attributs bruts d'un bloc (u32 en Rouge Feu, u16 en Émeraude) ; -1 = tileset sans attributs.
+  const attrOf = (id: number): number => {
     const usePrimary = id < PRIMARY_METATILES
     const ts = usePrimary ? primary : secondary
-    if (ts.attrs < 0) return 0
-    return (r.u32(ts.attrs + (usePrimary ? id : id - PRIMARY_METATILES) * 4) >>> 29) & 3
+    if (ts.attrs < 0) return -1
+    const k = usePrimary ? id : id - PRIMARY_METATILES
+    return prof.attrBytes === 4 ? r.u32(ts.attrs + k * 4) : r.u16(ts.attrs + k * 2)
+  }
+  // Émeraude : type de couche = bits 12-15 (mêmes valeurs 0 normal, 1 couvert, 2 séparé).
+  const layerTypeOf = (id: number): number => {
+    const a = attrOf(id)
+    if (a < 0) return 0
+    return prof.attrBytes === 4 ? (a >>> 29) & 3 : (a >> 12) & 15
   }
 
   const drawMetatile = (id: number, bx: number, by: number): void => {
@@ -387,28 +412,35 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
     }
   }
 
+  // Comportement en numéro commun (Rouge Feu) : voir shared/gameProfile.
   const behaviorOf = (id: number): number => {
-    const usePrimary = id < PRIMARY_METATILES
-    const ts = usePrimary ? primary : secondary
-    if (ts.attrs < 0) return 0
-    return r.u32(ts.attrs + (usePrimary ? id : id - PRIMARY_METATILES) * 4) & 0x1ff
+    const a = attrOf(id)
+    if (a < 0) return 0
+    return commonBehavior(prof.engine, a)
+  }
+  const emFlags = (id: number): number => {
+    const a = attrOf(id)
+    return a < 0 || !tileFlags ? 0 : (tileFlags[a & 0xff] ?? 0)
   }
 
   // Type de rencontre d'une case (bits 24-26 des attributs FRLG) : 0 aucune, 1 terre (herbe ET sol de grotte), 2 eau.
   // C'est ce champ que le jeu teste pour déclencher une rencontre en marchant, pas le comportement « hautes herbes ».
+  // Émeraude : MetatileBehavior_IsLandWildEncounter / IsWaterWildEncounter = indicateur « rencontres » sans / avec « surfable ».
   const encounterTypeOf = (id: number): number => {
-    const usePrimary = id < PRIMARY_METATILES
-    const ts = usePrimary ? primary : secondary
-    if (ts.attrs < 0) return 0
-    return (r.u32(ts.attrs + (usePrimary ? id : id - PRIMARY_METATILES) * 4) >>> 24) & 7
+    if (prof.engine === 'emerald') {
+      const f = emFlags(id)
+      return f & 1 ? (f & 2 ? 2 : 1) : 0
+    }
+    const a = attrOf(id)
+    return a < 0 ? 0 : (a >>> 24) & 7
   }
 
   // Terrain d'une case (bits 9-13 des attributs FRLG, masques 0x834D340) : 2 = eau, seul terrain où la canne s'utilise depuis la rive.
+  // Émeraude : la canne se lance vers une case surfable (indicateur bit 1).
   const terrainOf = (id: number): number => {
-    const usePrimary = id < PRIMARY_METATILES
-    const ts = usePrimary ? primary : secondary
-    if (ts.attrs < 0) return 0
-    return (r.u32(ts.attrs + (usePrimary ? id : id - PRIMARY_METATILES) * 4) >>> 9) & 0x1f
+    if (prof.engine === 'emerald') return emFlags(id) & 2 ? 2 : 0
+    const a = attrOf(id)
+    return a < 0 ? 0 : (a >>> 9) & 0x1f
   }
 
   // Cases animées : on redessine leurs blocs de 16x16 pour chaque phase du cycle (une rangée de la bande par phase).
@@ -552,6 +584,46 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
     return { ids: extraIds, coll, pixels: rgba, width: w, height: 32 }
   }
 
+  // Blocs de bordure : ce que le jeu affiche hors de la carte (arbres, eau, noir des intérieurs). Mise en page + 8 = blocs,
+  // + 0x18/0x19 = largeur/hauteur en Rouge Feu ; Émeraude : toujours 2×2. Bloc de la case (x, y) hors carte = (x mod l, y mod h).
+  const buildBorder = (): { pixels: Buffer; width: number; height: number; bw: number; bh: number } | null => {
+    let bw = 2
+    let bh = 2
+    if (prof.engine !== 'emerald') {
+      bw = r.u8(layout + 0x18)
+      bh = r.u8(layout + 0x19)
+    }
+    if (bw < 1 || bh < 1 || bw > 8 || bh > 8) return null
+    const ptr = r.u32(layout + 8)
+    if (ptr < 0x8000000 || ptr >= 0xa000000) return null
+    const bOff = r.off(ptr)
+    const w = bw * 16
+    const h = bh * 16
+    const rgb = Buffer.alloc(w * h * 3)
+    const topStrip = Buffer.alloc(w * h * 4)
+    const saved = { b: outBuf, w: outW, tb: topBuf, tw: topW }
+    outBuf = rgb
+    outW = w
+    topBuf = topStrip
+    topW = w
+    for (let i = 0; i < w * h; i++) put(i % w, Math.floor(i / w), backdrop)
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) drawMetatile(r.u16(bOff + (y * bw + x) * 2) & 0x3ff, x, y)
+    outBuf = saved.b
+    outW = saved.w
+    topBuf = saved.tb
+    topW = saved.tw
+    // une seule image opaque : rien ne passe sous la bordure (on ne peut pas y marcher)
+    const rgba = Buffer.alloc(w * h * 4)
+    for (let i = 0; i < w * h; i++) {
+      const top = topStrip[i * 4 + 3] !== 0
+      rgba[i * 4] = top ? topStrip[i * 4] : rgb[i * 3]
+      rgba[i * 4 + 1] = top ? topStrip[i * 4 + 1] : rgb[i * 3 + 1]
+      rgba[i * 4 + 2] = top ? topStrip[i * 4 + 2] : rgb[i * 3 + 2]
+      rgba[i * 4 + 3] = 255
+    }
+    return { pixels: rgba, width: w, height: h, bw, bh }
+  }
+
   // Portes animées : pour chaque case de passage dont le bloc est une porte de la table du jeu, 3 vues (RGBA) de la porte ouverte.
   const buildDoors = (warps: WarpEvent[]): RenderedDoors | null => {
     const data = extractDoors(r)
@@ -635,14 +707,18 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
   return {
     meta,
     doors,
+    border: buildBorder(),
     width,
     height,
     anim,
     top: hasTop ? top : null,
     mapsec: r.u8(headerOffset + 0x14),
     cave: r.u8(headerOffset + 0x15),
-    bike: r.u8(headerOffset + 0x18),
-    flags19: r.u8(headerOffset + 0x19),
+    weather: r.u8(headerOffset + 0x16),
+    // Émeraude : octet 0x1A = vélo (bit 0), Corde Sortie (bit 1), course (bit 2) ; ramené au format Rouge Feu
+    // (0x18 vélo, 0x19 : bit 0 Corde Sortie, bit 1 course).
+    bike: prof.engine === 'emerald' ? r.u8(headerOffset + 0x1a) & 1 : r.u8(headerOffset + 0x18),
+    flags19: prof.engine === 'emerald' ? (r.u8(headerOffset + 0x1a) >> 1) & 3 : r.u8(headerOffset + 0x19),
     pixels,
     collision,
     behaviors,

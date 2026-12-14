@@ -1,5 +1,5 @@
 import { Cpu, EWRAM, IWRAM, Memory } from '@shared/thumb'
-import type { Reader } from './gbaMaps'
+import { gameProfileOf, type Reader } from './gbaMaps'
 
 // Animations de décor (eau, rives, fleurs, lave, ventilateurs...). Le jeu recopie à des moments précis des images de
 // tuiles dans la mémoire vidéo : chaque tileset a une fonction d'initialisation (champ « callback » de son en-tête,
@@ -72,7 +72,7 @@ function run(r: Reader, init: number, secondary: boolean): TilesetAnimation | nu
     // copie vers la mémoire vidéo : r0 = source (ROM), r1 = destination (0x06......), r2 = taille en octets
     if (c.r[1] >>> 24 !== 6 || c.r[0] >>> 24 !== 8 || c.r[2] === 0 || c.r[2] % 32 !== 0) return false
     const dest = (c.r[1] - 0x06000000) / 32
-    const tile = secondary ? dest - NUM_TILES_IN_PRIMARY : dest
+    const tile = secondary ? dest - gameProfileOf(r).primaryTiles : dest // 640 Rouge Feu, 512 Émeraude
     if (tile < 0) return true
     const src = r.off(c.r[0])
     const size = c.r[2]

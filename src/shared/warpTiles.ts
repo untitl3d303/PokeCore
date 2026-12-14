@@ -1,3 +1,5 @@
+import { EM_STEP_WARPS } from './gameProfile'
+
 // Cases de sortie (ROM FR vérifiée).
 // Trou : MetatileBehavior_IsFallWarp (0x805A284) teste le comportement 0x66 ; TryPushBoulder (0x805BE12) laisse un rocher
 // y entrer même si la case est bloquée, puis la chute du rocher (0x806DE4C) le retire de l'étage.
@@ -12,7 +14,7 @@ export const STRENGTH_BUTTON = 0x20
 export function isStepWarp(attr: number | undefined): boolean {
   if (attr === undefined) return true
   const b = attr & 0x1ff
-  return b >= 0x60 && b <= 0x6f
+  return (b >= 0x60 && b <= 0x6f) || EM_STEP_WARPS.includes(b)
 }
 
 // Porte (comportement 0x69, MetatileBehavior_IsWarpDoor 0x8059C88). Une case de sortie marquée « mur » ne s'ouvre qu'ainsi :

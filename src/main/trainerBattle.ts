@@ -1,3 +1,4 @@
+import { NATIONAL_COUNT } from '@shared/dexOrder'
 import { difficultyInfo, scaleLevel, type DifficultyInfo } from '@shared/difficulty'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
@@ -29,8 +30,9 @@ export interface TrainerSetup {
   double: boolean // combat double (drapeau de la fiche du dresseur dans la ROM, au moins 2 monstres)
 }
 
+// Numéro national -> espèce Showdown.
 export function speciesId(num: number): string | null {
-  if (num < 1 || num > 251) return null
+  if (num < 1 || num > NATIONAL_COUNT) return null
   const s = Dex.species.all().find((x) => x.num === num && !x.forme)
   return s ? s.id : null
 }

@@ -1,3 +1,4 @@
+import { NATIONAL_COUNT } from '@shared/dexOrder'
 import { Dex } from '@pkmn/dex'
 import { addCaptured } from './captureSave'
 import { loadGameNames } from './frNames'
@@ -17,12 +18,14 @@ export function itemKey(id: number): string {
   return id >= 1 && id <= BALLS.length ? BALLS[id - 1] : `item:${id}`
 }
 
-// Numéro d'espèce du jeu -> espèce Showdown (les 251 premiers numéros sont ceux du dex national).
+// Numéro national (les scripts sont convertis par la machine à scripts) -> espèce Showdown.
 function speciesOf(num: number): string | null {
-  if (num < 1 || num > 251) return null
+  if (num < 1 || num > NATIONAL_COUNT) return null
   const s = Dex.species.all().find((x) => x.num === num && !x.forme)
   return s ? s.id : null
 }
+
+const MAX_COINS = 9999
 
 // Renvoie la valeur que le script lira (VAR_RESULT).
 export async function storyOp(op: string, a: number[]): Promise<number> {
@@ -81,6 +84,18 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       return 1
     case 'checkmoney':
       return save.money >= a[0] ? 1 : 0
+    case 'checkcoins':
+      return save.coins ?? 0
+    case 'addcoins': // AddCoins : refusé au-delà de 9999 (MAX_COINS, voir romEmerald.test : 9950 = 9999 + 1 - 50 dans le script)
+      if ((save.coins ?? 0) + a[0] > MAX_COINS) return 1
+      save.coins = (save.coins ?? 0) + a[0]
+      await writeSave(save)
+      return 0
+    case 'removecoins':
+      if ((save.coins ?? 0) < a[0]) return 1
+      save.coins = (save.coins ?? 0) - a[0]
+      await writeSave(save)
+      return 0
     case 'getpartysize':
       return save.party.length
     case 'checkpartymove': {

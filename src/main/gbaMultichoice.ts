@@ -44,16 +44,16 @@ const label = (r: Reader, p: number): string | null => {
   return t && t.length <= 24 ? t : null
 }
 
-function listRow(r: Reader, o: number): number[] | null {
+function listRow(r: Reader, o: number, width = 12, min = 2): number[] | null {
   const ptrs: number[] = []
-  for (let k = 0; k < 12; k++) {
+  for (let k = 0; k < width; k++) {
     const v = r.u32(o + k * 4)
     if (v === 0) break
     if (!r.isPtr(v) || !label(r, v)) return null
     ptrs.push(v)
   }
-  for (let k = ptrs.length; k < 12; k++) if (r.u32(o + k * 4) !== 0) return null
-  return ptrs.length >= 2 ? ptrs : null
+  for (let k = ptrs.length; k < width; k++) if (r.u32(o + k * 4) !== 0) return null
+  return ptrs.length >= min ? ptrs : null
 }
 
 export function extractListMenus(r: Reader): ListMenus | null {
@@ -68,6 +68,22 @@ export function extractListMenus(r: Reader): ListMenus | null {
     // lignes suivantes (autres menus, sans « RETOUR ») tant qu'elles ont la même forme
     for (let row = listRow(r, o + ROW * rows.length); row; row = listRow(r, o + ROW * rows.length)) rows.push(row)
     return rows.map((row) => row.map((p) => label(r, p) ?? '?'))
+  }
+  return emeraldListMenus(r)
+}
+
+// Émeraude (special ShowScrollableMultichoice, VAR_0x8004 = numéro) : lignes de 16 pointeurs ; la ligne 0 ne contient
+// que « QUITTER » / « EXIT », la ligne 1 finit par ce même texte.
+function emeraldListMenus(r: Reader): ListMenus | null {
+  const ROW = 64
+  for (let o = 0; o + ROW * 3 < r.rom.length; o += 4) {
+    const first = listRow(r, o, 16, 1)
+    if (!first || first.length !== 1) continue
+    const second = listRow(r, o + ROW, 16, 2)
+    if (!second || second[second.length - 1] !== first[0]) continue
+    const rows: number[][] = [first, second]
+    for (let row = listRow(r, o + ROW * 2, 16, 1); row; row = listRow(r, o + ROW * rows.length, 16, 1)) rows.push(row)
+    if (rows.length >= 3) return rows.map((row) => row.map((p) => label(r, p) ?? '?'))
   }
   return null
 }

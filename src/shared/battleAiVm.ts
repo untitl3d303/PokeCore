@@ -213,6 +213,10 @@ function runScript(data: AiData, rom: Rom, ctx: AiContext, start: number, moveIn
       case 0x5c: cond = ctx.target.taunted; break
       case 0x5d: cond = !ctx.target.taunted; break
       case 0x24: result = howPowerful(data, ctx, move); break
+      // Émeraude : is_of_type (1 si le monstre a ce type), check_ability (1 si c'est son talent) ; if_target_is_ally,
+      // if_flash_fired, if_holds_item : la cible est toujours un adversaire, Torche et objet précis non suivis -> pas de saut
+      case 0x5f: result = b(a1).types.includes(rom.u8(pc + 2)) ? 1 : 0; break
+      case 0x60: result = b(a1).ability === rom.u8(pc + 2) ? 1 : 0; break
       default: break // commandes sans effet ici (sécurité, itinérant, vides) : on passe
     }
     if (cond === true) jump(tgt)

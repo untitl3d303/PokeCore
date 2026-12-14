@@ -4,13 +4,13 @@ import { Dex } from '@pkmn/dex'
 import type { BattleView } from '@shared/battle'
 import type { GameNames } from '@shared/names'
 import { cacheDirFor } from './mapCache'
-import { listRoms } from './romStore'
+import { activeRom } from './romStore'
 import { setRomWords } from '@shared/lang/words'
 
 let loaded: { sha1: string; names: GameNames } | null = null
 
 export async function loadGameNames(): Promise<GameNames | null> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return null
   if (loaded && loaded.sha1 === rom.sha1) return loaded.names
   try {

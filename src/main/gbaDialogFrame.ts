@@ -54,23 +54,52 @@ function findDialogTiles(r: Reader, users: number): number {
   return -1
 }
 
+// Émeraude : LoadMessageBoxGfx charge 0x1C0 octets de tuiles (« movs r2, #0xE0 ; lsls r2, r2, #1 ») dont le pointeur
+// vient d'un « ldr r1 » juste avant ; la palette du cadre (0x20 octets) précède les tuiles dans la ROM.
+function findEmeraldBox(r: Reader): number {
+  const pat = Buffer.from([0xe0, 0x22, 0x52, 0x00])
+  for (let i = r.rom.indexOf(pat); i >= 0; i = r.rom.indexOf(pat, i + 1)) {
+    if (i & 1) continue
+    const ld = ldrTargets(r, i - 16, i).filter((x) => (r.rom.readUInt16LE(x.at) >> 8 & 7) === 1 && r.isPtr(x.v))
+    const g = ld.length ? r.off(ld[ld.length - 1].v) : -1
+    if (g >= 0x20 && g + 0x1c0 <= r.rom.length && [...Array(16)].every((_, k) => r.rom.readUInt16LE(g - 0x20 + k * 2) < 0x8000)) return g
+  }
+  return -1
+}
+
+// Rangées du cadre (tuile, retournée verticalement) ; -1 = intérieur (couleur 1). Colonnes : g, g2, milieu, d, d2.
+const row = (a: number[], flip: boolean): [number, boolean][] => a.map((t) => [t, flip])
+const FR_ROWS: [number, boolean][][] = [
+  row([0, 1, 2, 3, 4], false),
+  row([5, 6, -1, 8, 9], false),
+  row([10, 11, -1, 12, 13], false),
+  row([10, 11, -1, 12, 13], true),
+  row([5, 6, -1, 8, 9], true),
+  row([0, 1, 2, 3, 4], true)
+]
+// Émeraude (WindowFunc_DrawDialogueFrame) : haut = 1, 3, 4 (étiré), 5, 6 ; côtés = 7, 9 | 10 ; bas = haut retourné.
+const EM_ROWS: [number, boolean][][] = [
+  row([1, 3, 4, 5, 6], false),
+  ...[0, 1, 2, 3].map(() => row([7, 9, -1, -1, 10], false)),
+  row([1, 3, 4, 5, 6], true)
+]
+
 export function extractDialogFrame(r: Reader): Buffer | null {
+  let tiles = -1
+  let palAt = -1
+  let rows = FR_ROWS
   const users = findUserFrames(r)
-  if (users < 0) return null
-  const tiles = findDialogTiles(r, users)
+  if (users >= 0) {
+    tiles = findDialogTiles(r, users)
+    palAt = users - 5 * 0x20
+  }
+  if (tiles < 0) {
+    tiles = findEmeraldBox(r)
+    palAt = tiles - 0x20
+    rows = EM_ROWS
+  }
   if (tiles < 0 || tiles + 0x280 > r.rom.length) return null
-  const palAt = users - 5 * 0x20
   const pal = [...Array(16)].map((_, i) => r.rom.readUInt16LE(palAt + i * 2))
-  // Rangées du cadre (tuile, retournée verticalement) ; -1 = intérieur (couleur 1). Colonnes : g, g2, milieu, d, d2.
-  const row = (a: number[], flip: boolean): [number, boolean][] => a.map((t) => [t, flip])
-  const rows: [number, boolean][][] = [
-    row([0, 1, 2, 3, 4], false),
-    row([5, 6, -1, 8, 9], false),
-    row([10, 11, -1, 12, 13], false),
-    row([10, 11, -1, 12, 13], true),
-    row([5, 6, -1, 8, 9], true),
-    row([0, 1, 2, 3, 4], true)
-  ]
   const rgba = Buffer.alloc(FRAME_W * FRAME_H * 4)
   rows.forEach((cells, ty) =>
     cells.forEach(([t, flip], tx) => {

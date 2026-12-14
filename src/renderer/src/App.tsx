@@ -4,6 +4,7 @@ import Launcher from './Launcher'
 import GameView from './game/GameView'
 import LobbyScreen from './coop/LobbyScreen'
 import type { CoopLaunch } from './game/GameView'
+import type { Region } from '@shared/game'
 import { addPlayer, markStarted, newMulti, setHost, type MultiSave } from '@shared/coop/multiSave'
 import { DEFAULT_START, teamMap, type LobbyState } from '@shared/coop/lobby'
 import { fromLobby, soloRoom, teamsOf, type GameRoomState } from '@shared/coop/gameRoom'
@@ -108,8 +109,8 @@ export default function App() {
   }, [coop])
 
   // Active l'emplacement choisi (ou crée une nouvelle partie) avant d'entrer dans le jeu.
-  async function launch(slot: string): Promise<void> {
-    await window.api.selectSlot(slot === NEW_SLOT ? null : slot)
+  async function launch(slot: string, region: Region): Promise<void> {
+    await window.api.selectSlot(slot === NEW_SLOT ? null : slot, region)
     setPlaying(true)
   }
   // Active la sauvegarde locale liée à une partie multi ; si elle n'existe plus ou pas encore, repart d'une nouvelle histoire.

@@ -30,6 +30,28 @@ export function extractFishTexts(r: Reader): FishTexts | null {
 // Entrée 0 = encyclopédie, entrée 1 = monstres (ordre du menu du jeu).
 export function extractMenuWords(r: Reader): { dex: string; mon: string } | null {
   const tx = (v: number): string => (r.isPtr(v) ? (decode(r, r.off(v)) ?? '') : '')
+  const entriesOk = (o: number, n: number): number[] | null => {
+    const ptrs: number[] = []
+    for (let k = 0; k < n; k++) {
+      const t = r.u32(o + k * 8), fn = r.u32(o + k * 8 + 4)
+      if (!r.isPtr(t) || !r.isPtr(fn) || (fn & 1) !== 1) return null
+      ptrs.push(t)
+    }
+    return ptrs
+  }
+  const wordsAt = (ptrs: number[]): { dex: string; mon: string } | null => {
+    const texts = ptrs.slice(0, 2).map(tx)
+    return texts.every((s) => s.length >= 3 && s.length <= 12 && /^[\p{L} ]+$/u.test(s)) ? { dex: titleCase(texts[0]), mon: titleCase(texts[1]) } : null
+  }
+  // Émeraude : 13 entrées (le PokéNav en 4e) ; « joueur » en 5e et 10e, sac en 3e et 13e, abandon en 9e et 12e.
+  // À chercher d'abord : la forme Rouge Feu ci-dessous retrouvait sinon cette table décalée d'une entrée (monstres -> sac).
+  for (let o = 0; o + 104 < r.rom.length; o += 4) {
+    if (r.u32(o + 32) !== r.u32(o + 72) || r.u32(o + 16) !== r.u32(o + 96) || r.u32(o + 64) !== r.u32(o + 88)) continue
+    const ptrs = entriesOk(o, 13)
+    if (!ptrs || new Set(ptrs.slice(0, 9)).size !== 9) continue
+    const w = wordsAt(ptrs)
+    if (w) return w
+  }
   for (let o = 0; o + 72 < r.rom.length; o += 4) {
     const t0 = r.u32(o), t3 = r.u32(o + 24), t8 = r.u32(o + 64)
     if (t3 !== t8 || !r.isPtr(t0) || !r.isPtr(t3)) continue

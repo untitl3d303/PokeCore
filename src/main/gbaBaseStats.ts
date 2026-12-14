@@ -1,5 +1,7 @@
 import type { GrowthData } from '@shared/growth'
 import type { Reader } from './gbaMaps'
+import { findDexOrder } from './gbaDexOrder'
+import { byNational } from '@shared/dexOrder'
 
 const ENTRY = 28 // taille d'une entrée de la table des stats de base
 const SPECIES_COUNT = 412
@@ -41,5 +43,14 @@ export function extractGrowth(r: Reader): GrowthData | null {
     data.eggGroups?.push([r.u8(o + 20), r.u8(o + 21)])
     data.fleeRate?.push(r.u8(o + 24)) // fuite Safari (lue par 0x8012546)
   }
-  return data
+  // rangées par numéro national, comme le reste du jeu
+  const order = findDexOrder(r)
+  return {
+    catchRate: byNational(order, data.catchRate),
+    expYield: byNational(order, data.expYield),
+    growthRate: byNational(order, data.growthRate),
+    eggGroups: byNational(order, data.eggGroups ?? []),
+    eggCycles: byNational(order, data.eggCycles ?? []),
+    fleeRate: byNational(order, data.fleeRate ?? [])
+  }
 }

@@ -19,3 +19,9 @@ export interface PendingLearn {
   uid: string
   moves: string[]
 }
+
+// Donneur de capacités (special ChooseMonForMoveTutor) : attaque de la table de la ROM et équipe à choisir.
+export interface TutorView {
+  move: string // nom de l'attaque (ROM)
+  party: { name: string; status: 'apte' | 'non' | 'connue' | 'oeuf'; moves: string[] }[] // moves = noms des attaques connues
+}

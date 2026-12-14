@@ -4,8 +4,8 @@
 // puis le premier « ldr r0,=table ». Vérifié sur la ROM FR : 0x463834, entrée 8 = Cramois'Île (3.8) x21 y7, 1 = Île 1 (32.4).
 import { readFile } from 'fs/promises'
 import { createReader, type Reader } from './gbaMaps'
-import { findSpecialTable } from './romSpecials'
-import { romPathOf } from './romStore'
+import { specialFunc } from './romSpecials'
+import { activeRomPath } from './romStore'
 
 export const FERRY_SPECIAL = 379
 export const FERRY_PORTS = 11
@@ -26,9 +26,8 @@ const litAt = (r: Reader, pc: number): number | null => {
 }
 
 export function findFerryTable(r: Reader): number | null {
-  const t = findSpecialTable(r)
-  if (!t || t.count <= FERRY_SPECIAL) return null
-  const fn = (r.u32(t.start + FERRY_SPECIAL * 4) & ~1) - BASE
+  const fn = specialFunc(r, FERRY_SPECIAL)
+  if (fn === null) return null
   for (let pc = fn; pc < fn + 0x800; pc += 2) {
     if (litAt(r, pc) !== VAR_8006) continue
     // cmp r0,#10 (nombre de ports - 1) juste après
@@ -54,7 +53,7 @@ export function readFerryDest(r: Reader, table: number, i: number): FerryDest {
 
 let cached: { path: string; reader: Reader; table: number | null } | null = null
 export async function ferryDest(i: number): Promise<FerryDest | null> {
-  const path = await romPathOf('kanto')
+  const path = await activeRomPath()
   if (!path) return null
   if (cached?.path !== path) {
     const reader = createReader(await readFile(path))

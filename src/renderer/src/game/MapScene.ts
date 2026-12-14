@@ -9,7 +9,7 @@ import { EMOTE_GLYPHS } from './emoteGlyphs'
 import { DoorFx } from './doorFx'
 import { playHealFx } from './healFx'
 import { TICK_MS, type DoorInfo } from '@shared/doorAnim'
-import { PC_FLASH_STATES, PC_FLASH_TICKS, pcBlocks, pcFlashBlock } from '@shared/pcAnim'
+import { PC_FLASH_STATES, PC_FLASH_TICKS, pcBlocks, pcFlashBlock, pcPairs, pcScriptTile, type PcEffect } from '@shared/pcAnim'
 import { advance, closeDialog, getDialogState, isDialogOpen, openDialog, openDialogAuto, showDialogNow } from './dialogBus'
 import { runFishing } from './fishingRun'
 import { ARROW_WARP, SPIN_STOP, spinDir } from '@shared/spinTiles'
@@ -20,20 +20,25 @@ import { WATERFALL_BEHAVIOR, type FishTexts, type Rod } from '@shared/fishing'
 
 import type { MoveAct } from '@shared/movement'
 import type { StageOp } from '@shared/scriptVm'
+import type { TruckInfo } from '@shared/truckScene'
+import { startTruck } from './truckRun'
 import { NURSE_GRAPHICS } from '@shared/nurse'
 import { behaviorOfAttr, fluteFromRate, terrainOfAttr, newWildStepState, resetWildStep, wildMissed, wildStarted, wildStep, type WildKind } from '@shared/wild'
 import { elevationAt, elevationBlocks, nextElevation, startElevation, surfStep } from '@shared/elevation'
 import { wallBlocks } from '@shared/tileWalls'
 import { audio } from '../audio'
 import { GhostLayer } from './ghosts'
+import { WeatherFx, flashRadii } from './weatherFx'
+import { FALLBACK_RADII, clampLevel, defaultFlashLevel, flashSpeed, flashUsedLevel, radiusOf, stepRadius } from '@shared/flash'
 import { Follower } from './follower'
 import { centeredBounds, getRenderScale, setupMapCamera } from './gameScale'
 import { darknessRects } from './darkness'
 import { ensureAvatarTexture, getMyLook } from './avatarTexture'
 import type { PlayerState } from '@shared/coop/presence'
 import { bikeRefusal, BIKE_TEXT } from '@shared/bike'
+import { ACRO_BIKE_SHEET, type BikeKind } from '@shared/bike'
 import { canRun, gaitOf, GBA_FRAME_MS, poseFrame, stepMs, stepPose, type Gait } from '@shared/gait'
-import { isCycling, setCycling } from './bikeState'
+import { bikeBump, bikeKind, isCycling, machCoasting, machStep, machStop, setCycling } from './bikeState'
 import { tr } from '@shared/lang/tr'
 import { afterStep, behaviorOf, frameFor, nextAction, nextDelayMs, oppositeOf, startRun, withinRange, type NpcBehavior, type NpcRun } from '@shared/npcMove'
 
@@ -48,20 +53,41 @@ export function isSurfing(): boolean {
 export function resetSurf(): void {
   surfing = false
 }
-// Flash : actif jusqu'à ce qu'on quitte la grotte sombre (comme dans le jeu, l'effet se perd en changeant de lieu).
+// Flash (shared/flash.ts) : niveau d'obscurité de la carte, rayons lus dans la ROM. Flash utilisé reste actif jusqu'à ce
+// qu'on quitte les grottes sombres (comme le drapeau du jeu). Niveau posé à l'entrée de la carte (avant ses scripts),
+// changé par setflashlevel (immédiat) ou animateflash (cercle animé, arène de Myokara).
 let flash = false
+let flashLevel = 0
+let flashAnim: { level: number; done: () => void } | null = null
+const radii = (): number[] => flashRadii() ?? FALLBACK_RADII
 export function isFlashOn(): boolean {
   return flash
 }
+// Utilisation de Flash (menu de l'équipe) : cercle agrandi jusqu'au niveau du jeu (0 Rouge Feu, 1 Émeraude).
 export function setFlash(on: boolean): void {
   flash = on
+  if (on) void animateFlashLevel(flashUsedLevel(radii()))
 }
-// Carte actuelle sombre (grotte qui demande Flash) : sert au choix de la transition de combat.
-let darkMap = false
+// Entrée sur une carte, avant ses scripts (SetDefaultFlashLevel du jeu).
+export function enterMapFlash(cave: boolean): void {
+  if (!cave) flash = false
+  flashAnim?.done()
+  flashAnim = null
+  flashLevel = defaultFlashLevel(radii(), cave, flash)
+}
+export function setFlashLevel(n: number): void {
+  flashLevel = clampLevel(radii(), n)
+}
+export function animateFlashLevel(n: number): Promise<void> {
+  flashAnim?.done()
+  return new Promise((done) => {
+    flashAnim = { level: clampLevel(radii(), n), done }
+  })
+}
+// Carte sombre (niveau d'obscurité non nul) : sert au choix de la transition de combat, comme le jeu.
 export function isDarkUnlit(): boolean {
-  return darkMap && !flash
+  return flashLevel > 0
 }
-const DARK_R = 22 // rayon de vue sans Flash (pixels) ; reconstitution
 const FADE_MS = 160
 const ENTER = 13
 const F3 = 114
@@ -95,6 +121,7 @@ export interface SpriteImage {
   width: number
   height: number
   frames: number
+  still?: boolean // objet inanimé : image 0 quelle que soit la direction
 }
 
 // Carte reliée par une « connexion » (bord de carte) : dessinée autour de la nôtre, praticable ; on y passe sans coupure.
@@ -111,7 +138,7 @@ export interface NeighborView {
   wildAttr?: number[]
   blocked: Set<number> // cases occupées par un PNJ fixe (y * largeur + x)
   objects: ObjectEvent[] // PNJ de la voisine (dessinés immobiles, à leur case de départ)
-  sprites: Record<number, { image: HTMLImageElement; width: number; height: number; frames: number }>
+  sprites: Record<number, SpriteImage>
   image: HTMLImageElement
   topImage: HTMLImageElement | null
 }
@@ -166,6 +193,7 @@ export interface MapSceneData {
   bikeOk?: boolean // vélo permis sur cette carte (en-tête ROM) ; absent = permis
   counters?: number[]
   pcs: { x: number; y: number; id?: number }[]
+  pcFx?: PcEffect | null // blocs éteint / allumé du PC par lieu (ROM, cache pcEffect.json)
   warps: WarpEvent[]
   connections: MapConnection[]
   objects: ObjectEvent[]
@@ -176,10 +204,13 @@ export interface MapSceneData {
   onPcClosed?: () => void
   onNurse?: () => void
   topImage?: HTMLImageElement | null // décor par-dessus le joueur (toits, cimes d'arbres)
+  borderImage?: HTMLImageElement | null // blocs de bordure de la ROM, répétés hors de la carte (sinon fond noir)
   anim?: { image: HTMLImageElement; cells: { x: number; y: number }[]; phases: number; cols: number; slot?: number[]; tickMs?: number } | null // décor animé
   meta?: { image: HTMLImageElement; ids: number[]; coll: number[] } | null // blocs que les scripts peuvent poser (setmetatile)
   doors?: { info: DoorInfo; image: HTMLImageElement } | null // portes animées (ROM)
   stageOps?: StageOp[] // positions et apparitions décidées par les scripts de chargement de la carte
+  truck?: TruckInfo // camion de départ d'Émeraude (cartons décalés, scène d'arrivée)
+  playTruck?: boolean // première arrivée : jouer la scène du camion
   flags?: number[] // drapeaux posés : un PNJ dont le drapeau est posé n'est pas là
   onSign?: (x: number, y: number, facing: Direction) => Promise<boolean> // panneau devant le joueur
   onMoved?: (x: number, y: number, facing: Direction, run?: boolean) => void // case atteinte (réseau coop : position des joueurs, allure)
@@ -189,6 +220,8 @@ export interface MapSceneData {
   onFrame?: () => Promise<boolean> // script de carte « à chaque image »
   // réponses immédiates (sans attendre) : faut-il lancer onStep / onFrame ? Sinon le joueur s'arrête une image à chaque pas
   hasStepScript?: (x: number, y: number) => boolean
+  stepWeather?: (x: number, y: number) => void // case météo (Émeraude) : change la météo sans arrêter le joueur
+  stepBehavior?: (behavior: number, x: number, y: number) => void // comportement de la case atteinte (sols fendus d'Émeraude)
   hasFrameScript?: () => boolean
   canSpot?: (o: ObjectEvent) => Promise<boolean> // un dresseur qui te voit : vrai s'il n'a pas encore été battu
   onTalk?: (o: ObjectEvent, facePlayer: () => void) => Promise<boolean> // lance le vrai script du PNJ ; faux = rien à jouer
@@ -229,10 +262,15 @@ export default class MapScene extends Phaser.Scene {
   private stepCarryFrame = -1
   private repelActive = false // un Repousse est en cours (mis à jour à chaque pas)
   private locked = false
+  private pan = { x: 0, y: 0 } // décalage de caméra demandé par une scène (camion qui secoue)
+  private applyBounds: (() => void) | null = null
   private fishClock: { frames: number; waits: { at: number; done: () => void }[] } | null = null // pêche en cours (images à 60 Hz)
   private facing: Direction = 'down'
   private stepFlip = false
   private gait: Gait = 'walk' // allure du pas en cours (ROM : marche, course, vélo, Surf)
+  private stepDur = 0 // durée du pas en cours (ms)
+  private coast = false // vélo Course : case faite sur l'élan (aucune flèche tenue)
+  private lastStepDir: Direction | null = null // sens du pas précédent (vélo Course : le cran de vitesse suit)
   private poseKey = ''
   private down = heldKeys
   private turn = newTurnState() // touche tapée = tourner, maintenue = avancer
@@ -332,7 +370,7 @@ export default class MapScene extends Phaser.Scene {
         }
         const feetY = (nb.oy + o.y) * TILE + TILE
         this.add
-          .sprite((nb.ox + o.x) * TILE + TILE / 2, feetY, key, frameFor(sp.frames, behaviorOf(o.movement).facing, null))
+          .sprite((nb.ox + o.x) * TILE + TILE / 2, feetY, key, frameFor(sp.still ? 1 : sp.frames, behaviorOf(o.movement).facing, null))
           .setOrigin(0.5, 1)
           .setDepth(feetY / 1000)
       }
@@ -357,30 +395,22 @@ export default class MapScene extends Phaser.Scene {
     for (const o of this.mapData.objects) {
       // événements posés hors de la carte dans la ROM (vus : 3-25, 3-6, 3-16...) : jamais dessinés, ni obstacles, ni promeneurs
       if (this.isOutside(o.x, o.y)) this.hiddenIds.add(o.localId)
-      const key = `spr-${o.graphicsId}`
       const feetY = o.y * TILE + TILE
-      if (this.mapData.sprites[o.graphicsId] && this.textures.exists(key)) {
-        const b = behaviorOf(o.movement)
-        const sprite = this.add
-          .sprite(o.x * TILE + TILE / 2, feetY, key, 0)
-          .setOrigin(0.5, 1)
-          .setDepth(feetY / 1000)
-          .setVisible(!this.hiddenIds.has(o.localId))
-        const npc: Npc = { o, sprite, behavior: b, run: startRun(b), home: { x: o.x, y: o.y }, facing: b.facing, frames: this.mapData.sprites[o.graphicsId].frames, moving: false, nextAt: this.time.now + nextDelayMs(b, Math.random) }
-        this.npcs.push(npc)
-        this.poseNpc(npc, null)
-      } else {
+      if (o.graphicsId < 0) this.hiddenIds.add(o.localId) // image variable sans valeur : rien tant qu'addobject ne la donne pas
+      else if (this.mapData.sprites[o.graphicsId] && this.textures.exists(`spr-${o.graphicsId}`)) this.addNpc(o)
+      else {
         this.add
           .image(o.x * TILE + TILE / 2, feetY, o.trainer ? 'trainer' : 'npc')
           .setOrigin(0.5, 1)
           .setDepth(feetY / 1000)
+          .setVisible(!this.hiddenIds.has(o.localId))
       }
     }
 
     // scripts de chargement : positions et apparitions des objets (ex. le Prof. posté près de la porte du labo)
     for (const op of this.mapData.stageOps ?? []) {
       if (op.k === 'pos') this.setObjectPos(op.id, op.x, op.y)
-      else if (op.k === 'show') this.showObject(op.id, op.on)
+      else if (op.k === 'show') this.showObject(op.id, op.on, op.gfx)
       else if (op.k === 'turn') this.turnObject(op.target, op.dir)
       else if (op.k === 'flag') this.flagChanged(op.flag, op.on)
       else if (op.k === 'meta') this.setMetatile(op.x, op.y, op.id, op.imp)
@@ -415,9 +445,10 @@ export default class MapScene extends Phaser.Scene {
       .sprite(start.x * TILE + TILE / 2, startFeetY, this.playerSheet ? 'spr-0' : 'player')
       .setOrigin(0.5, 1)
       .setDepth(startFeetY / 1000)
+      .setVisible(!this.playerHidden)
     this.setPose(this.facing, null)
     // compagnon : rangé en Surf, à vélo et en mode spectateur
-    this.follower = new Follower(this, this.player, start.x, start.y, this.facing, arrived, () => !surfing && !isCycling() && !this.spectating)
+    this.follower = new Follower(this, this.player, start.x, start.y, this.facing, arrived, () => !surfing && !isCycling() && !this.spectating && !this.playerHidden)
     // monture de Surf sous le joueur assis (planche de Surf de la ROM seulement)
     if (this.mapData.surfBlobDirs && this.textures.exists(BLOB_KEY))
       new SurfBlob(this, this.player, this.mapData.surfBlobDirs, () => ({ on: surfing && this.player.texture.key === 'spr-2', dir: this.facing }))
@@ -447,12 +478,28 @@ export default class MapScene extends Phaser.Scene {
       x1 = Math.max(x1, nb.ox + nb.width)
       y1 = Math.max(y1, nb.oy + nb.height)
     }
+    // hors de la carte et des voisines : blocs de bordure répétés comme le jeu (case x → bloc x mod largeur), sous tout le reste
+    const bImg = this.mapData.borderImage
+    if (bImg && bImg.width >= TILE && bImg.height >= TILE) {
+      const bw = Math.round(bImg.width / TILE)
+      const bh = Math.round(bImg.height / TILE)
+      const PAD = 64 // cases autour : couvre la vue la plus large
+      const sx = Math.floor((x0 - PAD) / bw) * bw
+      const sy = Math.floor((y0 - PAD) / bh) * bh
+      if (this.textures.exists('map-border')) this.textures.remove('map-border')
+      this.textures.addImage('map-border', bImg)
+      this.add
+        .tileSprite(sx * TILE, sy * TILE, (x1 + PAD - sx) * TILE, (y1 + PAD - sy) * TILE, 'map-border')
+        .setOrigin(0, 0)
+        .setDepth(-1000)
+    }
     setupMapCamera(cam)
     // carte plus petite que l'écran (intérieurs) : bornes élargies pour la centrer ; recalculé si la fenêtre/zoom change
     const applyBounds = (): void => {
       const b = centeredBounds(x0 * TILE, y0 * TILE, (x1 - x0) * TILE, (y1 - y0) * TILE, this.scale.gameSize.width / getRenderScale(), this.scale.gameSize.height / getRenderScale())
-      cam.setBounds(b.x, b.y, b.w, b.h)
+      cam.setBounds(b.x + this.pan.x, b.y + this.pan.y, b.w, b.h)
     }
+    this.applyBounds = applyBounds
     applyBounds()
     this.scale.on('resize', applyBounds)
     // La carte est enlevée par scene.remove : Phaser n'émet alors que DESTROY (pas SHUTDOWN). Avant, l'écouteur restait
@@ -490,14 +537,13 @@ export default class MapScene extends Phaser.Scene {
     }
     carryScroll = null
     if (!arrived) cam.fadeIn(FADE_MS, 0, 0, 0)
-    darkMap = !!this.mapData.dark
-    if (this.mapData.dark) {
-      // obscurité dessinée en rectangles noirs autour d'un cercle (comme les fenêtres ligne par ligne de la GBA) :
-      // ni masque ni mode de fusion, donc même rendu sur toutes les cartes graphiques. Redessinée à chaque image.
-      this.lightGfx = this.add.graphics().setDepth(1000)
-      this.lightR = flash ? Infinity : DARK_R // Flash déjà utilisé (étage suivant de la grotte) : tout est éclairé
-    } else flash = false
+    // obscurité dessinée en rectangles noirs autour d'un cercle (comme les fenêtres ligne par ligne de la GBA) :
+    // ni masque ni mode de fusion, donc même rendu sur toutes les cartes graphiques. Redessinée à chaque image.
+    this.lightGfx = this.add.graphics().setDepth(1000)
+    this.lightR = radiusOf(radii(), flashLevel)
 
+    // météo du terrain (ombre, brouillard) ; les sprites des joueurs ne sont pas assombris (palette « alt » du jeu)
+    this.weatherFx = new WeatherFx(this, (o) => o === this.player || o.getData?.('player') === true)
     trackKeys()
     window.addEventListener('keydown', this.onKeyDown)
     const cleanup = (): void => {
@@ -506,6 +552,23 @@ export default class MapScene extends Phaser.Scene {
     }
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup)
     this.events.once(Phaser.Scenes.Events.DESTROY, cleanup)
+    if (this.mapData.truck)
+      startTruck(this, this.mapData.truck, !!this.mapData.playTruck, {
+        setMetatile: (x, y, id, imp) => this.setMetatile(x, y, id, imp),
+        boxSprite: (id) => this.npcOf(id)?.sprite,
+        setPan: (x, y) => this.setPan(x, y),
+        lock: (on) => {
+          this.locked = on
+        }
+      })
+  }
+
+  // Décale la caméra de (x, y) pixels (SetCameraPanning du jeu) : bornes et point suivi bougent ensemble.
+  private setPan(x: number, y: number): void {
+    if (x === this.pan.x && y === this.pan.y) return
+    this.pan = { x, y }
+    this.cameras.main.setFollowOffset(-x, TILE / 2 - y)
+    this.applyBounds?.()
   }
 
   private litPc: { x: number; y: number; id: number } | null = null
@@ -513,15 +576,31 @@ export default class MapScene extends Phaser.Scene {
   // PC qui s'allume : 5 changements d'écran espacés de 6 images (voir shared/pcAnim.ts).
   private pcTurnOn(pc: { x: number; y: number; id?: number }): Promise<void> {
     const id = pc.id ?? -1
-    if (pcBlocks(id).length === 0) return Promise.resolve()
+    const pairs = pcPairs(this.mapData.pcFx)
+    if (pcBlocks(pairs, id).length === 0) return Promise.resolve()
     this.litPc = { x: pc.x, y: pc.y, id }
     return new Promise((resolve) => {
       PC_FLASH_STATES.forEach((_, k) => {
         this.time.delayedCall((k + 1) * PC_FLASH_TICKS * TICK_MS, () => {
-          this.setMetatile(pc.x, pc.y, pcFlashBlock(id, k), true)
+          this.setMetatile(pc.x, pc.y, pcFlashBlock(pairs, id, k), true)
           if (k === PC_FLASH_STATES.length - 1) resolve()
         })
       })
+    })
+  }
+
+  // PC allumé / éteint par un script (PC de la chambre : specials 214-215, Émeraude 217-218) ; place = VAR_0x8004 (lieu du PC).
+  // La case vient de la direction du joueur (comme la ROM) ; l'allumage clignote pendant que le script continue.
+  scriptPc(on: boolean, place: number): void {
+    const p = this.mapData.pcFx?.places[place]
+    if (!p) return
+    const t = pcScriptTile(this.tx, this.ty, this.facing)
+    if (!on) {
+      this.setMetatile(t.x, t.y, p.off, true)
+      return
+    }
+    PC_FLASH_STATES.forEach((lit, k) => {
+      this.time.delayedCall((k + 1) * PC_FLASH_TICKS * TICK_MS, () => this.setMetatile(t.x, t.y, lit ? p.on : p.off, true))
     })
   }
 
@@ -569,6 +648,7 @@ export default class MapScene extends Phaser.Scene {
     const now = performance.now()
     if (now - this.lastBump < 350) return
     this.lastBump = now
+    if (isCycling()) bikeBump() // Piste Cyclable : collisions comptées pendant le défi (Bike_TryAdvanceCyclingRoadCollisions)
     audio.se('wallHit')
   }
 
@@ -593,7 +673,7 @@ export default class MapScene extends Phaser.Scene {
     this.setPose('down', null)
     void (async () => {
       await fx.play(dx, dy, true)
-      this.player.setVisible(true)
+      this.player.setVisible(!this.playerHidden)
       this.moveTo(dx, dy + 1, false)
       await new Promise((r) => this.time.delayedCall(STEP_MS + 30, r))
       await fx.play(dx, dy, false)
@@ -688,6 +768,11 @@ export default class MapScene extends Phaser.Scene {
 
   isDark(): boolean {
     return !!this.mapData.dark
+  }
+
+  // bonus des rencontres accumulé aux pas (Rouge Feu : compte aussi pour un rocher cassé)
+  encounterBuff(): number {
+    return this.wildState.buff
   }
 
   getTile(): { x: number; y: number } {
@@ -898,7 +983,15 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // addobject / removeobject
-  showObject(localId: number, visible: boolean): void {
+  // gfx : image prise par un objet à image variable (240-255) au moment de son addobject
+  showObject(localId: number, visible: boolean, gfx?: number): void {
+    if (localId === PLAYER_ID) {
+      // hideobjectat LOCALID_PLAYER (salles de la Tente / Zone de combat d'Émeraude) : un faux joueur entre à sa place
+      this.playerHidden = !visible
+      this.player?.setVisible(visible && !this.spectating)
+      return
+    }
+    if (visible && gfx !== undefined) this.setObjectGfx(localId, gfx)
     const n = this.npcOf(localId)
     if (!n) return
     if (visible) this.hiddenIds.delete(localId)
@@ -906,6 +999,41 @@ export default class MapScene extends Phaser.Scene {
     n.sprite.setVisible(visible)
     n.sprite.setPosition(n.o.x * TILE + TILE / 2, n.o.y * TILE + TILE)
     n.sprite.setDepth(n.sprite.y / 1000)
+  }
+
+  private addNpc(o: ObjectEvent): Npc {
+    const sp = this.mapData.sprites[o.graphicsId]
+    const feetY = o.y * TILE + TILE
+    const b = behaviorOf(o.movement)
+    const sprite = this.add
+      .sprite(o.x * TILE + TILE / 2, feetY, `spr-${o.graphicsId}`, 0)
+      .setOrigin(0.5, 1)
+      .setDepth(feetY / 1000)
+      .setVisible(!this.hiddenIds.has(o.localId))
+    const npc: Npc = { o, sprite, behavior: b, run: startRun(b), home: { x: o.x, y: o.y }, facing: b.facing, frames: sp.still ? 1 : sp.frames, moving: false, nextAt: this.time.now + nextDelayMs(b, Math.random) }
+    this.npcs.push(npc)
+    this.poseNpc(npc, null)
+    return npc
+  }
+
+  // Nouvelle image d'un objet (removeobject + addobject après que la variable d'image a changé, comme le jeu qui recrée l'objet)
+  private setObjectGfx(localId: number, gfx: number): void {
+    const sp = this.mapData.sprites[gfx]
+    const key = `spr-${gfx}`
+    if (!sp || !this.textures.exists(key)) return
+    const n = this.npcOf(localId)
+    if (n) {
+      if (n.o.graphicsId === gfx) return
+      n.o.graphicsId = gfx
+      n.sprite.setTexture(key, 0)
+      n.frames = sp.still ? 1 : sp.frames
+      this.poseNpc(n, null)
+      return
+    }
+    const o = this.mapData.objects.find((x) => x.localId === localId)
+    if (!o || o.graphicsId >= 0) return // déjà dessiné en carré : on ne le double pas
+    o.graphicsId = gfx
+    this.addNpc(o)
   }
 
   // setmetatile : remplace le bloc (x, y) par le bloc `id` (dessin + collision). Sans effet si le bloc n'a pas été extrait.
@@ -927,7 +1055,12 @@ export default class MapScene extends Phaser.Scene {
 
   setObjectPos(localId: number, x: number, y: number): void {
     const n = this.npcOf(localId)
-    if (!n) return
+    if (!n) {
+      // pas encore dessiné (image variable sans valeur) : addobject le créera à cette case
+      const o = this.mapData.objects.find((ob) => ob.localId === localId)
+      if (o && o.graphicsId < 0) Object.assign(o, { x, y })
+      return
+    }
     n.o.x = x
     n.o.y = y
     n.home = { x, y }
@@ -997,6 +1130,8 @@ export default class MapScene extends Phaser.Scene {
 
   // Autres joueurs (coop en ligne) présents sur cette carte.
   private ghosts?: GhostLayer
+  private weatherFx?: WeatherFx
+  private playerHidden = false // hideobjectat LOCALID_PLAYER : joueur caché jusqu'au changement de carte
   private spectating: string | null = null // mode spectateur : joueur suivi par la caméra
   private followed: Phaser.GameObjects.GameObject | null = null
   // Sens de sortie d'un tapis de sortie sous cette case (null si ce n'en est pas un).
@@ -1027,7 +1162,8 @@ export default class MapScene extends Phaser.Scene {
     this.player.setFlipX(dir === 'right')
     const mine = getMyLook()
     const surfSheet = surfing && this.mapData.sprites[2] && this.textures.exists('spr-2')
-    const bikeSheet = !surfing && isCycling() && this.mapData.sprites[1] && this.textures.exists('spr-1')
+    const bikeId = bikeKind() === 'acro' && this.mapData.sprites[ACRO_BIKE_SHEET] && this.textures.exists(`spr-${ACRO_BIKE_SHEET}`) ? ACRO_BIKE_SHEET : 1
+    const bikeSheet = !surfing && isCycling() && this.mapData.sprites[bikeId] && this.textures.exists(`spr-${bikeId}`)
     // sur l'eau : planche de Surf de la ROM ; à vélo : planche vélo du héros (32x32, objet d'événement 1)
     const key = mine && !surfSheet && !bikeSheet ? ensureAvatarTexture(this, mine) : null
     if (key) {
@@ -1036,7 +1172,7 @@ export default class MapScene extends Phaser.Scene {
       return
     }
     if (!this.playerSheet) return
-    const id = surfSheet ? 2 : bikeSheet ? 1 : 0
+    const id = surfSheet ? 2 : bikeSheet ? bikeId : 0
     if (this.player.texture.key !== `spr-${id}`) this.player.setTexture(`spr-${id}`)
     this.player.setFrame(id === 2 ? frameFor(this.mapData.sprites[id].frames, dir, 0) : poseFrame(this.mapData.sprites[id].frames, dir, walk, run && id === 0))
   }
@@ -1185,7 +1321,7 @@ export default class MapScene extends Phaser.Scene {
   private applySpectate(): void {
     if (!this.player?.active || !this.sys.isActive()) return
     const target = this.spectating ? (this.ghosts?.spriteOf(this.spectating) ?? null) : this.player
-    this.player.setVisible(!this.spectating)
+    this.player.setVisible(!this.spectating && !this.playerHidden)
     if (!target || target === this.followed) return
     this.followed = target
     this.cameras.main.startFollow(target, false, 1, 1, 0, TILE / 2)
@@ -1249,14 +1385,23 @@ export default class MapScene extends Phaser.Scene {
     if (!o) {
       const pc = this.mapData.pcs.find((p) => p.x === this.tx + fx && p.y === this.ty + fy)
       if (pc) {
-        // l'écran clignote puis reste allumé (comme le jeu), ensuite seulement le menu du PC s'ouvre
-        // script du PC de la ROM (0x168D27) : special 214 (animation) et playse 4 (allumage), qui coupe le bip d'interaction sur le même canal
-        audio.se('pcOn')
+        // un script posé sur la case passe avant le comportement « PC » (comme la ROM : événements de décor d'abord) :
+        // PC de la chambre = PC du joueur (objets), allumé par le script (specials 214 / EM217)
+        const sign = this.mapData.onSign
+        const [x, y, facing] = [this.tx + fx, this.ty + fy, this.facing]
         this.locked = true
-        void this.pcTurnOn(pc).then(() => {
+        void (async () => {
+          if (sign && (await sign(x, y, facing))) {
+            this.locked = this.warping
+            return
+          }
+          // l'écran clignote puis reste allumé (comme le jeu), ensuite seulement le menu du PC s'ouvre
+          // script du PC de la ROM (0x168D27) : special 214 (animation) et playse 4 (allumage), qui coupe le bip d'interaction sur le même canal
+          audio.se('pcOn')
+          await this.pcTurnOn(pc)
           this.locked = false
           this.mapData.onPc?.()
-        })
+        })()
         return
       }
       // Comptoir : on parle à l'infirmière par-dessus (case devant nous bloquée, infirmière juste derrière).
@@ -1268,7 +1413,28 @@ export default class MapScene extends Phaser.Scene {
         return
       }
       const sign = this.mapData.onSign
-      if (sign) this.runHook(() => sign(this.tx + fx, this.ty + fy, this.facing))
+      const [wx, wy, wf] = [this.tx + fx, this.ty + fy, this.facing]
+      const inMap = wx >= 0 && wy >= 0 && wx < this.mapData.width && wy < this.mapData.height
+      // A face à l'eau profonde : un script posé là d'abord, sinon « Voulez-vous utiliser SURF ? »
+      if (!surfing && inMap && this.mapData.canSurf && this.mapData.collision[wy * this.mapData.width + wx] === 2) {
+        this.locked = true
+        void (async () => {
+          if (sign && (await sign(wx, wy, wf))) {
+            this.locked = this.warping
+            return
+          }
+          const yes = await this.mapData.canSurf!().catch(() => false)
+          this.locked = false
+          if (yes && !surfing) {
+            surfing = true
+            setCycling(false) // SURF remplace le vélo
+            this.applySurfLook()
+            this.moveTo(wx, wy, false)
+          }
+        })()
+        return
+      }
+      if (sign) this.runHook(() => sign(wx, wy, wf))
       return
     }
     // parler à quelqu'un : bip de la ROM avant le script (0x80582BC : PlaySE 5 puis lancement du script)
@@ -1331,7 +1497,7 @@ export default class MapScene extends Phaser.Scene {
   private carryOrigin: { x: number; y: number } | null = null
   private camGlide: { dx: number; dy: number; t: number } | null = null
 
-  private lightR = DARK_R
+  private lightR = 0
 
   private updateDarkness(delta: number): void {
     const g = this.lightGfx
@@ -1340,10 +1506,19 @@ export default class MapScene extends Phaser.Scene {
     const k = cam.zoom || 1
     // demi-diagonale de la vue (écran large compris) : un cercle plus grand n'assombrit plus rien
     const reach = Math.hypot(cam.width / k, cam.height / k) / 2 + TILE
-    // Flash : le cercle s'agrandit (2 pixels par image GBA) jusqu'à éclairer toute la vue, puis plus aucun calque
-    if (flash && this.lightR < reach) this.lightR += (delta * 2 * 60) / 1000
+    // animateflash / Flash : le cercle change de 1 ou 2 pixels par image GBA ; setflashlevel : tout de suite
+    const rr = radii()
+    if (flashAnim) {
+      const target = radiusOf(rr, flashAnim.level)
+      this.lightR = stepRadius(this.lightR, target, flashSpeed(rr), delta)
+      if (this.lightR === target) {
+        flashLevel = flashAnim.level
+        flashAnim.done()
+        flashAnim = null
+      }
+    } else this.lightR = radiusOf(rr, flashLevel)
     g.clear()
-    if (this.lightR >= reach) {
+    if ((!flashAnim && flashLevel === 0) || this.lightR >= reach) {
       g.setVisible(false)
       return
     }
@@ -1410,6 +1585,7 @@ export default class MapScene extends Phaser.Scene {
       this.follower.update(delta)
     }
     this.ghosts?.update(delta)
+    this.weatherFx?.update(delta)
     this.updateDarkness(delta)
     if (this.camGlide) this.camGlide.t += delta
     if (isPaused()) {
@@ -1450,14 +1626,20 @@ export default class MapScene extends Phaser.Scene {
       return
     }
 
+    this.coast = false
     let dx = 0
     let dy = 0
     if (this.pressed('left')) dx = -1
     else if (this.pressed('right')) dx = 1
     else if (this.pressed('up')) dy = -1
     else if (this.pressed('down')) dy = 1
+    if (dx === 0 && dy === 0 && machCoasting() && this.gait === 'bike' && this.stepCarryFrame === this.game.loop.frame) {
+      ;[dx, dy] = FACING[this.facing] // vélo Course lancé : il roule encore une case en ralentissant
+      this.coast = true
+    }
     if (dx === 0 && dy === 0) {
       releaseTurn(this.turn)
+      if (isCycling()) machStop()
       return
     }
 
@@ -1583,23 +1765,7 @@ export default class MapScene extends Phaser.Scene {
     // Les autres sorties posées sur un mur (à côté des tapis du Parc Safari, de la Route Victoire...) restent des murs.
     const door = !!this.warpAt(nx, ny) && !this.objectAt(nx, ny) && doorEnterable(this.mapData.wildAttr?.[ny * this.mapData.width + nx], this.facing)
     if (!this.isFree(nx, ny) && !door) {
-      if (!(here === 2 && this.mapData.canSurf)) this.bumpSound()
-      if (here === 2 && !this.objectAt(nx, ny) && this.mapData.canSurf) {
-        this.locked = true
-        void this.mapData
-          .canSurf()
-          .then((yes) => {
-            if (yes) {
-              surfing = true
-              setCycling(false) // SURF remplace le vélo
-              this.applySurfLook()
-              this.moveTo(nx, ny, false)
-            }
-          })
-          .finally(() => {
-            this.locked = false
-          })
-      }
+      this.bumpSound() // eau comprise : comme le jeu, SURF se propose seulement avec A face à l'eau (interact)
       return
     }
 
@@ -1613,11 +1779,11 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // Monter / descendre de vélo (Sac ou touche). Renvoie le texte de refus, ou null si c'est fait.
-  toggleBike(cyclingRoad: boolean): string | null {
+  toggleBike(cyclingRoad: boolean, kind: BikeKind = 'plain'): string | null {
     const riding = isCycling()
     const no = bikeRefusal({ riding, bikeOk: this.mapData.bikeOk !== false, surfing, cyclingRoad })
     if (no) return BIKE_TEXT[no]
-    setCycling(!riding)
+    setCycling(!riding, kind)
     this.refreshPose()
     return null
   }
@@ -1768,16 +1934,22 @@ export default class MapScene extends Phaser.Scene {
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => stepDone()) // scène enlevée avant la fin du pas : on n'attend plus
       this.crossBorder(done)
     }
-    const carry = this.stepCarryFrame === this.game.loop.frame ? this.stepCarry : 0
+    const chained = this.stepCarryFrame === this.game.loop.frame
+    const carry = chained ? this.stepCarry : 0
     this.stepCarry = 0
-    this.follower?.step(px, py, nx, ny, jump ? 2 * STEP_MS : stepMs(this.gait), jump)
+    // vélo Course : 16, 8 puis 4 images par case tant qu'on enchaîne dans le même sens
+    const mach = !jump && this.gait === 'bike' && bikeKind() === 'mach'
+    this.stepDur = jump ? 2 * STEP_MS : mach ? machStep(!chained ? 'start' : this.coast || this.lastStepDir !== this.facing ? 'slow' : 'up') * GBA_FRAME_MS : stepMs(this.gait)
+    this.lastStepDir = this.facing
+    this.coast = false
+    this.follower?.step(px, py, nx, ny, this.stepDur, jump)
     this.walk = {
       x0: this.player.x,
       y0: this.player.y,
       x1: nx * TILE + TILE / 2,
       y1: ny * TILE + TILE, // pieds du sprite en bas de la case (comme au départ et pour les PNJ)
       // images GBA par case (ROM) : marche 16, course et Surf 8, vélo 6
-      dur: jump ? 2 * STEP_MS : stepMs(this.gait), // saut de corniche : 2 cases, 32 images
+      dur: this.stepDur, // saut de corniche : 2 cases, 32 images
       t: 0,
       jump,
       done: () => {
@@ -1859,6 +2031,8 @@ export default class MapScene extends Phaser.Scene {
             enc?.(where)
           })
         }
+        this.mapData.stepWeather?.(this.tx, this.ty)
+        this.mapData.stepBehavior?.(behaviorOfAttr(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx]), this.tx, this.ty)
         const step = this.mapData.onStep
         if (step && (this.mapData.hasStepScript?.(this.tx, this.ty) ?? true)) {
           void this.runHook(() => step(this.tx, this.ty)).then((ran) => {

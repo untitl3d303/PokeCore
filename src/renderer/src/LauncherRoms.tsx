@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { REGIONS } from '@shared/game'
+import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { ROM_STATUS_LABEL, romLanguage, romTitle, type RomEntry, type RomInfo } from '@shared/rom'
 import { reloadLang } from './settings/langStore'
 import { tr } from '@shared/lang/tr'
@@ -94,10 +95,15 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
         </button>
       </div>
       <p className="text-xs text-slate-400">
-        {tr(
-          "Une ROM par carte (Kanto : Rouge Feu ou Vert Feuille, Hoenn : Émeraude). Le jeu lit seulement ton fichier, il n'est jamais copié.",
-          'One ROM per region (Kanto: FireRed or LeafGreen, Hoenn: Emerald). The game only reads your file; it is never copied.'
-        )}
+        {HOENN_PLAYABLE
+          ? tr(
+              "Une ROM par carte (Kanto : Rouge Feu ou Vert Feuille, Hoenn : Émeraude). Le jeu lit seulement ton fichier, il n'est jamais copié.",
+              'One ROM per region (Kanto: FireRed or LeafGreen, Hoenn: Emerald). The game only reads your file; it is never copied.'
+            )
+          : tr(
+              "Une ROM Rouge Feu ou Vert Feuille. Le jeu lit seulement ton fichier, il n'est jamais copié.",
+              'A FireRed or LeafGreen ROM. The game only reads your file; it is never copied.'
+            )}
       </p>
       {entries === null && <p className="text-sm text-slate-400">{tr('Chargement…', 'Loading…')}</p>}
       {entries?.length === 0 && <p className="text-sm text-slate-400">{tr('Aucune ROM chargée.', 'No ROM loaded.')}</p>}

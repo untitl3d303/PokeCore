@@ -8,6 +8,7 @@ export interface SpriteOut {
   height: number
   frames: number
   png: Buffer
+  still?: boolean
 }
 
 const MAX_FRAMES = 9
@@ -90,6 +91,7 @@ export interface IndexedSheet {
   frames: number
   pixels: Uint8Array // largeur de planche = width * frames
   pal: number[]
+  still?: boolean // objet inanimé : image 0 quelle que soit la direction
 }
 
 function readIndexed(r: Reader, id: number, info: number, palOff: number): IndexedSheet | null {
@@ -125,7 +127,10 @@ function readIndexed(r: Reader, id: number, info: number, palOff: number): Index
       }
     }
   })
-  return { id, width: w, height: h, frames: frameOffsets.length, pixels, pal }
+  // objet « inanimé » (octet 12, bit 6 : Poké Ball posée, poupée, arbre Coupe) : le jeu ne change jamais son image quand il
+  // se tourne ; les images 1+ d'une balle sont celles d'un autre objet (demi-balle « dans le sol » quand elle regarde autour)
+  const still = ((r.u8(info + 12) >> 6) & 1) === 1
+  return { id, width: w, height: h, frames: frameOffsets.length, pixels, pal, ...(still ? { still } : {}) }
 }
 
 export function toPng(s: IndexedSheet): SpriteOut {
@@ -139,7 +144,7 @@ export function toPng(s: IndexedSheet): SpriteOut {
     rgba[p * 4 + 2] = c & 255
     rgba[p * 4 + 3] = 255
   })
-  return { id: s.id, width: s.width, height: s.height, frames: s.frames, png: encodePngRgba(sheetW, s.height, rgba) }
+  return { id: s.id, width: s.width, height: s.height, frames: s.frames, png: encodePngRgba(sheetW, s.height, rgba), ...(s.still ? { still: true } : {}) }
 }
 
 export function extractIndexedSprites(r: Reader): IndexedSheet[] {

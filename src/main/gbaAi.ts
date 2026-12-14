@@ -14,7 +14,9 @@ const SPEC_GROUPS: [number, number, number][] = [
   [0x00, 6, 4], [0x04, 2, 1], [0x05, 7, 4], [0x09, 10, 8], [0x11, 6, 4], [0x15, 9, 4], [0x19, 7, 2], [0x1b, 9, 4], [0x1f, 5, 2],
   [0x21, 1, 1], [0x22, 2, 1], [0x23, 1, 2], [0x25, 2, 1], [0x26, 6, 4], [0x2a, 1, 2], [0x2c, 2, 1], [0x2d, 1, 2], [0x2f, 2, 1], [0x30, 1, 1], [0x31, 6, 1],
   [0x32, 1, 2], [0x34, 10, 2], [0x36, 1, 1], [0x37, 6, 2], [0x39, 8, 4], [0x3d, 5, 2], [0x3f, 8, 2], [0x41, 7, 3], [0x44, 6, 1], [0x45, 1, 1], [0x46, 5, 1],
-  [0x47, 1, 1], [0x48, 2, 4], [0x4c, 1, 1], [0x4d, 2, 1], [0x4e, 1, 3], [0x51, 2, 1], [0x52, 1, 6], [0x58, 5, 2], [0x5a, 1, 1], [0x5b, 6, 1], [0x5c, 5, 2]
+  [0x47, 1, 1], [0x48, 2, 4], [0x4c, 1, 1], [0x4d, 2, 1], [0x4e, 1, 3], [0x51, 2, 1], [0x52, 1, 6], [0x58, 5, 2], [0x5a, 1, 1], [0x5b, 6, 1], [0x5c, 5, 2],
+  // Émeraude seulement (99 commandes) : if_target_is_ally, is_of_type, check_ability, if_flash_fired, if_holds_item
+  [0x5e, 5, 1], [0x5f, 3, 2], [0x61, 6, 1], [0x62, 8, 1]
 ]
 const SPEC_SIZES: number[] = []
 for (const [first, size, n] of SPEC_GROUPS) for (let k = 0; k < n; k++) SPEC_SIZES[first + k] = size
@@ -28,7 +30,7 @@ function findCmdTable(r: Reader): { at: number; count: number } | null {
   for (let o = 0; o + 4 <= r.rom.length; ) {
     let n = 0
     while (o + n * 4 + 4 <= r.rom.length && isThumbPtr(r, r.u32(o + n * 4))) n++
-    if (n >= 88 && n <= 100) return { at: o, count: n }
+    if (n >= 88 && n <= 104) return { at: o, count: n }
     o += Math.max(1, n) * 4
   }
   return null

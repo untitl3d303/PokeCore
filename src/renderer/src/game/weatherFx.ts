@@ -1,0 +1,275 @@
+// Météo du terrain à l'écran : ombre (Forêt de Jade, Bois de Clémenti...) et brouillard (Tour de Lavanville, Grotte Perdue).
+// Données lues dans la ROM (main/gbaWeather.ts, IPC weather:get). Sable : sandFx.ts. Pluie, cendres... : à leur 1re carte de Hoenn.
+// - Ombre : palettes « normales » assombries par la table de teinte (≈ ×13/16) ; ici, teinte multipliée sur tout sauf
+//   les sprites des joueurs (palette « alt » = aucun effet dans le jeu).
+// - Brouillard : 20 sprites 64×64 qui défilent (1 px toutes les 4 images, suivent la caméra), mélangés au décor
+//   sprite × eva/16 + décor × evb/16 (multiplication du décor puis ajout du brouillard) ; sprites éclaircis vers la
+//   couleur de la ROM (coef/16). Passe sous le décor du dessus et sous les personnages, comme dans le jeu.
+import Phaser from 'phaser'
+import {
+  WEATHER,
+  doWeather,
+  fogDrift,
+  gammaFactor,
+  resetWeather,
+  setWeather,
+  stepBlend,
+  stepGamma,
+  weatherOnMap,
+  type BlendAnim,
+  type GammaAnim,
+  type WeatherPayload,
+  type WeatherState
+} from '@shared/weather'
+import { SandFx } from './sandFx'
+
+const FRAME_MS = 1000 / 60
+
+let payload: WeatherPayload | null = null
+let loading: Promise<void> | null = null
+let state: WeatherState = weatherOnMap(WEATHER.none)
+let onChange: ((animate: boolean) => void) | null = null
+// le combat prend la météo affichée (pluie, sable, sécheresse) : signalée au processus principal
+const report = (): void => void window.api.setFieldWeather(state.current).catch(() => {})
+
+export function loadWeatherData(): Promise<void> {
+  loading ??= window.api.getWeather().then((p) => {
+    payload = p
+  }, () => {
+    payload = null
+  })
+  return loading
+}
+// Rayons de Flash de la ROM (cache weather.json) ; null = pas encore lus ou absents.
+export function flashRadii(): number[] | null {
+  return payload?.data.flash ?? null
+}
+export function resetWeatherData(): void {
+  loading = null
+  payload = null
+}
+
+// Entrée sur une carte : météo de l'en-tête (avant les scripts de chargement, comme le jeu).
+export function enterMapWeather(n: number): void {
+  state = weatherOnMap(n)
+}
+// Après les scripts d'arrivée : la météo choisie s'affiche (DoCurrentWeather au fondu d'entrée).
+export function showSavedWeather(): void {
+  state = doWeather(state)
+  report()
+}
+export function currentWeather(): number {
+  return state.current
+}
+// Commandes de script : setweather / resetweather choisissent, doweather affiche (en fondu si la carte est déjà là).
+export function scriptWeather(op: 'set' | 'do' | 'reset', n: number): void {
+  if (op === 'set') state = setWeather(state, n)
+  else if (op === 'reset') state = resetWeather(state)
+  else {
+    state = doWeather(state)
+    report()
+    onChange?.(true)
+  }
+}
+// Case météo d'Émeraude (événement de case sans script) : déclencheur -> météo, appliquée tout de suite.
+export function coordWeather(trigger: number): boolean {
+  const n = payload?.data.coordWeather[trigger]
+  if (n === undefined) return false
+  state = doWeather(setWeather(state, n))
+  report()
+  onChange?.(true)
+  return true
+}
+
+// Objets qui ne sont pas des sprites (décor) : profondeur 0 (décor, voisines, animations) ou >= 100 (décor du dessus).
+const isBg = (o: Phaser.GameObjects.GameObject): boolean => {
+  const d = (o as unknown as { depth: number }).depth ?? 0
+  return d < 0.001 || d >= 100
+}
+type Tintable = Phaser.GameObjects.GameObject & { setTint: (c: number) => unknown; clearTint: () => unknown; depth: number }
+const tintable = (o: Phaser.GameObjects.GameObject): o is Tintable => typeof (o as Partial<Tintable>).setTint === 'function'
+type FxSprite = Phaser.GameObjects.Sprite | Phaser.GameObjects.Image
+
+export class WeatherFx {
+  private gamma: GammaAnim = { index: 0, target: 0, delay: 20, counter: 0 }
+  private blend: BlendAnim | null = null
+  private fogMul: Phaser.GameObjects.TileSprite | null = null
+  private fogAdd: Phaser.GameObjects.TileSprite | null = null
+  private lightened = new Set<FxSprite>()
+  private lightK = 0
+  private lightColor = [1, 1, 1]
+  private frames = 0
+  private acc = 0
+  private tinted = new Set<Tintable>()
+  private sand: SandFx | null = null
+  private listener = (animate: boolean): void => this.apply(animate)
+
+  // isPlayer : sprites des joueurs (le joueur et les autres joueurs en coop) : jamais assombris.
+  constructor(private scene: Phaser.Scene, private isPlayer: (o: Phaser.GameObjects.GameObject) => boolean) {
+    onChange = this.listener
+    scene.events.once('shutdown', () => this.destroy())
+    this.apply(false)
+  }
+
+  destroy(): void {
+    if (onChange === this.listener) onChange = null
+    this.fogMul?.destroy()
+    this.fogAdd?.destroy()
+    this.fogMul = this.fogAdd = null
+    this.lightened.clear() // les sprites partent avec la scène
+    this.blend = null
+    this.tinted.clear()
+    this.sand?.destroy()
+    this.sand = null
+  }
+
+  // Met en place la météo en cours ; animate : changement sur place (fondu), sinon tout de suite (entrée sur la carte).
+  apply(animate: boolean): void {
+    const d = payload?.data
+    const w = state.current
+    const eff = d?.effects[w]
+    const target = eff?.gammaTarget ?? 0
+    this.gamma = animate ? { ...this.gamma, target, delay: eff?.stepDelay || 20, counter: 0 } : { index: target, target, delay: eff?.stepDelay || 20, counter: 0 }
+    const fog = eff?.fog
+    if (fog && payload?.fog) {
+      this.makeFog(fog.w, fog.h)
+      const from = animate && this.blend ? this.blend : { eva: 0, evb: 16 }
+      this.blend = { eva: animate ? from.eva : fog.eva, evb: animate ? from.evb : fog.evb, targetEva: fog.eva, targetEvb: fog.evb, delay: fog.step, frame: 0, updates: 0 }
+      this.lightK = fog.tintCoef / 16
+      this.lightColor = [fog.tint & 31, (fog.tint >> 5) & 31, (fog.tint >> 10) & 31].map((v) => v / 31)
+    } else if (this.blend) {
+      // fin du brouillard : retour à 0/16 puis plus de sprites
+      this.blend = animate ? { ...this.blend, targetEva: 0, targetEvb: 16, frame: 0, updates: 0 } : null
+      if (!animate) this.dropFog()
+      this.lightK = 0
+    }
+    // tempête de sable (Route 111) : sprites de la ROM poussés par le vent, fondu à l'arrivée et au départ
+    const sand = eff?.sand
+    if (sand && payload?.sand) {
+      if (this.sand && !this.sand.dead) this.sand.resume()
+      else this.sand = new SandFx(this.scene, payload.sand, sand, !animate)
+    } else this.sand?.stop(animate)
+    this.refreshTint()
+    this.refreshLight()
+  }
+
+  private makeFog(w: number, h: number): void {
+    if (this.fogAdd || !payload?.fog) return
+    const sc = this.scene
+    const key = 'weather-fog'
+    const build = (): void => {
+      const cam = sc.cameras.main
+      const vw = cam.width + w * 2
+      const vh = cam.height + h * 2
+      // masque : noir là où le brouillard a un pixel, transparent ailleurs ; en MULTIPLY avec une opacité 1 - evb/16, le décor y vaut décor × evb/16
+      if (!sc.textures.exists(key + '-mask')) {
+        const src = sc.textures.get(key).getSourceImage() as HTMLImageElement
+        const cv = sc.textures.createCanvas(key + '-mask', w, h)
+        if (!cv) return
+        cv.context.drawImage(src, 0, 0)
+        const img = cv.context.getImageData(0, 0, w, h)
+        for (let i = 0; i < img.data.length; i += 4) {
+          const on = img.data[i + 3] > 0
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = 0
+          img.data[i + 3] = on ? 255 : 0
+        }
+        cv.context.putImageData(img, 0, 0)
+        cv.refresh()
+      }
+      this.fogMul = sc.add.tileSprite(0, 0, vw, vh, key + '-mask').setOrigin(0, 0).setDepth(0.0001).setBlendMode(Phaser.BlendModes.MULTIPLY)
+      this.fogAdd = sc.add.tileSprite(0, 0, vw, vh, key).setOrigin(0, 0).setDepth(0.0002).setBlendMode(Phaser.BlendModes.ADD)
+      this.fogMul.setData('weather', true)
+      this.fogAdd.setData('weather', true)
+      this.updateFog()
+    }
+    if (sc.textures.exists(key)) build()
+    else {
+      sc.textures.once(Phaser.Textures.Events.ADD_KEY + key, build)
+      sc.textures.addBase64(key, payload.fog)
+    }
+  }
+
+  private dropFog(): void {
+    this.fogMul?.destroy()
+    this.fogAdd?.destroy()
+    this.fogMul = this.fogAdd = null
+  }
+
+  private updateFog(): void {
+    if (!this.fogAdd || !this.fogMul || !this.blend) return
+    const v = this.scene.cameras.main.worldView
+    const fw = this.fogAdd.texture.getSourceImage().width || 64
+    // bande posée sur la vue (avec une marge) ; motif fixé au décor, qui glisse vers la gauche
+    const x0 = Math.floor(v.x) - fw
+    const y0 = Math.floor(v.y) - fw
+    const w = Math.ceil(v.width) + fw * 2
+    const h = Math.ceil(v.height) + fw * 2
+    for (const t of [this.fogAdd, this.fogMul]) {
+      if (t.width !== w || t.height !== h) t.setSize(w, h)
+      t.setPosition(x0, y0)
+      t.setTilePosition(x0 + fogDrift(this.frames), y0)
+    }
+    this.fogAdd.setAlpha(this.blend.eva / 16)
+    // décor × evb/16 sous le brouillard (MULTIPLY de Phaser : dst × (1 - alpha) sur un masque noir)
+    this.fogMul.setAlpha(1 - this.blend.evb / 16)
+  }
+
+  // Ombre : teinte multipliée (facteur de la table de la ROM) sur tout ce qui n'est pas un joueur.
+  private refreshTint(): void {
+    const d = payload?.data
+    const lut = d && this.gamma.index > 0 ? d.gamma[this.gamma.index - 1] : null
+    const f = lut ? gammaFactor(lut) : 1
+    const g = Math.max(0, Math.min(255, Math.round(f * 255)))
+    const color = (g << 16) | (g << 8) | g
+    for (const o of this.scene.children.list) {
+      if (!tintable(o) || o.getData?.('weather') || this.isPlayer(o)) continue
+      if (f >= 1) {
+        if (this.tinted.delete(o)) o.clearTint()
+        continue
+      }
+      o.setTint(color)
+      this.tinted.add(o)
+    }
+  }
+
+  // Brouillard : sprites éclaircis vers la couleur de la ROM (ColorMatrix : c × (1 - k) + cible × k).
+  private refreshLight(): void {
+    for (const o of this.scene.children.list) {
+      if (!(o instanceof Phaser.GameObjects.Sprite || o instanceof Phaser.GameObjects.Image) || isBg(o) || o.getData('weather')) continue
+      if (this.lightK <= 0) {
+        if (this.lightened.delete(o)) o.preFX?.clear()
+        continue
+      }
+      if (this.lightened.has(o) || !o.preFX) continue
+      const k = this.lightK
+      const [r, g, b] = this.lightColor
+      o.preFX.addColorMatrix().set([1 - k, 0, 0, 0, r * k, 0, 1 - k, 0, 0, g * k, 0, 0, 1 - k, 0, b * k, 0, 0, 0, 1, 0])
+      this.lightened.add(o)
+    }
+  }
+
+  update(delta: number): void {
+    this.acc += delta
+    let changed = false
+    while (this.acc >= FRAME_MS) {
+      this.acc -= FRAME_MS
+      this.frames++
+      this.sand?.frame()
+      const g = stepGamma(this.gamma)
+      if (g.index !== this.gamma.index) changed = true
+      this.gamma = g
+      if (this.blend) {
+        this.blend = stepBlend(this.blend)
+        if (this.blend.eva === 0 && this.blend.evb === 16 && this.blend.targetEva === 0) {
+          this.blend = null
+          this.dropFog()
+        }
+      }
+    }
+    // nouveaux objets (PNJ qui apparaissent, blocs posés) : même teinte que les autres
+    if (changed || this.gamma.index > 0) this.refreshTint()
+    if (this.lightK > 0) this.refreshLight()
+    this.updateFog()
+    this.sand?.place()
+  }
+}

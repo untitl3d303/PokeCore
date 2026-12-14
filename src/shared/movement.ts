@@ -76,8 +76,57 @@ export function decodeMovements(bytes: number[]): MoveAct[] {
   const out: MoveAct[] = []
   for (const b of bytes) {
     if (b === 0xfe) break
-    const a = decodeMovement(b)
-    if (a) out.push(a)
+    if (b >= EM_MOVE_ONLY) out.push(...decodeEmeraldOnly(b - EM_MOVE_ONLY))
+    else {
+      const a = decodeMovement(b)
+      if (a) out.push(a)
+    }
   }
   return out
+}
+
+// Émeraude : mêmes actions que Rouge Feu, numérotées autrement (Rouge Feu en a de plus : se tourner vite, marche
+// plus lente, course lente). Les octets sont ramenés aux numéros Rouge Feu à l'extraction des scripts ; les actions
+// propres à Émeraude (marche en diagonale, Vélo Cross, lévitation, reflets) gardent leur numéro + EM_MOVE_ONLY.
+// Correspondance par nom d'action dans la série, octets vus dans les scripts de la ROM (scripts/emSweep.test.ts).
+export const EM_MOVE_ONLY = 0x100
+// [premier code Émeraude, dernier, premier code Rouge Feu]
+const EM_RANGES: [number, number, number][] = [
+  [0x00, 0x03, 0x00], // se tourner
+  [0x04, 0x07, 0x0c], // marche lente
+  [0x08, 0x0b, 0x10], // marche
+  [0x0c, 0x0f, 0x14], // saut de 2 cases
+  [0x10, 0x14, 0x18], // attentes 1 à 16 images
+  [0x15, 0x18, 0x1d], // marche rapide
+  [0x19, 0x28, 0x21], // pas sur place : lent, normal, rapide, très rapide
+  [0x29, 0x2c, 0x31], // courant d'eau
+  [0x2d, 0x30, 0x35], // marche très rapide
+  [0x31, 0x34, 0x39], // glissade
+  [0x35, 0x38, 0x3d], // course du joueur
+  [0x39, 0x57, 0x45], // animation, saut spécial, face au joueur, sauts, visible/invisible, bulles « ! » « ? »
+  [0x59, 0x5b, 0x67], // dresseur révélé, Éclate-Roc, Coupe (Rouge Feu a trois bulles de plus avant)
+  [0x5c, 0x5f, 0x6a], // priorité, animation affine
+  [0x62, 0x8b, 0x6e] // marche affine vers le bas, Vélo Cross
+]
+const EM_HEART = 0x58 // bulle cœur : la bulle « sourire » de Rouge Feu (dessinée en cœur)
+
+export function movesFromEmerald(bytes: number[]): number[] {
+  return bytes.map((b) => {
+    if (b === EM_HEART) return 0x66
+    const r = EM_RANGES.find(([lo, hi]) => b >= lo && b <= hi)
+    return r ? r[2] + b - r[0] : EM_MOVE_ONLY + b
+  })
+}
+
+const DIAG: [Dir, Dir][] = [['up', 'left'], ['up', 'right'], ['down', 'left'], ['down', 'right']]
+function decodeEmeraldOnly(code: number): MoveAct[] {
+  // marche en diagonale (normale 0x8C-0x8F, lente 0x90-0x93) : deux demi-pas, le personnage regarde de côté
+  if (code >= 0x8c && code <= 0x93) {
+    const [v, h] = DIAG[(code - 0x8c) % 4]
+    const frames = (code < 0x90 ? NORMAL : SLOW) / 2
+    return [{ k: 'walk', d: v, frames }, { k: 'walk', d: h, frames }]
+  }
+  if (code === 0x96) return [{ k: 'walk', d: 'left', frames: NORMAL }] // marche affine (Abysse)
+  if (code === 0x97) return [{ k: 'walk', d: 'right', frames: NORMAL }]
+  return [{ k: 'ignore', code: EM_MOVE_ONLY + code }] // reflets, lévitation, envol, huit, verrou d'animation
 }

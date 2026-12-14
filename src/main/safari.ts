@@ -7,7 +7,7 @@ import { BOX_ROOM, SAFARI_BALLS, SAFARI_ENTER, SAFARI_EXIT, SAFARI_STEPS } from 
 import { SAFARI_TEXT_FALLBACK, type SafariData, type SafariTexts } from '@shared/safariData'
 import type { SaveData } from '@shared/mon'
 import { cacheDirFor } from './mapCache'
-import { listRoms } from './romStore'
+import { activeRom } from './romStore'
 import { loadSave, writeSave } from './saveStore'
 
 export const SAFARI_SPECIALS = [SAFARI_ENTER, SAFARI_EXIT, BOX_ROOM]
@@ -33,7 +33,7 @@ export function safariStep(save: SaveData): boolean {
 let cached: { sha1: string; data: SafariData | null } | null = null
 
 export async function loadSafariData(): Promise<SafariData | null> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return null
   if (cached?.sha1 === rom.sha1) return cached.data
   let data: SafariData | null = null

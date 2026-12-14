@@ -170,6 +170,11 @@ jobs:
     env:
       VT_API_KEY: ${{ secrets.VT_API_KEY }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@v4
         with:
           name: installeur-Windows
@@ -211,7 +216,11 @@ jobs:
           shopt -s nullglob
           files=(dist/*.exe dist/*.dmg dist/SHA256.txt)
           tag="${{ github.ref_name }}"
-          cat > notes.md <<'NOTES'
+          # notes de la version (section « ## x.y.z » de CHANGELOG.md) en tête
+          awk -v v="## ${tag#v}" '$0==v{f=1;print "**Nouveautés**";next} /^## /{f=0} f' CHANGELOG.md > changes.md 2>/dev/null || : > changes.md
+          [ -s changes.md ] && echo >> changes.md
+          cat changes.md > notes.md
+          cat >> notes.md <<'NOTES'
           **Bêta / Beta.** Installeurs construits par GitHub Actions. Apportez votre propre ROM.
 
           - Windows : PokeCore-Setup-*.exe

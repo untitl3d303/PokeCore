@@ -122,13 +122,19 @@ export function wildStep(s: WildStepState, input: WildStepInput, rand: (n: numbe
   // 2. changement de comportement de case (herbe <-> chemin...) : 40 % des pas sont ignorés (0x8082CBC : Random() % 100 < 60 pour continuer)
   if (prev !== beh && rand(100) >= 60) return null
   // 3. test du taux (0x8082BF0) : taux × 16 + bonus × 16 / 200, flûtes, plafond 1600
-  let r = rate * 16 + Math.floor((s.buff * 16) / 200)
-  if (input.flute === 1) r += r >> 1
-  else if (input.flute === 2) r >>= 1
-  if (r > 1600) r = 1600
-  if (rand(1600) < r) return { kind, rate }
+  if (rateTest(rate, s.buff, input.flute, 1600, rand)) return { kind, rate }
   wildMissed(s, rate, input.repel)
   return null
+}
+
+// Test du taux : taux × 16 + bonus × 16 / 200, flûtes, plafond max, tirage Random() % max. Plafond 1600 en Rouge Feu ;
+// Émeraude : plafond 2880 et pas de bonus. Sert aussi aux rochers cassés (RockSmashWildEncounter, talent ignoré).
+export function rateTest(rate: number, buff: number, flute: FluteState, max: number, rand: (n: number) => number): boolean {
+  let r = rate * 16 + Math.floor((buff * 16) / 200)
+  if (flute === 1) r += r >> 1
+  else if (flute === 2) r >>= 1
+  if (r > max) r = max
+  return rand(max) < r
 }
 
 // Rencontre ratée après le test du taux (taux pas atteint, ou Repousse) : 0x8083434, le bonus grandit du taux de la carte

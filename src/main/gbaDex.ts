@@ -12,7 +12,8 @@ export interface DexEntry {
   text: string
 }
 
-const SIZE = 36
+// Rouge Feu / Vert Feuille : 36 octets, 2 pointeurs de description ; Émeraude : 32 octets, un seul pointeur (+16).
+const SIZES = [36, 32]
 
 export function extractDex(r: Reader): DexEntry[] | null {
   const want = [
@@ -20,6 +21,7 @@ export function extractDex(r: Reader): DexEntry[] | null {
     [10, 130],
     [20, 1000]
   ]
+  for (const SIZE of SIZES)
   for (let o = SIZE; o + SIZE * 387 < r.rom.length; o += 4) {
     if (!want.every(([h, w], i) => r.u16(o + i * SIZE + 12) === h && r.u16(o + i * SIZE + 14) === w && r.isPtr(r.u32(o + i * SIZE + 16)))) continue
     const base = o - SIZE // entrée 0
@@ -31,7 +33,7 @@ export function extractDex(r: Reader): DexEntry[] | null {
         category: r.isPtr(p) ? titleCase(readCategory(r, b)) : '',
         height: r.u16(b + 12),
         weight: r.u16(b + 14),
-        text: [p, r.u32(b + 20)]
+        text: (SIZE === 36 ? [p, r.u32(b + 20)] : [p])
           .filter((q) => r.isPtr(q))
           .map((q) => decode(r, r.off(q)) ?? '')
           .join(' ')

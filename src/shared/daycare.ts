@@ -1,5 +1,6 @@
 import { levelForExp, MAX_LEVEL } from './exp'
 import type { StoredMon } from './mon'
+import { EM_SPECIAL_ONLY } from './specialMap'
 
 // Pension (règles de la 3e génération) : 1 point d'expérience par pas, retrait à 100 + 100 par niveau gagné,
 // oeuf possible tous les 256 pas si les deux monstres sont compatibles (groupes d'oeufs lus dans la ROM).
@@ -29,19 +30,30 @@ export const EGG_STEPS = 256 // un essai d'oeuf, et un cycle d'éclosion, tous l
 export const NO_CHOICE = 7 // 0x8004 quand le joueur annule le choix du monstre à déposer
 
 // Specials traités par le processus principal (pension, taille de l'équipe, argent dans 0x8005, Parc Safari 205/206/304).
-export const MAIN_SPECIALS = [0, 131, 132, 133, 212, 213, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 197, 198, 374, 375, 376, 377, 378, 205, 206, 304, 159, 252, 253, 254, 255]
+// Émeraude (numéros propres à Hoenn, vérifiés dans gSpecials FR/USA) : évaluation du dex par le Prof. Seko.
+export const BIRCH_DEX_INFO = EM_SPECIAL_ONLY + 215 // ScriptGetDexInfo : 0x8005 vus / 0x8006 pris (Hoenn si 0x8004 = 0)
+export const BIRCH_RATING_SPECIAL = EM_SPECIAL_ONLY + 216 // ShowDexRatingMessage : texte selon 0x8004 = nombre pris
+// Monstre envoyé au PC (équipe pleine) et CT trouvée : numéros Rouge Feu (Émeraude ramené par specialMap).
+export const PC_BOX_TO_SEND = 394 // GetPCBoxToSendMon : VAR_RESULT = boîte où est parti le dernier monstre
+export const BOX_MON_NICKNAME = 358 // ChangeBoxMonNickname : surnom du dernier monstre envoyé au PC (écran de l'hôte)
+export const TMHM_MOVE_NAME = 406 // BufferTMHMMoveName : 0x8004 = objet ; CT/CS -> {STR_VAR_2} = attaque, VAR_RESULT = 1
+export const MAIN_SPECIALS = [0, 131, 132, 133, 212, 213, BIRCH_DEX_INFO, BIRCH_RATING_SPECIAL, PC_BOX_TO_SEND, TMHM_MOVE_NAME, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 197, 198, 374, 375, 376, 377, 378, 205, 206, 304, 159, 252, 253, 254, 255]
 // Specials sans écran exécutés tels quels dans la ROM (émulateur Thumb, src/main/romSpecials.ts) ; tournent aussi en silence.
 // 347 = SetVermilionTrashCans (poubelles de l'Arène de Carmin).
-export const ROM_SPECIALS = [347]
+// ROM_VAR_SPECIALS : écrivent une variable par GetVarPointer (EM214 InitBirchState : VAR_BIRCH_STATE = 0).
+export const ROM_VAR_SPECIALS = [EM_SPECIAL_ONLY + 214, EM_SPECIAL_ONLY + 107] // + EM107 SetMauvilleOldManObjEventGfx : VAR_OBJ_GFX_ID_0 = barde
+export const ROM_SPECIALS = [347, ...ROM_VAR_SPECIALS]
 export const SHOW_STRING_VAR4 = 141 // ShowFieldMessageStringVar4 : affiche gStringVar4
 // GetProfOaksRatingMessage : affiche l'évaluation du dex (0x8004 = nombre pris) ; le texte arrive dans le tampon 3.
 export const OAK_RATING_SPECIAL = 213
 export const HEAL_PARTY_SPECIAL = 0 // HealPlayerParty : PV, statut et PP de toute l'équipe (maman, lits, PNJ soigneurs)
 
-// Special 212 GetDexCount (0x80CA651) : 0x8004 = 0 -> dex de Kanto (n° 1 à 151), sinon national.
+// Special 212 GetDexCount (0x80CA651) : 0x8004 = 0 -> dex régional (Kanto n° 1 à 151, Hoenn en Émeraude), sinon national.
 // La ROM range les vus dans 0x8005, les capturés dans 0x8006 (l'assistant du Prof. Chen compare 0x8006).
-export function dexCount(dex: { seen: number[]; caught: number[] }, national: boolean): { seen: number; caught: number } {
-  const ok = (n: number): boolean => n > 0 && (national || n <= 151)
+// Émeraude : ScriptGetDexInfo (Prof. Seko) fait le même compte. regional = numéros nationaux du dex régional.
+export function dexCount(dex: { seen: number[]; caught: number[] }, national: boolean, regional?: readonly number[]): { seen: number; caught: number } {
+  const inRegion = regional ? new Set(regional) : null
+  const ok = (n: number): boolean => n > 0 && (national || (inRegion ? inRegion.has(n) : n <= 151))
   return { seen: new Set(dex.seen.filter(ok)).size, caught: new Set(dex.caught.filter(ok)).size }
 }
 

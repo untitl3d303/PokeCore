@@ -1,5 +1,7 @@
 import type { MonCoords } from '@shared/battleUi'
 import type { Reader } from './gbaMaps'
+import { findDexOrder } from './gbaDexOrder'
+import { byNational } from '@shared/dexOrder'
 
 const ENTRY = 4 // taille (largeur/8 et hauteur/8 en demi-octets), décalage vertical, 0, 0
 const MIN_RUN = 400
@@ -37,5 +39,6 @@ export function extractMonCoords(r: Reader): MonCoords | null {
     for (let i = 0; i < run.len; i++) out.push(r.u8(run.start + i * ENTRY + 1))
     return out
   }
-  return { front: read(runs[0]), back: read(runs[1]) }
+  const order = findDexOrder(r) // rangés par numéro national
+  return { front: byNational(order, read(runs[0])), back: byNational(order, read(runs[1])) }
 }

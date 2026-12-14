@@ -12,6 +12,7 @@ export interface SongTableInfo {
 function validSongHeader(rom: M4aRom, o: number): boolean {
   if (o < 0 || o + 8 > rom.bytes.length) return false
   const n = rom.u8(o)
+  if (n === 0) return true // chanson vide (Émeraude : 80 places « mus_dummy » au milieu de la table, groupe de voix quelconque)
   if (n > 16 || !rom.isPtr(rom.u32(o + 4))) return false
   for (let i = 0; i < n; i++) if (!rom.isPtr(rom.u32(o + 8 + 4 * i))) return false
   return true

@@ -1,11 +1,9 @@
 // Fin du jeu (specials vérifiés sur la ROM FR, mêmes numéros dans toutes les versions Rouge Feu / Vert Feuille) :
 // 272 = GameClear (0x80CA55D) : pose FLAG_SYS_GAME_CLEAR (0x82C) et 0x83B, rubans, puis Panthéon et générique ;
+// (drapeaux et variable : gameProfile.sysIds, propres à chaque moteur)
 // 354 = GetStarterSpecies (0x80CC029) : espèce du starter d'après VAR_STARTER_MON (0x4031).
 export const GAME_CLEAR_SPECIAL = 272
 export const STARTER_SPECIAL = 354
-export const FLAG_GAME_CLEAR = 0x82c
-export const FLAG_GAME_CLEAR_2 = 0x83b
-export const VAR_STARTER_MON = 0x4031
 
 export interface EndingView {
   hofSong: number | null // musique du Panthéon (ROM)

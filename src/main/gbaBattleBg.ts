@@ -11,6 +11,7 @@ const SCENE_ROWS = 14 // 240x112 : le reste est caché par la boîte de dialogue
 const MAP_STRIDE = 32 // la carte est faite de blocs de 32x32 tuiles
 export const ENTRY_W = MAP_STRIDE * 8
 export const ENTRY_H = SCENE_ROWS * 8
+const WIDE_W = MAP_STRIDE * 8 - SCREEN_W // 16 colonnes jamais affichées sur console
 const FIRST_BANK = 2 // les 3 banques de la palette sont placées dans les banques 2, 3 et 4
 
 export interface BattleBgFile {
@@ -118,6 +119,7 @@ function rgbaToRgb(rgba: Buffer): Buffer {
 export interface BgRender {
   scene: Buffer // bloc 0 de la carte : le décor affiché pendant le combat (RGB 240x160)
   other: Buffer | null // bloc 1 : sert seulement à la planche de contrôle
+  wide: Buffer // colonnes 240-255 de la carte du décor (RGB 16x112), hors écran sur console : fond seul, répété sur les côtés en écran large
   entry: Buffer // calque d'entrée (RGBA ENTRY_W x ENTRY_H, transparent) : hautes herbes qui glissent au début du combat
 }
 
@@ -130,11 +132,14 @@ export function renderBattleBg(r: Reader, p: number): BgRender {
   const base = firstBank(map)
   const blocks = Math.floor(map.length / (MAP_STRIDE * MAP_STRIDE * 2))
   const scene = drawLayer({ tiles, map, block: 0, rows: SCENE_ROWS }, colors, base, false)
+  const full = rgbaToRgb(drawLayer({ tiles, map, block: 0, rows: SCENE_ROWS }, colors, base, false, MAP_STRIDE * 8, SCENE_ROWS * 8))
+  const wide = Buffer.alloc(WIDE_W * SCENE_ROWS * 8 * 3)
+  for (let y = 0; y < SCENE_ROWS * 8; y++) full.copy(wide, y * WIDE_W * 3, (y * MAP_STRIDE * 8 + SCREEN_W) * 3, (y * MAP_STRIDE * 8 + SCREEN_W + WIDE_W) * 3)
   const other = blocks > 1 ? drawLayer({ tiles, map, block: 1, rows: SCENE_ROWS }, colors, base, false) : null
   const entryRows = Math.ceil(entryMap.length / 2 / MAP_STRIDE)
   // carte d'entrée : 32 tuiles de large (256 px, elle se répète en défilant) sur 14 rangées (vérifié sur la ROM FR)
   const entry = drawLayer({ tiles: entryTiles, map: entryMap, block: 0, rows: entryRows }, colors, base, true, ENTRY_W, ENTRY_H)
-  return { scene: rgbaToRgb(scene), other: other ? rgbaToRgb(other) : null, entry }
+  return { scene: rgbaToRgb(scene), wide, other: other ? rgbaToRgb(other) : null, entry }
 }
 
 export function extractBattleBgs(r: Reader): BattleBgGfx | null {
@@ -146,6 +151,7 @@ export function extractBattleBgs(r: Reader): BattleBgGfx | null {
     try {
       const out = renderBattleBg(r, table.start + i * ENTRY_SIZE)
       files.push({ name: `bg-${i}.png`, data: encodePng(SCREEN_W, SCREEN_H, out.scene) })
+      files.push({ name: `bg-wide-${i}.png`, data: encodePng(WIDE_W, SCENE_ROWS * 8, out.wide) })
       files.push({ name: `bg-entry-${i}.png`, data: encodePngRgba(ENTRY_W, ENTRY_H, out.entry) })
       count = i + 1
     } catch {

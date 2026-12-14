@@ -16,7 +16,7 @@ import { loadTms } from './tmStore'
 import { TM_FIRST_ITEM } from './gbaTms'
 import type { EvoInfo } from '@shared/evolution'
 import { gainFriendship, isStone, levelEvolution, stoneEvolution } from './evolve'
-import { BICYCLE_ITEM } from '@shared/bike'
+import { BIKE_ITEMS } from '@shared/bike'
 import { rodOfItem } from '@shared/fishing'
 import { infiniteCandy, nzBagRefusal } from './nuzlocke'
 import { withWords } from '@shared/lang/words'
@@ -73,9 +73,9 @@ export async function buildBagFull(save: SaveData, names: GameNames | null): Pro
 const ESCAPE_ROPE_NUM = 85 // Corde Sortie : traitée dans ipc.ts (téléportation)
 const FLUTES = [42, 43] // Flûtes Noire et Blanche : traitées dans ipc.ts
 // Bicyclette : montée / descente gérée par l'écran du Sac et la carte (renderer), jamais par useBagItem.
-const NO_TARGET = (n: number): boolean => n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n === BICYCLE_ITEM || rodOfItem(n) !== null
+const NO_TARGET = (n: number): boolean => n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in BIKE_ITEMS || rodOfItem(n) !== null
 const isUsable = (n: number | null): boolean =>
-  n !== null && (n === BICYCLE_ITEM || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH)
+  n !== null && (n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH)
 
 export function itemLabel(key: string, names: GameNames | null): string {
   const n = itemNumberOf(key)

@@ -1,6 +1,7 @@
 // Niveau maximum (level cap) de l'équipe en coop : logique pure.
-// Les badges sont les drapeaux d'histoire 0x820 + n (n = 0 à 7).
-export const BADGE_FLAG_BASE = 0x820
+// Les badges sont les drapeaux d'histoire badgeBase + n (n = 0 à 7) : 0x820 en Kanto, 0x867 en Hoenn (gameProfile.sysIds).
+import type { Region } from '../game'
+import { sysIds } from '../gameProfile'
 export const BADGE_COUNT = 8
 
 // À AJUSTER : niveau plafond selon le nombre de badges possédés = niveau du dernier
@@ -14,14 +15,14 @@ export function cleanLevelCaps(v: unknown): number[] {
   return v.map((n, i) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(1, Math.min(100, Math.round(n))) : LEVEL_CAPS_BY_BADGES[i]))
 }
 
-export function badgeFlag(n: number): number {
-  return BADGE_FLAG_BASE + n
+export function badgeFlag(n: number, region?: Region): number {
+  return sysIds(region).badgeBase + n
 }
 
 // Nombre de badges d'un joueur à partir de ses drapeaux.
-export function countBadges(hasFlag: (flag: number) => boolean): number {
+export function countBadges(hasFlag: (flag: number) => boolean, region?: Region): number {
   let n = 0
-  for (let i = 0; i < BADGE_COUNT; i++) if (hasFlag(badgeFlag(i))) n++
+  for (let i = 0; i < BADGE_COUNT; i++) if (hasFlag(badgeFlag(i, region))) n++
   return n
 }
 

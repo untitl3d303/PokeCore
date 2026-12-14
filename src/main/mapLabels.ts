@@ -3,7 +3,7 @@ import { join } from 'path'
 import { buildMapLabels, type HealSpot, type LabelMap } from '@shared/mapLabel'
 import type { ScriptIR } from '@shared/scriptIr'
 import { cacheDirFor } from './mapCache'
-import { listRoms } from './romStore'
+import { activeRom } from './romStore'
 import { trLang } from '@shared/lang/tr'
 
 let memo: { sha1: string; lang: string; labels: Record<string, string> } | null = null
@@ -43,7 +43,7 @@ export async function loadMapLabels(sha1: string): Promise<Record<string, string
 }
 
 export async function getMapLabels(): Promise<Record<string, string>> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return {}
   const lang = trLang() // les libellés écrits par l'appli suivent la langue
   if (memo?.sha1 !== rom.sha1 || memo.lang !== lang) memo = { sha1: rom.sha1, lang, labels: await loadMapLabels(rom.sha1) }

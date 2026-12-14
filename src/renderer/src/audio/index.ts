@@ -7,7 +7,7 @@ import { readCry } from '@shared/m4a/voice'
 //   audio.playSong(id, { loop })   musique (id = numéro de chanson de la ROM, ex. audio.mapMusic(group, index))
 //   audio.stopSong(fadeMs)         arrête la musique avec un fondu
 //   audio.playSe(id)               effet sonore ou jingle (chanson de la table) joué une fois
-//   audio.playCry(species)         cri d'un monstre (numéro d'espèce interne : 1 à 251)
+//   audio.playCry(species)         cri d'un monstre (numéro national : 1 à 386)
 //   audio.setVolume(music, effects) volumes de 0 à 1 (gardés dans le navigateur)
 const KEY = 'pokecoop-audio'
 const RATE = 48000
@@ -47,12 +47,25 @@ export const SE = {
 // et 325 avant le Prof., puis 292 pendant tout son discours (0x812F942) ; à la fin la musique s'éteint en fondu (pas de chanson).
 export const SCENE_BGM = { evolutionIntro: 263, evolution: 264, oakInstruct: 323, oakHelp: 324, oakIntro: 292 } as const
 
-// Musiques lues dans le code de la ROM FR : combat 298 sauvage / 296-299 dresseur ; victoire 311 sauvage / 310 dresseur / 312 chef ; rencontre 283-285.
+// Musiques de combat : lues dans le code de la ROM active (src/main/gbaBattleMusic.ts, IPC getWildMusic / getTrainerMusic).
+// Repli (vieux cache) = valeurs de Rouge Feu FR : combat 298 sauvage / 296-299 dresseur ; victoire 311 sauvage / 310 dresseur / 312 chef ; rencontre 283-285.
 export const BATTLE_BGM = { wild: 298, trainer: 297, victoryWild: 311, victoryTrainer: 310 } as const
-// 322 = musique de capture (suit le jingle 319)
+// 322 = musique de capture de Rouge Feu (suit le jingle 319, joué par la Ball en Rouge Feu seulement)
 const CAUGHT_BGM = 322
-const BATTLE_SONGS = [298, 297, 296, 299, 311, 310, 312, 283, 284, 285, 319, CAUGHT_BGM]
-const PINNED = new Set([...Object.values(SE), ...BATTLE_SONGS].map((id) => 's' + id))
+const BASE_BATTLE_SONGS = [298, 297, 296, 299, 311, 310, 312, 283, 284, 285, 319, CAUGHT_BGM]
+const BATTLE_SONGS = new Set<number>(BASE_BATTLE_SONGS)
+const basePinned = (): string[] => [...Object.values(SE), ...BASE_BATTLE_SONGS].map((id) => 's' + id)
+const PINNED = new Set(basePinned())
+type WildMusic = Awaited<ReturnType<typeof window.api.getWildMusic>>
+// musiques de combat de la ROM : ajoutées aux chansons de combat (gardées en mémoire, la carte reprend après elles)
+async function romWildMusic(): Promise<WildMusic> {
+  const m = await window.api.getWildMusic().catch(() => null)
+  for (const id of m?.songs ?? []) {
+    BATTLE_SONGS.add(id)
+    PINNED.add('s' + id)
+  }
+  return m
+}
 
 // Modes de cri lus dans PlayCryInternal (ROM FR 0x8071F9C) : durée tenue (images), relâchement, hauteur, cri à l'envers, volume.
 interface CryMode {
@@ -122,6 +135,7 @@ class GameAudio {
           if (!bytes || !index) return false
           this.rom = new M4aRom(bytes)
           this.index = index
+          this.romSha1 = index.sha1
           void this.preload()
           return true
         } catch {
@@ -223,7 +237,7 @@ class GameAudio {
   private battleToken = 0
   async battleMusic(trainerId?: number): Promise<void> {
     this.battleToken++ // un nouveau combat annule toute remise de la musique de carte en attente
-    let id: number = BATTLE_BGM.wild
+    let id: number = (await romWildMusic())?.wild ?? BATTLE_BGM.wild
     if (trainerId !== undefined) {
       const m = await window.api.getTrainerMusic(trainerId).catch(() => null)
       id = m?.battle ?? BATTLE_BGM.trainer
@@ -234,7 +248,7 @@ class GameAudio {
   /** Musique de victoire (jouée une fois, la carte reprend à la fermeture du combat). */
   async victoryMusic(trainerId?: number): Promise<void> {
     this.battleToken++
-    let id: number = BATTLE_BGM.victoryWild
+    let id: number = (await romWildMusic())?.victoryWild ?? BATTLE_BGM.victoryWild
     if (trainerId !== undefined) {
       const m = await window.api.getTrainerMusic(trainerId).catch(() => null)
       id = m?.victory ?? BATTLE_BGM.victoryTrainer
@@ -245,7 +259,10 @@ class GameAudio {
   /** Capture réussie : jingle puis musique de capture (la carte reprend à la fermeture du combat). */
   async caughtMusic(): Promise<void> {
     this.battleToken++
-    await this.playChain(SE.caughtIntro, CAUGHT_BGM)
+    const caught = (await romWildMusic())?.caught ?? CAUGHT_BGM
+    // jingle de la Ball (319) : Rouge Feu seulement ; Émeraude enchaîne directement sur sa musique de capture
+    if (caught === CAUGHT_BGM) await this.playChain(SE.caughtIntro, CAUGHT_BGM)
+    else await this.playSong(caught, { loop: true, fadeMs: 150 })
   }
 
   /** Musique de rencontre d'un dresseur (quand il vous repère), avant le combat. */
@@ -261,7 +278,7 @@ class GameAudio {
     if (id === null) return
     await new Promise((r) => setTimeout(r, 250))
     if (token !== this.battleToken) return // un combat a (re)démarré entre-temps : on garde sa musique
-    if (this.current && !BATTLE_SONGS.includes(this.current.id)) return
+    if (this.current && !BATTLE_SONGS.has(this.current.id)) return
     await this.playSong(id, { loop: true, fadeMs: 400 })
   }
 
@@ -289,10 +306,35 @@ class GameAudio {
 
   private progress: ((done: number, total: number) => void) | null = null
 
+  /** ROM dont le son est chargé (empreinte sha1) : une partie d'une autre ROM (Rouge Feu <-> Émeraude) relit tout,
+   * sinon les numéros de sons de l'une jouaient ceux de l'autre (camion d'Émeraude à la capture en Rouge Feu). */
+  private romSha1: string | undefined
+  private async followActiveRom(): Promise<void> {
+    if (!this.loading) return
+    await this.loading
+    const idx = await window.api.getAudioIndex().catch(() => null)
+    if (!this.index || idx?.sha1 === this.romSha1) return
+    this.stopSong(0)
+    this.stopSe()
+    this.rom = null
+    this.index = null
+    this.romSha1 = undefined
+    this.loading = null
+    this.preloading = null
+    this.cache.clear()
+    this.loops.clear()
+    this.mapOverride = null
+    BATTLE_SONGS.clear()
+    for (const id of BASE_BATTLE_SONGS) BATTLE_SONGS.add(id)
+    PINNED.clear()
+    for (const k of basePinned()) PINNED.add(k)
+  }
+
   /** Attend que le son soit prêt (écran de chargement). Ne bloque jamais plus de maxMs. */
   async whenReady(onProgress: (done: number, total: number) => void, maxMs = 15000): Promise<void> {
     this.progress = onProgress
     const work = (async () => {
+      await this.followActiveRom()
       if (await this.init()) await this.preload()
     })()
     await Promise.race([work, new Promise((r) => setTimeout(r, maxMs))])
@@ -449,9 +491,9 @@ class GameAudio {
   }
 
   /** Fanfare : comme dans le jeu, la musique de fond baisse pendant le jingle puis revient. */
-  async fanfare(id: number): Promise<void> {
+  async fanfare(id: number): Promise<number> {
     const dur = await this.playSe(id)
-    if (!this.ctx || !this.musicGain || dur <= 0) return
+    if (!this.ctx || !this.musicGain || dur <= 0) return dur
     const g = this.musicGain.gain
     const t = this.ctx.currentTime
     g.cancelScheduledValues(t)
@@ -459,6 +501,7 @@ class GameAudio {
     g.linearRampToValueAtTime(this.vol.music * 0.12, t + 0.1)
     g.setValueAtTime(this.vol.music * 0.12, t + dur)
     g.linearRampToValueAtTime(this.vol.music, t + dur + 0.6)
+    return dur // secondes
   }
 
   /** Effet nommé (numéros de chanson de la ROM FR vérifiés : durées et pistes cohérentes). */
@@ -466,10 +509,10 @@ class GameAudio {
     void this.playSe(SE[name])
   }
 
-  /** Cri d'un monstre (numéro d'espèce interne). mode = mode de cri du jeu (CRY_MODES), pan de -1 à 1. */
+  /** Cri d'un monstre (numéro national). mode = mode de cri du jeu (CRY_MODES), pan de -1 à 1. */
   async playCry(species: number, opts: { mode?: number; pan?: number } = {}): Promise<void> {
     if (!(await this.init()) || !this.rom || !this.index || this.index.cryTable < 0) return
-    const i = cryIndex(species)
+    const i = cryIndex(species, this.index.dexOrder)
     if (i < 0 || i >= this.index.cryCount) return
     const key = 'c' + i
     let buf = this.cache.get(key)

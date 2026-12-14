@@ -9,14 +9,17 @@ interface Props {
   onClose: () => void
 }
 
-const KANTO_COUNT = 151 // dex de Kanto : numéros nationaux 1 à 151
+const KANTO_DEX = Array.from({ length: 151 }, (_, i) => i + 1) // en attendant la liste de la ROM
 
-// dex : grande image à gauche, liste des 151 espèces à droite (ligne choisie agrandie), ● = capturé.
+// dex : grande image à gauche, liste du dex régional à droite (Kanto 151, Hoenn 202 en Émeraude ; ligne choisie agrandie),
+// ● = capturé. Numéro affiché = place dans le dex régional ; sprites, noms et descriptions par numéro national.
 export default function DexScreen({ onClose }: Props) {
   const [seen, setSeen] = useState<number[]>([])
   const [caught, setCaught] = useState<number[]>([])
   const [names, setNames] = useState<string[]>([])
-  const [sel, setSel] = useState(1)
+  const [dexList, setDexList] = useState<number[]>(KANTO_DEX)
+  const [pos, setPos] = useState(1)
+  const sel = dexList[pos - 1] ?? 1
   const [info, setInfo] = useState<{ category: string; height: number; weight: number; text: string }[] | null>(null)
   const [sprite, setSprite] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -27,6 +30,7 @@ export default function DexScreen({ onClose }: Props) {
       setCaught(d.caught)
     })
     void window.api.getDexInfo().then(setInfo)
+    void window.api.getRegionalDex().then((l) => l.length > 0 && setDexList(l))
     void window.api.getNames().then((n) => setNames(n?.species ?? []))
   }, [])
 
@@ -40,14 +44,14 @@ export default function DexScreen({ onClose }: Props) {
       if (!dir) return
       e.preventDefault()
       const step = dir === 'up' ? -1 : dir === 'down' ? 1 : dir === 'left' ? -10 : 10
-      setSel((s) => Math.min(KANTO_COUNT, Math.max(1, s + step)))
+      setPos((s) => Math.min(dexList.length, Math.max(1, s + step)))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [onClose, dexList.length])
 
   useEffect(() => {
-    listRef.current?.querySelector(`[data-n="${sel}"]`)?.scrollIntoView({ block: 'nearest' })
+    listRef.current?.querySelector(`[data-n="${pos}"]`)?.scrollIntoView({ block: 'nearest' })
     setSprite(null)
     if (!seen.includes(sel)) return
     let alive = true
@@ -57,10 +61,11 @@ export default function DexScreen({ onClose }: Props) {
     return () => {
       alive = false
     }
-  }, [sel, seen])
+  }, [sel, pos, seen])
 
   const nameOf = (n: number): string => (seen.includes(n) ? names[n] || `${tr('n°', 'No.')}${n}` : '??????????')
-  const inKanto = (list: number[]): number => list.filter((n) => n <= KANTO_COUNT).length
+  const inDex = new Set(dexList)
+  const inKanto = (list: number[]): number => new Set(list.filter((n) => inDex.has(n))).size
   const state = caught.includes(sel) ? tr('Capturé', 'Caught') : seen.includes(sel) ? tr('Vu', 'Seen') : tr('Jamais vu', 'Never seen')
 
   return (
@@ -89,7 +94,7 @@ export default function DexScreen({ onClose }: Props) {
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden rounded-2xl border border-slate-800 bg-slate-900 p-3">
             <div className="flex items-baseline justify-between">
               <span className="text-lg font-semibold">
-                {tr('n°', 'No.')}{String(sel).padStart(3, '0')} {nameOf(sel)}
+                {tr('n°', 'No.')}{String(pos).padStart(3, '0')} {nameOf(sel)}
               </span>
               <span className={`text-xs ${caught.includes(sel) ? 'text-[var(--accent)]' : 'text-slate-500'}`}>{state}</span>
             </div>
@@ -104,15 +109,15 @@ export default function DexScreen({ onClose }: Props) {
           </div>
         </div>
         <div ref={listRef} className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-2">
-          {Array.from({ length: KANTO_COUNT }, (_, i) => i + 1).map((n) => (
+          {dexList.map((n, i) => (
             <button
               key={n}
-              data-n={n}
+              data-n={i + 1}
               type="button"
               tabIndex={-1}
               onClick={(e) => {
                 e.currentTarget.blur()
-                setSel(n)
+                setPos(i + 1)
               }}
               style={{ transform: n === sel ? 'scale(1.04)' : 'scale(1)', transformOrigin: 'center' }}
               className={`flex items-center gap-3 rounded-xl border-2 px-3 py-1 text-left text-sm transition-transform duration-150 ${
@@ -121,7 +126,7 @@ export default function DexScreen({ onClose }: Props) {
                   : 'border-transparent bg-slate-800/50 text-slate-300 hover:bg-slate-800'
               }`}
             >
-              <span className="w-10 text-slate-500">{String(n).padStart(3, '0')}</span>
+              <span className="w-10 text-slate-500">{String(i + 1).padStart(3, '0')}</span>
               <span className="min-w-0 flex-1 truncate">{nameOf(n)}</span>
               <span className="w-4 text-[var(--accent)]">{caught.includes(n) ? '●' : ''}</span>
             </button>

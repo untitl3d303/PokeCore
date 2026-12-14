@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { onRomRegionChange } from './neighbors'
 
 // Icône d'un objet (lue dans la ROM, mise en cache ici). Sans ROM ou sans icône : un carré vide, le menu reste utilisable.
 const cache = new Map<number, Promise<string | null>>()
+onRomRegionChange(() => cache.clear())
 
 function loadIcon(n: number): Promise<string | null> {
   let p = cache.get(n)

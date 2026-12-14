@@ -1,5 +1,5 @@
 import type { FontData } from '@shared/battleUi'
-import type { Reader } from './gbaMaps'
+import { engineOf, type Reader } from './gbaMaps'
 
 const RAM_MIN = 0x03000000
 const RAM_MAX = 0x03008000
@@ -58,8 +58,18 @@ function readFont(r: Reader, c: Candidate): FontData {
   return { widths, glyphs }
 }
 
+// Émeraude : toutes les polices latines ont des glyphes 16x16, rangées dans l'ordre petite étroite, petite, étroite,
+// courte, normale (glyphes suivis de leurs largeurs, à la suite dans la ROM).
+function emeraldFonts(r: Reader): Candidate[] | null {
+  if (engineOf(r) !== 'emerald') return null
+  const c = fontCandidates(r).filter((f) => f.bytes === 64).sort((a, b) => a.glyphs - b.glyphs)
+  return c.length >= 5 ? c : null
+}
+
 // La police « petite » (celle du cadre de PV) est celle dont les lettres sont les plus étroites (glyphes 8x16).
 export function extractSmallFont(r: Reader): FontData | null {
+  const em = emeraldFonts(r)
+  if (em) return readFont(r, em[1])
   let best: Candidate | null = null
   for (const c of fontCandidates(r)) {
     if (c.bytes !== 32) continue
@@ -70,6 +80,8 @@ export function extractSmallFont(r: Reader): FontData | null {
 
 // La police « normale » (boîte de texte et menus du combat) : la première police à glyphes 16x16 du jeu.
 export function extractNormalFont(r: Reader): FontData | null {
+  const em = emeraldFonts(r)
+  if (em) return readFont(r, em[4])
   const c = fontCandidates(r).find((f) => f.bytes === 64)
   return c ? readFont(r, c) : null
 }

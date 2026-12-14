@@ -30,6 +30,7 @@ export interface TableScript {
 export interface MapScripts {
   transition?: number // à l'entrée sur la carte (avant l'affichage)
   load?: number // au chargement de la carte
+  resume?: number // au retour sur la carte (après l'arrivée, un combat, un menu) : rappel de pas, trou (setholewarp)...
   frame: TableScript[] // à chaque image : le premier dont la variable vaut `value` se lance
   warp: TableScript[] // à l'arrivée par une porte : le premier dont la variable vaut `value` se lance
 }

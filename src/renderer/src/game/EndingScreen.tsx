@@ -4,6 +4,7 @@ import type { EndingView } from '@shared/ending'
 import { tr } from '@shared/lang/tr'
 import { audio } from '../audio'
 import { getBindings } from './controls'
+import { NATIONAL_COUNT } from '@shared/dexOrder'
 
 // Fin du jeu (special 272 GameClear) : Panthéon (l'équipe, un monstre à la fois puis tous ensemble, musique de la ROM),
 // puis le générique de la ROM page par page, puis « FIN ». Touche A / Entrée : passer plus vite.
@@ -31,7 +32,7 @@ export default function EndingScreen({ onDone }: Props) {
     void (async () => {
       const [d, t] = await Promise.all([window.api.endingData().catch(() => null), window.api.getTeam().catch(() => [])])
       const mons = t.slice(0, 6)
-      const sp = await Promise.all(mons.map((m) => window.api.getBattleSprites(m.dex <= 251 ? m.dex : 0, m.shiny).then((s) => s.front).catch(() => null)))
+      const sp = await Promise.all(mons.map((m) => window.api.getBattleSprites(m.dex <= NATIONAL_COUNT ? m.dex : 0, m.shiny).then((s) => s.front).catch(() => null)))
       if (!alive) return
       setData(d)
       setTeam(mons)

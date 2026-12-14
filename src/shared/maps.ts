@@ -2,7 +2,7 @@ import type { DoorInfo } from './doorAnim'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 97
+export const CACHE_VERSION = 122
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -57,6 +57,7 @@ export interface MapEntry {
   height: number
   mapsec: number
   blocked: number
+  type?: number // type de carte de l'en-tête (1 bourg, 2 ville, 3 route, 4 souterrain, ...)
 }
 
 export interface MapCacheInfo {
@@ -74,6 +75,7 @@ export interface SpriteMeta {
   width: number
   height: number
   frames: number
+  still?: boolean // objet inanimé (Poké Ball, poupée...) : image 0 quelle que soit la direction, comme le jeu
 }
 
 export interface SpriteSheet extends SpriteMeta {
@@ -86,6 +88,7 @@ export interface MapData {
   bikeOk?: boolean // vélo permis (octet 0x18 de l'en-tête de carte) ; absent = permis
   runOk?: boolean // course permise (octet 0x19 bit 1 de l'en-tête) ; absent = permise
   mapsec?: number // section de la carte (lieu) : certaines gardent leur musique même à vélo
+  weather?: number // météo de l'en-tête (octet 0x16, numéros de shared/weather) ; absent = aucune
   width: number
   height: number
   collision: number[]
@@ -98,6 +101,7 @@ export interface MapData {
   anim: MapAnimInfo | null // eau, rives, cascades animées
   doors?: DoorInfo // portes animées des cases de passage
   topPngBase64: string | null // décor dessiné PAR-DESSUS le joueur (toits, cimes d'arbres), fond transparent
+  borderPngBase64?: string | null // blocs de bordure (répétés hors de la carte, alignés sur la case 0,0)
   events: MapEvents // panneaux, cases déclencheurs, scripts de carte
   scriptIr: ScriptIR | null // scripts décodés des PNJ de la carte
   pcs: { x: number; y: number; id?: number }[] // id = bloc de l'écran éteint ; ordinateurs (PC des Centres de soins, des maisons)
@@ -106,6 +110,9 @@ export interface MapData {
   objects: ObjectEvent[]
   sprites: Record<number, SpriteSheet>
   surfBlobDirs?: import('./fieldFx').BlobDir[] // monture de Surf : image par direction (bas, haut, gauche, droite)
+  blocks?: number[] // numéros de blocs de la carte (seulement là où un special de la ROM lit la grille : arène de Voltère ; cendres, sols fendus)
+  stepFx?: import('./stepFx').StepCallbacks // fonctions « à chaque pas » de la carte (Émeraude)
+  truck?: import('./truckScene').TruckInfo // camion de départ d'Émeraude : scène d'arrivée (ROM)
   pngBase64: string
 }
 

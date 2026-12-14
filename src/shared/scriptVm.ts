@@ -1,8 +1,11 @@
 import { decodeMovements, type Dir, type MoveAct } from './movement'
 import { ROM_BASE, type IrInstr, type ScriptIR } from './scriptIr'
 import { isPartyPick, LoopGuard, PARTY_CANCEL, VAR_PARTY_SLOT } from './scriptGuards'
-import { FLAG_GAME_CLEAR, FLAG_GAME_CLEAR_2, GAME_CLEAR_SPECIAL } from './ending'
-import { OAK_RATING_SPECIAL } from './daycare'
+import { GAME_CLEAR_SPECIAL } from './ending'
+import { EM_WALDA_NAMING, ENABLE_NATIONAL_DEX } from './specialCoverage'
+import { ROCK_SMASH_WILD } from './stateSpecials'
+import { sysIds, type SysIds } from './gameProfile'
+import { BIRCH_RATING_SPECIAL, OAK_RATING_SPECIAL } from './daycare'
 
 // Drapeaux et variables de l'histoire (sauvegardés). Les variables 0x8000 et plus sont temporaires.
 export interface ScriptState {
@@ -19,7 +22,7 @@ export function clearTempFieldData(state: ScriptState): void {
 
 // Changement d'un objet de la carte demandé par un script de chargement (la scène n'existe pas encore) : rejoué à sa création.
 export type StageOp =
-  | { k: 'show'; id: number; on: boolean }
+  | { k: 'show'; id: number; on: boolean; gfx?: number }
   | { k: 'pos'; id: number; x: number; y: number }
   | { k: 'turn'; target: number; dir: Dir }
   | { k: 'movement'; id: number; type: number }
@@ -48,6 +51,7 @@ export interface VmHost {
   release: () => void
   // renvoie la valeur pour specialvar ; arg = variable 0x8004 (ex. case d'équipe) ; ctx : variables et tampons {STR1..3} + gStringVar4 (indice 3)
   special: (id: number, arg?: number, ctx?: SpecialCtx) => Promise<number>
+  sys?: SysIds // drapeaux/variables système du jeu de la partie (absent = Rouge Feu)
   unsupported?: (op: string) => void
   knowsSpecial?: (id: number) => boolean // vrai = l'hôte gère vraiment ce special (menu, écran...) ; absent = on suppose que oui
   // --- scènes (tous facultatifs : un hôte de test peut les ignorer) ---
@@ -66,12 +70,18 @@ export interface VmHost {
   fade?:(mode: number) => Promise<void> // fadescreen
   door?: (open: boolean, x: number, y: number) => Promise<void>
   wildBattle?: (species: number, level: number, heldItem: number, legendary: boolean, noCatch?: boolean) => Promise<number> // combat sauvage scripté ; renvoie 1 gagné, 4 fuite, 7 capturé
+  rockSmash?: () => Promise<boolean> // special RockSmashWildEncounter : true = un monstre sauvage sortait du rocher (combat joué)
   setMetatile?: (x: number, y: number, id: number, impassable: boolean) => void // setmetatile (x, y en cases de la carte)
+  holeWarp?: (group: number, map: number) => void // setholewarp
+  stepCallback?: (id: number) => void // setstepcallback (Émeraude : sols fendus, cendre...)
+  flash?: (op: 'set' | 'animate', level: number) => Promise<void> | void // setflashlevel n (immédiat), animateflash n (cercle animé, attendu)
+  weather?: (op: 'set' | 'do' | 'reset', n: number) => void // setweather n (choisie), doweather (affichée), resetweather (celle de la carte)
   sound?: (kind: 'se' | 'bgm' | 'fanfare' | 'fadeout' | 'fadein' | 'default', id: number) => void // fadeout/fadein : volume seulement (la chanson continue) ; default = musique de la carte
   textColor?: (n: number) => void
   story?: (op: string, args: number[]) => Promise<number> // givemon, additem... : agit sur la partie et renvoie VAR_RESULT
-  name?: (kind: 'species' | 'item' | 'move' | 'partymon', id: number) => Promise<string> // noms lus dans la ROM
+  name?: (kind: 'species' | 'item' | 'move' | 'partymon' | 'box', id: number) => Promise<string> // noms lus dans la ROM
   monPic?: (species: number) => void // showmonpic (0 = hidemonpic)
+  nationalOf?: (internal: number) => number // numéro d'espèce des scripts (interne ROM) -> numéro national du reste du jeu
   trainerSight?: (trainerId: number) => void // le dresseur vous repère : musique de rencontre
   trainerBattle?: (trainerId: number) => Promise<boolean> // combat de dresseur ; vrai = victoire
   flagChanged?: (flag: number, on: boolean) => void // un PNJ dont le drapeau est posé disparaît, effacé il apparaît
@@ -82,11 +92,13 @@ export interface VmHost {
   playerPos?: () => { x: number; y: number } | undefined // getplayerxy : case du joueur sur la carte
   gender?: () => number // 0 = garçon, 1 = fille (checkplayergender)
   fieldEffect?: (id: number, args: number[]) => Promise<void> // dofieldeffect (Coupe, Éclate-Roc, Force...) ; args = setfieldeffectargument
+  slotMachine?: (luck: number) => Promise<void> // playslotmachine : la partie se joue, résolu à la sortie (jetons gardés)
 }
 
 export interface SpecialCtx {
   vars: Record<number, number>
   buffers: string[]
+  flags?: Set<number> // drapeaux à jour pendant le script (removeobject juste avant : rocher cassé...)
 }
 
 const FACING: Dir[] = ['down', 'down', 'up', 'left', 'right'] // codes des événements : 1 bas, 2 haut, 3 gauche, 4 droite
@@ -129,6 +141,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
     flags.clear()
     for (const f of state.flags) flags.add(f)
   }
+  const nat = (v: number): number => host.nationalOf?.(v) ?? v
   let wild: { species: number; level: number; item: number } | null = null
   // Combat sauvage scripté (setwildbattle + dowildbattle, special 312 des légendaires). Résultat dans VAR_RESULT comme le jeu :
   // 1 gagné, 4 fuite, 7 capturé. Sans hôte de combat : on compte une fuite (le monstre reste là).
@@ -201,17 +214,34 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'nop': case 'nop1': case 'waitstate': case 'waitmessage': case 'setmysteryeventstatus':
         case 'waitse': case 'waitfanfare': case 'savebgm':
         // sans effet ici : destinations de warp mémorisées pour les câbles/trous, cadres de texte, braille (Îles Sevii), compteur de jetons
-        case 'setwarp': case 'setescapewarp': case 'setdivewarp': case 'setholewarp':
+        case 'setwarp': case 'setescapewarp': case 'setdivewarp':
         case 'drawbox': case 'drawboxtext': case 'erasebox': case 'braillemessage': case 'op_d3':
         case 'op_c0': case 'op_c1': case 'op_c2': case 'waitmoncry':
+        case 'setobjectsubpriority': case 'resetobjectsubpriority': // ordre d'affichage (bateau de M. Marcel) : nos sprites se trient seuls
+        case 'dotimebasedevents': // événements du jour (phrase à la mode, loterie) : rien qui change ici
         case 'op_ca': case 'op_cb': case 'op_c3': case 'op_c6': case 'execram': // style de boîte de texte (panneau / normal) : sans effet ici
-        case 'waitdooranim': case 'waitfieldeffect': case 'setweather': case 'doweather': case 'resetweather':
+        case 'setholewarp': host.holeWarp?.(a[0], a[1]); break // destination des trous de la carte (warphole MAP_UNDEFINED)
+        case 'setstepcallback': host.stepCallback?.(a[0]); break
+        case 'setflashlevel': await host.flash?.('set', getVar(a[0])); break
+        case 'animateflash': await host.flash?.('animate', a[0]); break
+        case 'setweather': host.weather?.('set', getVar(a[0])); break
+        case 'doweather': host.weather?.('do', 0); break
+        case 'resetweather': host.weather?.('reset', 0); break
+        case 'waitdooranim': case 'waitfieldeffect':
+        // Émeraude, pas encore joué ici : baies, ascenseurs, flèches tournantes (Arène d'Algatia), deux dresseurs qui voient le joueur
+        case 'setberrytree': case 'addelevmenuitem': case 'showelevmenu': case 'op_74':
+        case 'moverotatingtileobjects': case 'turnrotatingtileobjects': case 'initrotatingtilepuzzle': case 'freerotatingtilepuzzle':
+        case 'selectapproachingtrainer': case 'lockfortrainer':
+        // boutiques de décorations (marché de Poivressel, fleuriste) : rien à poser sans base secrète (B4), le vendeur salue seulement
+        case 'martdecoration': case 'martdecoration2':
           break
+        case 'getpokenewsactive': vars[VAR_RESULT] = 0; break // Émeraude : aucune nouvelle de Poké-Infos en cours
+        case 'buffertrainerclassname': case 'buffertrainername': case 'buffercontestname': buffers[a[0] % 3] = '...'; break
         case 'dofieldeffect': await host.fieldEffect?.(a[0], fieldArgs.slice()); break // le script attend juste après (waitstate)
         case 'setfieldeffectargument': fieldArgs[a[0]] = getVar(a[1]); break // ex. 0 = case d'équipe du monstre (VAR_RESULT)
         case 'setdynamicwarp': host.setDynamicWarp?.({ group: a[0], map: a[1], warpId: a[2], x: a[3], y: a[4] }); break
         case 'waitbuttonpress': await host.waitButton?.(); break
-        case 'closemessage': host.closeText?.(); break
+        case 'closemessage': case 'closebraillemessage': host.closeText?.(); break
         case 'getplayerxy': { // a = [variable de x, variable de y]
           const p = host.playerPos?.()
           if (p) {
@@ -241,17 +271,18 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'setobjectmovementtype': host.setObjectMovement?.(a[0], a[1]); break
         case 'setobjectxy': case 'setobjectxyperm': host.setObjectPos?.(a[0], a[1], a[2]); break
         case 'turnobject': host.turnObject?.(a[0], FACING[a[1]] ?? 'down'); break
-        case 'fadescreen': case 'fadescreenspeed': await host.fade?.(a[0]); break
+        case 'fadescreen': case 'fadescreenspeed': case 'fadescreenswapbuffers': await host.fade?.(a[0]); break
         case 'setmetatile': host.setMetatile?.(getVar(a[0]), getVar(a[1]), getVar(a[2]), getVar(a[3]) !== 0); break
         case 'opendoor': await host.door?.(true, a[0], a[1]); break
         case 'closedoor': await host.door?.(false, a[0], a[1]); break
-        case 'setwildbattle': wild = { species: getVar(a[0]), level: a[1], item: a[2] ?? 0 }; break // prépare un combat sauvage scripté (a = [espèce, niveau, objet tenu])
+        case 'setwildbattle': wild = { species: nat(getVar(a[0])), level: a[1], item: a[2] ?? 0 }; break // prépare un combat sauvage scripté (a = [espèce, niveau, objet tenu])
         case 'dowildbattle': loop.decision(); await startWild(false); break
         case 'setworldmapflag': flags.add(a[0]); host.flagChanged?.(a[0], true); break // marque la zone comme visitée sur la carte de la ville
         case 'bufferleadmonspeciesname': buffers[a[0] % 3] = (await host.name?.('partymon', 0)) ?? '...'; break
-        case 'warp': case 'warpsilent': case 'warpdoor': case 'warphole': case 'warpteleport': case 'warpspinenter': case 'warpteleport2': {
+        case 'warp': case 'warpsilent': case 'warpdoor': case 'warphole': case 'warpteleport': case 'warpteleport2': case 'warpmossdeepgym': case 'warpwhitefade': {
           const hole = op === 'warphole'
-          await warpTo({ kind: op, group: hole ? 0 : a[0], map: a[1], warpId: hole ? 255 : a[2], x: hole ? 0 : getVar(a[3]), y: hole ? 0 : getVar(a[4]) })
+          const p = hole ? host.playerPos?.() : undefined // trou : même case à l'étage du dessous
+          await warpTo({ kind: op, group: a[0], map: a[1], warpId: hole ? 255 : a[2], x: hole ? (p?.x ?? 0) : getVar(a[3]), y: hole ? (p?.y ?? 0) : getVar(a[4]) })
           return // le script s'arrête avec le changement de carte
         }
         case 'end': case 'killscript': case 'gotoram':
@@ -297,7 +328,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'lock': case 'lockall': host.lock(); break
         case 'release': case 'releaseall': host.release(); break
         case 'faceplayer': host.facePlayer(); break
-        case 'showmonpic': host.monPic?.(getVar(a[0])); break
+        case 'showmonpic': host.monPic?.(nat(getVar(a[0]))); break
         case 'hidemonpic': host.monPic?.(0); break
         case 'trainerbattle': {
           // a = [type, numéro du dresseur, 0, ...pointeurs en deux demi-mots]
@@ -306,7 +337,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           // type 9 (combats du rival) : pas d'intro ; texte de victoire du joueur puis texte de sa défaite (le script continue quand même)
           const intro = a[0] === 3 || a[0] === 9 ? 0 : ptr(3)
           const defeat = a[0] === 3 || a[0] === 9 ? ptr(3) : ptr(5)
-          const cont = a[0] === 1 || a[0] === 2 ? ptr(7) : 0
+          const cont = a[0] === 1 || a[0] === 2 ? ptr(7) : a[0] === 6 || a[0] === 8 ? ptr(9) : 0 // 6/8 : doubles (après « il faut deux monstres »)
           if (!flags.has(0x500 + id)) {
             loop.decision()
             host.trainerSight?.(id)
@@ -333,23 +364,33 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'checktrainerflag': cmp = flags.has(0x500 + getVar(a[0])) ? 1 : 0; break
         case 'settrainerflag': flags.add(0x500 + getVar(a[0])); break
         case 'cleartrainerflag': flags.delete(0x500 + getVar(a[0])); break
-        case 'givemon': vars[VAR_RESULT] = (await host.story?.('givemon', [getVar(a[0]), a[1], a[2]])) ?? 0; break
-        case 'additem': case 'removeitem': case 'checkitem': case 'checkitemspace':
+        case 'givemon': vars[VAR_RESULT] = (await host.story?.('givemon', [nat(getVar(a[0])), a[1], a[2]])) ?? 0; break
+        case 'additem': case 'removeitem': case 'checkitem': case 'checkitemspace': case 'addpcitem': case 'checkpcitem':
           vars[VAR_RESULT] = (await host.story?.(op, [getVar(a[0]), getVar(a[1])])) ?? 1
           break
         case 'checkitemtype': vars[VAR_RESULT] = (await host.story?.('checkitemtype', [getVar(a[0])])) ?? 1; break
+        case 'op_c6': // bufferboxname : nom de la boîte du PC (variable 16 bits) dans le tampon a[0]
+          buffers[a[0] % 3] = (await host.name?.('box', getVar(a[1] | ((a[2] ?? 0) << 8)))) ?? '...'
+          break
         case 'bufferstdstring': buffers[a[0] % 3] = ir.stdStrings?.[getVar(a[1])] ?? ''; break
         case 'op_d4': { // nom de l'objet (variable 16 bits) dans le tampon a[0]
           const item = getVar(a[1] | ((a[2] ?? 0) << 8))
           buffers[a[0] % 3] = (await host.name?.('item', item)) ?? '...'
           break
         }
+        case 'bufferitemnameplural': buffers[a[0] % 3] = (await host.name?.('item', getVar(a[1]))) ?? '...'; break // Émeraude : a = [tampon, objet, quantité]
         case 'adddecoration': case 'bufferdecorationname': case 'hidemoneybox': case 'showmoneybox': case 'updatemoneybox':
         case 'playmoncry': case 'copyobjectxytoperm': case 'setmaplayoutindex': case 'waitmoncry': break
         case 'random': vars[VAR_RESULT] = Math.floor(Math.random() * Math.max(1, a[0])); break
         case 'setrespawn': await host.story?.('setrespawn', [a[0]]); break
         case 'addmoney': case 'removemoney': await host.story?.(op, [a[0]]); break
         case 'checkmoney': vars[VAR_RESULT] = (await host.story?.('checkmoney', [a[0]])) ?? 1; break
+        // jetons (salle de jeux) : checkcoins VAR (u16 en 2 octets), add/removecoins VAR_RESULT = 0 si fait, 1 sinon (scrcmd du jeu)
+        case 'checkcoins': vars[a[0] | (a[1] << 8)] = (await host.story?.('checkcoins', [])) ?? 0; break
+        case 'addcoins': case 'removecoins': vars[VAR_RESULT] = (await host.story?.(op, [getVar(a[0] | (a[1] << 8))])) ?? 1; break
+        // décorations (bases secrètes, B4c) : pas encore de PC de décorations -> « pas de place » / « pas à toi », rien n'est payé
+        case 'testdecoration': case 'checkdecor': vars[VAR_RESULT] = 0; break
+        case 'playslotmachine': await host.slotMachine?.(getVar(a[0])); break // machine à sous : chance de la machine (VAR_RESULT de GetSlotMachineId)
         case 'multichoice': case 'multichoicedefault': case 'multichoicegrid': {
           const opts = ir.multi?.[String(a[2])]
           const ignoreB = op === 'multichoicedefault' ? a[4] : a[3]
@@ -361,13 +402,13 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'mart': loop.decision(); await host.mart?.(ir.marts?.[String(a[0] - ROM_BASE)] ?? []); break
         case 'getpartysize': vars[VAR_RESULT] = (await host.story?.('getpartysize', [])) ?? 1; break
         case 'checkpartymove': vars[VAR_RESULT] = (await host.story?.('checkpartymove', [a[0]])) ?? 0; break
-        case 'bufferspeciesname': buffers[a[0] % 3] = (await host.name?.('species', getVar(a[1]))) ?? '...'; break
+        case 'bufferspeciesname': buffers[a[0] % 3] = (await host.name?.('species', nat(getVar(a[1])))) ?? '...'; break
         case 'bufferitemname': buffers[a[0] % 3] = (await host.name?.('item', getVar(a[1]))) ?? '...'; break
         case 'buffermovename': buffers[a[0] % 3] = (await host.name?.('move', getVar(a[1]))) ?? '...'; break
         case 'bufferpartymonnick': buffers[a[0] % 3] = (await host.name?.('partymon', getVar(a[1]))) ?? '...'; break
         case 'buffernumberstring': buffers[a[0] % 3] = String(getVar(a[1])); break
         case 'bufferstring': buffers[a[0] % 3] = textAt(a[1]); break
-        case 'message': case 'messageautoscroll': {
+        case 'message': case 'messageautoscroll': case 'messageinstant': case 'pokenavcall': {
           // garde-fou : un script qui montre des dizaines de messages d'affilée boucle (menu d'une commande special non gérée)
           if (++messages > MAX_MESSAGES) {
             host.unsupported?.('LOOP')
@@ -378,7 +419,8 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
             host.unsupported?.('LOOP') // même message, aucune décision du joueur entre-temps : le script tourne en rond
             return
           }
-          const text = textAt(ptr).replace(/\{STR([1-3])\}/g, (_m, n: string) => buffers[Number(n) - 1])
+          // texte en RAM (msgbox gStringVar4, Tente de combat) : celui que le special précédent a préparé
+          const text = (ptr >>> 24 === 2 ? buffers[3] : textAt(ptr)).replace(/\{STR([1-3])\}/g, (_m, n: string) => buffers[Number(n) - 1])
           if (host.showText) await host.showText(text)
           else await host.message(text)
           break
@@ -390,13 +432,21 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           else if (a[0] === MAROWAK_SPECIAL) await marowakBattle()
           else if (a[0] === GAME_CLEAR_SPECIAL) {
             // GameClear : drapeaux « jeu fini » posés par la ROM, puis Panthéon et générique (l'hôte ramène le joueur chez lui)
-            for (const f of [FLAG_GAME_CLEAR, FLAG_GAME_CLEAR_2]) {
+            for (const f of (host.sys ?? sysIds('firered')).gameClear) {
               flags.add(f)
               host.flagChanged?.(f, true)
             }
             state.flags = [...flags].sort((x, y) => x - y)
             await host.ending?.()
           }
+          else if (a[0] === ENABLE_NATIONAL_DEX) {
+            // EnableNational{#Dex} (special 367) : le jeu pose le drapeau « dex national » (numéro propre à chaque moteur)
+            const f = (host.sys ?? sysIds('firered')).nationalDex
+            flags.add(f)
+            host.flagChanged?.(f, true)
+          }
+          else if (a[0] === ROCK_SMASH_WILD) vars[VAR_RESULT] = host.rockSmash && (await host.rockSmash()) ? 1 : 0 // rocher cassé : combat sauvage joué, puis TRUE
+          else if (a[0] === EM_WALDA_NAMING) vars[0x8004] = 2 // pas d'écran de saisie : « je trouverai ma propre phrase » (sortie prévue par la ROM)
           else if (a[0] === QUEST_LOG_STATE) vars[VAR_RESULT] = 0 // pas de rediffusion du journal : le script continue normalement
           else if (a[0] === FERRY_SPECIAL) {
             // DoSeagallopFerryScene : le bateau part avec le joueur vers le port VAR_0x8006 (table ROM), le script s'arrête là
@@ -411,8 +461,8 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
             await (host.showText ?? host.message)(buffers[3])
             buffers[3] = ''
           } else {
-            await host.special(a[0], vars[0x8004] ?? 0, { vars, buffers })
-            if (a[0] === OAK_RATING_SPECIAL && buffers[3]) {
+            await host.special(a[0], vars[0x8004] ?? 0, { vars, buffers, flags })
+            if ((a[0] === OAK_RATING_SPECIAL || a[0] === BIRCH_RATING_SPECIAL) && buffers[3]) {
               // GetProfOaksRatingMessage affiche lui-même l'évaluation du dex (texte ROM choisi par l'hôte)
               await (host.showText ?? host.message)(buffers[3])
               buffers[3] = ''
@@ -423,7 +473,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           break
         case 'specialvar':
           if (a[1] === OUTCOME_SPECIAL) { vars[a[0]] = outcome; break }
-          if (known(a[1])) loop.decision(); vars[a[0]] = (await host.special(a[1], vars[0x8004] ?? 0, { vars, buffers })) & 0xffff; break
+          if (known(a[1])) loop.decision(); vars[a[0]] = (await host.special(a[1], vars[0x8004] ?? 0, { vars, buffers, flags })) & 0xffff; break
         default:
           host.unsupported?.(op)
       }

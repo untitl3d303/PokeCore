@@ -1,3 +1,4 @@
+import { localDay } from '@shared/gameClock'
 import { app } from 'electron'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
@@ -12,7 +13,8 @@ import { gameDex } from './gameData'
 import type { GameNames } from '@shared/names'
 import type { VaultMonView } from '@shared/vault'
 import { vaultSyncSlot, vaultView } from './vaultStore'
-import { listRoms } from './romStore'
+import { activeRom, setActiveRegion } from './romStore'
+import type { Region } from '@shared/game'
 import { cacheDirFor } from './mapCache'
 import type { NewGameState } from './gbaNewGame'
 import { getRun } from './runStore'
@@ -21,6 +23,7 @@ import type { TrainerCard } from '@shared/api'
 import { isPermadeath, nuzlockeOf, type GameRules } from '@shared/rules'
 import { newNuzlockeState } from '@shared/nuzlocke'
 import { RARE_CANDY_ITEM } from '@shared/itemUse'
+import { countBadges } from '@shared/coop/levelCap'
 
 // Ajoute les champs absents des anciennes sauvegardes (sac et dex).
 function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
@@ -45,7 +48,7 @@ async function initNewGame(d: SaveData): Promise<SaveData> {
     d.newGameInit = true
     return d
   }
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return d
   try {
     const ng = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'newgame.json'), 'utf-8')) as NewGameState
@@ -127,8 +130,7 @@ export async function trainerCard(): Promise<TrainerCard> {
   const m = await ensureLoaded()
   flushPlayTime()
   const flags = m.story?.flags ?? []
-  let badges = 0
-  for (let n = 0; n < 8; n++) if (flags.includes(0x820 + n)) badges++
+  const badges = countBadges((f) => flags.includes(f), m.region)
   return { name: m.trainerName, playSeconds: Math.round((m.playSeconds ?? 0) + pending), money: m.money, badges, caught: m.dex.caught.length, seen: m.dex.seen.length, steps: m.steps ?? 0, flags: [...flags] }
 }
 
@@ -140,7 +142,10 @@ export function setPlaying(on: boolean): void {
 }
 
 async function ensureLoaded(trainerName = getProfile().trainerName): Promise<SaveData> {
-  if (mem) return initNewGame(mem)
+  if (mem) {
+    setActiveRegion(mem.region) // les lectures de ROM suivent la région de la partie
+    return initNewGame(mem)
+  }
   if (!activeId) {
     // pas de choix fait : la sauvegarde la plus récente, sinon une nouvelle partie
     let best: { id: string; at: string } | null = null
@@ -151,6 +156,7 @@ async function ensureLoaded(trainerName = getProfile().trainerName): Promise<Sav
     activeId = best?.id ?? String(Date.now())
   }
   mem = (await readSlot(activeId)) ?? newSave(trainerName)
+  setActiveRegion(mem.region)
   return initNewGame(mem)
 }
 
@@ -181,17 +187,17 @@ export async function commitSave(location: SaveLocation | null): Promise<SaveSta
 
 // Abandonne les changements : relit la dernière sauvegarde de l'emplacement (ou repart de zéro s'il est vide).
 export async function reloadSave(): Promise<SaveStatus> {
-  await ensureLoaded()
-  mem = (await readSlot(activeId!)) ?? newSave(getProfile().trainerName)
+  const cur = await ensureLoaded()
+  mem = (await readSlot(activeId!)) ?? newSave(getProfile().trainerName, cur.region)
   dirty = false
   pending = 0
   return saveStatus()
 }
 
 // Nouvelle partie dans un NOUVEL emplacement (créé sur le disque à la première sauvegarde).
-export async function newSlot(): Promise<SaveStatus> {
+export async function newSlot(region: Region = 'kanto'): Promise<SaveStatus> {
   activeId = String(Date.now())
-  mem = newSave(getProfile().trainerName)
+  mem = newSave(getProfile().trainerName, region)
   dirty = true
   pending = 0
   return saveStatus()
@@ -269,9 +275,8 @@ export async function listSlots(names: GameNames | null): Promise<SlotSummary[]>
       party.push({ dex: sp.num, shiny: p.shiny, level: p.level, name: p.nickname ?? (names?.species[sp.num] || sp.name) })
     }
     const flags = d.story?.flags ?? []
-    let badges = 0
-    for (let n = 0; n < 8; n++) if (flags.includes(0x820 + n)) badges++
-    out.push({ id, trainerName: d.trainerName, savedAt: d.savedAt ?? null, playSeconds: d.playSeconds ?? 0, badges, dexCaught: d.dex.caught.length, party, introDone: d.intro !== undefined, random: d.random ?? null })
+    const badges = countBadges((f) => flags.includes(f), d.region)
+    out.push({ id, trainerName: d.trainerName, savedAt: d.savedAt ?? null, playSeconds: d.playSeconds ?? 0, badges, dexCaught: d.dex.caught.length, party, introDone: d.intro !== undefined, random: d.random ?? null, region: d.region ?? 'kanto' })
   }
   return out.sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? ''))
 }
@@ -290,7 +295,8 @@ export async function saveStatus(): Promise<SaveStatus> {
     slotId: activeId!,
     random: m.random ?? null,
     gameMode: m.gameMode,
-    lockedRules: m.lockedRules
+    lockedRules: m.lockedRules,
+    region: m.region ?? 'kanto'
   }
 }
 
@@ -312,8 +318,28 @@ export async function forceGroupRules(r: GameRules): Promise<boolean> {
   return true
 }
 
-// Fin du discours d'ouverture : on retient le genre et le nom du rival, et on commence dans la chambre du joueur.
+// Fin du discours d'ouverture : on retient le genre et le nom du rival, et on commence dans la chambre du joueur
+// (Rouge Feu) ou à la carte de départ lue dans la ROM (newgame.json : le camion d'Émeraude).
 export const START_LOCATION: SaveLocation = { group: 4, index: 1, x: 6, y: 6 }
+
+async function startLocation(): Promise<SaveLocation | null> {
+  const rom = await activeRom()
+  if (!rom) return null
+  try {
+    const ng = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'newgame.json'), 'utf-8')) as NewGameState
+    return ng.start ?? null
+  } catch {
+    return null
+  }
+}
+
+// Horloge murale réglée (Émeraude) : on retient le jour, une seule fois (l'heure du jeu reste celle du PC).
+export async function setClockStart(): Promise<void> {
+  const mem = await ensureLoaded()
+  if (mem.clockStart) return
+  mem.clockStart = localDay(new Date())
+  dirty = true
+}
 
 export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?: string): Promise<SaveStatus> {
   const mem = await ensureLoaded()
@@ -333,7 +359,7 @@ export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?:
     mem.nuzlocke = newNuzlockeState(nz)
     if (nz?.rareCandies) mem.items[`item:${RARE_CANDY_ITEM}`] = 999 // mode Super Bonbon (objet 68 de la 3e génération)
   }
-  mem.location = START_LOCATION
+  mem.location = (await startLocation()) ?? START_LOCATION
   dirty = true
   return saveStatus()
 }

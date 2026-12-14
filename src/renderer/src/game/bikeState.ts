@@ -1,12 +1,24 @@
 // État « à vélo » du joueur local : reste actif d'une carte à l'autre (comme le Surf), musique vélo de la ROM.
-import { cyclingMusicAllowed, MUS_CYCLING } from '@shared/bike'
+// Émeraude : vélo Course (accélère case après case) ou Cross ; Rouge Feu : Bicyclette.
+import { cyclingMusicAllowed, MACH_TILE_FRAMES, MUS_CYCLING, type BikeKind } from '@shared/bike'
 import { audio } from '../audio'
 
-let cycling = false
+let cycling: BikeKind | null = null
 let where: { group: number; index: number; mapsec?: number } | null = null
+let music = { song: MUS_CYCLING, quiet: [97, 123, 132] }
+let machLevel = 0 // vélo Course : cran de vitesse (0 = marche, 2 = le plus rapide)
 
 export function isCycling(): boolean {
+  return cycling !== null
+}
+
+export function bikeKind(): BikeKind | null {
   return cycling
+}
+
+// Chanson et lieux sans musique du jeu de la partie (gameProfile.sysIds.bike).
+export function setBikeMusic(song: number, quiet: number[]): void {
+  music = { song, quiet }
 }
 
 // Carte en cours (pour relancer sa musique en descendant de vélo).
@@ -15,14 +27,66 @@ export function setBikeMap(group: number, index: number, mapsec: number | undefi
   syncMusic()
 }
 
-export function setCycling(on: boolean): void {
-  if (cycling === on) return
-  cycling = on
+export function setCycling(on: boolean, kind: BikeKind = 'plain'): void {
+  const next = on ? kind : null
+  if (cycling === next) return
+  cycling = next
+  machLevel = 0
   syncMusic()
 }
 
-// Monter : chanson 282 (sauf lieux exclus) ; descendre : retour à la musique de la carte.
+// Durée d'un pas du vélo Course (images GBA), selon la transition du jeu (GetMachBikeTransition) :
+// - 'up' : case enchaînée dans le même sens -> cran + 1 (MachBikeTransition_TrySpeedUp, sMachBikeSpeeds) ;
+// - 'slow' : virage lancé ou flèche lâchée -> cran - 1, le vélo continue (MachBikeTransition_TrySlowDown) ;
+// - 'start' : départ arrêté -> cran 0.
+export function machStep(mode: 'up' | 'slow' | 'start'): number {
+  if (mode === 'up') machLevel = Math.min(machLevel + 1, MACH_TILE_FRAMES.length - 1)
+  else if (mode === 'slow') machLevel = Math.max(machLevel - 1, 0)
+  else machLevel = 0
+  return MACH_TILE_FRAMES[machLevel]
+}
+
+// Élan : vélo Course lancé et plus aucune flèche -> encore une case dans le même sens, plus lentement.
+export function machCoasting(): boolean {
+  return cycling === 'mach' && machLevel > 0
+}
+
+// Arrêt net (choc, saut de corniche, carte) : le cran retombe.
+export function machStop(): void {
+  machLevel = 0
+}
+
+// Vitesse maximale du vélo Course : les sols fendus d'Émeraude tiennent (GetPlayerSpeed() == PLAYER_SPEED_FASTEST).
+// Le jeu monte son compteur dès le départ du pas : à l'arrivée du 2e pas enchaîné (cran 1), il rend déjà FASTEST.
+export function atMachTopSpeed(): boolean {
+  return cycling === 'mach' && machLevel >= MACH_TILE_FRAMES.length - 2
+}
+
+// Monter : chanson vélo (sauf lieux exclus) ; descendre : retour à la musique de la carte.
 function syncMusic(): void {
-  const id = cycling && cyclingMusicAllowed(where?.mapsec) ? MUS_CYCLING : null
+  const id = cycling && cyclingMusicAllowed(where?.mapsec, music.quiet) ? music.song : null
   if (audio.setMapMusicOverride(id) && where) void audio.enterMap(where.group, where.index)
+}
+
+// Défi de la Piste Cyclable (Émeraude) : chrono lancé par Special_BeginCyclingRoadChallenge (EM229), chocs du vélo comptés
+// jusqu'à 100 (Bike_TryAdvanceCyclingRoadCollisions), images écoulées lues par FinishCyclingRoadChallenge (EM231).
+let challenge: { start: number; collisions: number } | null = null
+
+export function startCyclingChallenge(): void {
+  challenge = { start: performance.now(), collisions: 0 }
+}
+
+export function bikeBump(): void {
+  if (challenge && challenge.collisions < 100) challenge.collisions++
+}
+
+// Fin du défi : images GBA écoulées et chocs ; null si aucun défi en cours (changement de carte : ResetCyclingRoadChallengeData).
+export function endCyclingChallenge(): { frames: number; collisions: number } | null {
+  const c = challenge
+  challenge = null
+  return c ? { frames: Math.round(((performance.now() - c.start) * 59.7275) / 1000), collisions: c.collisions } : null
+}
+
+export function resetCyclingChallenge(): void {
+  challenge = null
 }

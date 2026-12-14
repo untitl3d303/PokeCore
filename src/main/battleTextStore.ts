@@ -2,13 +2,13 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import type { BattleTexts } from '@shared/battleTexts'
 import { cacheDirFor } from './mapCache'
-import { listRoms } from './romStore'
+import { activeRom } from './romStore'
 
 let loaded: { sha1: string; data: BattleTexts } | null = null
 
 // Phrases de combat de dresseur lues dans la ROM (battle-text.json) ; null = phrases par défaut.
 export async function loadBattleTexts(): Promise<BattleTexts | null> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return null
   if (loaded && loaded.sha1 === rom.sha1) return loaded.data
   try {

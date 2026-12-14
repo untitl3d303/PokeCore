@@ -23,7 +23,7 @@ const ANCHORS: [string, string][] = [
   ['Hello, there', 'Welcome to the world']
 ]
 
-function encodeText(s: string): Buffer | null {
+export function encodeText(s: string): Buffer | null {
   const byChar = new Map<string, number>()
   for (let b = 0; b < 0xff; b++) {
     const c = chr(b)
@@ -38,7 +38,7 @@ function encodeText(s: string): Buffer | null {
   return Buffer.from(out)
 }
 
-function stringStart(r: Reader, at: number): number {
+export function stringStart(r: Reader, at: number): number {
   let o = at
   while (o > 0 && r.u8(o - 1) !== 0xff) o--
   return o
@@ -119,14 +119,14 @@ const NAME = /^[A-Z0-9ÀÂÄÇÉÈÊËÎÏÔÖÙÛÜ.:' -]+$/
 const WORDS = /^[A-Za-z0-9À-ÿ\s.,'’!?…-]+$/
 
 // positions (alignées sur 4) des mots de la ROM qui valent ce pointeur : réserves de constantes du code
-function refsTo(r: Reader, off: number): number[] {
+export function refsTo(r: Reader, off: number): number[] {
   const want = 0x08000000 + off
   const out: number[] = []
   for (let p = 0; p + 4 <= r.rom.length; p += 4) if (r.rom.readUInt32LE(p) === want) out.push(p)
   return out
 }
 
-function textAt(r: Reader, v: number): string | null {
+export function textAt(r: Reader, v: number): string | null {
   if (!r.isPtr(v)) return null
   const t = decode(r, r.off(v))
   return t && t.length > 1 ? t : null

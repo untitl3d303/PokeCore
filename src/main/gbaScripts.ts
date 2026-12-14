@@ -59,7 +59,7 @@ const FRLG: string[] = [
   'clearflag:h', 'checkflag:h', 'initclock:', 'dotimebasedevents:', 'gettime:', 'playse:h',
   'waitse:', 'playfanfare:h', 'waitfanfare:', 'playbgm:hb', 'savebgm:h', 'fadedefaultbgm:',
   'fadenewbgm:h', 'fadeoutbgm:b', 'fadeinbgm:b', 'warp:bbbhh', 'warpsilent:bbbhh', 'warpdoor:bbbhh',
-  'warphole:bb', 'warpteleport:bbbhh', 'setwarp:bbbhh', 'setdynamicwarp:bbbhh', 'setdivewarp:bbbhh', 'setescapewarp:bbbhh',
+  'warphole:bb', 'warpteleport:bbbhh', 'setwarp:bbbhh', 'setdynamicwarp:bbbhh', 'setdivewarp:bbbhh', 'setholewarp:bbbhh',
   'getplayerxy:hh', 'getpartysize:', 'additem:hh', 'removeitem:hh', 'checkitemspace:hh', 'checkitem:hh',
   'checkitemtype:h', 'addpcitem:hh', 'checkpcitem:hh', 'adddecoration:h', 'removedecoration:h', 'testdecoration:h',
   'checkdecor:h', 'applymovement:hp', 'applymovementat:hpbb', 'waitmovement:h', 'waitmovementat:hbb', 'removeobject:h',
@@ -81,10 +81,33 @@ const FRLG: string[] = [
   'waitdooranim:', 'setdooropen:hh', 'setdoorclosed:hh', 'op_b1:', 'op_b2:', 'checkcoins:bb',
   'addcoins:bb', 'removecoins:bb', 'setwildbattle:hbh', 'dowildbattle:', 'op_b8:bbbb', 'op_b9:',
   'op_ba:', 'op_bb:', 'op_bc:', 'op_bd:bbbb', 'op_be:bbbb', 'op_bf:bbbbb',
-  'op_c0:bb', 'op_c1:bb', 'op_c2:bb', 'op_c3:b', 'warpspinenter:bbbhh', 'waitmoncry:',
+  'op_c0:bb', 'op_c1:bb', 'op_c2:bb', 'op_c3:b', 'setescapewarp:bbbhh', 'waitmoncry:',
   'op_c6:bbb', 'op_c7:b', 'op_c8:bbbb', 'op_c9:', 'op_ca:', 'op_cb:',
   'op_cc:bbbbb', 'op_cd:bb', 'op_ce:bb', 'execram:', 'setworldmapflag:h', 'warpteleport2:bbbhh',
   'op_d2:bbb', 'op_d3:q', 'op_d4:bbbbb', 'op_d5:'
+]
+
+// Émeraude : 227 commandes (table de la ROM FR en 0x1DB39C, USA en 0x1DB67C, retrouvée par sa structure dans
+// scripts/emCmds.test.ts : pointeurs de code suivis d'une entrée « fin » égale à l'entrée 0). Les numéros 0x00-0xC6
+// font la même chose qu'en Rouge Feu, avec les mêmes opérandes (taille mesurée en exécutant chaque commande),
+// sauf cinq commandes vides en Rouge Feu mais réelles ici. Au-dessus de 0xC6 la série diffère.
+// Les noms reprennent ceux de Rouge Feu quand le rôle est le même, pour que le moteur de scripts les comprenne.
+const EM_CHANGES: Record<number, string> = {
+  0x74: 'op_74:bbbb', // cadre de texte (vide en Rouge Feu)
+  0x8a: 'setberrytree:bbb', // baie plantée : arbre, sorte, stade
+  0x96: 'getpokenewsactive:h', // nouvelles de Poké-Infos : VAR_RESULT
+  0xb1: 'addelevmenuitem:bhhh', // ascenseur : ajoute un étage au menu
+  0xb2: 'showelevmenu:' // ascenseur : affiche le menu des étages
+}
+const EM_TOP: string[] = [
+  'nop1:', 'nop1:', 'nop1:', 'nop1:', 'nop1:', 'nop1:', // 0xC7-0xCC : couleurs du texte, aide, panneaux (rien en Émeraude)
+  'op_cd:bb', 'op_ce:bb', 'execram:', 'nop1:', 'warpteleport2:bbbhh', 'op_d2:bbb', // 0xCD-0xD2 : comme Rouge Feu (0xD0 vide)
+  'moverotatingtileobjects:h', 'turnrotatingtileobjects:', 'initrotatingtilepuzzle:h', 'freerotatingtilepuzzle:', // 0xD3-0xD6 : flèches tournantes (Arène d'Algatia, Maison des Pièges)
+  'warpmossdeepgym:bbbhh', // 0xD7 : téléportation sur la même carte (Arène d'Algatia)
+  'selectapproachingtrainer:', 'lockfortrainer:', // 0xD8-0xD9 : deux dresseurs qui voient le joueur en même temps
+  'closebraillemessage:', 'messageinstant:p', 'fadescreenswapbuffers:b', // 0xDA-0xDC
+  'buffertrainerclassname:bh', 'buffertrainername:bh', // 0xDD-0xDE : tampon {STR} = classe / nom d'un dresseur
+  'pokenavcall:p', 'warpwhitefade:bbbhh', 'buffercontestname:bh', 'bufferitemnameplural:bhh' // 0xDF-0xE2
 ]
 
 export const DEFAULT_SKIP: string[] = []
@@ -94,12 +117,15 @@ export interface OpInfo {
   layout: string // '*' = longueur variable (trainerbattle)
 }
 
-// Table des commandes. `skip` retire des noms de la liste de base (la numérotation de la ROM peut en avoir de moins).
-export function buildTable(_skip: string[] = DEFAULT_SKIP): OpInfo[] {
-  return FRLG.map((n) => {
-    const [name, layout] = n.split(':')
-    return { name, layout }
-  })
+const toOp = (n: string): OpInfo => {
+  const [name, layout] = n.split(':')
+  return { name, layout }
+}
+
+// Table des commandes du moteur : Rouge Feu / Vert Feuille (214) ou Émeraude (227).
+export function buildTable(engine: 'firered' | 'emerald' = 'firered'): OpInfo[] {
+  if (engine === 'firered') return FRLG.map(toOp)
+  return [...FRLG.slice(0, 0xc7).map((n, i) => EM_CHANGES[i] ?? n), ...EM_TOP].map(toOp)
 }
 
 const TERMINATORS = new Set(['end', 'return', 'goto', 'gotoram', 'killscript', 'gotonative', 'gotostd'])
@@ -150,9 +176,11 @@ export function decodeScript(r: Reader, table: OpInfo[], start: number): Decoded
     }
     instrs.push({ at: o, op: info.name, args })
     if (JUMPS.has(info.name)) targets.push(r.off(args[args.length - 1]))
-    // trainerbattle de type 1 ou 2 : le script qui continue après la victoire (badge, récompense...) est un script à décoder aussi
-    if (info.name === 'trainerbattle' && (args[0] === 1 || args[0] === 2)) {
-      const cont = ((args[7] ?? 0) | ((args[8] ?? 0) << 16)) >>> 0
+    // trainerbattle de type 1 ou 2 (simple), 6 ou 8 (double, après le texte « il faut deux monstres ») : le script qui
+    // continue après la victoire (badge, récompense...) est un script à décoder aussi
+    const contAt = info.name !== 'trainerbattle' ? -1 : args[0] === 1 || args[0] === 2 ? 7 : args[0] === 6 || args[0] === 8 ? 9 : -1
+    if (contAt > 0) {
+      const cont = ((args[contAt] ?? 0) | ((args[contAt + 1] ?? 0) << 16)) >>> 0
       if (r.isPtr(cont)) targets.push(r.off(cont))
     }
     if (TERMINATORS.has(info.name)) break

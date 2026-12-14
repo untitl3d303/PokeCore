@@ -13,12 +13,12 @@ import { ITEM_EFFECTS, itemNumber, RARE_CANDY_ITEM, REPEL_STEPS, SACRED_ASH } fr
 import { getRun } from './runStore'
 import { activeLockedRules } from './saveStore'
 import { gameDex, GEN } from './gameData'
-import { listRoms } from './romStore'
+import { activeRom } from './romStore'
 import { cacheDirFor } from './mapCache'
 import { getMapLabels } from './mapLabels'
 import { BALLS } from './storyOps'
 import { computeStats } from './dex'
-import { DEX_FLAG } from '@shared/coop/pvp'
+import { sysIds } from '@shared/gameProfile'
 import { loadGameNames, speciesName } from './frNames'
 import type { BattleSession } from './battle'
 import { cleanSoulLinkSave, zoneBlocked, type SoulLinkSave } from '@shared/soulLink'
@@ -105,7 +105,7 @@ export function canFight(m: StoredMon, nz: NuzlockeRules | null = currentRules()
 // --- Zones : section de carte (nom « Rencontré à »), ou carte seule avec la clause des sous-zones ---
 let zoneMemo: { sha1: string; sec: Map<string, number>; names: Record<string, string> } | null = null
 async function zoneOf(group: number, index: number, perMap: boolean): Promise<{ key: string; label: string }> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (rom && zoneMemo?.sha1 !== rom.sha1) {
     const dir = cacheDirFor(rom.sha1)
     const read = async <T,>(n: string): Promise<T | null> => {
@@ -229,7 +229,7 @@ function removeMon(save: SaveData, mon: StoredMon): void {
 }
 
 // Avant de recevoir l'encyclopédie (drapeau du jeu), on ne peut ni perdre ni voir mourir un monstre, quel que soit le mode.
-export const hasDex = (save: Pick<SaveData, 'story'>): boolean => save.story.flags.includes(DEX_FLAG)
+export const hasDex = (save: Pick<SaveData, 'story' | 'region'>): boolean => save.story.flags.includes(sysIds(save.region).dexGet)
 
 // Appelé à l'enregistrement du résultat (avant le soin de défaite). captured est déjà rangé dans la sauvegarde.
 export async function nzSettle(save: SaveData, _result: BattleResult, results: PartyResult[], captured?: StoredMon): Promise<void> {

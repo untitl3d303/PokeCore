@@ -1,4 +1,5 @@
 import type { MapData, MapDataResult } from '@shared/maps'
+import type { Region } from '@shared/game'
 import { neighborOrigin } from '@shared/transition'
 import type { NeighborView } from './MapScene'
 import { LruCache, cached } from './lruCache'
@@ -7,8 +8,26 @@ import { LruCache, cached } from './lruCache'
 // Assez grand pour la carte actuelle, ses voisines et les voisines de ses voisines (préchargées).
 const maps = new LruCache<string, Promise<MapDataResult>>(24)
 
+// Région de la partie lancée (posée par GameView au départ) : la clé du cache la contient, Kanto et Hoenn ne se mélangent pas.
+let mapRegion: Region = 'kanto'
+// Mémoires lues dans la ROM (son, icônes, noms de lieux) : vidées quand la partie change de ROM (Rouge Feu <-> Émeraude).
+const regionListeners = new Set<() => void>()
+let lastRegion: Region | null = null
+export function onRomRegionChange(fn: () => void): void {
+  regionListeners.add(fn)
+}
+export function setMapRegion(r: Region): void {
+  mapRegion = r
+  if (lastRegion !== r) for (const fn of regionListeners) fn()
+  lastRegion = r
+}
+export function getMapRegion(): Region {
+  return mapRegion
+}
+
 export function getMapCached(group: number, index: number): Promise<MapDataResult> {
-  return cached(maps, `${group}-${index}`, () => window.api.getMap('kanto', group, index))
+  const region = mapRegion
+  return cached(maps, `${region}-${group}-${index}`, () => window.api.getMap(region, group, index))
 }
 
 // Images déjà décodées (clé = le PNG en base64) : la voisine affichée devient la carte actuelle sans redécoder ses images,
@@ -43,7 +62,7 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
         await Promise.all(
           Object.entries(m.sprites ?? {}).map(async ([id, s]) => {
             const img = await decodeCached(s.pngBase64).catch(() => null)
-            if (img) sprites[Number(id)] = { image: img, width: s.width, height: s.height, frames: s.frames }
+            if (img) sprites[Number(id)] = { image: img, width: s.width, height: s.height, frames: s.frames, still: s.still }
           })
         )
         return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, wildAttr: m.wildAttr, blocked, objects: m.objects ?? [], sprites, image, topImage }

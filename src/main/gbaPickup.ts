@@ -1,15 +1,40 @@
 // Table du talent Ramassage (Pickup) : lignes { objet u16, chance cumulée u16 } qui montent jusqu'à 99,
 // puis une dernière ligne (chance 1 = le reste). Trouvée par sa structure (FR : 0x24AC98, 16 lignes).
 import type { Reader } from './gbaMaps'
-
-export interface PickupEntry {
-  item: number
-  chance: number // en %, la somme fait 100
-}
+import type { PickupEntry } from '@shared/randomizer/itemsRandom'
+export type { PickupEntry }
 
 const validItem = (n: number): boolean => n >= 1 && n <= 376
 
 export function findPickupTable(r: Reader): PickupEntry[] | null {
+  return findCumulTable(r) ?? findEmeraldPickup(r)
+}
+
+// Émeraude : objets selon le niveau. Seuils 30, 40, 50, 60, 70, 80, 90, 94, 98 (octets, uniques dans la ROM),
+// juste après les 18 objets courants et les 11 objets rares (u16). Tranche b (niveaux 10b+1 à 10b+10) :
+// objet courant b+j pour le seuil j ; 98 -> rare b+1, 99 -> rare b.
+const EM_THRESHOLDS = [30, 40, 50, 60, 70, 80, 90, 94, 98]
+function findEmeraldPickup(r: Reader): PickupEntry[] | null {
+  const at = r.rom.indexOf(Buffer.from(EM_THRESHOLDS))
+  const rare = at - 11 * 2
+  const common = rare - 18 * 2
+  if (at < 0 || common < 0) return null
+  const items = [...Array(18)].map((_, k) => r.u16(common + k * 2))
+  const rares = [...Array(11)].map((_, k) => r.u16(rare + k * 2))
+  if (![...items, ...rares].every(validItem)) return null
+  const out: PickupEntry[] = []
+  for (let band = 0; band < 10; band++) {
+    let before = 0
+    EM_THRESHOLDS.forEach((t, j) => {
+      out.push({ item: items[band + j], chance: t - before, band })
+      before = t
+    })
+    out.push({ item: rares[band + 1], chance: 1, band }, { item: rares[band], chance: 1, band })
+  }
+  return out
+}
+
+function findCumulTable(r: Reader): PickupEntry[] | null {
   const len = r.rom.length
   for (let o = 0; o + 80 < len; o += 4) {
     if (!validItem(r.u16(o)) || r.u16(o + 2) < 1 || r.u16(o + 2) > 40) continue

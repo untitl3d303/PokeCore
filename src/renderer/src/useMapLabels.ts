@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { tr } from '@shared/lang/tr'
 
+import { onRomRegionChange } from './game/neighbors'
+
 let memo: Record<string, string> | null = null
+onRomRegionChange(() => (memo = null))
 
 // Noms des lieux (clé « groupe-carte »), lus dans le cache de la ROM de l'utilisateur.
 export function useMapLabels(): (group: number, index: number) => string {

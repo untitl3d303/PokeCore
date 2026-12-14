@@ -8,7 +8,7 @@ const hours = (s: number): string => `${Math.floor(s / 3600)} h ${String(Math.fl
 const num = (n: number): string => n.toLocaleString('fr-FR')
 
 // Onglet Dresseur : carte du joueur (temps de jeu, argent, badges, captures, pas) puis la boîte à badges de Kanto : un badge par emplacement, forme vide (silhouette) tant qu'on ne l'a pas.
-// Le drapeau 0x820 + n dit si le badge n est gagné ; les sprites viennent de la ROM (cache).
+// Le drapeau base + n (0x820 Kanto, 0x867 Hoenn) dit si le badge n est gagné ; les sprites viennent de la ROM (cache).
 export const BADGES: { readonly name: string; readonly leader: string }[] = [
   { get name() { return tr('Badge Roche', 'Boulder Badge') }, get leader() { return tr('Pierre', 'Brock') } },
   { get name() { return tr('Badge Cascade', 'Cascade Badge') }, get leader() { return tr('Ondine', 'Misty') } },
@@ -22,10 +22,11 @@ export const BADGES: { readonly name: string; readonly leader: string }[] = [
 
 interface Props {
   flags: number[]
+  base?: number // drapeau du badge 0 (0x820 Kanto, 0x867 Hoenn)
   onClose: () => void
 }
 
-export default function BadgeScreen({ flags, onClose }: Props) {
+export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
   const [imgs, setImgs] = useState<(string | null)[]>([])
   const [card, setCard] = useState<TrainerCard | null>(null)
   useEffect(() => {
@@ -49,7 +50,7 @@ export default function BadgeScreen({ flags, onClose }: Props) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [onClose])
-  const have = BADGES.map((_, i) => flags.includes(0x820 + i))
+  const have = BADGES.map((_, i) => flags.includes(base + i))
   const count = have.filter(Boolean).length
   return (
     <MenuFrame z={40} backdrop="bg-black/80" className="items-center">

@@ -17,7 +17,10 @@ export function snapshotMap(): HTMLCanvasElement | null {
   if (!g) return null
   try {
     g.imageSmoothingEnabled = false
-    g.drawImage(mapCanvas, 0, 0, W, H)
+    // la carte remplit la fenêtre (pas toujours 3:2) : on garde le centre, à la proportion de l'écran du jeu
+    const sw = Math.min(mapCanvas.width, (mapCanvas.height * W) / H)
+    const sh = (sw * H) / W
+    g.drawImage(mapCanvas, (mapCanvas.width - sw) / 2, (mapCanvas.height - sh) / 2, sw, sh, 0, 0, W, H)
   } catch {
     return null
   }

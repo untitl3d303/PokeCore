@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { onRomRegionChange } from './neighbors'
 import { tr } from '@shared/lang/tr'
 import { isBackKey } from './controls'
 import { TYPE_COLOR, type BattleAction, type BattleView } from '@shared/battle'
@@ -17,6 +18,7 @@ import { gbaUpper } from './gameText'
 
 // Petit sprite de face d'un monstre de l'équipe (cadres modernes), image de la ROM mise en cache.
 const iconCache = new Map<string, string | null>()
+onRomRegionChange(() => iconCache.clear())
 function PartyIcon({ dex, shiny }: { dex: number; shiny: boolean }): React.JSX.Element {
   const key = `${dex}-${shiny ? 1 : 0}`
   const [src, setSrc] = useState<string | null>(iconCache.get(key) ?? null)

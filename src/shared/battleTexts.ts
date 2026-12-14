@@ -16,6 +16,9 @@ export interface BattleTexts {
   abilityStatus?: Partial<Record<'slp' | 'psn' | 'brn' | 'frz' | 'par', string>> // « {ABILITY} de {HOLDER} paralyse {TARGET} ! » (Statik, Point Poison...)
   abilityHurt?: string // « {ABILITY} du {HOLDER} blesse {TARGET} ! » (Peau Dure)
   abilityLove?: string // « {ABILITY} du {HOLDER} rend {TARGET} amoureux ! » (Joli Sourire)
+  dontLeaveBirch?: string // Émeraude : fuite refusée au 1er combat (« PROF. SEKO : Ne me laisse pas comme ça ! »)
+  wally?: { usedItem: string; caught: string; throwNow: string } // Émeraude, capture guidée : « TIMMY utilise {ITEM} ! », « Et hop ! {MON} est attrapé ! », « Tu lances une balle... »
+  weatherStarts?: { rain: string; sandstorm: string; sun: string } // météo du terrain au début du combat (« Il pleut. »...)
 }
 
 // Remplit un texte de talent de la ROM ; les retours à la ligne deviennent des espaces, les paragraphes restent séparés.

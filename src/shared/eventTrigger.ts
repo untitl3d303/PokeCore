@@ -7,9 +7,12 @@ type Vars = Record<number, number>
 const varValue = (vars: Vars, id: number): number => (id >= VAR_BASE ? vars[id] ?? 0 : id)
 
 // Script d'une case déclencheur sous les pieds du joueur (la variable doit valoir la valeur attendue).
+// Déclencheur 0 (Émeraude, TRIGGER_RUN_IMMEDIATELY) : le script tourne à chaque passage (soleil / sable de la Route 111).
 export function coordScriptAt(events: MapEvents, x: number, y: number, vars: Vars): number | null {
   for (const c of events.coords) {
-    if (c.x !== x || c.y !== y || c.trigger < VAR_BASE) continue
+    if (c.x !== x || c.y !== y) continue
+    if (c.trigger === 0 && c.script !== 0) return c.script
+    if (c.trigger < VAR_BASE) continue
     if (varValue(vars, c.trigger) === c.value) return c.script
   }
   return null
@@ -39,5 +42,11 @@ export function signScriptAt(events: MapEvents, x: number, y: number, facing: Di
     if (b.x !== x || b.y !== y || b.script === 0 || b.kind === 7) continue
     if (b.kind === 0 || SIGN_FACING[b.kind] === facing) return b.script
   }
+  return null
+}
+
+// Case météo (Émeraude) sous les pieds : événement de case sans script, son déclencheur est la météo à poser.
+export function coordWeatherAt(events: MapEvents, x: number, y: number): number | null {
+  for (const c of events.coords) if (c.x === x && c.y === y && c.script === 0 && c.trigger > 0) return c.trigger
   return null
 }

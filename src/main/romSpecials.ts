@@ -3,10 +3,11 @@
 // dans les variables 0x8004 / 0x8005 ; le script les recopie dans 0x4000 / 0x4001.
 import { readFile } from 'fs/promises'
 import { Cpu, Memory } from '@shared/thumb'
-import { createReader, type Reader } from './gbaMaps'
-import { romPathOf } from './romStore'
+import { createReader, engineOf, type Reader } from './gbaMaps'
+import { EM_SPECIAL_ONLY, romSpecialIndex } from '@shared/specialMap'
+import { activeRomPath } from './romStore'
 
-import { OAK_RATING_SPECIAL, ROM_SPECIALS } from '@shared/daycare'
+import { OAK_RATING_SPECIAL, ROM_SPECIALS, ROM_VAR_SPECIALS } from '@shared/daycare'
 import { decode } from './gbaText'
 
 const BASE = 0x08000000
@@ -34,11 +35,38 @@ function scanSpecialTable(r: Reader): { start: number; count: number } | null {
     }
     if (ok) return { start, count: n }
   }
+  return scanSpecialTableByRefs(r)
+}
+
+// Émeraude : la commande `special` ne vérifie pas la fin de la table, seul son début est dans le code.
+// La table = suite de 300 à 700 fonctions Thumb dont le début est cité au moins deux fois dans la ROM
+// (special et specialvar) et que ne précède pas une autre fonction (vérifié : 527 entrées).
+function scanSpecialTableByRefs(r: Reader): { start: number; count: number } | null {
+  const thumb = (v: number): boolean => (v & 1) === 1 && isRom(r, v)
+  const refs = new Map<number, number>()
+  for (let o = 0; o + 4 <= r.rom.length; o += 4) {
+    const a = r.u32(o)
+    if (isRom(r, a) && (a & 3) === 0) refs.set(a - BASE, (refs.get(a - BASE) ?? 0) + 1)
+  }
+  for (const [s, n] of refs) {
+    if (n < 2 || s < 4 || thumb(r.u32(s - 4))) continue
+    let k = 0
+    while (s + k * 4 + 4 <= r.rom.length && thumb(r.u32(s + k * 4))) k++
+    if (k >= 300 && k <= 700) return { start: s, count: k }
+  }
   return null
 }
 
+// Fonction (décalage dans le fichier ROM) du special connu par son numéro Rouge Feu ; null = absent de ce jeu.
+export function specialFunc(r: Reader, fr: number): number | null {
+  const table = findSpecialTable(r)
+  const id = romSpecialIndex(engineOf(r), fr)
+  if (!table || id === null || id >= table.count) return null
+  return (r.u32(table.start + id * 4) & ~1) - BASE
+}
+
 // Cible du premier BL d'une fonction (Random, pour les specials de tirage).
-function firstBl(r: Reader, f: number): number | null {
+export function firstBl(r: Reader, f: number): number | null {
   for (let o = f; o < f + 0x40; o += 2) {
     const h = r.u16(o)
     const l = r.u16(o + 2)
@@ -63,9 +91,8 @@ function specialVarAddr(r: Reader, f: number): number | null {
 
 // Exécute le special `id` ; renvoie les variables 0x8004/0x8005 qu'il a posées. rand : générateur 16 bits.
 export function runRomSpecial(r: Reader, id: number, rand: () => number = () => Math.floor(Math.random() * 0x10000)): Record<number, number> | null {
-  const table = findSpecialTable(r)
-  if (!table || id >= table.count) return null
-  const f = (r.u32(table.start + id * 4) & ~1) - BASE
+  const f = specialFunc(r, id)
+  if (f === null) return null
   const random = firstBl(r, f)
   const vars = specialVarAddr(r, f)
   if (random === null || vars === null) return null
@@ -80,13 +107,45 @@ export function runRomSpecial(r: Reader, id: number, rand: () => number = () => 
   return { 0x8004: mem.r16(vars), 0x8005: mem.r16(vars + 2) }
 }
 
+// Special qui écrit une variable de l'histoire par GetVarPointer, ex. EM214 InitBirchState (1er BL = GetVarPointer),
+// EM107 SetMauvilleOldManObjEventGfx (VarSet, qui appelle GetVarPointer) : on exécute la fonction, l'appel rend une case
+// de travail, puis on lit ce qu'elle y a écrit. Renvoie { n° de variable : valeur }.
+const VAR_SCRATCH = 0x203fff0
+export function runVarSpecial(r: Reader, id: number): Record<number, number> | null {
+  const f = specialFunc(r, id)
+  if (f === null) return null
+  const probe = specialFunc(r, EM_SPECIAL_ONLY + 214) // InitBirchState : son 1er appel est GetVarPointer
+  const getVarPointer = probe === null ? null : firstBl(r, probe)
+  if (getVarPointer === null) return null
+  const mem = new Memory(new Uint8Array(r.rom))
+  const cpu = new Cpu(mem)
+  let varId = -1
+  cpu.hook = (addr, c) => {
+    if (addr !== getVarPointer) return false
+    varId = c.r[0]
+    c.r[0] = VAR_SCRATCH
+    return true
+  }
+  mem.w16(VAR_SCRATCH, 0xffff)
+  cpu.call(f + BASE + 1, [], 2000)
+  if (varId < 0x4000 || varId >= 0x4100) return null // pas une variable sauvegardée : pas la forme attendue
+  return { [varId]: mem.r16(VAR_SCRATCH) }
+}
+
 let cached: { path: string; reader: Reader } | null = null
-export async function romSpecial(id: number): Promise<Record<number, number> | null> {
-  if (!ROM_SPECIALS.includes(id)) return null
-  const path = await romPathOf('kanto')
+// Lecteur de la ROM active (gardé entre deux appels).
+export async function activeReader(): Promise<Reader | null> {
+  const path = await activeRomPath()
   if (!path) return null
   if (cached?.path !== path) cached = { path, reader: createReader(await readFile(path)) }
+  return cached.reader
+}
+
+export async function romSpecial(id: number): Promise<Record<number, number> | null> {
+  if (!ROM_SPECIALS.includes(id)) return null
+  if (!(await activeReader()) || !cached) return null
   try {
+    if (ROM_VAR_SPECIALS.includes(id)) return runVarSpecial(cached.reader, id)
     return runRomSpecial(cached.reader, id)
   } catch {
     return null
@@ -97,10 +156,11 @@ export async function romSpecial(id: number): Promise<Record<number, number> | n
 // sélecteur de texte (1er BL) avec 0x8004 = nombre de monstre pris, puis ShowFieldMessage. On exécute ce sélecteur
 // dans l'émulateur : il rend le pointeur du texte et écrit VAR_RESULT (1 = dex complet -> fanfare 259).
 // Ses deux appels : espèce -> n° national (identité pour Mew) puis « Mew pris ? » (cas 150 pris).
+// Émeraude : special EM216 ShowDexRatingMessage (Prof. Seko), même forme (sélecteur GetDexRatingText puis
+// ShowFieldMessage) sans VAR_RESULT ; ses appels : espèce -> n° national puis « Jirachi / Deoxys pris ? » (cas 200 et 201).
 export function runOakRating(r: Reader, id: number, caught: number, mewCaught: boolean): { text: string; result: number } | null {
-  const table = findSpecialTable(r)
-  if (!table || id >= table.count) return null
-  const f = (r.u32(table.start + id * 4) & ~1) - BASE
+  const f = specialFunc(r, id)
+  if (f === null) return null
   const sel = firstBl(r, f)
   if (sel === null) return null
   const s = sel - BASE
@@ -112,7 +172,6 @@ export function runOakRating(r: Reader, id: number, caught: number, mewCaught: b
     const w = r.u32(((o + 4) & ~3) + (h & 0xff) * 4)
     if (w >>> 24 === 2) resultAddr = w
   }
-  if (resultAddr === null) return null
   const mem = new Memory(new Uint8Array(r.rom))
   const cpu = new Cpu(mem)
   let calls = 0
@@ -124,15 +183,15 @@ export function runOakRating(r: Reader, id: number, caught: number, mewCaught: b
   const ptr = cpu.call(sel + 1, [caught & 0xffff], 5000) >>> 0
   if (!isRom(r, ptr)) return null
   const text = decode(r, ptr - BASE)
-  return text ? { text, result: mem.r16(resultAddr) } : null
+  return text ? { text, result: resultAddr === null ? 0 : mem.r16(resultAddr) } : null
 }
 
-export async function oakRating(caught: number, mewCaught: boolean): Promise<{ text: string; result: number } | null> {
-  const path = await romPathOf('kanto')
+export async function oakRating(caught: number, mewCaught: boolean, id = OAK_RATING_SPECIAL): Promise<{ text: string; result: number } | null> {
+  const path = await activeRomPath()
   if (!path) return null
   if (cached?.path !== path) cached = { path, reader: createReader(await readFile(path)) }
   try {
-    return runOakRating(cached.reader, OAK_RATING_SPECIAL, caught, mewCaught)
+    return runOakRating(cached.reader, id, caught, mewCaught)
   } catch {
     return null
   }

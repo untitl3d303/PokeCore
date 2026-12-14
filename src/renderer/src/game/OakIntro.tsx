@@ -3,17 +3,13 @@ import { tr } from '@shared/lang/tr'
 import type { OakIntroPayload } from '@shared/api'
 import { audio, SCENE_BGM, SE } from '../audio'
 import DialogBox from './DialogBox'
-import { advance, closeDialog, openDialogAuto, setNameVars, waitDialogButton } from './dialogBus'
+import { closeDialog, openDialogAuto, setNameVars, waitDialogButton } from './dialogBus'
+import { useIntroPrompts } from './IntroPrompts'
 import OakIntroStage, { STAGE0, type PicKey, type StageState } from './OakIntroStage'
 
 interface Props {
   data: OakIntroPayload
   onDone: (result: { gender: 0 | 1; rivalName: string; playerName: string }) => void
-}
-
-interface Ask {
-  options: string[]
-  resolve: (i: number) => void
 }
 
 // Numéros des textes du discours, dans l'ordre où la ROM les range.
@@ -27,38 +23,13 @@ export default function OakIntro({ data, onDone }: Props) {
   const [st, setSt] = useState<StageState>(STAGE0)
   const stRef = useRef<StageState>(STAGE0)
   const [mon, setMon] = useState<string | null>(null)
-  const [ask, setAsk] = useState<Ask | null>(null)
-  const [nameBox, setNameBox] = useState<{ title: string; resolve: (v: string) => void } | null>(null)
-  const [nameValue, setNameValue] = useState('')
-  const [cursor, setCursor] = useState(0)
+  const { choose, askName, view } = useIntroPrompts()
   const started = useRef(false)
   const species = data.meta.species ?? 29
 
   useEffect(() => {
     void window.api.getBattleSprites(species, false).then((s) => setMon(s.front))
   }, [species])
-
-  // Entrée / Espace / Z font avancer le texte
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if ((e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 'z') && !ask && !nameBox) advance()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [ask, nameBox])
-
-  // Menus : flèches + Entrée
-  useEffect(() => {
-    if (!ask) return
-    setCursor(0)
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'ArrowUp') setCursor((c) => (c + ask.options.length - 1) % ask.options.length)
-      else if (e.key === 'ArrowDown') setCursor((c) => (c + 1) % ask.options.length)
-      else if (e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 'z') setCursor((c) => (ask.resolve(c), c))
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [ask])
 
   useEffect(() => {
     if (started.current) return
@@ -72,28 +43,6 @@ export default function OakIntro({ data, onDone }: Props) {
       await openDialogAuto(text)
       await waitDialogButton()
     }
-    const choose = (options: string[]): Promise<number> =>
-      new Promise((resolve) =>
-        setAsk({
-          options,
-          resolve: (i) => {
-            setAsk(null)
-            audio.se('select')
-            resolve(i)
-          }
-        })
-      )
-    const askName = (title: string, def: string): Promise<string> =>
-      new Promise((resolve) => {
-        setNameValue(def)
-        setNameBox({
-          title,
-          resolve: (v) => {
-            setNameBox(null)
-            resolve(v.trim().slice(0, 10) || def)
-          }
-        })
-      })
     // fondus de l'image (BLDALPHA) : 8 pas de 2/16, un pas toutes les 3 images (délai 2) ; l'estrade bascule à mi-chemin
     const picIn = async (pic: PicKey): Promise<void> => {
       set({ pic, eva: 0, platform: false })
@@ -269,54 +218,14 @@ export default function OakIntro({ data, onDone }: Props) {
       await wait(20)
       onDone({ gender, rivalName: rival, playerName: player })
     })()
-  }, [data, onDone, species])
+  }, [data, onDone, species, choose, askName])
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black">
       <div className="relative overflow-hidden" style={{ aspectRatio: '240 / 160', width: 'min(100%, calc(100vh * 1.5))' }}>
         <OakIntroStage data={data} st={st} monSrc={mon} />
 
-        {ask && (
-          <div className="absolute left-[3%] top-[5%] z-20 min-w-[30%] rounded-lg border-4 border-slate-700 bg-white px-2 py-1 text-slate-900 shadow-xl">
-            {ask.options.map((o, i) => (
-              <button
-                key={o + i}
-                type="button"
-                tabIndex={-1}
-                onMouseEnter={() => setCursor(i)}
-                onClick={() => ask.resolve(i)}
-                className={`block w-full rounded px-2 py-1 text-left text-sm font-bold ${cursor === i ? 'bg-[var(--accent)] text-white' : 'hover:bg-slate-100'}`}
-              >
-                {cursor === i ? '▶ ' : '  '}
-                {o}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {nameBox && (
-          <div className="absolute inset-x-[20%] top-[26%] z-50 rounded-lg border-4 border-slate-700 bg-white p-3 text-slate-900 shadow-xl">
-            <p className="mb-2 text-sm font-semibold">{nameBox.title}</p>
-            <input
-              autoFocus
-              value={nameValue}
-              maxLength={10}
-              onChange={(e) => setNameValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') nameBox.resolve(nameValue)
-              }}
-              className="w-full rounded border-2 border-slate-400 px-2 py-1 text-lg font-bold outline-none focus:border-[var(--accent)]"
-            />
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => nameBox.resolve(nameValue)}
-              className="mt-2 rounded bg-[var(--accent)] px-3 py-1 text-sm font-bold text-white"
-            >
-              OK
-            </button>
-          </div>
-        )}
+        {view}
 
         <DialogBox />
         <div className="pointer-events-none absolute inset-0 z-40 bg-black" style={{ opacity: st.veil }} />

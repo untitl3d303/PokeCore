@@ -5,36 +5,11 @@ import { TEAM_COLORS, TEAM_NAMES } from '@shared/coop/teams'
 import { shinyLabel } from '@shared/rules'
 import { coopSummary, mergedLog, ownedDex, ranking, SHINY_DEX_SIZE } from '@shared/shinyHunt'
 import { getRoom, teamMode } from '../net/coopRoom'
+import MonIcon from './MonIcon'
 import { clearShinyHunt, hunters, startShinyHunt, useShinyBoard } from '../net/shinyHuntService'
 
 // Mode Shiny Hunt : onglet sur le bord droit (classement / résumé, dernières captures, dex Shiny) et compteur de chaîne.
 
-const icons = new Map<number, Promise<string | null>>()
-const iconOf = (n: number): Promise<string | null> => {
-  let p = icons.get(n)
-  if (!p) {
-    p = window.api.getMonIcon(n).catch(() => null)
-    icons.set(n, p)
-  }
-  return p
-}
-
-function MonIcon({ n }: { n: number }) {
-  const [url, setUrl] = useState<string | null>(null)
-  useEffect(() => {
-    let alive = true
-    void iconOf(n).then((u) => alive && setUrl(u))
-    return () => {
-      alive = false
-    }
-  }, [n])
-  return (
-    <div
-      className="h-8 w-8 shrink-0"
-      style={url ? { backgroundImage: `url(${url})`, backgroundSize: '32px 64px', backgroundPosition: '0 0', imageRendering: 'pixelated' } : undefined}
-    />
-  )
-}
 
 let namesCache: string[] | null = null
 function useSpeciesNames(): string[] {

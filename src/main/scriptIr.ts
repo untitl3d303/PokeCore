@@ -1,11 +1,13 @@
 import type { IrInstr, ScriptIR } from '@shared/scriptIr'
-import type { Reader } from './gbaMaps'
+import { engineOf, type Reader } from './gbaMaps'
+import { specialFromEmerald } from '@shared/specialMap'
+import { movesFromEmerald } from '@shared/movement'
 import { decodeGraph, type OpInfo } from './gbaScripts'
 import { decode } from './gbaText'
 import type { MultiTable } from './gbaMultichoice'
 
 // Opérandes qui pointent vers un texte : (commande -> position de l'opérande).
-const TEXT_ARG: Record<string, number> = { loadword: 1, message: 0, messageautoscroll: 0, bufferstring: 1, braillemessage: 0 }
+const TEXT_ARG: Record<string, number> = { loadword: 1, message: 0, messageautoscroll: 0, bufferstring: 1, braillemessage: 0, messageinstant: 0, pokenavcall: 0 }
 
 // Décode les scripts accessibles depuis `roots` (pointeurs de la ROM) et les scripts standards.
 export function buildScriptIr(r: Reader, table: OpInfo[], std: number[], roots: number[], multiTable: MultiTable | null = null, stdStrings: Record<number, string> | null = null, listMenus: string[][] | null = null): ScriptIR {
@@ -17,14 +19,18 @@ export function buildScriptIr(r: Reader, table: OpInfo[], std: number[], roots: 
   const marts: Record<string, number[]> = {}
   const multi: Record<string, string[]> = {}
   let usesList = false
+  const emerald = engineOf(r) === 'emerald'
   for (const [at, instrs] of graph.scripts) {
     scripts[String(at)] = instrs.map((i) => {
+      // Émeraude : specials ramenés aux numéros Rouge Feu (voir specialMap)
+      if (emerald && i.op === 'special') i.args[0] = specialFromEmerald(i.args[0])
+      if (emerald && i.op === 'specialvar') i.args[1] = specialFromEmerald(i.args[1])
       if ((i.op === "applymovement" || i.op === "applymovementat") && r.isPtr(i.args[1])) {
         const key = String(r.off(i.args[1]))
         if (!moves[key]) {
           const bytes: number[] = []
           for (let o = r.off(i.args[1]); r.u8(o) !== 0xfe && bytes.length < 300; o++) bytes.push(r.u8(o))
-          moves[key] = bytes
+          moves[key] = emerald ? movesFromEmerald(bytes) : bytes
         }
       }
       if (i.op === 'mart' && r.isPtr(i.args[0]) && !marts[String(r.off(i.args[0]))]) {

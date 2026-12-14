@@ -5,9 +5,9 @@
 // - textes : phrases de combat (PIERRE / APPÂT / surveille / se fâche / mange / annonceur) et menu BALL/APPAT/PIERRE/FUITE.
 import type { SafariData, SafariTexts } from '@shared/safariData'
 import { SAFARI_EXIT } from '@shared/safari'
-import type { Reader } from './gbaMaps'
+import { engineOf, type Reader } from './gbaMaps'
 import { chr } from './gbaText'
-import { findSpecialTable } from './romSpecials'
+import { specialFunc } from './romSpecials'
 import { buildTable, findStdTable } from './gbaScripts'
 import { buildScriptIr } from './scriptIr'
 import { extractMultichoice } from './gbaMultichoice'
@@ -19,9 +19,8 @@ const SETVAR = 0x16
 
 // Scripts des pools de constantes qui suivent ExitSafariMode (mots de la ROM qui pointent sur lockall / setvar).
 export function findSafariScripts(r: Reader): number[] | null {
-  const table = findSpecialTable(r)
-  if (!table || SAFARI_EXIT >= table.count) return null
-  const exit = (r.u32(table.start + SAFARI_EXIT * 4) & ~1) - BASE
+  const exit = specialFunc(r, SAFARI_EXIT)
+  if (exit === null) return null
   const found: number[] = []
   for (let o = (exit + 3) & ~3; o < exit + 0x100 && found.length < 4; o += 4) {
     const w = r.u32(o)
@@ -117,7 +116,7 @@ export function extractSafariTexts(r: Reader): Partial<SafariTexts> {
 export function extractSafari(r: Reader): SafariData | null {
   const scripts = findSafariScripts(r)
   if (!scripts) return null
-  const table = buildTable()
+  const table = buildTable(engineOf(r))
   const ir = buildScriptIr(r, table, findStdTable(r, table) ?? [], scripts, extractMultichoice(r), extractPocketNames(r))
   const [timeUp, retire, outInBattle, outAfterCatch] = scripts.map((s) => s - BASE)
   return { scripts: { timeUp, retire, outInBattle, outAfterCatch }, ir, texts: extractSafariTexts(r) }

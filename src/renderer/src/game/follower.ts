@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { onRomRegionChange } from './neighbors'
 import type { Direction } from '@shared/maps'
 import { behind, bottomGap, followerIndex, followStep } from '@shared/follower'
 import { isPaused } from './controls'
@@ -64,6 +65,7 @@ interface Icon {
   gap: number
 }
 const loading = new Map<string, Promise<Icon | null>>()
+onRomRegionChange(() => loading.clear())
 
 function decodeIcon(id: number): Promise<Icon | null> {
   return window.api.getMonIcon(id).then(

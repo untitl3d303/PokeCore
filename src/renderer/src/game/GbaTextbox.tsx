@@ -51,17 +51,20 @@ export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHov
       if (layout !== 2) lines.slice(0, 2).forEach((l, i) => drawGameText(ctx, font, l, 16, 8 + i * 16, msg[0], msg[1], S))
       if (layout !== 0 && items) {
         const g = GRID[layout]
+        // attaques : petite police du jeu, 1 pixel plus bas (fenêtres de 64 pixels de large : « LANCE-FLAMME » y tient)
+        const itemFont = layout === 2 ? (ui.font ?? font) : font
+        const dy = layout === 2 && ui.font ? 1 : 0
         items.slice(0, 4).forEach((it, i) => {
           const x = g.x + (i % 2) * g.dx
           const y = g.y + Math.floor(i / 2) * g.dy
           const c = it.disabled ? [pal[23] ?? '#b0b0b0', pal[16 + 9] ?? '#e0e0e0'] : dark
           if (i === cursor) drawGameText(ctx, font, '▶', x - 8, y, dark[0], dark[1], S)
-          drawGameText(ctx, font, it.label, x, y, c[0], c[1], S)
+          drawGameText(ctx, itemFont, it.label, x, y + dy, c[0], c[1], S)
         })
       }
       if (layout === 2 && info) {
         drawGameText(ctx, font, info[0], 168, 8, dark[0], dark[1], S)
-        drawGameText(ctx, font, info[1], 168, 24, dark[0], dark[1], S)
+        drawGameText(ctx, ui.font ?? font, info[1], 168, 24 + (ui.font ? 1 : 0), dark[0], dark[1], S) // type : petite police aussi
       }
     })
     return () => {

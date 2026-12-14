@@ -1,6 +1,7 @@
 import type { GameNames } from '@shared/names'
 import type { Reader } from './gbaMaps'
 import { chr, decode } from './gbaText'
+import { findDexOrder } from './gbaDexOrder'
 
 const ABBREV = new Set(['CT', 'CS', 'PV', 'PP', 'TM', 'HM', 'HP', 'PC', 'VS'])
 
@@ -27,7 +28,6 @@ export function titleCase(name: string): string {
 
 const SPECIES_SIZE = 11
 const MOVE_SIZE = 13
-const SPECIES_COUNT = 251
 const MOVE_COUNT = 354
 
 const SYMBOLS: Record<number, string> = {
@@ -135,14 +135,16 @@ export function extractNames(r: Reader): GameNames | null {
       }
   }
   if (speciesStart < 0 || moveStart < 0) return null
-  const species = ['']
-  for (let n = 1; n <= SPECIES_COUNT; n++) {
-    species.push(readName(r, speciesStart + n * SPECIES_SIZE, SPECIES_SIZE))
-  }
+  // Noms rangés par numéro national (celui du reste du jeu) ; la ROM les range par numéro interne.
+  const dexOrder = findDexOrder(r) ?? Array.from({ length: 252 }, (_, i) => i)
+  const species = Array<string>(Math.max(...dexOrder) + 1).fill('')
+  dexOrder.forEach((nat, internal) => {
+    if (nat > 0) species[nat] = readName(r, speciesStart + internal * SPECIES_SIZE, SPECIES_SIZE)
+  })
   const moves = ['']
   for (let n = 1; n <= MOVE_COUNT; n++) {
     moves.push(readName(r, moveStart + n * MOVE_SIZE, MOVE_SIZE))
   }
   const it = findItems(r)
-  return { species: species.map(titleCase), moves: moves.map(titleCase), items: (it?.names ?? []).map(titleCase), itemPrices: it?.prices ?? [], itemPockets: it?.pockets ?? [], itemDescs: it?.descs ?? [] }
+  return { species: species.map(titleCase), dexOrder, moves: moves.map(titleCase), items: (it?.names ?? []).map(titleCase), itemPrices: it?.prices ?? [], itemPockets: it?.pockets ?? [], itemDescs: it?.descs ?? [] }
 }

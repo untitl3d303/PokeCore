@@ -1,4 +1,5 @@
-import { BattleStreams, Teams } from '@pkmn/sim'
+import { BattleStreams, Teams, type ID } from '@pkmn/sim'
+import { battleWeatherOf } from '@shared/weather'
 import type {
   BattleAction,
   BattleEvent,
@@ -121,6 +122,9 @@ function parseMember(m: RequestMon, label: (uid: string) => string, meta?: Map<s
 
 const MULTI_EXP = 'item:182' // « Multi Exp » dans la ROM FR (vérifié dans names.json)
 
+// Attente du contrôleur de Timmy entre deux actions (B_WAIT_TIME_LONG = 64 images à 60 par seconde).
+const WALLY_WAIT_MS = Math.round((64 * 1000) / 60)
+
 export class BattleSession {
   private core = new BattleStreams.BattleStream()
   private streams = BattleStreams.getPlayerStreams(this.core)
@@ -155,9 +159,19 @@ export class BattleSession {
   // Réglages de la capture : taux par numéro d'espèce (ROM), dresseur, hasard (injectable pour les tests).
   catchRates: number[] | null = null
   noCatch = false // combat scripté non capturable (special 342 : Ossatueur de la Tour de Lavanville)
+  // 1er combat d'Émeraude (BATTLE_TYPE_FIRST_BATTLE, après le sac du Prof. Seko) : fuite refusée (texte de la ROM),
+  // pas de coup critique, et l'adversaire s'enfuit quand mon monstre tombe à 20 % de ses PV ou moins (script d'IA AI_FirstBattle)
+  firstBattle = false
+  // Capture guidée de Timmy (Émeraude, BATTLE_TYPE_WALLY_TUTORIAL) : le combat se joue seul comme le contrôleur de Timmy
+  // (attaque 1 pendant attackTurns tours, rappel, « Tu lances une balle... », Poké Ball : 3 secousses, capture sûre).
+  // Pas de coup critique ; le monstre attrapé est à Timmy (rien n'est donné au joueur).
+  wally: { attackTurns: number } | null = null
+  private wallyTurns = 0
+  fieldWeather = 0 // météo du terrain au lancement (numéros de shared/weather) : pluie / sable / sécheresse en combat
   // Nuzlocke / Mode K.O. (src/main/nuzlocke.ts) : raison du refus d'une balle ou d'un objet (null = permis)
   rule: ((kind: 'ball' | 'item', key: string) => string | null) | null = null
   noExpShare = false // Nuzlocke : Multi Exp sans effet
+  noExp = false // monstres loués (Tente de combat) : pas d'expérience
   setMode = false // Nuzlocke mode Set : pas de « changer de monstre ? » quand le dresseur envoie le suivant
   trainer = ''
   aiSkill = 0 // IA de secours (sans données de la ROM) : chance que l'adversaire joue sa meilleure attaque
@@ -566,6 +580,10 @@ export class BattleSession {
         this.send('move 1')
         continue
       }
+      if (this.wally && !mustSwitch) {
+        this.wallyAct()
+        continue
+      }
       this.view.moves = this.moveViews(mustSwitch ? [] : (req.active?.[0]?.moves ?? []))
       this.view.mustSwitch = mustSwitch
       this.view.waiting = false
@@ -739,6 +757,12 @@ export class BattleSession {
       if (this.trainerName && this.foeTurnAction(req.active?.[0]?.trapped === true)) continue
       const foe = sides?.[1].active[0]
       const me = sides?.[0].active[0]
+      if (this.firstBattle && foe && me && me.hp * 100 <= me.maxhp * 20) {
+        // AI_FirstBattle : if_hp_less_than / if_hp_equal AI_TARGET 20 -> flee
+        this.pushLog(msg().wildFled(this.label(foe.name)))
+        this.end('flee')
+        continue
+      }
       const pick = foe && me ? this.pickFoeMove(foe, me, moves) : validPick(moves, 0)
       void this.streams.p2.write(pick < 0 ? 'default' : `move ${pick + 1}`)
     }
@@ -813,7 +837,26 @@ export class BattleSession {
         `>player p1 ${JSON.stringify({ name: PLAYER_NAME, team: t1 })}`
     )
     if (this.core.battle) restoreSide(this.core.battle, 0, ordered)
+    // 1er combat d'Émeraude : jamais de coup critique (CriticalHit refusé pour ce combat seulement)
+    if ((this.firstBattle || this.wally) && this.core.battle) this.core.battle.onEvent('CriticalHit', this.core.battle.format, () => false)
     await this.streams.omniscient.write(`>player p2 ${JSON.stringify({ name: FOE_NAME, team: t2 })}`)
+    this.startFieldWeather()
+  }
+
+  // Météo du terrain (pluie, tempête de sable, sécheresse) : posée pour tout le combat (durée 0 = permanente, comme
+  // B_WEATHER_*_PERMANENT du jeu) avec le texte de la ROM, comme ABILITYEFFECT_SWITCH_IN_WEATHER au début du combat.
+  private startFieldWeather(): void {
+    const id = battleWeatherOf(this.fieldWeather)
+    const battle = this.core.battle
+    if (!id || !battle) return
+    battle.field.weather = id as ID
+    battle.field.weatherState = battle.initEffectState({ id, duration: 0 })
+    const t = this.texts?.weatherStarts
+    const text = t ? (id === 'raindance' ? t.rain : id === 'sandstorm' ? t.sandstorm : t.sun).replace(/\s*\n\s*/g, ' ') : null
+    if (!text) return
+    this.pushLog(text)
+    this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 1, text })
+    this.emit()
   }
 
   // Victoire : chaque monstre reçoit l'expérience gagnée à chaque K.O. adverse, puis le combat se termine.
@@ -844,7 +887,7 @@ export class BattleSession {
     const work = new Map<string, StoredMon>()
     const battle = this.core.battle
     const gains = this.ledger.gains()
-    if (battle && gains.size > 0) {
+    if (battle && gains.size > 0 && !this.noExp) {
       this.view.moves = []
       this.view.mustSwitch = false
       this.view.waiting = false
@@ -1023,11 +1066,41 @@ export class BattleSession {
     this.send('move 1')
   }
 
+  // Tour de Timmy : attaque 1, puis la capture guidée (délai d'un tour du contrôleur de la ROM, B_WAIT_TIME_LONG).
+  private wallyAct(): void {
+    if (!this.wally) return
+    this.view.moves = []
+    this.view.waiting = true
+    this.emit()
+    const next = this.wallyTurns++ < this.wally.attackTurns ? (): void => this.send('move 1') : (): void => this.wallyCatch()
+    setTimeout(() => {
+      if (!this.finished) next()
+    }, WALLY_WAIT_MS)
+  }
+
+  private wallyCatch(): void {
+    const theirs = this.core.battle?.sides[1].active[0]
+    const w = this.texts?.wally
+    const ball = msg().ballNames.pokeball
+    const foe = theirs ? this.label(theirs.name) : ''
+    if (this.view.player) this.pushLog(this.playerRecallText(this.view.player))
+    if (w) this.pushLog(fillText(w.throwNow, {}))
+    this.pushLog(w ? fillText(w.usedItem.replace(/\{ITEM\}/g, ball), {}) : msg().throwBall(ball))
+    this.pushLog(w ? fillText(w.caught, { mon: foe }) : msg().caught(foe))
+    this.view.captureAnim = { id: ++this.animId, ball: 'pokeball', shakes: 3, caught: true }
+    this.end('caught')
+  }
+
   // Fuite (formule de la 3e génération) : réussite automatique si on est au moins aussi rapide.
   private run(): void {
     if (this.view.mustSwitch) return
     if (this.trainerName) {
       this.pushLog(msg().noFleeTrainer)
+      this.emit()
+      return
+    }
+    if (this.firstBattle) {
+      this.pushLog(this.texts?.dontLeaveBirch || msg().noFleeTrainer)
       this.emit()
       return
     }

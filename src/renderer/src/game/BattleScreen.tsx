@@ -15,6 +15,7 @@ import ModernHealthBox from './ModernHealthBox'
 import GbaTextbox from './GbaTextbox'
 import ModernTextbox from './ModernTextbox'
 import { wrapGameText } from './gameText'
+import { useIntegerWidth } from './useIntegerWidth'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
 import SendOutAnimation from './SendOutAnimation'
 import ShinySparkles from './ShinySparkles'
@@ -40,7 +41,7 @@ interface Props {
   onWater?: boolean // rencontre en Surf : décor d'eau
   trainerId?: number // combat de dresseur (numéro dans la table de la ROM) ; sinon combat sauvage
   defeatText?: string // phrase de défaite du dresseur (dite par lui, image revenue, avant l'argent gagné)
-  forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean } // combat sauvage scripté (légendaire, monstre statique)
+  forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean; firstBattle?: boolean; wally?: boolean } // combat sauvage scripté (légendaire, monstre statique, 1er combat d'Émeraude, capture guidée de Timmy)
   onClose: (result: BattleView['result']) => void
   pvp?: { view: BattleView | null; act: (a: BattleAction) => void } // combat entre joueurs : vue reçue, choix envoyés ailleurs
 }
@@ -49,6 +50,7 @@ interface Props {
 // Les positions sont celles de la console, converties en pourcentages.
 const SCENE_W = 240
 const SCENE_H = 112
+const WIDE_PAD = 512 // pixels du jeu ajoutés de chaque côté (multiple de 16 : la bande de fond reste alignée)
 const SPRITE = 64
 // Positions de base du jeu ; le décalage vertical de chaque espèce (lu dans la ROM) s'y ajoute.
 // (en combat double, la place 0 de chaque côté prend sa position double : DoubleField.tsx)
@@ -131,6 +133,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   const PLAYER_BASE = doubles ? DOUBLE_POS.player[0] : SINGLE_PLAYER_BASE
   const [error, setError] = useState<string | null>(null)
   const [background, setBackground] = useState<string | null>(null)
+  const [bgWide, setBgWide] = useState<string | null>(null) // bande de fond du décor, répétée : prolonge la scène sur les côtés
   const [entryLayer, setEntryLayer] = useState<string | null>(null) // hautes herbes de l'intro (glissade herbe seulement)
   const [anim, setAnim] = useState<CaptureAnim | null>(null) // lancer de balle en cours d'animation
   const lastAnimId = useRef(0)
@@ -146,6 +149,9 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   // bande de texte sous la scène, comme sur la console : boîte de la ROM, ou version moderne
   const strip: 'gba' | 'modern' | null = modernHud ? 'modern' : ui?.textbox && ui.fontNormal ? 'gba' : null
   const gbaBox = strip !== null
+  // agrandissement entier (pixels nets) : scène + bande de texte quand elle est dessous
+  const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null)
+  const pixelW = useIntegerWidth(frameEl, SCENE_W, SCENE_H + (strip === 'modern' ? 36 : strip === 'gba' ? 48 : 0), 24, gbaBox ? 80 : 224)
   const [assets, setAssets] = useState<MoveAnimAssets | null>(null)
   const assetsRef = useRef<MoveAnimAssets | null>(null)
   assetsRef.current = assets
@@ -271,6 +277,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   const [backState, setBackState] = useState<'in' | 'throw' | 'out' | 'gone'>('in')
   const [backFrame, setBackFrame] = useState(0)
   useEffect(() => {
+    if (forced?.wally) return // capture guidée : c'est Timmy qui combat, pas le joueur (dos de Timmy pas encore lu)
     void window.api.getPlayerBack().then((b64) => setPlayerBack(b64 ? `data:image/png;base64,${b64}` : null))
   }, [])
   // Envois de monstre : la balle est lancée puis s'ouvre ; le monstre n'est affiché qu'à l'ouverture.
@@ -342,7 +349,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
             group,
             index,
             // seulement des nombres : l'objet reçu peut porter une fonction (resolve), non transmissible par IPC
-            forced && { species: forced.species, level: forced.level, item: forced.item, legendary: forced.legendary, noCatch: !!forced.noCatch }
+            forced && { species: forced.species, level: forced.level, item: forced.item, legendary: forced.legendary, noCatch: !!forced.noCatch, firstBattle: !!forced.firstBattle, wally: !!forced.wally }
           )
     starting
       .then((r) => {
@@ -398,10 +405,14 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
       .then((b) => {
         if (!alive) return
         setBackground(b.image)
+        setBgWide(b.wide ?? null)
         setEntryLayer(b.entry && hasGrassSlide(b.terrain) ? b.entry : null)
       })
       .catch(() => {
-        if (alive) setBackground(null)
+        if (alive) {
+          setBackground(null)
+          setBgWide(null)
+        }
       })
     return () => {
       alive = false
@@ -530,16 +541,34 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   }
 
   return (
-    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-950 p-3">
+    <div ref={setFrameEl} className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 overflow-hidden bg-slate-950 p-3">
+      {/* écran large : la bande de fond du décor (et l'herbe d'entrée) continue de chaque côté, accrochée à la scène */}
+      <div className={gbaBox ? 'relative' : 'contents'}>
+      {gbaBox && bgWide && pixelW !== null && (
+        <div
+          className="pointer-events-none absolute top-0"
+          style={{
+            left: (-WIDE_PAD * pixelW) / SCENE_W,
+            width: ((SCENE_W + 2 * WIDE_PAD) * pixelW) / SCENE_W,
+            height: (SCENE_H * pixelW) / SCENE_W,
+            backgroundImage: `url(${bgWide})`,
+            backgroundRepeat: 'repeat-x',
+            backgroundSize: `${(16 * pixelW) / SCENE_W}px ${(SCENE_H * pixelW) / SCENE_W}px`,
+            imageRendering: 'pixelated'
+          }}
+        >
+          {entryLayer && <GrassSlide src={entryLayer} sceneW={SCENE_W + 2 * WIDE_PAD} sceneH={SCENE_H} originX={WIDE_PAD} />}
+        </div>
+      )}
       <div
-        className={gbaBox ? 'flex flex-col overflow-hidden rounded-lg' : 'contents'}
-        style={gbaBox ? { width: `min(100%, calc((100vh - 5rem) * ${SCENE_W} / ${SCENE_H + 48}))` } : undefined}
+        className={gbaBox ? 'relative flex flex-col overflow-hidden rounded-lg' : 'contents'}
+        style={gbaBox ? { width: pixelW !== null ? `${pixelW}px` : `min(100%, calc((100vh - 5rem) * ${SCENE_W} / ${SCENE_H + 48}))` } : undefined}
       >
       <div
         className={`relative overflow-hidden bg-gradient-to-b from-sky-300 via-sky-200 to-emerald-300 ${gbaBox ? '' : 'rounded-lg'}`}
         style={{
           aspectRatio: `${SCENE_W} / ${SCENE_H}`,
-          width: gbaBox ? '100%' : `min(100%, calc((100vh - 14rem) * ${SCENE_W} / ${SCENE_H}))`
+          width: gbaBox ? '100%' : pixelW !== null ? `${pixelW}px` : `min(100%, calc((100vh - 14rem) * ${SCENE_W} / ${SCENE_H}))`
         }}
       >
         {background && (
@@ -837,6 +866,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
           <div ref={setGbaSlot} className="absolute inset-0 empty:pointer-events-none" />
         </div>
       )}
+      </div>
       </div>
       {leaving && <ExitFade kind={leaving} onDone={() => onClose(view?.result ?? null)} />}
       <div className="mx-auto w-full max-w-3xl">

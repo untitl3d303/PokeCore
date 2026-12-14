@@ -1,11 +1,13 @@
+import { NATIONAL_COUNT } from '@shared/dexOrder'
 import { tr } from '@shared/lang/tr'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import {
   compatIndex, compatibility, daycareStep, emptyDaycare, EGG_GROUP_DITTO, FLAG_PENDING_EGG, inheritIvs, levelAfter, levelsGained,
   NO_CHOICE, pushMove, ROM_SPECIALS, withdrawCost, type DaycareData, type DaycareSlot, type DaycareTexts, type DaycareTick, type ParentInfo, type SpecialResult,
-  dexCount, HEAL_PARTY_SPECIAL, OAK_RATING_SPECIAL,
+  dexCount, HEAL_PARTY_SPECIAL, OAK_RATING_SPECIAL, BIRCH_DEX_INFO, BIRCH_RATING_SPECIAL, PC_BOX_TO_SEND, TMHM_MOVE_NAME,
 } from '@shared/daycare'
+import { sysIds } from '@shared/gameProfile'
 import { expForLevel, MAX_LEVEL } from '@shared/exp'
 import type { SaveData, StoredMon } from '@shared/mon'
 import { logEvent, stampNew } from '@shared/trust'
@@ -19,12 +21,18 @@ import { Dex } from '@pkmn/dex'
 import { tradeEntry } from './gbaTrades'
 import { itemKey } from './storyOps'
 import { oakRating, romSpecial } from './romSpecials'
+import { loadRegionalDex } from './regionalDex'
+import { loadTms } from './tmStore'
+import { TM_FIRST_ITEM } from './gbaTms'
 import { healParty } from './heal'
 import { safariSpecial } from './safari'
-import { listRoms } from './romStore'
+import { hoennSpecial } from './hoennSpecials'
+import { activeRom } from './romStore'
 import { loadSave, writeSave } from './saveStore'
 import { shinyOddsFor } from './runStore'
 import { randomTrade } from './randomizer'
+import { genderString } from './gbaGenderStrings'
+import { GENDER_STRING_SPECIALS } from '@shared/specialCoverage'
 
 // Specials de la pension (Route 5 : 374 à 378 ; Île Quatre : 181 à 192) et quelques specials d'équipe/argent qu'ils utilisent.
 // Numéros identifiés dans les scripts de la ROM (cartes 17-0, 35-0, 3-15) et la table gSpecials.
@@ -34,7 +42,7 @@ const LAX_INCENSE = 221
 
 let texts: { sha1: string; data: DaycareTexts | null } | null = null
 async function loadTexts(): Promise<DaycareTexts | null> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   if (!rom) return null
   if (texts?.sha1 === rom.sha1) return texts.data
   let data: DaycareTexts | null = null
@@ -49,14 +57,14 @@ async function loadTexts(): Promise<DaycareTexts | null> {
 
 const numOf = (m: StoredMon): number => gameDex.species.get(m.species).num
 
-// Espèce (numéro gen 3, = national jusqu'à 251) -> identifiant du simulateur.
+// Espèce (numéro national) -> identifiant du simulateur.
 function speciesIdOf(num: number): string | null {
-  if (num < 1 || num > 251) return null
+  if (num < 1 || num > NATIONAL_COUNT) return null
   return Dex.species.all().find((x) => x.num === num && !x.forme)?.id ?? null
 }
 
 // Natures dans l'ordre de la ROM (personnalité % 25).
-const GEN3_NATURES = ['hardy', 'lonely', 'brave', 'adamant', 'naughty', 'bold', 'docile', 'relaxed', 'impish', 'lax', 'timid', 'hasty', 'serious', 'jolly', 'naive', 'modest', 'mild', 'quiet', 'bashful', 'rash', 'calm', 'gentle', 'sassy', 'careful', 'quirky']
+export const GEN3_NATURES = ['hardy', 'lonely', 'brave', 'adamant', 'naughty', 'bold', 'docile', 'relaxed', 'impish', 'lax', 'timid', 'hasty', 'serious', 'jolly', 'naive', 'modest', 'mild', 'quiet', 'bashful', 'rash', 'calm', 'gentle', 'sassy', 'careful', 'quirky']
 
 async function context(): Promise<{
   rate: (m: StoredMon) => number
@@ -156,9 +164,13 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
     const vars = await romSpecial(id)
     return vars ? { result: 0, vars } : null
   }
+  const hoenn = await hoennSpecial(id, v8004) // Hoenn : starter dans l'équipe...
+  if (hoenn) return hoenn
   const safari = await safariSpecial(id) // Parc Safari : entrée, sortie, place dans le PC
   if (safari) return safari
   const save = await loadSave()
+  // textes choisis selon le sexe du joueur (Émeraude : « grand garçon », « fils »...) -> {STR_VAR_1}
+  if (GENDER_STRING_SPECIALS.includes(id)) return { result: 0, str: { 0: await genderString(id, save.intro?.gender ?? 0) } }
   const d = save.daycare ?? emptyDaycare()
   const c = await context()
   const done = async (r: SpecialResult): Promise<SpecialResult> => {
@@ -182,7 +194,9 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
     return done({ result: numOf(m), str: { 0: c.nick(m) } })
   }
   switch (id) {
-    case HEAL_PARTY_SPECIAL: healParty(save); return done({ result: 0 }) // HealPlayerParty (maman, lits, zone sanctuaire...)
+    // HealPlayerParty (maman, lits, zone sanctuaire...). Défi de la Tente en cours (statut 1) : le jeu soigne les monstres
+    // loués, l'équipe gardée par SavePlayerParty revient telle quelle -> la vraie équipe n'est pas soignée.
+    case HEAL_PARTY_SPECIAL: if (save.tent?.status !== 1) healParty(save); return done({ result: 0 })
     case OAK_RATING_SPECIAL: { // GetProfOaksRatingMessage : 0x8004 = nombre pris ; texte et VAR_RESULT (complet) de la ROM
       const r = await oakRating(v8004, save.dex.caught.includes(151))
       return r ? { result: r.result, vars: { 0x800d: r.result }, str: { 3: r.text } } : { result: 0 }
@@ -191,8 +205,27 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
     case 132: return { result: save.party.filter((p) => p.egg === undefined).length } // CountPartyNonEggMons
     case 133: return { result: save.party.filter((p, i) => i !== v8004 && p.egg === undefined && p.currentHp > 0).length }
     case 212: { // GetDexCount ; renvoie « dex national actif » : pas encore géré -> 0
-      const n = dexCount(save.dex, v8004 !== 0)
+      const n = dexCount(save.dex, v8004 !== 0, await loadRegionalDex())
       return { result: 0, vars: { 0x8005: n.seen, 0x8006: n.caught } }
+    }
+    case PC_BOX_TO_SEND: { // boîte du dernier monstre envoyé au PC (sinon la boîte courante)
+      const b = save.pc.boxes.findIndex((box) => box.some((m) => m !== null && m.uid === save.lastToPc))
+      return { result: b >= 0 ? b : save.pc.current }
+    }
+    case TMHM_MOVE_NAME: { // CT/CS : nom de l'attaque (table des CT de la ROM)
+      const move = v8004 >= TM_FIRST_ITEM && v8004 < TM_FIRST_ITEM + 58 ? (await loadTms())?.[v8004 - TM_FIRST_ITEM] : undefined
+      if (!move) return { result: 0 }
+      const name = (await loadGameNames())?.moves[move] || gameDex.moves.all().find((m) => m.num === move)?.name || '...'
+      return { result: 1, str: { 1: name } }
+    }
+    case BIRCH_DEX_INFO: { // ScriptGetDexInfo (Émeraude) : même compte, renvoie « dex national actif »
+      const n = dexCount(save.dex, v8004 !== 0, await loadRegionalDex())
+      const national = save.story.flags.includes(sysIds(save.region).nationalDex) ? 1 : 0
+      return { result: national, vars: { 0x8005: n.seen, 0x8006: n.caught } }
+    }
+    case BIRCH_RATING_SPECIAL: { // ShowDexRatingMessage : texte de la ROM selon le nombre pris (Jirachi/Deoxys pris : cas 200-202)
+      const r = await oakRating(v8004, save.dex.caught.includes(385) || save.dex.caught.includes(386), BIRCH_RATING_SPECIAL)
+      return r ? { result: 0, str: { 3: r.text } } : { result: 0 }
     }
     case 197: return { result: save.money >= v8005 ? 1 : 0 } // IsEnoughForCostInVar0x8005
     case 198: save.money = Math.max(0, save.money - v8005); return done({ result: 0 }) // SubtractMoneyFromVar0x8005

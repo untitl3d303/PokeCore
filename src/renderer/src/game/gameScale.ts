@@ -1,20 +1,14 @@
 import Phaser from 'phaser'
-import { integerZoom } from '@shared/settings'
 export { centeredBounds } from './cameraBounds'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
+import { fillView } from './pixelFit'
 
 export const SCENE_W = 240
 export const SCENE_H = 160
-const MAX_RENDER_SCALE = 6 // au-delà : plus de travail pour la carte graphique sans gain visible
 
-// Suréchantillonnage : la scène est dessinée k fois plus grande (caméra zoomée ×k). Le défilement avance alors
-// au pixel de l'écran et non par « gros pixels » de 240×160 agrandis de façon inégale (image qui sautille).
+// Zoom de la caméra = nombre de pixels de l'écran par pixel du jeu (entier) : le canvas est à la taille réelle de l'écran.
 let renderScale = 1
 export const getRenderScale = (): number => renderScale
-
-export function renderScaleFor(displayFactor: number, dpr: number): number {
-  return Math.max(1, Math.min(MAX_RENDER_SCALE, Math.ceil(displayFactor * dpr - 0.01)))
-}
 
 // Caméra de la carte : zoom ×k et défilement arrondi au pixel du canvas (pas au pixel du jeu).
 export function setupMapCamera(cam: Phaser.Cameras.Scene2D.Camera): void {
@@ -27,28 +21,21 @@ export function setupMapCamera(cam: Phaser.Cameras.Scene2D.Camera): void {
   })
 }
 
-// Applique le mode de mise à l'échelle choisi (ajustée, entière, ×2 à ×4) et le garde à jour quand la fenêtre
-// ou les réglages changent. Renvoie la fonction qui arrête cette surveillance.
+// Taille de l'image d'après les pixels réels de la zone (écran en plein écran, fenêtre sinon) ; suivie quand elles changent.
+// Canvas à la résolution de l'écran, chaque pixel du jeu = carré entier de pixels, même vue en fenêtre et en plein écran.
+// Renvoie la fonction qui arrête cette surveillance.
 export function bindGameScale(game: Phaser.Game, parent: HTMLElement): () => void {
   const apply = (): void => {
-    // Voir plus large = agrandir la zone dessinée (plus de pixels), pas reculer la caméra : l'image reste nette.
     const vz = getDisplay().viewZoom
-    const sw = Math.round(SCENE_W / vz)
-    const sh = Math.round(SCENE_H / vz)
-    const zoom = integerZoom(getDisplay().scaleMode, sw, sh, parent.clientWidth, parent.clientHeight)
-    const factor = zoom ?? Math.min(parent.clientWidth / sw, parent.clientHeight / sh)
-    const k = renderScaleFor(factor, window.devicePixelRatio || 1)
-    renderScale = k
-    if (game.scale.gameSize.width !== sw * k || game.scale.gameSize.height !== sh * k) game.scale.resize(sw * k, sh * k)
-    if (zoom === null) {
-      game.scale.scaleMode = Phaser.Scale.FIT
-      game.scale.setZoom(1)
-    } else {
-      game.scale.scaleMode = Phaser.Scale.NONE
-      game.scale.setZoom(zoom / k) // taille à l'écran : sw × zoom, comme avant
-    }
+    const dpr = window.devicePixelRatio || 1
+    const v = fillView(parent.clientWidth, parent.clientHeight, Math.round(SCENE_W / vz), Math.round(SCENE_H / vz), dpr)
+    renderScale = v.zoom
+    if (game.scale.gameSize.width !== v.w * v.zoom || game.scale.gameSize.height !== v.h * v.zoom) game.scale.resize(v.w * v.zoom, v.h * v.zoom)
+    game.scale.scaleMode = Phaser.Scale.NONE
+    game.scale.setZoom(1 / dpr) // 1 pixel du canvas = 1 pixel de l'écran
     game.scale.refresh()
-    for (const s of game.scene.getScenes(true)) s.cameras?.main?.setZoom(k)
+    for (const s of game.scene.getScenes(true)) s.cameras?.main?.setZoom(v.zoom)
+    game.canvas.style.imageRendering = 'pixelated'
   }
   apply()
   window.addEventListener('resize', apply)

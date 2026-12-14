@@ -32,7 +32,7 @@ export function currentBonus(): ProximityBonus | null {
 export function currentLevelCap(save: SaveData, friendBadges: number[] = friendBadgeCounts): number | null {
   const run = getRun()
   if (!run.levelCap) return null
-  const mine = countBadges((f) => save.story.flags.includes(f))
+  const mine = countBadges((f) => save.story.flags.includes(f), save.region)
   return run.capRule === 'team' ? teamLevelCap([mine, ...friendBadges], run.levelCaps) : playerLevelCap(mine, run.levelCaps)
 }
 

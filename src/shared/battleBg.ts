@@ -29,6 +29,7 @@ export interface BattleBackground {
   terrain: number
   image: string | null
   entry?: string | null // calque d'entrée (hautes herbes qui glissent au début), 256x112
+  wide?: string | null // bande 16x112 de fond du décor (hors écran sur console), répétée sur les côtés en écran large
 }
 
 // Herbe haute sous le joueur -> herbe ; sinon selon le type de carte ;

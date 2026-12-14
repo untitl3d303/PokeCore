@@ -55,11 +55,12 @@ export function readMapEvents(r: Reader, header: number): MapEvents {
       const type = r.u8(o)
       if (type === 0 || o > r.off(sp) + 50) break
       const ptr = r.u32(o + 1)
-      // Types vérifiés sur la ROM : 1 et 3 = scripts, 2 et 4 = tables (var, valeur, script). 5 et 7 ignorés.
+      // Types vérifiés sur la ROM : 1, 3 et 5 = scripts, 2 et 4 = tables (var, valeur, script). 7 ignoré.
       if (type === 1) events.scripts.load = ptr
       else if (type === 2) events.scripts.frame = readTable(r, ptr)
       else if (type === 3) events.scripts.transition = ptr
       else if (type === 4) events.scripts.warp = readTable(r, ptr)
+      else if (type === 5) events.scripts.resume = ptr
     }
   }
   return events
@@ -71,6 +72,7 @@ export function eventScriptRoots(e: MapEvents): number[] {
   const s = e.scripts
   if (s.transition) out.push(s.transition)
   if (s.load) out.push(s.load)
+  if (s.resume) out.push(s.resume) // ON_RESUME (sols fendus de la Grotte Granite, Piste Cyclable) : joué à l'arrivée
   out.push(...s.frame.map((t) => t.script), ...s.warp.map((t) => t.script))
   return out.filter((p) => p !== 0)
 }

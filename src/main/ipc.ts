@@ -1,3 +1,6 @@
+import { WEATHER, type WeatherData, type WeatherPayload } from '@shared/weather'
+import type { WallClockMeta, WallClockPayload } from '@shared/wallClock'
+import type { StarterChooseMeta, StarterChooseView } from '@shared/starterChoose'
 import { tr } from '@shared/lang/tr'
 import { cleanRules } from '@shared/rules'
 import { readFile } from 'fs/promises'
@@ -5,7 +8,7 @@ import { isOutdoorType, type FieldFxMeta } from '@shared/fieldFx'
 import { getAvatarParts } from './avatarParts'
 import { join } from 'path'
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
-import { IPC, type BattleStartResult, type OakIntroPayload } from '@shared/api'
+import { IPC, type BattleStartResult, type BirchIntroPayload, type IntroPayload, type OakIntroPayload } from '@shared/api'
 import type { ShopAct } from '@shared/shopTypes'
 import type { BattleAction, BattleResult, BattleSprites, PartyResult } from '@shared/battle'
 import type { BattleUi, FontData, MonCoords } from '@shared/battleUi'
@@ -18,13 +21,16 @@ import { BattleSession } from './battle'
 import { frenchView, loadGameNames, speciesName } from './frNames'
 import { getRomWords } from '@shared/lang/words'
 import { buildMapCache, cacheDirFor } from './mapCache'
+import { loadRegionalDex } from './regionalDex'
+import { pcItemsAct, pcItemStoryOp, pcItemsView } from './pcItems'
+import type { PcItemsAction } from '@shared/pcItems'
 import { getMapData } from './mapData'
 import { getTownMap, markVisited } from './townMapData'
 import { ferryDest } from './gbaFerry'
 import { getMapLabels } from './mapLabels'
 import { computeStats, createWithMoves } from './dex'
 import { readRomInfo } from './rom'
-import { listRomEntries, listRoms, removeRom, romPathOf, saveRom } from './romStore'
+import { activeRom, activeRomPath, getActiveRegion, listRomEntries, listRoms, removeRom, romPathOf, saveRom } from './romStore'
 import { loadGrowth } from './growthStore'
 import { addCaptured, markSeen, takeBall } from './captureSave'
 import { getProfile, setProfile, type Profile } from './profileStore'
@@ -37,7 +43,8 @@ import { boostCatchRates, boostedShinyOdds, currentLevelCap, setCoopState, xpPol
 import type { PlayerPos } from '@shared/coop/proximity'
 import { setXpPolicy } from './battleExp'
 import { loadAi } from './aiStore'
-import { getMugshot, getPlayerBack, getTrainerMusic, getTrainerPic } from './trainerPicStore'
+import { getMugshot, getPlayerBack, getTrainerMusic, getTrainerPic, getWildMusic } from './trainerPicStore'
+import { TENT_TRAINER, tentBattle, tentPick, tentSpecial, tentView } from './battleTent'
 import { loadBattleTexts } from './battleTextStore'
 import { fillText } from '@shared/battleTexts'
 import { scaleLevel, type Difficulty } from '@shared/difficulty'
@@ -50,10 +57,17 @@ import { openLogFolder } from './logFile'
 import { checkForUpdate, installUpdate } from './updater'
 import type { DevAction } from '@shared/dev'
 import { loadTrainer,speciesId as romSpeciesId } from './trainerBattle'
-import { finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
+import { loadWallyBattle } from './wallyStart'
+import { WALLY_ATTACK_TURNS } from '@shared/wallyBattle'
+import { setClockStart, finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
 import { gameDex } from './gameData'
-import { loadFishTexts, pickEncounter } from './wildStore'
+import { loadFishTexts, pickEncounter, rockRate } from './wildStore'
+import { rateTest, type FluteState } from '@shared/wild'
+import { stateSpecial } from './romStateSpecials'
+import { cyclingResults, cyclingRoadState, gridSpecial, type Grid } from './romMauville'
 import type { WildKind } from '@shared/wild'
+import type { StoryStateIn } from '@shared/stateSpecials'
+import type { PokenavTutorial } from '@shared/pokenav'
 import type { Rod } from '@shared/fishing'
 import { applyPcAction, type PcAction, type PcView } from '@shared/pcStorage'
 import { buildPcView } from './pcView'
@@ -61,6 +75,7 @@ import { buildTeamView } from './teamView'
 import { buildBagFull, itemLabel, useBagItem } from './bagUse'
 import { itemNumber, REPEL_STEPS } from '@shared/itemUse'
 import { learnMove, moveLearnView } from './moveTutor'
+import { tutorTeach, tutorView } from './tutorSpecial'
 import { applyEvolution, declineEvolution, gainFriendship, manualEvolution, pendingEvolutions } from './evolve'
 import { consumeTradeEvo, journalView, tradeOp, tradeOffers } from './playerTrade'
 import type { TradeOpRequest } from '@shared/coop/tradeProtocol'
@@ -79,10 +94,13 @@ import { VAR_TEMP, type ScriptState } from '@shared/scriptVm'
 import type { NurseTexts } from '@shared/nurse'
 import { canFight, healRevived, nzSafariRule, nzSession, nzSettle, nzStatus, nzWildStart } from './nuzlocke'
 import { registerNuzlockeIpc } from './nuzlockeIpc'
+import { registerSlotIpc } from './slotIpc'
+import { countBadges } from '@shared/coop/levelCap'
 import { registerSoulLinkIpc } from './soulLink'
 import { applyChainIvs, registerShinyHuntIpc, settleShiny, wildShinyOdds } from './shinyHunt'
 
 let current: BattleSession | null = null
+let fieldWeather = 0 // météo affichée sur le terrain (envoyée par le jeu : en-tête, scripts, cases météo)
 let safariCur: SafariBattle | null = null // combat du Parc Safari en cours (à la place de `current`)
 let pendingEnc: { group: number; index: number; enc: { species: string; level: number } } | null = null // tirée par le contrôle du Repousse
 let lastWildStart: { group: number; index: number; enc: { species: string; level: number }; at: number } | null = null // dernier combat lancé
@@ -129,7 +147,7 @@ async function applyPickup(save: SaveData): Promise<void> {
   if (holders.length === 0) return
   const table = await pickupTable()
   for (const p of holders) {
-    const item = rollPickup(table, Math.random)
+    const item = rollPickup(table, Math.random, p.level)
     if (item) p.heldItem = itemKey(item)
   }
 }
@@ -149,7 +167,7 @@ async function throwFromBag(ball: string): Promise<void> {
 const ESCAPE_ROPE = 'item:85' // Corde Sortie (vérifié dans names.json)
 
 async function loadHealInfo(): Promise<HealInfo | null> {
-  const rom = (await listRoms()).kanto
+  const rom = await activeRom()
   try {
     if (rom) return JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'heal.json'), 'utf-8')) as HealInfo
   } catch {
@@ -192,6 +210,7 @@ async function readPngDataUrl(path: string): Promise<string | null> {
 export function registerIpc(): void {
   void refreshLang()
   registerNuzlockeIpc()
+  registerSlotIpc()
   registerShinyHuntIpc()
   registerSoulLinkIpc()
   ipcMain.handle(IPC.romImport, async (event): Promise<RomImportResult> => {
@@ -208,13 +227,12 @@ export function registerIpc(): void {
     if (result.status === 'ok') {
       await saveRom(result.rom.region, filePath, result.rom)
       await refreshLang() // langue auto = celle de la nouvelle ROM
-      if (result.rom.game === 'firered') {
-        const cache = await buildMapCache(filePath, result.rom.sha1)
-        result.extra =
-          cache.status === 'ok'
-            ? tr(`${cache.info.maps.length} cartes ${cache.reused ? 'déjà ' : ''}extraites`, `${cache.info.maps.length} maps ${cache.reused ? 'already ' : ''}extracted`)
-            : cache.message
-      }
+      // Kanto et Hoenn : cache construit dès l'import (les extracteurs pas encore prêts pour Émeraude n'écrivent rien)
+      const cache = await buildMapCache(filePath, result.rom.sha1)
+      result.extra =
+        cache.status === 'ok'
+          ? tr(`${cache.info.maps.length} cartes ${cache.reused ? 'déjà ' : ''}extraites`, `${cache.info.maps.length} maps ${cache.reused ? 'already ' : ''}extracted`)
+          : cache.message
     }
     return result
   })
@@ -223,11 +241,13 @@ export function registerIpc(): void {
   let cacheChecked = false
   ipcMain.handle(IPC.romList, async () => {
     const roms = await listRoms()
-    const kanto = roms.kanto
-    if (!cacheChecked && kanto && kanto.game === 'firered') {
+    if (!cacheChecked) {
       cacheChecked = true
-      const path = await romPathOf('kanto')
-      if (path) await buildMapCache(path, kanto.sha1)
+      for (const region of ['kanto', 'hoenn'] as const) {
+        const rom = roms[region]
+        const path = rom ? await romPathOf(region) : null
+        if (rom && path) await buildMapCache(path, rom.sha1)
+      }
     }
     return roms
   })
@@ -244,12 +264,16 @@ export function registerIpc(): void {
 
   ipcMain.handle(
     IPC.battleStart,
-    async (event, group: number, index: number, forced?: { species: number; level: number; noCatch?: boolean }): Promise<BattleStartResult> => {
+    async (event, group: number, index: number, forced?: { species: number; level: number; noCatch?: boolean; firstBattle?: boolean; wally?: boolean }): Promise<BattleStartResult> => {
       const valid = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 255
       if (!valid(group) || !valid(index)) return { status: 'error', message: tr('Carte invalide.', 'Invalid map.') }
       // combat sauvage scripté (légendaire, monstre statique) : espèce et niveau imposés par le script
       let enc: { species: string; level: number } | null
-      if (forced) {
+      // capture guidée de Timmy (Émeraude) : monstre prêté à Timmy contre le monstre sauvage de la ROM (wally-battle.json)
+      const wally = forced?.wally ? await loadWallyBattle() : null
+      if (forced?.wally && !wally) return { status: 'error', message: tr('Combat de Timmy introuvable (réimporte ta ROM).', 'Wally battle not found (re-import your ROM).') }
+      if (wally) enc = wally.foe
+      else if (forced) {
         const id = Number.isInteger(forced.species) ? romSpeciesId(randomStatic(forced.species)) : null
         if (!id || !Number.isInteger(forced.level) || forced.level < 1 || forced.level > 100) return { status: 'error', message: tr('Combat scripté invalide.', 'Invalid scripted battle.') }
         enc = { species: id, level: forced.level }
@@ -261,7 +285,7 @@ export function registerIpc(): void {
           enc = p.enc
           lastWildStart = { ...p, at: Date.now() }
         } else if (again) enc = lastWildStart!.enc // 2e démarrage du même combat (React StrictMode relance l'effet) : même monstre
-        else enc = await pickEncounter('kanto', group, index)
+        else enc = await pickEncounter(getActiveRegion(), group, index)
       }
       if (!enc) return { status: 'error', message: tr('Aucun {#Mon} sauvage ici (réimporte ta ROM).', 'No wild {#Mon} here (re-import your ROM).') }
       const save = await loadSave()
@@ -281,11 +305,11 @@ export function registerIpc(): void {
         return fr ? { ...mon, nickname: fr } : mon
       }
       const diff = currentDifficulty()
-      const foe = await createWithMoves(enc.species, scaleLevel(enc.level, diff), { growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
+      const foe = await createWithMoves(enc.species, wally ? enc.level : scaleLevel(enc.level, diff), { growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
       if (foe) applyChainIvs(save, foe) // Shiny Hunt : IV parfaits garantis par la chaîne
       if (save.party.length === 0 || !foe) return { status: 'error', message: tr('Impossible de créer le combat.', 'Could not create the battle.') }
-      if (!save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
-      const nzMsg = await nzWildStart(save, group, index, foe, forced ? 'forced' : save.safari ? 'safari' : 'wild')
+      if (!wally && !save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
+      const nzMsg = wally ? '' : await nzWildStart(save, group, index, foe, forced ? 'forced' : save.safari ? 'safari' : 'wild')
       const sender = event.sender
       if (save.safari && !forced) {
         // Parc Safari : combat sans monstre du joueur (BALL / APPAT / PIERRE / FUITE)
@@ -325,8 +349,11 @@ export function registerIpc(): void {
         (view) => {
           if (current === session && !sender.isDestroyed()) sender.send(IPC.battleUpdate, frenchView(view, names))
         },
-        (result, party, captured) => void saveBattleResult(result, party, captured)
+        (result, party, captured) => {
+          if (!wally) void saveBattleResult(result, party, captured) // combat de Timmy : rien ne change pour le joueur
+        }
       )
+      session.wally = wally ? { attackTurns: WALLY_ATTACK_TURNS } : null
       session.catchRates = boostCatchRates((await loadGrowth())?.catchRate ?? null)
       session.texts = await loadBattleTexts()
       setXpPolicy(xpPolicyFor(save))
@@ -336,27 +363,31 @@ export function registerIpc(): void {
       session.aiSetup = aiData ? { data: aiData, flags: diff.wildFlags } : null
       session.itemNames = names?.items ?? []
       session.setBalls(save.items)
-      session.noCatch = forced?.noCatch === true // Ossatueur de la Tour de Lavanville (combat GHOST de la ROM : balle esquivée)
-      nzSession(session, save, true)
+      session.noCatch = forced?.noCatch === true || forced?.firstBattle === true // Ossatueur de la Tour de Lavanville (combat GHOST de la ROM : balle esquivée)
+      session.firstBattle = forced?.firstBattle === true // 1er combat d'Émeraude (sac du Prof. Seko)
+      session.fieldWeather = fieldWeather
+      if (!wally) nzSession(session, save, true)
       markSeen(save, foe.species)
       await writeSave(save)
       current = session
     safariCur = null
-      await session.start(save.party.filter((p) => canFight(p)).map(label), label(foe), growth)
+      await session.start(wally ? [label(wally.ally)] : save.party.filter((p) => canFight(p)).map(label), label(foe), growth)
       session.notice(nzMsg)
       return { status: 'ok' }
     }
   )
 
   ipcMain.handle(IPC.trainerStart, async (event, id: number): Promise<BattleStartResult> => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom || !Number.isInteger(id) || id < 0) return { status: 'error', message: tr('Dresseur invalide.', 'Invalid Trainer.') }
     const save = await loadSave()
     const growth = await loadGrowth()
     const rateOf = (species: string): number | undefined => growth?.growthRate[gameDex.species.get(species).num]
     const diff = currentDifficulty()
-    const setup = await loadTrainer(rom.sha1, id, save.intro?.rivalName ?? 'Blue', rateOf, diff)
-    if (!setup || !save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Impossible de créer le combat de dresseur.', 'Could not create the Trainer battle.') }
+    // Tente de combat de Poivressel : monstres loués contre le dresseur tiré (battle-tent.json), rien ne change pour l'équipe
+    const tent = id === TENT_TRAINER ? await tentBattle() : null
+    const setup = tent ? { name: tent.name, foes: tent.foes, prize: 0, ai: 0, cls: tent.cls, items: [] as number[], double: false } : await loadTrainer(rom.sha1, id, save.intro?.rivalName ?? 'Blue', rateOf, diff)
+    if (!setup || (!tent && !save.party.some((p) => canFight(p)))) return { status: 'error', message: tr('Impossible de créer le combat de dresseur.', 'Could not create the Trainer battle.') }
     const names = await loadGameNames()
     const label = (mon: StoredMon): StoredMon => {
       const fr = mon.nickname ? null : speciesName(names, mon.species)
@@ -367,7 +398,9 @@ export function registerIpc(): void {
       (view) => {
         if (current === session && !sender.isDestroyed()) sender.send(IPC.battleUpdate, frenchView(view, names))
       },
-      (result, party, captured) => void saveBattleResult(result, party, captured, session.prizeMoney)
+      (result, party, captured) => {
+        if (!tent) void saveBattleResult(result, party, captured, session.prizeMoney)
+      }
     )
     session.catchRates = growth?.catchRate ?? null
     setXpPolicy(xpPolicyFor(save))
@@ -382,18 +415,30 @@ export function registerIpc(): void {
     session.aiSetup = aiData ? { data: aiData, flags: (setup.ai | diff.trainerFlags) >>> 0 } : null
     session.prizeMoney = setup.prize
     session.doubles = setup.double
+    session.fieldWeather = fieldWeather
     session.foeItems = setup.items
     session.itemNames = names?.items ?? []
     session.difficulty = diff
     session.setBalls(save.items)
-    nzSession(session, save, false)
+    if (tent) {
+      session.noExp = true // combat de la Tente : ni expérience, ni objets du sac
+      session.rule = () => tr('Les objets du Sac ne peuvent pas servir ici.', "Items from the Bag can't be used here.")
+    } else nzSession(session, save, false)
     for (const f of setup.foes) markSeen(save, f.species)
     await writeSave(save)
     current = session
     safariCur = null
-    await session.start(save.party.filter((p) => canFight(p)).map(label), setup.foes.map(label), growth)
+    await session.start(tent ? tent.team.map(label) : save.party.filter((p) => canFight(p)).map(label), setup.foes.map(label), growth)
     return { status: 'ok' }
   })
+  ipcMain.handle(IPC.tentSpecial, (_e, id: number, v: unknown, here: SaveLocation | null) => {
+    const vs = Array.isArray(v) ? [0, 1, 2].map((i) => Number(v[i]) || 0) : [0, 0, 0]
+    return Number.isInteger(id) ? tentSpecial(id, vs as [number, number, number], here && typeof here === 'object' ? here : null) : null
+  })
+  ipcMain.handle(IPC.tentView, () => tentView())
+  ipcMain.handle(IPC.tentPick, (_e, mode: unknown, picks: unknown) =>
+    (mode === 'rent' || mode === 'swap') && Array.isArray(picks) ? tentPick(mode, picks.map(Number)) : false
+  )
 
   ipcMain.handle(IPC.battleAct, (_event, action: BattleAction) => {
     if (!action || typeof action !== 'object') return
@@ -406,7 +451,7 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.battleSprites, async (_event, dexNum: number, shiny: boolean): Promise<BattleSprites> => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom || !Number.isInteger(dexNum) || dexNum < 0) return { front: null, back: null }
     const dir = cacheDirFor(rom.sha1)
     const frontShiny = await readPngDataUrl(join(dir, `mon-f-s-${dexNum}.png`))
@@ -431,7 +476,7 @@ export function registerIpc(): void {
   // puis gardé pour le combat qui suit (même mécanisme que le contrôle du Repousse).
   ipcMain.handle(IPC.battleTransition, async (_e, group: number, index: number, trainerId: number | null, forcedLevel: number | null) => {
     if (!Number.isInteger(group) || !Number.isInteger(index)) return null
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom) return null
     let mapType = 0
     try {
@@ -450,7 +495,7 @@ export function registerIpc(): void {
       foeLevel = setup?.foes[0]?.level ?? 1 // combat simple : premier monstre de chaque côté
     } else if (Number.isInteger(forcedLevel) && (forcedLevel as number) > 0) foeLevel = forcedLevel as number
     else {
-      const enc = pendingEnc && pendingEnc.group === group && pendingEnc.index === index ? pendingEnc.enc : await pickEncounter('kanto', group, index)
+      const enc = pendingEnc && pendingEnc.group === group && pendingEnc.index === index ? pendingEnc.enc : await pickEncounter(getActiveRegion(), group, index)
       if (enc) {
         pendingEnc = { group, index, enc }
         foeLevel = scaleLevel(enc.level, diff)
@@ -464,7 +509,7 @@ export function registerIpc(): void {
     IPC.battleBackground,
     async (_event, group: number, index: number, onTallGrass: boolean, onWater?: boolean): Promise<BattleBackground> => {
       const none: BattleBackground = { terrain: 9, image: null }
-      const rom = (await listRoms()).kanto
+      const rom = await activeRom()
       if (!rom || !Number.isInteger(group) || !Number.isInteger(index)) return none
       const dir = cacheDirFor(rom.sha1)
       try {
@@ -472,7 +517,8 @@ export function registerIpc(): void {
         const terrain = chooseTerrain(meta.maps[`${group}-${index}`], onTallGrass === true, onWater === true)
         const image = terrain < meta.count ? await readPngDataUrl(join(dir, `bg-${terrain}.png`)) : null
         const entry = terrain < meta.count ? await readPngDataUrl(join(dir, `bg-entry-${terrain}.png`)).catch(() => null) : null
-        return { terrain, image, entry }
+        const wide = terrain < meta.count ? await readPngDataUrl(join(dir, `bg-wide-${terrain}.png`)).catch(() => null) : null
+        return { terrain, image, entry, wide }
       } catch {
         return none
       }
@@ -480,9 +526,23 @@ export function registerIpc(): void {
   )
 
   ipcMain.handle(IPC.pcGet, async (): Promise<PcView> => buildPcView(await loadSave(), await loadGameNames()))
+  ipcMain.handle(IPC.pcItemsGet, () => pcItemsView())
+  ipcMain.handle(IPC.pcLastMon, async () => {
+    const save = await loadSave()
+    const mon = save.lastToPc ? save.pc.boxes.flat().find((m) => m?.uid === save.lastToPc) : undefined
+    if (!mon) return null
+    const species = speciesName(await loadGameNames(), mon.species) ?? mon.species
+    return { uid: mon.uid, name: mon.nickname || species, species }
+  })
+  ipcMain.handle(IPC.pcItemsAct, (_e, act: PcItemsAction) => pcItemsAct(act))
+  ipcMain.handle(IPC.pcEffect, async () => {
+    const rom = await activeRom()
+    if (!rom) return null
+    return readFile(join(cacheDirFor(rom.sha1), 'pcEffect.json'), 'utf-8').then((s) => JSON.parse(s) as unknown).catch(() => null)
+  })
 
   ipcMain.handle(IPC.nurseGet, async (): Promise<NurseTexts | null> => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom) return null
     try {
       const dir = cacheDirFor(rom.sha1)
@@ -513,7 +573,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.blackout, async (_event, vsTrainer?: boolean) => {
     const save = await loadSave()
     const info = await loadHealInfo()
-    const badges = Array.from({ length: 8 }, (_, i) => 0x820 + i).filter((f) => save.story.flags.includes(f)).length
+    const badges = countBadges((f) => save.story.flags.includes(f), save.region)
     const top = save.party.reduce((m, p) => Math.max(m, p.level), 1)
     const lost = moneyLost(info, badges, top, save.money)
     save.money -= lost
@@ -596,17 +656,17 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.audioIndex, async () => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom) return null
     try {
-      return JSON.parse(await readFile(join(cacheDirFor(rom.sha1), "audio.json"), "utf-8"))
+      return { ...JSON.parse(await readFile(join(cacheDirFor(rom.sha1), "audio.json"), "utf-8")), sha1: rom.sha1 } // sha1 : le son suit la ROM de la partie
     } catch {
       return null
     }
   })
 
   ipcMain.handle(IPC.dexInfo, async () => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom) return null
     try {
       return JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'dex.json'), 'utf-8'))
@@ -615,6 +675,7 @@ export function registerIpc(): void {
     }
   })
 
+  ipcMain.handle(IPC.dexRegional, () => loadRegionalDex())
   ipcMain.handle(IPC.dexGet, async () => (await loadSave()).dex)
   ipcMain.handle(IPC.townMap, (_e, here: unknown) => {
     const h = here as { group?: unknown; index?: unknown; x?: unknown; y?: unknown } | null
@@ -625,6 +686,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.mapLabels, () => getMapLabels())
   ipcMain.handle(IPC.trainerPic, (_e, id: number) => getTrainerPic(id))
   ipcMain.handle(IPC.trainerMusic, (_e, id: number) => getTrainerMusic(id))
+  ipcMain.handle(IPC.wildMusic, () => getWildMusic())
   ipcMain.handle(IPC.playerBack, () => getPlayerBack())
   ipcMain.handle(IPC.townVisit, async (_e, g: number, i: number) => {
     await markVisited(g, i)
@@ -734,7 +796,7 @@ export function registerIpc(): void {
   // Tire la rencontre (terre ou eau) au moment où le pas la déclenche, puis le contrôle du Repousse : le combat reprend ce tirage.
   ipcMain.handle(IPC.repelAllows, async (_e, group: number, index: number, kind?: WildKind) => {
     if (!Number.isInteger(group) || !Number.isInteger(index)) return true
-    const enc = await pickEncounter('kanto', group, index, kind === 'water' ? 'water' : 'land')
+    const enc = await pickEncounter(getActiveRegion(), group, index, kind === 'water' ? 'water' : 'land')
     if (!enc) return false // table vide pour ce type de case : pas de combat
     const save = await loadSave()
     if (!save.party.some((p) => canFight(p))) return false // équipe vide (morts) : pas de rencontre
@@ -748,13 +810,59 @@ export function registerIpc(): void {
     return true
   })
 
+  // Rocher cassé (RockSmashWildEncounter) : test du taux de la table Éclate-Roc (bonus des pas en Rouge Feu, plafond
+  // 1600 ; Émeraude 2880 sans bonus), tirage, puis Repousse ; la rencontre est reprise par le combat sauvage.
+  ipcMain.handle(IPC.rockSmash, async (_e, group: number, index: number, buff: number, flute: number) => {
+    if (!Number.isInteger(group) || !Number.isInteger(index)) return false
+    const region = getActiveRegion()
+    const rate = await rockRate(region, group, index)
+    if (!rate) return false
+    const hoenn = region === 'hoenn'
+    const f = (flute === 1 || flute === 2 ? flute : 0) as FluteState
+    if (!rateTest(rate, hoenn ? 0 : Number(buff) || 0, f, hoenn ? 2880 : 1600, (n) => Math.floor(Math.random() * n))) return false
+    const enc = await pickEncounter(region, group, index, 'rock')
+    if (!enc) return false
+    const save = await loadSave()
+    if (!save.party.some((p) => canFight(p))) return false
+    const lead = save.party.find((p) => p.currentHp > 0 && p.egg === undefined)
+    if ((save.repelSteps ?? 0) > 0 && lead && enc.level < lead.level) return false
+    pendingEnc = { group, index, enc }
+    return true
+  })
+  // tutoriel du PokéNav (Émeraude) : faux menu Start et M. Rochard, textes de la ROM
+  ipcMain.handle(IPC.pokenavTutorial, async () => {
+    const rom = await activeRom()
+    if (!rom) return null
+    try {
+      return JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'pokenav.json'), 'utf-8')) as PokenavTutorial
+    } catch {
+      return null
+    }
+  })
+  // Lavandia : barrières de l'arène de Voltère et note de la Piste Cyclable, exécutées dans la ROM (romMauville)
+  ipcMain.handle(IPC.gridSpecial, (_e, id: number, grid: Grid, v8004: number) =>
+    Number.isInteger(id) && grid && Array.isArray(grid.blocks) && grid.blocks.length === grid.width * grid.height && grid.blocks.length < 0x10000
+      ? gridSpecial(id, grid, Number(v8004) & 0xffff)
+      : null
+  )
+  ipcMain.handle(IPC.cyclingResults, (_e, frames: number, collisions: number) =>
+    Number.isFinite(frames) && Number.isFinite(collisions) ? cyclingResults(Math.max(0, Math.floor(frames)) >>> 0, Math.max(0, Math.floor(collisions))) : null
+  )
+  ipcMain.handle(IPC.cyclingRoadState, (_e, from: { group: number; index: number }, vars: Record<number, number>) =>
+    from && Number.isInteger(from.group) && Number.isInteger(from.index) && vars && typeof vars === 'object' ? cyclingRoadState(from, vars) : null
+  )
+  // specials Émeraude qui lisent drapeaux / variables / carte : exécutés dans la ROM (romStateSpecials)
+  ipcMain.handle(IPC.stateSpecial, (_e, id: number, st: StoryStateIn) =>
+    Number.isInteger(id) && st && Array.isArray(st.flags) ? stateSpecial(id, st) : null
+  )
+
   // Pêche : la carte a-t-elle des monstres dans l'eau (0x8082F9C) ; roll : tire celui qui mord selon la canne, repris par le combat.
   // Le Repousse ne joue pas à la pêche (comme le jeu).
   ipcMain.handle(IPC.fish, async (_e, group: number, index: number, rod: number, roll: boolean) => {
     const texts = await loadFishTexts()
     if (!Number.isInteger(group) || !Number.isInteger(index)) return { ok: false, texts }
     const r = (rod === 1 || rod === 2 ? rod : 0) as Rod
-    const enc = await pickEncounter('kanto', group, index, 'fish', r)
+    const enc = await pickEncounter(getActiveRegion(), group, index, 'fish', r)
     if (!enc) return { ok: false, texts }
     if (roll) pendingEnc = { group, index, enc }
     return { ok: true, texts }
@@ -792,6 +900,9 @@ export function registerIpc(): void {
     if (res.ok) await writeSave(save)
     return res
   })
+
+  ipcMain.handle(IPC.tutorView, async (_e, index: number) => tutorView(index))
+  ipcMain.handle(IPC.tutorTeach, async (_e, index: number, slot: number, forget?: number) => tutorTeach(index, slot, forget))
 
   ipcMain.handle(IPC.evoPending, async () => pendingEvolutions(await loadSave(), await loadGameNames()))
   ipcMain.handle(IPC.evoCheck, async (_e, uid: string) => manualEvolution(await loadSave(), uid, await loadGameNames()))
@@ -840,7 +951,7 @@ export function registerIpc(): void {
 
   // La ROM du joueur reste sur sa machine : elle sert à exécuter le code des animations (jamais copiée ni envoyée).
   ipcMain.handle(IPC.romBytes, async () => {
-    const p = await romPathOf('kanto')
+    const p = await activeRomPath()
     if (!p) return null
     try {
       const b = await readFile(p)
@@ -861,7 +972,7 @@ export function registerIpc(): void {
   })
   // Bandeau « montrer le monstre » des CS : noir dehors (types de carte 1, 2, 3, 5, 6 : test de la ROM), bleu à l'intérieur.
   ipcMain.handle(IPC.fieldFx, async (_e, group: number, index: number) => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom) return null
     const dir = cacheDirFor(rom.sha1)
     try {
@@ -892,25 +1003,81 @@ export function registerIpc(): void {
     mon.nickname = nickname.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 10) || undefined
     await writeSave(save)
   })
-  ipcMain.handle(IPC.storyOp, (_e, op: string, args: number[]) => storyOp(op, args))
+  ipcMain.handle(IPC.storyOp, (_e, op: string, args: number[]) =>
+    op === 'addpcitem' || op === 'checkpcitem' ? pcItemStoryOp(op, args[0] ?? 0, args[1] ?? 1) : storyOp(op, args))
   ipcMain.handle(IPC.namesGet, () => loadGameNames())
-  ipcMain.handle(IPC.oakIntro, async () => {
-    const rom = (await listRoms()).kanto
+  ipcMain.handle(IPC.oakIntro, async (): Promise<IntroPayload | null> => {
+    const rom = await activeRom()
     if (!rom) return null
     const dir = cacheDirFor(rom.sha1)
+    const png = (n: string): Promise<string | null> => readPngDataUrl(join(dir, n))
+    // Émeraude : discours du Prof. Seko (birch-intro.json), sinon celui du Prof. Chen
+    try {
+      const { texts, meta } = JSON.parse(await readFile(join(dir, 'birch-intro.json'), 'utf-8')) as Pick<BirchIntroPayload, 'texts' | 'meta'>
+      const [birch, boy, girl, ball] = await Promise.all(['birch-intro-birch.png', 'birch-intro-boy.png', 'birch-intro-girl.png', 'ui-balls.png'].map(png))
+      const bg = await Promise.all([0, 1, 2, 3, 4, 5, 6, 7, 8].map((k) => png(`birch-intro-bg-${k}.png`)))
+      if (birch && boy && girl && texts.length === 9) return { kind: 'birch', texts, birch, boy, girl, bg: bg.every((b) => b) ? (bg as string[]) : null, ball, meta }
+    } catch {
+      // pas de discours de Seko dans ce cache
+    }
     try {
       const { texts, meta } = JSON.parse(await readFile(join(dir, 'oak-intro.json'), 'utf-8')) as Pick<OakIntroPayload, 'texts' | 'meta'>
-      const png = (n: string): Promise<string | null> => readPngDataUrl(join(dir, n))
       const [oak, red, leaf, rival, bg, platform, ball] = await Promise.all(
         ['oak-intro-oak.png', 'oak-intro-red.png', 'oak-intro-leaf.png', 'oak-intro-rival.png', 'oak-intro-bg.png', 'oak-intro-platform.png', 'ui-balls.png'].map(png)
       )
       if (!oak || !red || !leaf || !meta || texts.length !== 12) return null
-      return { texts, oak, red, leaf, rival, bg, platform, ball, meta }
+      return { kind: 'oak', texts, oak, red, leaf, rival, bg, platform, ball, meta }
     } catch {
       return null
     }
   })
   ipcMain.handle(IPC.introDone, (_e, r: { gender: 0 | 1; rivalName: string; playerName?: string }) => finishIntro(r.gender, r.rivalName, r.playerName))
+  // Horloge murale d'Émeraude : cadran (réglage ou lecture, couleur du joueur) et aiguilles lus dans le cache
+  ipcMain.handle(IPC.wallClock, async (_e, mode: unknown, gender: unknown): Promise<WallClockPayload | null> => {
+    const rom = await activeRom()
+    if (!rom || (mode !== 'start' && mode !== 'view')) return null
+    const dir = cacheDirFor(rom.sha1)
+    try {
+      const meta = JSON.parse(await readFile(join(dir, 'wallclock.json'), 'utf-8')) as WallClockMeta
+      const [bg, hands] = await Promise.all([readPngDataUrl(join(dir, `wallclock-${mode}-${gender === 1 ? 1 : 0}.png`)), readPngDataUrl(join(dir, 'wallclock-hands.png'))])
+      return bg && hands ? { meta, bg, hands } : null
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle(IPC.clockSet, () => setClockStart())
+  ipcMain.handle(IPC.weatherSet, (_e, n: unknown) => {
+    fieldWeather = Number.isInteger(n) && (n as number) >= 0 && (n as number) < 256 ? (n as number) : 0
+  })
+  // Météo du terrain : tables de teinte, brouillard, cases météo (cache weather.json + feuille du brouillard)
+  ipcMain.handle(IPC.weather, async (): Promise<WeatherPayload | null> => {
+    const rom = await activeRom()
+    if (!rom) return null
+    const dir = cacheDirFor(rom.sha1)
+    try {
+      const data = JSON.parse(await readFile(join(dir, 'weather.json'), 'utf-8')) as WeatherData
+      const png = data.effects[WEATHER.fogHorizontal]?.fog?.png
+      const sand = data.effects[WEATHER.sandstorm]?.sand?.png
+      return { data, fog: png ? await readPngDataUrl(join(dir, png)) : null, sand: sand ? await readPngDataUrl(join(dir, sand)) : null }
+    } catch {
+      return null
+    }
+  })
+  // Sac du Prof. Seko (Émeraude) : données et images de l'écran du choix du starter, lues dans le cache
+  ipcMain.handle(IPC.starterChoose, async (): Promise<StarterChooseView | null> => {
+    const rom = await activeRom()
+    if (!rom) return null
+    const dir = cacheDirFor(rom.sha1)
+    try {
+      const meta = JSON.parse(await readFile(join(dir, 'starter-choose.json'), 'utf-8')) as StarterChooseMeta
+      const names = [...new Set(Object.values(meta.sprites).map((s) => s.file)), 'starter-bg.png']
+      const urls = await Promise.all(names.map((n) => readPngDataUrl(join(dir, n))))
+      if (urls.some((u) => !u)) return null
+      return { ...meta, images: Object.fromEntries(names.map((n, i) => [n, urls[i] as string])) }
+    } catch {
+      return null
+    }
+  })
   ipcMain.handle(IPC.profileGet, () => getProfile())
   ipcMain.handle(IPC.profileSet, (_e, p: Partial<Profile>) => setProfile(p))
   ipcMain.handle(IPC.friendsGet, () => getFriends())
@@ -929,10 +1096,14 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.updateInstall, () => installUpdate())
   ipcMain.handle(IPC.saveNow, (_e, location: SaveLocation | null) => commitSave(location))
   ipcMain.handle(IPC.saveReload, () => reloadSave())
-  ipcMain.handle(IPC.saveReset, () => newSlot())
+  ipcMain.handle(IPC.saveReset, () => newSlot(getActiveRegion()))
   ipcMain.handle(IPC.levelCapNow, async () => currentLevelCap(await loadSave()))
   ipcMain.handle(IPC.slotList, async () => listSlots(await loadGameNames()))
-  ipcMain.handle(IPC.slotSelect, (_e, id: string | null) => (id ? selectSlot(String(id)) : newSlot()))
+  ipcMain.handle(IPC.slotSelect, async (_e, id: string | null, region?: Region) => {
+    const st = id ? await selectSlot(String(id)) : await newSlot(region === 'hoenn' ? 'hoenn' : 'kanto')
+    await refreshLang() // langue auto = celle de la ROM de la partie choisie
+    return st
+  })
   ipcMain.handle(IPC.vaultList, async () => listVault(await loadGameNames()))
   ipcMain.handle(IPC.slotDelete, (_e, id: string) => deleteSlot(String(id)))
   // Outils de développement (F9) : jamais dans l'exe installé des joueurs (step 391).
@@ -945,7 +1116,7 @@ export function registerIpc(): void {
   ipcMain.on(IPC.setPlaying, (_e, on: boolean) => setPlaying(Boolean(on)))
 
   ipcMain.handle(IPC.moveAnim, async () => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom) return null
     const dir = cacheDirFor(rom.sha1)
     try {
@@ -958,25 +1129,25 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.itemIcon, async (_e, n: number): Promise<string | null> => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom || !Number.isInteger(n) || n < 0 || n > 999) return null
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `item-icon-${n}.png`))
   })
 
   ipcMain.handle(IPC.monIcon, async (_e, id: number): Promise<string | null> => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom || !Number.isInteger(id) || id < 1 || id > 999) return null
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `mon-icon-${id}.png`))
   })
 
   ipcMain.handle(IPC.badgeImage, async (_e, n: number): Promise<string | null> => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom || !Number.isInteger(n) || n < 0 || n > 7) return null
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `badge-${n}.png`))
   })
 
   ipcMain.handle(IPC.battleUi,async (): Promise<BattleUi | null> => {
-    const rom = (await listRoms()).kanto
+    const rom = await activeRom()
     if (!rom) return null
     const dir = cacheDirFor(rom.sha1)
     const player = await readPngDataUrl(join(dir, 'ui-box-player.png'))

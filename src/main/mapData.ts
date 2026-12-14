@@ -1,3 +1,4 @@
+import type { TruckInfo } from '@shared/truckScene'
 import { tr } from '@shared/lang/tr'
 import { readFile } from 'fs/promises'
 import { SURF_BLOB_ID, type BlobDir, type FieldFxMeta } from '@shared/fieldFx'
@@ -17,7 +18,11 @@ import type { ScriptIR } from '@shared/scriptIr'
 import type { WildTables } from '@shared/wild'
 import { EMPTY_EVENTS, type MapEvents } from '@shared/mapEvents'
 import { cacheDirFor } from './mapCache'
+import { setsOpponentGfx } from '@shared/battleTent'
 import { listRoms } from './romStore'
+import { ACRO_BIKE_SHEET } from '@shared/bike'
+import { ROM_VAR_SPECIALS } from '@shared/daycare'
+import { romSpecial } from './romSpecials'
 
 export async function getMapData(
   region: Region,
@@ -25,7 +30,7 @@ export async function getMapData(
   index: number
 ): Promise<MapDataResult> {
   const valid = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 255
-  if (region !== 'kanto' || !valid(group) || !valid(index)) {
+  if ((region !== 'kanto' && region !== 'hoenn') || !valid(group) || !valid(index)) {
     return { status: 'error', message: tr('Carte invalide.', 'Invalid map.') }
   }
   const rom = (await listRoms())[region]
@@ -45,6 +50,7 @@ export async function getMapData(
       script?: ScriptIR
       events?: MapEvents
       cave?: number
+      weather?: number
       bike?: number
       flags19?: number
       mapsec?: number
@@ -54,6 +60,9 @@ export async function getMapData(
       warps?: WarpEvent[]
       connections?: MapConnection[]
       objects?: ObjectEvent[]
+      truck?: TruckInfo
+      blocks?: number[]
+      stepFx?: import('@shared/stepFx').StepCallbacks
     }
     const objects = meta.objects ?? []
     let animInfo: MapAnimInfo | null = null
@@ -89,6 +98,12 @@ export async function getMapData(
     } catch {
       // pas de couche « dessus » : rien ne passe devant le joueur
     }
+    let borderPng: string | null = null
+    try {
+      borderPng = (await readFile(join(dir, `${group}-${index}-border.png`))).toString('base64')
+    } catch {
+      // pas de bordure lisible : fond noir hors de la carte
+    }
 
     let spriteMeta: Record<string, SpriteMeta> = {}
     try {
@@ -102,10 +117,25 @@ export async function getMapData(
     // 0 = joueur à pied, 2 = joueur sur Surf (planche aux pas identiques, repérée dans la ROM), 1 = joueur à vélo (planche 32x32)
     // 4 = joueur qui pêche (12 images), 3 = pose « attaque de terrain » (CS), 1000 = monture de Surf (effet de terrain de la ROM)
     const ids = new Set<number>([0, 1, 2, 3, 4, SURF_BLOB_ID])
+    if (region === 'hoenn') ids.add(ACRO_BIKE_SHEET) // Émeraude : héros sur le vélo Cross
     for (const o of objects) ids.add(o.graphicsId)
-    // objets à image variable (240 à 247 = variables 0x4010 à 0x4017) : on charge les images que les scripts de la carte leur donnent
+    // objets à image variable (240 à 255 = variables 0x4010 à 0x401F) : on charge les images que les scripts de la carte leur donnent
     for (const code of Object.values(meta.script?.scripts ?? {})) {
-      for (const [op, v, val] of code) if (op === 'setvar' && v >= 0x4010 && v <= 0x4017) ids.add(val)
+      for (const [op, v, val] of code) if (op === 'setvar' && v >= 0x4010 && v <= 0x401f) ids.add(val)
+      // image donnée par un special exécuté dans la ROM (vieil homme du Centre de Lavandia : VarSet(VAR_OBJ_GFX_ID_0, barde))
+      for (const [op, id] of code) {
+        if (op !== 'special' || !ROM_VAR_SPECIALS.includes(id)) continue
+        for (const [k, val] of Object.entries((await romSpecial(id)) ?? {})) if (Number(k) >= 0x4010 && Number(k) <= 0x401f) ids.add(val)
+      }
+      // image donnée par un special (salle de combat de la Tente : factory_setopponentgfx) : toutes les images possibles des dresseurs
+      if (setsOpponentGfx(code)) {
+        try {
+          const t = JSON.parse(await readFile(join(dir, 'battle-tent.json'), 'utf-8')) as { objGfx?: Record<number, number> }
+          for (const g of Object.values(t.objGfx ?? {})) ids.add(g)
+        } catch {
+          // pas de données de tente dans le cache : l'adversaire reste invisible
+        }
+      }
     }
     const sprites: Record<number, SpriteSheet> = {}
     for (const id of ids) {
@@ -142,6 +172,7 @@ export async function getMapData(
         bikeOk: meta.bike !== 0, // absent (vieux cache) : permis
         runOk: meta.flags19 === undefined || (meta.flags19 & 2) !== 0, // Chaussures de course : pas dans les bâtiments
         mapsec: meta.mapsec,
+        weather: meta.weather,
         width: meta.width,
         height: meta.height,
         collision: meta.collision,
@@ -154,6 +185,7 @@ export async function getMapData(
         anim: animInfo,
         doors: doorInfo,
         topPngBase64: topPng,
+        borderPngBase64: borderPng,
         events: meta.events ?? EMPTY_EVENTS,
         scriptIr: meta.script ?? null,
         pcs: meta.pcs ?? [],
@@ -162,6 +194,9 @@ export async function getMapData(
         objects,
         sprites,
         surfBlobDirs,
+        truck: meta.truck,
+        blocks: meta.blocks,
+        stepFx: meta.stepFx,
         pngBase64: png.toString('base64')
       }
     }

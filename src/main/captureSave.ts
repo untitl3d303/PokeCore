@@ -17,6 +17,7 @@ export function addCaptured(save: SaveData, mon: StoredMon, kind: 'caught' | 'gi
   stampNew(mon, save, kind, `niveau ${mon.level}`)
   if (save.party.length < PARTY_MAX) save.party.push(mon)
   else if (!addToPc(save.pc, mon)) return // PC plein : le monstre n'est pas gardé
+  else save.lastToPc = mon.uid // pour les scripts : boîte (special 394) et surnom (358)
   const num = gameDex.species.get(mon.species).num
   add(save.dex.seen, num)
   add(save.dex.caught, num)

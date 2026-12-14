@@ -12,10 +12,37 @@ export const BICYCLE_ITEM = 360
 export const BIKE_KEY = `item:${BICYCLE_ITEM}`
 export const MUS_CYCLING = 282
 export const FLAG_ON_CYCLING_ROAD = 0x830
-const NO_CYCLING_MUSIC_MAPSECS = [97, 123, 132]
 
-export function cyclingMusicAllowed(mapsec: number | undefined): boolean {
-  return mapsec === undefined || !NO_CYCLING_MUSIC_MAPSECS.includes(mapsec)
+// Émeraude : deux vélos (Rydel, Lavandia). Objets 259 / 272 donnés par giveitem dans le magasin de vélos (vérifié FR/USA,
+// romEmerald.test) ; GetPlayerAvatarBike (EM230) rend 1 = Cross, 2 = Course. Vélo Course : sMachBikeSpeeds = marche,
+// rapide, plus rapide (16, 8, 4 images par case, un cran de plus à chaque case sans s'arrêter) ; Cross : 6 images (RideWaterCurrent).
+export type BikeKind = 'plain' | 'mach' | 'acro'
+export const MACH_BIKE_ITEM = 259
+export const ACRO_BIKE_ITEM = 272
+export const BIKE_ITEMS: Record<number, BikeKind> = { [BICYCLE_ITEM]: 'plain', [MACH_BIKE_ITEM]: 'mach', [ACRO_BIKE_ITEM]: 'acro' }
+export const MACH_TILE_FRAMES = [16, 8, 4]
+export const ACRO_BIKE_SHEET = 63 // Émeraude : planche du héros sur le vélo Cross (objet d'événement 63 ; Course = 1 comme la Bicyclette)
+
+export function bikeOfKey(key: string | undefined): BikeKind | null {
+  const m = key?.match(/^item:(\d+)$/)
+  return m ? (BIKE_ITEMS[Number(m[1])] ?? null) : null
+}
+
+// Valeur de GetPlayerAvatarBike : 0 à pied, 1 Cross, 2 Course (Bicyclette de Kanto : comptée comme Course).
+export function avatarBikeValue(kind: BikeKind | null): number {
+  return kind === null ? 0 : kind === 'acro' ? 1 : 2
+}
+
+// SwapRegisteredBike (EM133) : l'objet enregistré passe d'un vélo à l'autre (échange chez Rydel).
+export function swappedBikeKey(key: string | undefined): string | undefined {
+  if (key === `item:${MACH_BIKE_ITEM}`) return `item:${ACRO_BIKE_ITEM}`
+  if (key === `item:${ACRO_BIKE_ITEM}`) return `item:${MACH_BIKE_ITEM}`
+  return key
+}
+
+// Lieux où la musique vélo ne se lance pas : liste du jeu (Rouge Feu : 97, 123, 132 ; Émeraude : aucun, GetOnOffBike).
+export function cyclingMusicAllowed(mapsec: number | undefined, quiet: number[] = [97, 123, 132]): boolean {
+  return mapsec === undefined || !quiet.includes(mapsec)
 }
 
 export interface BikeContext {

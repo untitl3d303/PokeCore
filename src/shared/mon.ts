@@ -7,6 +7,7 @@ import type { RandomOptions } from './randomizer/options'
 import type { NuzlockeRules, NuzlockeState } from './nuzlocke'
 import type { ShinyHuntSave } from './shinyHunt'
 import type { SoulLinkSave } from './soulLink'
+import type { Region } from './game'
 
 export type StatId = 'hp' | 'atk' | 'def' | 'spa' | 'spd' | 'spe'
 export type Stats = Record<StatId, number>
@@ -45,11 +46,13 @@ export interface StoredMon {
   dead?: true // mort (Mode K.O. / Nuzlocke) : reste au PC (cimetière), jamais retirable
   hmOnly?: true // capturé grâce à l'exception CS du Nuzlocke : ne combat jamais
   linkZone?: string // Soul Link : zone de la 1re rencontre, lie ce monstre aux captures des autres joueurs dans la même zone
+  ribbons?: string[] // rubans reçus hors concours ('effort' : Poivressel)
   tradedIn?: true // reçu par échange : ne compte pas pour le dex Shiny (sauf évolution par échange)
 }
 
 export interface SaveData {
   money: number // PROVISOIRE : 3000 au départ
+  coins?: number // jetons de la salle de jeux (Boîte Jetons), 9999 au plus ; absent = 0
   quickItem?: string // objet assigné au bouton rapide (clé du sac)
   flute?: 'black' | 'white' // Flûte Noire (moins de rencontres) ou Blanche (plus) jouée
   repelSteps?: number // pas restants de l'effet Repousse
@@ -59,6 +62,7 @@ export interface SaveData {
   safari?: { balls: number; steps: number } // au Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
   respawn?: number // lieu de soin (setrespawn) : 1 = Bourg Palette
   version: 1
+  region?: Region // région jouée (absent = Kanto, anciennes sauvegardes)
   gameMode?: GameMode // mode de jeu de la partie (absent = Classique)
   tainted?: boolean // une triche a touché la partie : plus aucun monstre certifiable
   trainerName: string
@@ -72,7 +76,10 @@ export interface SaveData {
   pc: PcData // stockage PC : 14 boîtes de 30 places
   story: ScriptState // drapeaux et variables de l'histoire
   newGameInit?: boolean // le script de nouvelle partie de la ROM (PNJ cachés au départ) a été appliqué
+  clockStart?: string // horloge murale réglée (Émeraude) : date locale AAAA-MM-JJ, début du temps du jeu (src/shared/gameClock.ts)
   items: Record<string, number> // sac : identifiant Showdown -> quantité
+  lastToPc?: string // uid du dernier monstre envoyé au PC (équipe pleine)
+  pcItems?: Record<string, number> // PC du joueur (objets rangés) ; absent = objets de départ de la ROM pas encore posés
   dex: { seen: number[]; caught: number[] } // numéros du dex
   visited?: string[] // cartes de l'extérieur déjà visitées ("groupe-carte"), destinations du Vol
   location?: SaveLocation // où le joueur se trouvait à la dernière sauvegarde manuelle
@@ -80,6 +87,8 @@ export interface SaveData {
   playSeconds?: number // temps de jeu cumulé (secondes), mis à jour à chaque sauvegarde
   steps?: number // nombre de pas faits sur la carte (carte Dresseur)
   intro?: { gender: 0 | 1; rivalName: string } // présent = le discours d'ouverture du Prof. a été fait
+  dewfordTrend?: import('./dewfordTrend').DewfordTrend // phrase à la mode de Myokara (Émeraude), tirée à la 1re lecture
+  tent?: import('./battleTent').TentState // Tente de combat de Poivressel : défi en cours, monstres loués, récompense
   daycare?: DaycareData // monstre gardés à la pension et oeuf en attente
   duelPending?: import('./coop/duel').DuelEscrow // mise bloquée pendant un combat entre joueurs (rendue si on gagne)
   duelsDone?: string[] // combats entre joueurs déjà réglés (jamais deux fois)
@@ -108,6 +117,7 @@ export interface SaveStatus {
   random: RandomOptions | null // Random de la partie active (null = aucun)
   gameMode?: GameMode // mode figé dans la sauvegarde active
   lockedRules?: SaveData['lockedRules'] // Mode K.O. + Nuzlocke figés au début de la partie (Paramètres > Partie)
+  region: Region // région de la partie active
 }
 
 // Une sauvegarde vue depuis le lanceur (choix de la partie).
@@ -121,6 +131,7 @@ export interface SlotSummary {
   party: { dex: number; shiny: boolean; level: number; name: string }[]
   introDone: boolean
   random: RandomOptions | null
+  region: Region
 }
 
 // Sac de départ vide, comme dans le jeu (les objets viennent de l'histoire).
@@ -130,8 +141,8 @@ export function emptyStats(value: number): Stats {
   return { hp: value, atk: value, def: value, spa: value, spd: value, spe: value }
 }
 
-export function newSave(trainerName: string): SaveData {
-  return { version: 1, gameMode: 'classic', money: START_MONEY, trainerName, shinyOdds: 8192, party: [], pc: emptyPc(), story: emptyScriptState(), items: { ...STARTER_ITEMS }, dex: { seen: [], caught: [] } }
+export function newSave(trainerName: string, region: Region = 'kanto'): SaveData {
+  return { version: 1, region, gameMode: 'classic', money: START_MONEY, trainerName, shinyOdds: 8192, party: [], pc: emptyPc(), story: emptyScriptState(), items: { ...STARTER_ITEMS }, dex: { seen: [], caught: [] } }
 }
 
 export function calcStat(

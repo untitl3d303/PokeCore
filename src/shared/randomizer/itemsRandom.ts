@@ -98,6 +98,7 @@ export function balancedPrice(item: number, romPrice: number): number {
 export interface PickupEntry {
   item: number
   chance: number
+  band?: number // Émeraude : tranche de niveau (0 = niveaux 1 à 10, ..., 9 = 91 à 100) ; absent = tous niveaux
 }
 
 export function mapPickup(o: RandomOptions, table: PickupEntry[]): PickupEntry[] {
@@ -109,12 +110,15 @@ export function mapPickup(o: RandomOptions, table: PickupEntry[]): PickupEntry[]
     const free = pool.filter((i) => !used.has(i))
     const item = pickOne(free.length > 0 ? free : pool, r)
     used.add(item)
-    return { item, chance: e.chance }
+    return { ...e, item }
   })
 }
 
-// Tirage gen 3 : 10 % par monstre au talent Ramassage sans objet tenu, puis objet selon les chances.
-export function rollPickup(table: PickupEntry[], rand: () => number): number | null {
+// Tirage gen 3 : 10 % par monstre au talent Ramassage sans objet tenu, puis objet selon les chances
+// (Émeraude : parmi les lignes de la tranche de niveau du monstre).
+export function rollPickup(all: PickupEntry[], rand: () => number, level = 1): number | null {
+  const band = Math.min(9, Math.floor((Math.max(1, level) - 1) / 10))
+  const table = all.some((e) => e.band !== undefined) ? all.filter((e) => e.band === band) : all
   if (table.length === 0 || rand() >= 0.1) return null
   let x = rand() * 100
   for (const e of table) {

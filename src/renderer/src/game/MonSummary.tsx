@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { onRomRegionChange } from './neighbors'
 import { STAT_IDS, type StatId } from '@shared/mon'
 import { STAT_LABELS, type TeamMonView } from '@shared/team'
 import ItemIcon from './ItemIcon'
@@ -8,6 +9,7 @@ import { tr } from '@shared/lang/tr'
 
 // Sprite de face lu dans la ROM (mis en cache ici, une fois par espèce et par chromatique).
 const spriteCache = new Map<string, Promise<string | null>>()
+onRomRegionChange(() => spriteCache.clear())
 function loadSprite(dex: number, shiny: boolean): Promise<string | null> {
   const key = `${dex}-${shiny ? 1 : 0}`
   let p = spriteCache.get(key)

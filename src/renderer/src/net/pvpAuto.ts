@@ -2,7 +2,8 @@
 // se battent. Mise automatique de chaque côté = 10 000 ₽ ou tout son argent : le gagnant prend celle du perdant.
 // Repose sur le combat entre joueurs existant (duelFlow) avec le drapeau « auto ».
 import { normalizeUsername } from '@shared/coop/netProtocol'
-import { eyesMeet, DEX_FLAG, pvpStake, sameStake } from '@shared/coop/pvp'
+import { eyesMeet, pvpStake, sameStake } from '@shared/coop/pvp'
+import { sysIds } from '@shared/gameProfile'
 import { isPaused } from '../game/controls'
 import { getCoop } from './coopSync'
 import { getRoom, isAlly } from './coopRoom'
@@ -33,7 +34,8 @@ const busy = (): boolean => isPaused() || active(getDuel().state) || !!getDuel()
 
 async function hasDex(): Promise<boolean> {
   try {
-    return (await window.api.getStory()).flags.includes(DEX_FLAG)
+    const [st, status] = await Promise.all([window.api.getStory(), window.api.getSaveStatus()])
+    return st.flags.includes(sysIds(status.region).dexGet)
   } catch {
     return false
   }

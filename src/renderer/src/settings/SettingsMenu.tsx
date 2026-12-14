@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { HUD_PRESETS, RESOLUTIONS, SCALE_MODES, VIEW_ZOOMS, type WindowSettings } from '@shared/settings'
+import { HUD_PRESETS, RESOLUTIONS, VIEW_ZOOMS, type WindowSettings } from '@shared/settings'
 import MenuFrame from '../game/MenuFrame'
 import logoUrl from '../assets/logo.jpg'
 import ModernHealthBox from '../game/ModernHealthBox'
@@ -101,7 +101,7 @@ function DisplayTab() {
             </button>
           ))}
         </div>
-        <label className="mt-3 flex cursor-pointer items-center gap-2">
+        <label className="flex cursor-pointer items-center gap-2">
           <input
             type="checkbox"
             className="h-4 w-4 accent-[var(--accent)]"
@@ -114,31 +114,13 @@ function DisplayTab() {
       </Section>
 
       <Section
-        title={tr('Mise à l’échelle du jeu', 'Game scaling')}
+        title={tr('Image du jeu', 'Game picture')}
         help={tr(
-          'Taille d’origine du jeu : 240 × 160 pixels, agrandis pour remplir la fenêtre. S’applique tout de suite à la carte.',
-          'Original game size: 240 × 160 pixels, enlarged to fill the window. Applies right away to the map.'
+          'Agrandie d’après les pixels de l’écran (plein écran) ou de la fenêtre : même vue, pixels nets. La quantité de carte visible se règle dans « Zoom de la carte ».',
+          'Enlarged from the pixels of the screen (fullscreen) or the window: same view, sharp pixels. How much map you see is set in “Map zoom”.'
         )}
       >
-        <div className="flex flex-wrap gap-2">
-          {SCALE_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              tabIndex={-1}
-              title={m.help}
-              className={chip(display.scaleMode === m.id)}
-              onClick={(e) => {
-                e.currentTarget.blur()
-                saveDisplay({ ...display, scaleMode: m.id })
-              }}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-slate-400">{SCALE_MODES.find((m) => m.id === display.scaleMode)?.help}</p>
-        <label className="mt-3 flex cursor-pointer items-center gap-2">
+        <label className="flex cursor-pointer items-center gap-2">
           <input
             type="checkbox"
             className="h-4 w-4 accent-[var(--accent)]"

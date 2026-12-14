@@ -1,0 +1,15 @@
+# Notes de version
+
+## 0.4.5
+- Image nette 16:9
+- Sons corrigés
+- Zoom de carte revu
+- Noms d’attaques lisibles
+- Surf avec touche A
+- Météo sur les routes
+
+## 0.4.4
+- Mode Shiny Hunt
+- Soul Link dans Nuzlocke
+- Abus Nuzlocke bloqués
+- Salons inutilisés cachés

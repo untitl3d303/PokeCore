@@ -37,7 +37,8 @@ export interface CoopRuntime {
 }
 
 // Partie coop : réglages du salon appliqués, positions échangées, bonus et plafond mis à jour côté jeu.
-export function useCoopGame(coop: CoopLaunch | null | undefined): CoopRuntime {
+// badgeBase : drapeau du 1er badge du jeu de la partie (0x820 Kanto, 0x867 Hoenn)
+export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () => number = () => 0x820): CoopRuntime {
   const [table, setTable] = useState<PresenceTable>({})
   const sync = useRef<CoopSync | null>(null)
   const spec = useRef(false)
@@ -114,7 +115,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined): CoopRuntime {
     players,
     sync: getCoop(),
     moved: (group, map, x, y, dir, flags, surf, bike, run) => {
-      const badges = countBadges((f) => flags.includes(f))
+      const badges = countBadges((f) => flags.includes(f - 0x820 + badgeBase()))
       sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(run ? { run: true } : {}), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined })
     }
   }

@@ -3,11 +3,12 @@ import type { FieldFxMeta } from './fieldFx'
 import type { EndingView } from './ending'
 import type { FishTexts } from './fishing'
 import type { DaycareTick, SpecialResult } from './daycare'
+import type { TentView } from './battleTent'
 import type { Difficulty } from './difficulty'
 import type { PerfSettings, PerfStatus } from './perf'
 import type { LangSetting, LangState } from './lang'
 import type { EvoInfo, EvoResult } from './evolution'
-import type { MoveLearnView, PendingLearn } from './moveLearn'
+import type { MoveLearnView, PendingLearn, TutorView } from './moveLearn'
 import type { BrokerConfig, FriendEntry } from './coop/netProtocol'
 import type { TradeOffer, TradeOpRequest, TradeResult } from './coop/tradeProtocol'
 
@@ -75,11 +76,36 @@ export interface OakIntroPayload {
   meta: OakIntroMeta
 }
 
+// Discours du Prof. Seko (Émeraude) : pas de nom de rival à choisir (Brice ou Flora selon le sexe du joueur).
+export interface BirchIntroMeta {
+  genderOptions: [string, string] // GARÇON / FILLE
+  boyNames: string[] // noms par défaut (le jeu en tire un au hasard)
+  girlNames: string[]
+  rivalNames: [string, string] // dresseur garçon, dresseuse fille ; le rival est celui de l'autre sexe
+  species: number | null // monstre montré (numéro national)
+  song: number | null // musique du discours
+}
+
+export interface BirchIntroPayload {
+  kind: 'birch'
+  texts: string[] // 9 textes, dans l'ordre du discours
+  birch: string // images 64x64 : Seko, joueur garçon, joueuse fille
+  boy: string
+  girl: string
+  bg: string[] | null // fonds 256x160 (défilent avec l'estrade) : [0] allumé ... [8] éteint
+  ball: string | null // ui-balls.png
+  meta: BirchIntroMeta
+}
+
+export type IntroPayload = (OakIntroPayload & { kind: 'oak' }) | BirchIntroPayload
+
 export interface MoveAnimGfx {
   pics: Record<string, string>
   pals: Record<string, number[]>
 }
 import type { PcAction, PcView } from './pcStorage'
+import type { PcItemsAction, PcItemsView } from './pcItems'
+import type { PcEffect } from './pcAnim'
 import type { VaultMonView } from './vault'
 import type { TeamMonView } from './team'
 import type { WindowSettings } from './settings'
@@ -90,6 +116,8 @@ import type { ShinyHuntView } from './shinyHunt'
 import type { LinkTable } from './soulLink'
 import type { MapDataResult } from './maps'
 import type { RomEntry, RomImportResult, RomInfo } from './rom'
+import type { StoryStateIn } from './stateSpecials'
+import type { PokenavTutorial } from './pokenav'
 
 // Parc Safari : Safari Balls et pas restants
 export type SafariStatus = { balls: number; steps: number }
@@ -130,6 +158,14 @@ export const IPC = {
   namesGet: 'names:get',
   oakIntro: 'intro:get',
   introDone: 'intro:done',
+  wallClock: 'wallclock:get',
+  slotMachine: 'slot:get',
+  slotLuck: 'slot:luck',
+  slotCoins: 'slot:coins',
+  starterChoose: 'starterchoose:get',
+  clockSet: 'wallclock:set',
+  weather: 'weather:get',
+  weatherSet: 'weather:set',
   profileGet: 'profile:get',
   profileSet: 'profile:set',
   friendsGet: 'friends:get',
@@ -155,6 +191,10 @@ export const IPC = {
   setPlaying: 'save:playing',
   pcGet: 'pc:get',
   pcAct: 'pc:act',
+  pcItemsGet: 'pc:items-get',
+  pcLastMon: 'pc:last-mon',
+  pcItemsAct: 'pc:items-act',
+  pcEffect: 'pc:effect',
   teamGet: 'team:get',
   bagGet: 'bag:get',
   teamSwap: 'team:swap',
@@ -178,15 +218,28 @@ export const IPC = {
   townVisit: 'town:visit',
   trainerPic: 'trainer:pic',
   trainerMusic: 'trainer:music',
+  wildMusic: 'battle:wild-music',
   playerBack: 'player:back',
   dexInfo: 'dex:info',
+  dexRegional: 'dex:regional',
   bagUse: 'bag:use',
   moveLearnGet: 'move:learn-get',
   moveLearnDo: 'move:learn-do',
+  tutorView: 'move:tutor-view',
+  tutorTeach: 'move:tutor-teach',
   repelTick: 'repel:tick',
   repelStatus: 'repel:status',
   safariGet: 'safari:get',
   daycareSpecial: 'daycare:special',
+  tentSpecial: 'tent:special',
+  tentView: 'tent:view',
+  tentPick: 'tent:pick',
+  stateSpecial: 'special:state',
+  gridSpecial: 'special:grid',
+  cyclingResults: 'special:cycling',
+  cyclingRoadState: 'special:cycling-state',
+  pokenavTutorial: 'pokenav:tutorial',
+  rockSmash: 'wild:rockSmash',
   repelAllows: 'repel:allows',
   fish: 'fish:cast',
   shopGet: 'shop:get',
@@ -226,7 +279,7 @@ export interface PreloadApi {
   removeRom: (region: Region) => Promise<RomEntry[]>
   getMap: (region: Region, group: number, index: number) => Promise<MapDataResult>
   startTrainerBattle: (trainerId: number) => Promise<BattleStartResult>
-  startWildBattle: (group: number, index: number, forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean }) => Promise<BattleStartResult>
+  startWildBattle: (group: number, index: number, forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean; firstBattle?: boolean; wally?: boolean }) => Promise<BattleStartResult>
   battleAct: (action: BattleAction) => Promise<void>
   duelCall: (req: import('./coop/duelProtocol').DuelRequest) => Promise<unknown> // combat entre joueurs (renderer : net/duelApi.ts)
   onDuelUpdate: (cb: (u: import('./coop/duelProtocol').DuelUpdate) => void) => () => void
@@ -245,13 +298,21 @@ export interface PreloadApi {
   romWords: () => Promise<import('./lang/words').RomWords>
   installUpdate: () => Promise<string>
   onUpdateProgress: (cb: (percent: number) => void) => () => void
-  partySlot: (slot: number) => Promise<{ name: string; species: string; num: number } | null> // num = numéro d'espèce (1-251)
+  partySlot: (slot: number) => Promise<{ name: string; species: string; num: number } | null> // num = numéro national (1-386)
   getFieldFx: (group: number, index: number) => Promise<{ meta: FieldFxMeta; band: string | null } | null> // bandeau des CS de la carte (extérieur / intérieur)
   setNickname: (slot: number, nickname: string) => Promise<void>
   storyOp: (op: string, args: number[]) => Promise<number>
   getNames: () => Promise<GameNames | null>
-  getOakIntro: () => Promise<OakIntroPayload | null>
+  getOakIntro: () => Promise<IntroPayload | null>
   completeIntro: (r: { gender: 0 | 1; rivalName: string; playerName: string }) => Promise<SaveStatus>
+  getWallClock: (mode: 'start' | 'view', gender: 0 | 1) => Promise<import('./wallClock').WallClockPayload | null> // horloge murale (Émeraude)
+  getSlotMachine: (machine: number) => Promise<import('./slotMachine').SlotPayload | null> // machine à sous (Émeraude)
+  slotLuck: (machine: number) => Promise<number> // GetSlotMachineId : chance 0..5
+  setSlotCoins: (coins: number) => Promise<void> // jetons à la fin de la partie
+  setClock: () => Promise<void> // horloge réglée : début du temps du jeu (SaveData.clockStart)
+  getWeather: () => Promise<import('./weather').WeatherPayload | null> // météo du terrain (tables de teinte, brouillard)
+  setFieldWeather: (n: number) => Promise<void> // météo affichée (combat : pluie, sable, sécheresse)
+  getStarterChoose: () => Promise<import('./starterChoose').StarterChooseView | null> // sac du Prof. Seko (Émeraude)
   getProfile: () => Promise<ProfileData>
   setProfile: (p: Partial<ProfileData>) => Promise<ProfileData>
   getFriends: () => Promise<FriendEntry[]>
@@ -268,7 +329,7 @@ export interface PreloadApi {
   resetSave: () => Promise<SaveStatus> // nouvelle partie dans un nouvel emplacement
   levelCapNow: () => Promise<number | null> // niveau maximum en ce moment (null = pas de niveau maximum)
   listSlots: () => Promise<SlotSummary[]>
-  selectSlot: (id: string | null) => Promise<SaveStatus> // null = nouvelle partie
+  selectSlot: (id: string | null, region?: Region) => Promise<SaveStatus> // null = nouvelle partie (dans region, Kanto par défaut)
   listVault: () => Promise<VaultMonView[]> // PC général du lanceur (toutes les sauvegardes)
   deleteSlot: (id: string) => Promise<void>
   openDevWindow: () => void
@@ -279,8 +340,17 @@ export interface PreloadApi {
   getMoveAnim: () => Promise<{ data: MoveAnimData; gfx: MoveAnimGfx } | null>
   getPc: () => Promise<PcView>
   pcAct: (action: PcAction) => Promise<PcView>
+  /** PC du joueur : objets rangés (specials 249 / 250) */
+  getPcItems: () => Promise<PcItemsView>
+  /** dernier monstre envoyé au PC (équipe pleine), pour son surnom */
+  lastPcMon: () => Promise<{ uid: string; name: string; species: string } | null>
+  pcItemsAct: (act: PcItemsAction) => Promise<PcItemsView>
+  /** blocs éteint / allumé de l'écran du PC par lieu (ROM) */
+  getPcEffect: () => Promise<PcEffect | null>
   getTeam: () => Promise<TeamMonView[]>
   getDexInfo: () => Promise<{ category: string; height: number; weight: number; text: string }[] | null>
+  /** dex régional : numéros nationaux dans son ordre (Kanto 1-151, Hoenn 202 en Émeraude) */
+  getRegionalDex: () => Promise<number[]>
   getDex: () => Promise<{ seen: number[]; caught: number[] }>
   getTownMap: (here: { group: number; index: number; x: number; y: number } | null) => Promise<TownMapData | null>
   getFerryDest: (port: number) => Promise<{ group: number; map: number; x: number; y: number } | null>
@@ -288,6 +358,8 @@ export interface PreloadApi {
   visitMap: (group: number, index: number) => Promise<void>
   getTrainerPic: (trainerId: number) => Promise<string | null>
   getTrainerMusic: (trainerId: number) => Promise<{ encounter: number; battle: number; victory: number } | null>
+  /** musiques de combat sans dresseur lues dans la ROM (null = valeurs de Rouge Feu) */
+  getWildMusic: () => Promise<{ wild: number; victoryWild: number | null; caught: number | null; songs: number[] } | null>
   getPlayerBack: () => Promise<string | null> // bande de 5 cadres du joueur vu de dos (320x64)
   swapTeam: (a: number, b: number) => Promise<{ ok: boolean; message: string }>
   swapMoves: (slot: number, a: number, b: number) => Promise<{ ok: boolean; message: string }> // réordonner les attaques
@@ -310,6 +382,15 @@ export interface PreloadApi {
   repelStatus: () => Promise<{ steps: number; max: number }>
   safariGet: () => Promise<{ status?: SafariStatus; data: SafariData | null }> // Parc Safari : balles/pas restants, scripts et textes de la ROM
   daycareSpecial: (id: number, v8004: number, v8005: number) => Promise<SpecialResult | null> // specials de la pension (MAIN_SPECIALS)
+  tentSpecial: (id: number, v: [number, number, number], here: SaveLocation | null) => Promise<SpecialResult | null> // Tente de Poivressel (VAR_0x8004-0x8006)
+  tentView: () => Promise<TentView | null> // écran de location / d'échange
+  tentPick: (mode: 'rent' | 'swap', picks: number[]) => Promise<boolean>
+  stateSpecial: (id: number, st: StoryStateIn) => Promise<{ result: number; vars: Record<number, number> } | null> // specials Émeraude qui lisent drapeaux / variables / carte (STATE_SPECIALS)
+  gridSpecial: (id: number, grid: { width: number; height: number; blocks: number[] }, v8004: number) => Promise<{ x: number; y: number; id: number; imp: boolean }[] | null> // arène de Voltère : blocs posés par la ROM
+  cyclingResults: (frames: number, collisions: number) => Promise<{ result: number; str1: string; str2: string; vars: [number, number, number] } | null> // Piste Cyclable : note et textes de la ROM
+  cyclingRoadState: (from: { group: number; index: number }, vars: Record<number, number>) => Promise<Record<number, number> | null> // EM232 : variables changées
+  pokenavTutorial: () => Promise<PokenavTutorial | null> // Émeraude : faux menu Start et M. Rochard (pokenav.json)
+  rockSmash: (group: number, index: number, buff: number, flute: number) => Promise<boolean> // rocher cassé : rencontre tirée dans la table Éclate-Roc (après le test du taux), Repousse compris
   repelAllows: (group: number, index: number, kind?: 'land' | 'water') => Promise<boolean> // tire la rencontre (terre/eau) ; false = Repousse ou table vide
   fish: (group: number, index: number, rod: number, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts }> // pêche : ok = l'eau de la carte a des monstres ; roll : tire celui qui mord
   getBag: () => Promise<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number; field?: boolean; desc?: string; compat?: ('apte' | 'non' | 'connue')[] }[]>
@@ -318,6 +399,8 @@ export interface PreloadApi {
   useBagItem: (key: string, slot: number, forget?: number) => Promise<{ ok: boolean; message: string; forget?: string[]; evo?: EvoInfo; verb?: string; learn?: PendingLearn; teleport?: { group: number; index: number; x: number; y: number } }>
   moveLearnGet: (uid: string, only?: string[]) => Promise<MoveLearnView | null> // attaques de niveau (ré)apprenables
   moveLearnDo: (uid: string, moveId: string, forget?: number) => Promise<{ ok: boolean; message: string }>
+  tutorView: (index: number) => Promise<TutorView | null> // donneur de capacités : attaque n° index de la table de la ROM, équipe
+  tutorTeach: (index: number, slot: number, forget?: number) => Promise<{ ok: boolean; message: string }>
   getWindow: () => Promise<WindowSettings>
   setWindow: (s: WindowSettings) => Promise<WindowSettings>
   setWindowMode: (mode: 'launcher' | 'game') => Promise<void>

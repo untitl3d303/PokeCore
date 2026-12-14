@@ -5,10 +5,11 @@ interface Props {
   src: string // calque d'entrée du décor (256x112, lu dans la ROM)
   sceneW: number
   sceneH: number
+  originX?: number // abscisse de la scène dans ce canvas (canvas élargi sur les côtés en écran large)
 }
 
 // Hautes herbes qui défilent au début du combat puis descendent sous la boîte de texte (glissade 1 de la ROM, 60 images/s).
-export default function GrassSlide({ src, sceneW, sceneH }: Props) {
+export default function GrassSlide({ src, sceneW, sceneH, originX = 0 }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [done, setDone] = useState(false)
   useEffect(() => {
@@ -27,7 +28,7 @@ export default function GrassSlide({ src, sceneW, sceneH }: Props) {
       }
       g.clearRect(0, 0, sceneW, sceneH)
       // le calque se répète tous les 256 pixels
-      for (let x = -p.x; x < sceneW; x += ENTRY_W) g.drawImage(img, x, p.y)
+      for (let x = ((((originX - p.x) % ENTRY_W) + ENTRY_W) % ENTRY_W) - ENTRY_W; x < sceneW; x += ENTRY_W) g.drawImage(img, x, p.y)
       raf = requestAnimationFrame(draw)
     }
     img.onload = () => {
@@ -35,7 +36,7 @@ export default function GrassSlide({ src, sceneW, sceneH }: Props) {
     }
     img.src = src
     return () => cancelAnimationFrame(raf)
-  }, [src, sceneW, sceneH])
+  }, [src, sceneW, sceneH, originX])
   if (done) return null
   return <canvas ref={ref} width={sceneW} height={sceneH} className="pointer-events-none absolute inset-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
 }
