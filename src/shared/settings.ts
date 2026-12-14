@@ -40,23 +40,13 @@ export interface DisplaySettings {
   viewZoom: number // zoom de la caméra sur la carte : 1 = normal, < 1 = on voit plus large autour du joueur
   showEffect: boolean // combat : afficher l'efficacité (Super efficace, x2...) sur chaque attaque
   modernHud: boolean // combat : cadres de PV modernes (true) ou ceux de la ROM (false)
-  boxStyle: 'hud' | 'za' // cadres modernes : 'hud' = style HUD de l'interface (step 391), 'za' = l'ancien cadre moderne
-  hudBg: string // couleurs du cadre moderne
-  hudBorder: string
-  hudText: string
   hudScale: number // taille des cadres modernes : 0.6 à 1.6 (1 = normal)
   fpsLimit: number // images par seconde max du jeu (0 = « Max » = FPS_MAX ; avec vsync : fréquence de l'écran)
   showFps: boolean // compteur d'images par seconde en haut à gauche
 }
 
-export const HUD_PRESETS: { name: string; bg: string; border: string; text: string }[] = [
-  trObj({ bg: '#252b38', border: '#5a6478', text: '#f4f4f8' }, { name: ['Sombre', 'Dark'] }),
-  trObj({ bg: '#f8f4dc', border: '#3c4650', text: '#2c2c30' }, { name: ['Classique', 'Classic'] }),
-  trObj({ bg: '#fbe9dc', border: '#a8321e', text: '#3a1a14' }, { name: ['Rouge Feu', 'FireRed'] })
-]
-const HEX = /^#[0-9a-fA-F]{6}$/
 
-export const DEFAULT_DISPLAY: DisplaySettings = { smooth: false, viewZoom: 0.75, showEffect: true, modernHud: true, boxStyle: 'hud', hudBg: '#252b38', hudBorder: '#5a6478', hudText: '#f4f4f8', hudScale: 1, fpsLimit: 0, showFps: false }
+export const DEFAULT_DISPLAY: DisplaySettings = { smooth: false, viewZoom: 0.75, showEffect: true, modernHud: true, hudScale: 1, fpsLimit: 0, showFps: false }
 
 export const VIEW_ZOOMS: { value: number; label: string }[] = [
   trObj({ value: 1 }, { label: ['Normal', 'Normal'] }),
@@ -73,10 +63,6 @@ export function normalizeDisplay(raw: unknown): DisplaySettings {
     viewZoom: zoomOk ? (r.viewZoom as number) : DEFAULT_DISPLAY.viewZoom,
     showEffect: r.showEffect === false ? false : true,
     modernHud: r.modernHud === false ? false : true,
-    boxStyle: r.boxStyle === 'za' ? 'za' : 'hud',
-    hudBg: typeof r.hudBg === 'string' && HEX.test(r.hudBg) ? r.hudBg : DEFAULT_DISPLAY.hudBg,
-    hudBorder: typeof r.hudBorder === 'string' && HEX.test(r.hudBorder) ? r.hudBorder : DEFAULT_DISPLAY.hudBorder,
-    hudText: typeof r.hudText === 'string' && HEX.test(r.hudText) ? r.hudText : DEFAULT_DISPLAY.hudText,
     hudScale: typeof r.hudScale === 'number' && r.hudScale >= 0.6 && r.hudScale <= 1.6 ? r.hudScale : 1,
     fpsLimit: typeof r.fpsLimit === 'number' && [0, 30, 60, 120, 144, 240].includes(r.fpsLimit) ? r.fpsLimit : 0,
     showFps: r.showFps === true

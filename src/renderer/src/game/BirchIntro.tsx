@@ -246,7 +246,7 @@ export default function BirchIntro({ data, onDone }: Props) {
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black">
-      <div className="relative overflow-hidden" style={{ aspectRatio: '240 / 160', width: 'min(100%, calc(100vh * 1.5))' }}>
+      <div className="relative overflow-hidden" style={{ aspectRatio: '240 / 160', width: 'min(100%, calc(100vh * 1.5))', containerType: 'inline-size' }}>
         {bg &&
           [shift, shift - 256].map((x) => (
             <img key={x} src={bg} alt="" className="absolute top-0 h-full" style={{ ...PIXEL, left: px(x), width: px(256) }} />

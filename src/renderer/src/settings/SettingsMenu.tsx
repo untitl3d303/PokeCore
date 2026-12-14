@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { HUD_PRESETS, RESOLUTIONS, VIEW_ZOOMS, type WindowSettings } from '@shared/settings'
+import { RESOLUTIONS, VIEW_ZOOMS, type WindowSettings } from '@shared/settings'
 import MenuFrame from '../game/MenuFrame'
 import logoUrl from '../assets/logo.jpg'
 import ModernHealthBox from '../game/ModernHealthBox'
@@ -176,12 +176,10 @@ function DisplayTab() {
 function ThemeTab() {
   const display = useSyncExternalStore(subscribeDisplay, getDisplay)
   const setHud = (p: Partial<typeof display>): void => saveDisplay({ ...display, ...p })
-  const colorInput = 'h-8 w-14 cursor-pointer rounded border border-slate-600 bg-transparent'
   const hud = useSyncExternalStore(subscribeDisplay, getHud)
-  const box: 'hud' | 'za' | 'rom' = display.modernHud ? display.boxStyle : 'rom'
-  const BOXES: { id: 'hud' | 'za' | 'rom'; label: string; help: string }[] = [
+  const box: 'hud' | 'rom' = display.modernHud ? 'hud' : 'rom'
+  const BOXES: { id: 'hud' | 'rom'; label: string; help: string }[] = [
     { id: 'hud', label: 'HUD', help: tr('Même style que les menus : plaque sombre, équerres, barre graduée.', 'Same style as the menus: dark plate, corner brackets, graduated bar.') },
-    { id: 'za', label: 'Z-A', help: tr('L’ancien cadre moderne : texte sur le décor, couleurs réglables.', 'The former modern box: text over the scene, adjustable colors.') },
     { id: 'rom', label: 'ROM', help: tr('Cadres et police du jeu d’origine.', 'Boxes and font from the original game.') }
   ]
   return (
@@ -197,8 +195,8 @@ function ThemeTab() {
         </div>
       </Section>
 
-      <Section title={tr('Cadres de combat', 'Battle boxes')} help={tr('Cadres de PV et bande de texte sous le combat.', 'HP boxes and the text strip under the battle.')}>
-        <div className="grid grid-cols-3 gap-2">
+      <Section title={tr('Cadres de combat', 'Battle boxes')} help={tr('Cadres de PV, boîtes de texte et menus de choix (combat, carte, discours du Prof.).', 'HP boxes, text boxes and choice menus (battle, map, professor speech).')}>
+        <div className="grid grid-cols-2 gap-2">
           {BOXES.map((b) => (
             <button
               key={b.id}
@@ -208,7 +206,7 @@ function ThemeTab() {
               className={`hud-choice flex flex-col gap-1 rounded-xl border-2 px-3 py-2 text-left ${box === b.id ? 'border-[var(--accent)]' : 'border-slate-700 hover:border-slate-500'}`}
               onClick={(e) => {
                 e.currentTarget.blur()
-                setHud(b.id === 'rom' ? { modernHud: false } : { modernHud: true, boxStyle: b.id })
+                setHud({ modernHud: b.id !== 'rom' })
               }}
             >
               <span className="font-semibold">{b.label}</span>
@@ -218,40 +216,6 @@ function ThemeTab() {
         </div>
         {box !== 'rom' && (
           <div className="mt-4 space-y-3 text-slate-300">
-            {box === 'za' && (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {HUD_PRESETS.map((p) => (
-                    <button
-                      key={p.name}
-                      type="button"
-                      tabIndex={-1}
-                      className={chip(display.hudBg === p.bg && display.hudBorder === p.border && display.hudText === p.text)}
-                      onClick={(e) => {
-                        e.currentTarget.blur()
-                        setHud({ hudBg: p.bg, hudBorder: p.border, hudText: p.text })
-                      }}
-                    >
-                      {p.name}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap gap-6">
-                  <label className="flex items-center gap-2">
-                    {tr('Fond', 'Background')}
-                    <input type="color" value={display.hudBg} onChange={(e) => setHud({ hudBg: e.target.value })} className={colorInput} />
-                  </label>
-                  <label className="flex items-center gap-2">
-                    {tr('Bordure', 'Border')}
-                    <input type="color" value={display.hudBorder} onChange={(e) => setHud({ hudBorder: e.target.value })} className={colorInput} />
-                  </label>
-                  <label className="flex items-center gap-2">
-                    {tr('Texte', 'Text')}
-                    <input type="color" value={display.hudText} onChange={(e) => setHud({ hudText: e.target.value })} className={colorInput} />
-                  </label>
-                </div>
-              </>
-            )}
             <label className="flex flex-col gap-1">
               {tr('Taille des cadres :', 'Box size:')} {Math.round(display.hudScale * 100)} %
               <input

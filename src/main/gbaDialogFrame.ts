@@ -84,6 +84,37 @@ const EM_ROWS: [number, boolean][][] = [
   row([1, 3, 4, 5, 6], true)
 ]
 
+// Cadre des menus (OUI/NON, choix) : 1er des cadres au choix du joueur (réglage par défaut), 9 tuiles de 8x8
+// (0x120 octets) posées en 3x3 comme WindowFunc_DrawStdFrameWithCustomTileAndPalette : coins, bords, milieu.
+// Sortie 24x24, à étirer en « 9 morceaux ». Rouge Feu, Vert Feuille et Émeraude ont la même table (paires tuiles, palette).
+export function extractMenuFrame(r: Reader): Buffer | null {
+  const users = findUserFrames(r)
+  if (users < 0) return null
+  const tiles = r.off(r.u32(users))
+  const palAt = r.off(r.u32(users + 4))
+  if (tiles < 0 || palAt < 0 || tiles + 0x120 > r.rom.length) return null
+  const pal = [...Array(16)].map((_, i) => r.rom.readUInt16LE(palAt + i * 2))
+  const rgba = Buffer.alloc(24 * 24 * 4)
+  // milieu = fond de la fenêtre : la couleur du bas de la tuile du bord haut (l'intérieur y commence déjà)
+  const inner = r.rom[tiles + 32 + 7 * 4 + 2] & 15
+  for (let t = 0; t < 9; t++) {
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        const b = r.rom[tiles + t * 32 + y * 4 + (x >> 1)]
+        const ci = t === 4 ? inner : x & 1 ? b >> 4 : b & 15
+        if (ci === 0) continue
+        const c = pal[ci]
+        const o = (((t / 3) | 0) * 8 + y) * 24 * 4 + ((t % 3) * 8 + x) * 4
+        rgba[o] = Math.round(((c & 31) * 255) / 31)
+        rgba[o + 1] = Math.round((((c >> 5) & 31) * 255) / 31)
+        rgba[o + 2] = Math.round((((c >> 10) & 31) * 255) / 31)
+        rgba[o + 3] = 255
+      }
+    }
+  }
+  return encodePngRgba(24, 24, rgba)
+}
+
 export function extractDialogFrame(r: Reader): Buffer | null {
   let tiles = -1
   let palAt = -1

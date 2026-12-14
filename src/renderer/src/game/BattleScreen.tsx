@@ -23,7 +23,6 @@ import GrassSlide from './GrassSlide'
 import { hasGrassSlide, TRAINER_SLIDE_FRAMES, TRAY_ENTER_FRAMES, TRAY_SE } from '@shared/battleIntro'
 import PartyTray from './PartyTray'
 import TrainerFigure from './TrainerFigure'
-import { getDialogStyle, subscribeStyle } from './dialogStyle'
 import { useBattlePlayback, type ExtraAnim, type SwitchHooks } from './useBattlePlayback'
 import MoveAnimation, { canPlayMove, type MonFx, type MoveAnimAssets } from './MoveAnimation'
 import type { BattleEvent } from '@shared/battle'
@@ -124,7 +123,6 @@ function ExitFade({ kind, onDone }: { kind: ExitKind; onDone: () => void }) {
 }
 
 export default function BattleScreen({ group, index, onTallGrass, onWater, trainerId, defeatText, forced, onClose, pvp }: Props) {
-  const style = useSyncExternalStore(subscribeStyle, getDialogStyle)
   const t = UI_MSG[useSyncExternalStore(subscribeLang, getLang)] // langue des messages (réglage Texte)
   const modernHud = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
   const [view, setView] = useState<BattleView | null>(null)
@@ -870,7 +868,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
       </div>
       {leaving && <ExitFade kind={leaving} onDone={() => onClose(view?.result ?? null)} />}
       <div className="mx-auto w-full max-w-3xl">
-        {!gbaBox && <DialogFrame style={style} text={lines.join('\n')} waiting={false} />}
+        {!gbaBox && <DialogFrame text={lines.join('\n')} waiting={false} />}
         {canPick && view?.targetPrompt && (
           <TargetMenu prompt={view.targetPrompt} onPick={(index) => void window.api.battleAct({ type: 'target', index })} />
         )}

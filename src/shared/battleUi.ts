@@ -27,6 +27,7 @@ export interface BattleUi {
   tray?: string | null // 128x8 : barre du résumé d'équipe (combats de dresseurs)
   trayBalls?: string | null // 32x8 : balles du résumé (normale, vide, statut, K.O.)
   dialog?: string | null // 40x48 : cadre de la boîte de dialogue sur la carte (gauche 16, milieu 8 à étirer, droite 16)
+  menu?: string | null // 24x24 : cadre des menus (OUI/NON, choix), 3x3 tuiles à étirer
   caught?: string | null // 8x8 : Ball « espèce déjà capturée » du cadre ennemi (combats sauvages)
 }
 

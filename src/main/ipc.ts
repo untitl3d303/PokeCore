@@ -1175,8 +1175,9 @@ export function registerIpc(): void {
     const trayBalls = await readPngDataUrl(join(dir, 'ui-tray-balls.png'))
     const caught = await readPngDataUrl(join(dir, 'ui-caught.png'))
     const dialog = await readPngDataUrl(join(dir, 'ui-dialog.png'))
+    const menu = await readPngDataUrl(join(dir, 'ui-menu.png'))
     return player && foe && elements && status
-      ? { player, foe, elements, status, balls, particles, font, fontNormal, textbox, textboxPalette, tray, trayBalls, caught, dialog }
+      ? { player, foe, elements, status, balls, particles, font, fontNormal, textbox, textboxPalette, tray, trayBalls, caught, dialog, menu }
       : null
   })
 }

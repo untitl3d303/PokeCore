@@ -1,6 +1,6 @@
 import { tr } from '@shared/lang/tr'
 
-// Statuts et couleur de la barre de PV, communs aux cadres modernes (HUD et Z-A).
+// Statuts et couleur de la barre de PV des cadres modernes (HUD).
 export const STATUS: Record<string, { label: string; color: string }> = {
   psn: { label: 'PSN', color: '#a040a0' },
   tox: { label: 'PSN', color: '#7a2a7a' },

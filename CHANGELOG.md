@@ -1,5 +1,11 @@
 # Notes de version
 
+## 0.4.6
+- Choix OUI/NON stylés
+- Intro en 16:9
+- Menus en ZQSD/WASD
+- Plus de surlignage
+
 ## 0.4.5
 - Image nette 16:9
 - Sons corrigés

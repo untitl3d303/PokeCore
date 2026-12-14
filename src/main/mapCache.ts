@@ -38,7 +38,7 @@ import { extractDex } from './gbaDex'
 import { findHoennDex } from './gbaDexOrder'
 import { extractBattleUi } from './gbaBattleUi'
 import { extractBattleTextbox } from './gbaBattleTextbox'
-import { extractDialogFrame } from './gbaDialogFrame'
+import { extractDialogFrame, extractMenuFrame } from './gbaDialogFrame'
 import { extractBalls } from './gbaBalls'
 import { extractItemIcons } from './gbaItemIcons'
 import { extractMonIcons } from './gbaMonIcons'
@@ -456,6 +456,8 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       }
       const dialog = extractDialogFrame(reader)
       if (dialog) await writeFile(join(dir, 'ui-dialog.png'), dialog)
+      const menuFrame = extractMenuFrame(reader)
+      if (menuFrame) await writeFile(join(dir, 'ui-menu.png'), menuFrame)
       const balls = extractBalls(reader)
       if (balls) for (const f of balls) await writeFile(join(dir, f.name), f.data)
     } catch {

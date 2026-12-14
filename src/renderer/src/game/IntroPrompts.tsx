@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { audio } from '../audio'
 import { advance } from './dialogBus'
+import ChoiceBox from './ChoiceBox'
+import { isConfirmKey, menuDirection } from './menuNav'
 
 interface Ask {
   options: string[]
@@ -13,9 +15,10 @@ export interface IntroPrompts {
   view: ReactElement // menus et saisie à poser dans l'écran du discours
 }
 
-// Menus et saisie de nom des discours d'ouverture (Prof. Chen, Prof. Seko) ; Entrée / Espace / Z font aussi
-// avancer le texte quand aucun menu n'est ouvert.
-export function useIntroPrompts(): IntroPrompts {
+// Menus et saisie de nom des discours d'ouverture (Prof. Chen, Prof. Seko) ; la touche Valider (Entrée, Espace,
+// Interagir...) fait aussi avancer le texte quand aucun menu n'est ouvert. Menus : flèches, WASD, ZQSD (menuNav).
+// stageW = largeur de l'écran du discours en pixels de la console (conteneur CSS « inline-size »).
+export function useIntroPrompts(stageW = 240): IntroPrompts {
   const [ask, setAsk] = useState<Ask | null>(null)
   const [nameBox, setNameBox] = useState<{ title: string; resolve: (v: string) => void } | null>(null)
   const [nameValue, setNameValue] = useState('')
@@ -23,7 +26,7 @@ export function useIntroPrompts(): IntroPrompts {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if ((e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 'z') && !ask && !nameBox) advance()
+      if (isConfirmKey(e.keyCode) && !ask && !nameBox) advance()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -33,9 +36,10 @@ export function useIntroPrompts(): IntroPrompts {
     if (!ask) return
     setCursor(0)
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'ArrowUp') setCursor((c) => (c + ask.options.length - 1) % ask.options.length)
-      else if (e.key === 'ArrowDown') setCursor((c) => (c + 1) % ask.options.length)
-      else if (e.key === 'Enter' || e.key === ' ' || e.key.toLowerCase() === 'z') setCursor((c) => (ask.resolve(c), c))
+      const dir = menuDirection(e.keyCode)
+      if (dir === 'up' || dir === 'left') setCursor((c) => (c + ask.options.length - 1) % ask.options.length)
+      else if (dir === 'down' || dir === 'right') setCursor((c) => (c + 1) % ask.options.length)
+      else if (isConfirmKey(e.keyCode)) setCursor((c) => (ask.resolve(c), c))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -72,20 +76,8 @@ export function useIntroPrompts(): IntroPrompts {
   const view = (
     <>
       {ask && (
-        <div className="absolute left-[3%] top-[5%] z-20 min-w-[30%] rounded-lg border-4 border-slate-700 bg-white px-2 py-1 text-slate-900 shadow-xl">
-          {ask.options.map((o, i) => (
-            <button
-              key={o + i}
-              type="button"
-              tabIndex={-1}
-              onMouseEnter={() => setCursor(i)}
-              onClick={() => ask.resolve(i)}
-              className={`block w-full rounded px-2 py-1 text-left text-sm font-bold ${cursor === i ? 'bg-[var(--accent)] text-white' : 'hover:bg-slate-100'}`}
-            >
-              {cursor === i ? '▶ ' : '  '}
-              {o}
-            </button>
-          ))}
+        <div className="absolute left-[3%] top-[5%] z-20">
+          <ChoiceBox options={ask.options} cursor={cursor} onHover={setCursor} onPick={(i) => ask.resolve(i)} unit={`calc(100cqw / ${stageW})`} />
         </div>
       )}
       {nameBox && (

@@ -5,7 +5,7 @@ import { audio, SCENE_BGM, SE } from '../audio'
 import DialogBox from './DialogBox'
 import { closeDialog, openDialogAuto, setNameVars, waitDialogButton } from './dialogBus'
 import { useIntroPrompts } from './IntroPrompts'
-import OakIntroStage, { STAGE0, type PicKey, type StageState } from './OakIntroStage'
+import OakIntroStage, { STAGE0, STAGE_W, type PicKey, type StageState } from './OakIntroStage'
 
 interface Props {
   data: OakIntroPayload
@@ -23,7 +23,7 @@ export default function OakIntro({ data, onDone }: Props) {
   const [st, setSt] = useState<StageState>(STAGE0)
   const stRef = useRef<StageState>(STAGE0)
   const [mon, setMon] = useState<string | null>(null)
-  const { choose, askName, view } = useIntroPrompts()
+  const { choose, askName, view } = useIntroPrompts(STAGE_W)
   const started = useRef(false)
   const species = data.meta.species ?? 29
 
@@ -222,7 +222,7 @@ export default function OakIntro({ data, onDone }: Props) {
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black">
-      <div className="relative overflow-hidden" style={{ aspectRatio: '240 / 160', width: 'min(100%, calc(100vh * 1.5))' }}>
+      <div className="relative overflow-hidden" style={{ aspectRatio: '16 / 9', width: 'min(100%, calc(100vh * 16 / 9))', containerType: 'inline-size' }}>
         <OakIntroStage data={data} st={st} monSrc={mon} />
 
         {view}
