@@ -1,5 +1,11 @@
 # Notes de version
 
+## 0.4.7
+- Personnage par pièces
+- Coiffures des PNJ
+- Choix plus simple
+- Profils corrigés
+
 ## 0.4.6
 - Choix OUI/NON stylés
 - Intro en 16:9

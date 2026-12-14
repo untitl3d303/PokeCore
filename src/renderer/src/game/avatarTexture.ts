@@ -1,12 +1,12 @@
 import type Phaser from 'phaser'
-import { lookKey, type Look } from '@shared/avatar'
-import { composeSheet, FRAME_H, FRAME_W, headChoices, type PartSheet } from '@shared/avatarRom'
+import { lookKey, type Look, type PieceLists } from '@shared/avatar'
+import { composeSheet, FRAME_H, FRAME_W, pieceChoices, type PartSheet } from '@shared/avatarRom'
 
 // Mon apparence (lue dans le profil au lancement, mise à jour par l'écran « Mon personnage »).
 let mine: Look | null = null
 // Planches de marche de la ROM (gardées en mémoire, jamais enregistrées).
 let parts: Record<number, PartSheet> | null = null
-let heads: number[] = []
+let pieces: PieceLists | null = null
 let myNameColor = -1 // couleur de mon pseudo vue par les amis (-1 = au hasard)
 export const getMyNameColor = (): number => myNameColor
 export function setMyNameColor(c: number): void {
@@ -23,14 +23,15 @@ export async function loadAvatarParts(): Promise<boolean> {
   if (parts) return true
   try {
     parts = await window.api.getAvatarParts()
-    heads = parts ? headChoices(parts) : []
+    pieces = parts ? pieceChoices(parts) : null
   } catch {
     parts = null
   }
   return !!parts
 }
-export function getHeadChoices(): number[] {
-  return heads
+// Pièces proposées (numéros d'image ROM), null sans ROM.
+export function getPieceChoices(): PieceLists | null {
+  return pieces
 }
 export async function loadMyLook(): Promise<void> {
   await loadAvatarParts()
@@ -43,8 +44,9 @@ export async function loadMyLook(): Promise<void> {
   }
 }
 
-export function lookCanvas(look: Look): HTMLCanvasElement | null {
-  const s = parts ? composeSheet(parts, look) : null
+// count = 1 : seulement l'image de face (vignettes).
+export function lookCanvas(look: Look, count?: number): HTMLCanvasElement | null {
+  const s = parts ? composeSheet(parts, look, count) : null
   if (!s) return null
   const c = document.createElement('canvas')
   c.width = s.width
