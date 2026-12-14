@@ -21,6 +21,8 @@ export interface BattleMove {
   disabled: boolean
   type: string // nom anglais du type, voir TYPE_FR
   mult?: number // efficacité contre l'adversaire actuel : 0, 0.25, 0.5, 1, 2, 4 (absent = attaque de statut)
+  power?: number // puissance (0 = statut ou puissance variable)
+  accuracy?: number // précision en % (0 = ne rate jamais)
 }
 
 // Couleurs des types (cases d'attaques).

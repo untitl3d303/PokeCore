@@ -122,7 +122,7 @@ function RomText({ font, text }: { font: FontData; text: string }) {
     if (!ctx) return
     ctx.clearRect(0, 0, 240 * S, 48 * S)
     wrapGameText(font, text, 240 - 16 - 24)
-      .slice(0, 2)
+      .slice(-2) // page de 3 lignes (\l de la ROM) : le texte défile, les 2 dernières lignes restent
       .forEach((l, i) => drawGameText(ctx, font, l, 16, 8 + i * 16, '#636363', '#d6d6ce', S))
   }, [font, text])
   return (

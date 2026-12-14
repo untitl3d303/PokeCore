@@ -100,7 +100,7 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       return save.party.length
     case 'checkpartymove': {
       const move = gameDex.moves.all().find((m) => m.num === a[0])
-      const at = move ? save.party.findIndex((p) => p.moves.includes(move.id)) : -1
+      const at = move ? save.party.findIndex((p) => p.egg === undefined && p.moves.includes(move.id)) : -1
       return at >= 0 ? at : 6 // indice dans l'équipe, 6 = personne (les scripts comparent avec 6)
     }
     default:

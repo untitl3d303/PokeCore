@@ -1,3 +1,4 @@
+import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { logEvent } from '@shared/trust'
 import { msg } from './gameLang'
 import type { SaveData } from '@shared/mon'
@@ -73,9 +74,10 @@ export async function buildBagFull(save: SaveData, names: GameNames | null): Pro
 const ESCAPE_ROPE_NUM = 85 // Corde Sortie : traitée dans ipc.ts (téléportation)
 const FLUTES = [42, 43] // Flûtes Noire et Blanche : traitées dans ipc.ts
 // Bicyclette : montée / descente gérée par l'écran du Sac et la carte (renderer), jamais par useBagItem.
-const NO_TARGET = (n: number): boolean => n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in BIKE_ITEMS || rodOfItem(n) !== null
+// Cherche VS : utilisé sur la carte (renderer game/vsSeekerField.ts), jamais par useBagItem.
+const NO_TARGET = (n: number): boolean => n === VS_SEEKER_ITEM || n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in BIKE_ITEMS || rodOfItem(n) !== null
 const isUsable = (n: number | null): boolean =>
-  n !== null && (n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH)
+  n !== null && (n === VS_SEEKER_ITEM || n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH)
 
 export function itemLabel(key: string, names: GameNames | null): string {
   const n = itemNumberOf(key)
@@ -260,6 +262,8 @@ export async function useBagItem(save: SaveData, key: string, slot: number, name
   const n = itemNumber(key)
   const banned = nzBagRefusal(save, key) // Nuzlocke : soins / Repousses interdits
   if (banned) return { ok: false, message: banned }
+  // un oeuf ne reçoit aucun objet (soin, vitamine, CT, pierre, Super Bonbon...) : « ça n'aura aucun effet » ; Repousse et Cendre Sacrée n'ont pas de cible
+  if (save.party[slot]?.egg !== undefined && !(n !== null && NO_TARGET(n))) return { ok: false, message: msg().noEffect }
   if (isStone(n)) {
     // la pierre n'est consommée que si l'évolution a lieu (l'écran d'évolution la rend avec evoDo)
     const mon = save.party[slot]

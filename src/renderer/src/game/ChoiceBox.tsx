@@ -12,6 +12,7 @@ interface Props {
   onHover: (i: number) => void
   onPick: (i: number) => void
   unit?: string
+  romUi?: { frame: string; font: FontData | null } | null // cadre ROM déjà chargé (combat) : pas de style HUD pendant le chargement
 }
 
 const DEFAULT_UNIT = 'calc(min(768px, 100vw - 32px) / 240)' // même échelle que la boîte de dialogue de la carte
@@ -20,7 +21,8 @@ const ROM_SCALE = 0.6 // à l'échelle exacte de la console, la fenêtre paraît
 
 export default function ChoiceBox(p: Props) {
   const look = useBoxLook()
-  const rom = useRomMenu()
+  const loaded = useRomMenu()
+  const rom = p.romUi ?? loaded
   const unit = p.unit ?? DEFAULT_UNIT
   if (look === 'rom' && rom) return <RomChoice {...p} unit={`calc(${unit} * ${ROM_SCALE})`} frame={rom.frame} font={rom.font} />
   return <HudChoice {...p} unit={unit} />

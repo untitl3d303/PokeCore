@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { onRomRegionChange } from './neighbors'
 import { STAT_IDS, type StatId } from '@shared/mon'
-import { STAT_LABELS, type TeamMonView } from '@shared/team'
+import { EGG_DEX, STAT_LABELS, type TeamMonView } from '@shared/team'
 import ItemIcon from './ItemIcon'
 import { tr } from '@shared/lang/tr'
 
@@ -27,7 +27,8 @@ function loadSprite(dex: number, shiny: boolean): Promise<string | null> {
   return p
 }
 
-export function MonSprite({ dex, shiny, className }: { dex: number; shiny: boolean; className: string }) {
+export function MonSprite({ dex: realDex, shiny, className, egg }: { dex: number; shiny: boolean; className: string; egg?: boolean }) {
+  const dex = egg ? EGG_DEX : realDex // un oeuf montre l'image d'oeuf, jamais son espèce
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
@@ -84,8 +85,25 @@ export function IvHexagon({ ivs }: { ivs: Record<StatId, number> }) {
   )
 }
 
+// Indice d'éclosion d'un oeuf (comme le jeu : plus il est proche, plus le texte est pressant).
+export function eggHint(cycles: number): string {
+  if (cycles > 10) return tr('Il faudra encore beaucoup de temps avant son éclosion.', 'It will take a long time to hatch.')
+  if (cycles > 5) return tr('Qu\'en sortira-t-il ? Ça prendra encore un peu de temps.', 'What will hatch from this? It will take some time.')
+  if (cycles > 3) return tr('Il bouge parfois. Il va peut-être bientôt éclore.', 'It moves sometimes. It may be close to hatching.')
+  return tr('Il fait du bruit ! Il va bientôt éclore !', 'It is making sounds! It is about to hatch!')
+}
+
 // Fiche étroite (colonne de droite des PC) : sprite, résumé, stats / IV / EV et hexagone des IV.
 export function MonSummary({ mon }: { mon: TeamMonView }) {
+  if (mon.egg) {
+    return (
+      <div className="flex flex-col items-center gap-1 text-xs text-slate-200">
+        <MonSprite dex={mon.dex} egg shiny={false} className="h-24 w-24" />
+        <div className="text-sm font-semibold">{tr('OEUF', 'EGG')}</div>
+        <div className="text-center text-slate-400">{eggHint(mon.eggCycles ?? 0)}</div>
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-1 text-xs text-slate-200">
       <div className="flex justify-center">

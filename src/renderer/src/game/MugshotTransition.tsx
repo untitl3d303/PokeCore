@@ -14,6 +14,7 @@ import {
   whiteAt
 } from '@shared/mugshot'
 import { audio } from '../audio'
+import { transitionWidth } from './transitionDraw'
 
 // Transition « portrait » du Conseil 4 / Champion, dessinée par-dessus la carte (écran de la console 240x160).
 // Les bandes et les images viennent de la ROM (cache) ; le déroulé est celui de shared/mugshot.ts.
@@ -54,7 +55,12 @@ export default function MugshotTransition({ view, onDone }: { view: MugshotView;
   useEffect(() => {
     let alive = true
     let raf = 0
-    const ctx = ref.current?.getContext('2d')
+    const cv = ref.current
+    // largeur à la proportion de la fenêtre (16/9...) ; les positions du jeu (240 px) sont étirées par k
+    const W = cv ? transitionWidth(cv.clientWidth, cv.clientHeight) : MUG_W
+    if (cv) cv.width = W
+    const k = W / MUG_W
+    const ctx = cv?.getContext('2d')
     const foeStart: [number, number] = [view.coord[0] - 32, view.coord[1] + FOE_Y_OFFSET]
     const tl = mugshotTimeline(foeStart[0])
     void Promise.all([load(view.bg), load(view.foe), load(view.player)]).then(([bg, foe, player]) => {
@@ -73,32 +79,32 @@ export default function MugshotTransition({ view, onDone }: { view: MugshotView;
           sounded = true
           if (view.se !== null) void audio.playSe(view.se)
         }
-        ctx.clearRect(0, 0, MUG_W, MUG_H)
+        ctx.clearRect(0, 0, W, MUG_H)
         if (f >= tl.blackStart) {
           ctx.fillStyle = '#fff'
-          ctx.fillRect(0, 0, MUG_W, MUG_H)
+          ctx.fillRect(0, 0, W, MUG_H)
           ctx.fillStyle = `rgba(0,0,0,${darkAt(f, tl.blackStart) / 16})`
-          ctx.fillRect(0, 0, MUG_W, MUG_H)
+          ctx.fillRect(0, 0, W, MUG_H)
         } else {
           const edges = bannerEdges(f)
           const [topScroll, bottomScroll] = bannerScroll(f)
           for (let y = 0; y < MUG_H; y++) {
             const top = y < MUG_H / 2
             const i = top ? y : y - MUG_H / 2
-            const x0 = edges && !top ? edges.bottom[i] : 0
-            const x1 = edges && top ? edges.top[i] : MUG_W
+            const x0 = edges && !top ? Math.round(edges.bottom[i] * k) : 0
+            const x1 = edges && top ? Math.round(edges.top[i] * k) : W
             bgRow(ctx, bg, y, x0, x1, top ? topScroll : bottomScroll)
           }
           const fx = pathAt(tl.foe, tl.foeStart, f, foeStart[0])
           const px = pathAt(tl.player, tl.playerStart, f, PLAYER_START[0])
-          if (fx !== null) portrait(ctx, foe, fx, foeStart[1], false)
-          if (px !== null) portrait(ctx, player, px, PLAYER_START[1], true)
+          if (fx !== null) portrait(ctx, foe, Math.round(fx * k), foeStart[1], false)
+          if (px !== null) portrait(ctx, player, Math.round(px * k), PLAYER_START[1], true)
           if (f >= tl.whiteStart)
             for (let y = 0; y < MUG_H; y++) {
               const w = whiteAt(y, f, tl.whiteStart)
               if (!w) continue
               ctx.fillStyle = `rgba(255,255,255,${w / 16})`
-              ctx.fillRect(0, y, MUG_W, 1)
+              ctx.fillRect(0, y, W, 1)
             }
         }
         if (f >= tl.end) onDone()
@@ -119,7 +125,7 @@ export default function MugshotTransition({ view, onDone }: { view: MugshotView;
       width={MUG_W}
       height={MUG_H}
       className="pointer-events-none absolute inset-0 z-40 h-full w-full"
-      style={{ imageRendering: 'pixelated', objectFit: 'contain' }}
+      style={{ imageRendering: 'pixelated' }}
     />
   )
 }

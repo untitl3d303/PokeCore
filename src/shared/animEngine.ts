@@ -1,5 +1,5 @@
 import { STATS_ANIM } from './battleAnims'
-import { fingerprintRom } from './fingerprint'
+import { canonFp, EM_ALLOC, EM_IS_CONTEST } from './animAliases'
 import { Cpu, EWRAM, IWRAM, Memory } from './thumb'
 import type { MoveAnimData, SpriteTemplate } from './moveAnimTypes'
 import { readTemplateRom } from './templateRead'
@@ -80,8 +80,6 @@ export class AnimEngine {
   private spriteAt = new Map<number, AnimSprite>()
   private taskAt = new Map<number, AnimTask>()
   private tpls = new Map<number, SpriteTemplate | null>()
-  private nextSpr = 2
-  private nextTask = 0
   private fadeFrames = 0
   cryBusy = 0 // images restantes du cri en cours (les tâches du jeu attendent sa fin)
   private work = EWRAM + 0x3f000
@@ -108,12 +106,26 @@ export class AnimEngine {
   }
 
   static create(rom: Uint8Array, data: MoveAnimData): AnimEngine | null {
-    const anchorSprite = Object.values(data.templates).find((t) => t.cb === '7311e035')
     const anchorTask = data.taskAddrs['790d4f5e']
-    if (!anchorSprite || !anchorTask) return null
-    const a = literals(rom, parseInt(anchorSprite.cbAddr, 16) | 1)
+    if (!anchorTask) return null
+    // Variables du moteur : gBattleAnimArgs, gBattleAnimAttacker (+0x18), gBattleAnimTarget (+0x19), gBattlerSpriteIds, gSprites.
+    // Rouge Feu : le comportement d'empreinte 7311e035 ; sinon (Émeraude) n'importe quel comportement qui les lit dans cet ordre.
+    let a: number[] = []
+    const known = Object.values(data.templates).find((t) => t.cb === '7311e035')
+    if (known) a = literals(rom, parseInt(known.cbAddr, 16) | 1)
+    else {
+      for (const tpl of Object.values(data.templates)) {
+        const l = literals(rom, parseInt(tpl.cbAddr, 16) | 1)
+        if (l.length >= 5 && l[1] === l[0] + 0x18 && l[2] === l[0] + 0x19) {
+          a = l
+          break
+        }
+      }
+    }
     const t = literals(rom, parseInt(anchorTask, 16) | 1)
     if (a.length < 5 || t.length < 1) return null
+    // gSprites (64 sprites de 68 octets) est toujours placé avant gBattlerSpriteIds (4 octets) en RAM, quel que soit l'ordre de lecture
+    if (a[3] < a[4]) [a[3], a[4]] = [a[4], a[3]]
     const fadeAnchor = data.taskAddrs['fb89c0ff']
     const f = fadeAnchor ? literals(rom, parseInt(fadeAnchor, 16) | 1) : []
     // gBattleSpritesDataPtr : 1re adresse RAM lue par la tâche de l'animation « changement de stats »
@@ -147,8 +159,6 @@ export class AnimEngine {
     this.mem.clear()
     this.spriteAt.clear()
     this.taskAt.clear()
-    this.nextSpr = 2
-    this.nextTask = 0
     this.fadeFrames = 0
     this.cryBusy = 0
     this.heap = HEAP
@@ -224,10 +234,27 @@ export class AnimEngine {
     }
   }
 
+  // Premier emplacement de sprite libre (jamais pris, détruit par le jeu ou coupé par le garde-fou) : les emplacements
+  // sont réutilisés, comme dans le jeu ; sinon les longues animations (Émeraude surtout) manquaient de place.
+  private freeSprite(): number {
+    for (let i = 2; i < NUM_SPR; i++) {
+      const base = this.g.sprites + i * SPR
+      if (!(this.mem.r8(base + 62) & 1) || this.spriteAt.get(base)?.dead) return i
+    }
+    return -1
+  }
+
+  private freeTask(): number {
+    for (let i = 0; i < NUM_TASK; i++) {
+      if (!this.mem.r8(this.g.tasks + i * TASK + 4) || this.taskAt.get(i)?.dead) return i
+    }
+    return -1
+  }
+
   // --- sprites ---
   createSprite(s: AnimSprite, cb: number, args: number[]): boolean {
-    if (this.nextSpr >= NUM_SPR) return false
-    const idx = this.nextSpr++
+    const idx = this.freeSprite()
+    if (idx < 0) return false
     const base = this.g.sprites + idx * SPR
     for (let i = 0; i < SPR; i += 4) this.mem.w32(base + i, 0)
     this.mem.w32(base + 28, cb | 1)
@@ -276,14 +303,14 @@ export class AnimEngine {
   // CreateSprite() du jeu : le code de la ROM crée lui-même des sprites enfants (étincelles, éclairs...)
   spawn(tpl: number, x: number, y: number, sub: number): number {
     const vm = this.vm
-    if (!vm || this.nextSpr >= NUM_SPR) return 64
+    const idx = vm ? this.freeSprite() : -1
+    if (!vm || idx < 0) return 64
     let t = this.tpls.get(tpl)
     if (t === undefined) {
       t = readTemplateRom(this.rom, tpl & 0x1ffffff)
       this.tpls.set(tpl, t)
     }
     if (!t) return 64
-    const idx = this.nextSpr++
     const base = this.g.sprites + idx * SPR
     for (let i = 0; i < SPR; i += 4) this.mem.w32(base + i, 0)
     this.mem.w32(base + 24, tpl)
@@ -315,8 +342,8 @@ export class AnimEngine {
   // CreateTask() du jeu : une tâche en crée une autre (exécutée à partir de l'image suivante, comme le jeu)
   spawnTask(fn: number, prio: number): number {
     const vm = this.vm
-    if (!vm || this.nextTask >= NUM_TASK) return 0
-    const id = this.nextTask++
+    const id = vm ? this.freeTask() : -1
+    if (!vm || id < 0) return 0
     const base = this.g.tasks + id * TASK
     for (let i = 0; i < TASK; i += 4) this.mem.w32(base + i, 0)
     this.mem.w32(base + 0, fn | 1)
@@ -329,8 +356,8 @@ export class AnimEngine {
   }
 
   createTask(t: AnimTask, fn: number, args: number[]): boolean {
-    if (this.nextTask >= NUM_TASK) return false
-    const id = this.nextTask++
+    const id = this.freeTask()
+    if (id < 0) return false
     const base = this.g.tasks + id * TASK
     for (let i = 0; i < TASK; i += 4) this.mem.w32(base + i, 0)
     this.mem.w32(base + 0, fn | 1)
@@ -381,7 +408,7 @@ export class AnimEngine {
   // --- fonctions du moteur remplacées par du JavaScript ---
   private resolve(addr: number): ((cpu: Cpu, addr: number) => void) | null {
     if (this.hooks.has(addr)) return this.hooks.get(addr) ?? null
-    const fp = fingerprintRom(this.rom, addr | 1)
+    const fp = canonFp(this.rom, addr | 1)
     const h = HLE[fp]
     // gPlttBufferFaded : 2e adresse RAM de LoadPalette (non estompé, estompé), 3e de LoadCompressedPalette (tampon, non estompé, estompé)
     if (fp === LOAD_PALETTE || fp === LOAD_COMPRESSED_PALETTE) this.palFaded ||= literals(this.rom, addr | 1)[fp === LOAD_PALETTE ? 1 : 2] ?? 0
@@ -400,7 +427,7 @@ export class AnimEngine {
   private onCall(addr: number): boolean {
     let fp = this.fps.get(addr)
     if (fp === undefined) {
-      fp = fingerprintRom(this.rom, addr | 1)
+      fp = canonFp(this.rom, addr | 1)
       this.fps.set(addr, fp)
     }
     const pre = PRE[fp]
@@ -482,6 +509,12 @@ export const HLE: Record<string, Hle> = {
   },
   // Alloc(taille) / AllocZeroed(taille) / Free(ptr) : le tas du jeu n'existe pas en mémoire émulée
   d91ae66c: (e, cpu) => void (cpu.r[0] = e.alloc(cpu.r[0])),
+  // Émeraude : Alloc / AllocZeroed / Free ont la même forme (Free reçoit une adresse de RAM, Alloc une taille)
+  [EM_ALLOC]: (e, cpu) => {
+    if (cpu.r[0] < 0x02000000) cpu.r[0] = e.alloc(cpu.r[0])
+  },
+  // IsContest() : faux (le combat est un vrai combat) ; le jeu le lit dans gMain.inBattle, absent de la mémoire émulée
+  [EM_IS_CONTEST]: (_e, cpu) => void (cpu.r[0] = 0),
   e388b83e: (e, cpu) => void (cpu.r[0] = e.alloc(cpu.r[0])),
   '73f9ae24': () => undefined,
   // PlaySE(chanson)

@@ -26,7 +26,7 @@ interface ScreenInit {
 
 // Réaffichage de l'écran de combat : bl F (F : InitBgsFromTemplates(0, gabarits, 4) ...) ;
 // SetBgAttribute(1, 1, 0) ; SetBgAttribute(2, 1, 0) ; ShowBg(0) ; ShowBg(1)
-function findScreenInit(r: Reader): ScreenInit | null {
+export function findScreenInit(r: Reader): ScreenInit | null {
   const end = Math.min(r.rom.length, 0x1000000) - 40
   for (let o = 0; o < end; o += 2) {
     if (r.u16(o) !== 0x2001 || r.u16(o + 2) !== 0x2101 || r.u16(o + 4) !== 0x2200) continue
@@ -47,7 +47,7 @@ function findScreenInit(r: Reader): ScreenInit | null {
   return null
 }
 
-function findBuffers(r: Reader): { setTilemap: number; tilesPtr: number; mapPtr: number } | null {
+export function findBuffers(r: Reader): { setTilemap: number; tilesPtr: number; mapPtr: number } | null {
   const end = Math.min(r.rom.length, 0x1000000) - 16
   for (let o = 0; o < end; o += 2) {
     // mov r0,#1 ; bl S ; ldr r1,[r4] ; mov r0,#2 ; bl S
@@ -58,10 +58,20 @@ function findBuffers(r: Reader): { setTilemap: number; tilesPtr: number; mapPtr:
     for (let b = o - 2; b > o - 40 && ptrs.length < 2; b -= 2) if ((r.u16(b) & 0xff00) === 0x4c00 && ram(lit(r, b))) ptrs.push(lit(r, b))
     if (ptrs.length === 2) return { setTilemap: s, mapPtr: ptrs[0], tilesPtr: ptrs[1] }
   }
+  // Émeraude (BattleInitBgsAndWindows, cas de l'arène) : ldr r4,=carte ; ldr r1,[r4] ; mov r0,#1 ; bl S ; ldr r1,[r4] ; mov r0,#2 ; bl S.
+  // Les deux tampons sont deux pointeurs voisins : tuiles puis carte.
+  for (let o = 12; o < end; o += 2) {
+    if (r.u16(o) !== 0x6821 || r.u16(o + 2) !== 0x2001 || r.u16(o + 8) !== 0x6821 || r.u16(o + 10) !== 0x2002) continue
+    const s = bl(r, o + 4)
+    if (!s || bl(r, o + 12) !== s) continue
+    for (let b = o - 2; b > o - 12; b -= 2) {
+      if ((r.u16(b) & 0xff00) === 0x4c00 && ram(lit(r, b))) return { setTilemap: s, mapPtr: lit(r, b), tilesPtr: lit(r, b) - 4 }
+    }
+  }
   return null
 }
 
-function findScroll(r: Reader): number {
+export function findScroll(r: Reader): number {
   const end = Math.min(r.rom.length, 0x1000000) - 8
   for (let o = 0; o < end; o += 2) {
     if (r.u16(o) !== 0x2010) continue

@@ -91,7 +91,13 @@ export function fillText(text: string): string {
 function splitPages(text: string): string[] {
   return fillText(text)
     .split('\n\n')
-    .map((p) => p.replace(/\n/g, ' ').trim())
+    .flatMap((p) => {
+      // Émeraude : pages de 3 lignes (\l = attendre A puis défiler) -> morceaux de 2 lignes, A entre chaque
+      const lines = p.split('\n')
+      const out: string[] = []
+      for (let i = 0; i < lines.length; i += 2) out.push(lines.slice(i, i + 2).join(' ').trim())
+      return out
+    })
     .filter((p) => p.length > 0)
 }
 

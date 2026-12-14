@@ -109,7 +109,18 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
         <Btn on={value.permadeath} off={modeLocked} title={modeLocked ? tr('Fixé au début de la partie', 'Fixed when the game started') : tr('Un {#Mon} K.O. meurt : il est perdu à tout jamais', 'A fainted {#Mon} dies: it is lost forever')} onClick={() => set({ permadeath: !value.permadeath })}>
           {value.permadeath ? '☑' : '☐'} {tr('Mode K.O.', 'Faint mode')}
         </Btn>
+        <Btn on={value.trainerReset} title={tr('Les dresseurs battus peuvent être rebattus 6 h plus tard', 'Defeated Trainers can be battled again 6 h later')} onClick={() => set({ trainerReset: !value.trainerReset })}>
+          {value.trainerReset ? '☑' : '☐'} {tr('Dresseurs reset', 'Trainer reset')}
+        </Btn>
       </Row>
+      {value.trainerReset && (
+        <Help>
+          {tr(
+            'Dresseurs reset : 6 h après ta victoire, un dresseur battu veut sa revanche (« ! » au-dessus de sa tête). Va lui parler pour le rebattre. Décoché : comme le jeu d’origine.',
+            'Trainer reset: 6 h after your win, a defeated Trainer wants a rematch (“!” above their head). Talk to them to battle again. Unchecked: like the original game.'
+          )}
+        </Help>
+      )}
       {value.levelCap && <Help>{tr('Plafonne le niveau selon les badges : l’XP en trop est perdue, le Super Bonbon s’arrête aussi au maximum.', 'Caps the level according to Badges: extra EXP is lost, Rare Candies also stop at the cap.')}</Help>}
       {value.levelCap && (
         <div className="flex flex-col gap-2 pl-[7.5rem]">

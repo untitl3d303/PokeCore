@@ -1,4 +1,4 @@
-import { fingerprintRom } from './fingerprint'
+import { canonFp } from './animAliases'
 
 // Petits outils pour suivre le code compilé du jeu (Thumb) sans adresse codée en dur.
 
@@ -108,7 +108,7 @@ export function findCallee(rom: Uint8Array, root: number, fp: string, depth = 3)
       for (const t of blTargets(rom, f)) {
         if (seen.has(t)) continue
         seen.add(t)
-        if (fingerprintRom(rom, t | 1) === fp) return t
+        if (canonFp(rom, t | 1) === fp) return t
         next.push(t)
       }
     }

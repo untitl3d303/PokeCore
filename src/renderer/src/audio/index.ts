@@ -1,4 +1,6 @@
 import { cryIndex, type AudioIndex } from '@shared/m4a/index'
+import { TRAY_SE, TRAY_SE_EMERALD } from '@shared/battleIntro'
+import { BALL_SE, BALL_SE_EMERALD, ballSeOf, type BallSe } from '@shared/ballAnim'
 import { M4aRom } from '@shared/m4a/rom'
 import { SongRender, renderSample, type RenderedSong } from '@shared/m4a/render'
 import { readCry } from '@shared/m4a/voice'
@@ -36,6 +38,7 @@ export const SE = {
   flee: 17,
   slidingDoor: 18,
   ball: 23,
+  eggHatch: 106, // effet d'éclosion (SE_TAMAGO de la décompilation ; entrée 106 de la table des chansons vérifiée : effet, lecteur 1)
   exp: 33,
   // jingles appelés par le code de la ROM FR (vérifié : appels de PlayFanfare / PlayBGM relevés par scripts/songcalls.mjs)
   levelUp: 257, // montée de niveau (combat, Super Bonbon)
@@ -54,7 +57,8 @@ export const BATTLE_BGM = { wild: 298, trainer: 297, victoryWild: 311, victoryTr
 const CAUGHT_BGM = 322
 const BASE_BATTLE_SONGS = [298, 297, 296, 299, 311, 310, 312, 283, 284, 285, 319, CAUGHT_BGM]
 const BATTLE_SONGS = new Set<number>(BASE_BATTLE_SONGS)
-const basePinned = (): string[] => [...Object.values(SE), ...BASE_BATTLE_SONGS].map((id) => 's' + id)
+const BALL_IDS = [BALL_SE, BALL_SE_EMERALD].flatMap((b) => [b.throw, b.absorb, ...b.bounce, b.shake, b.caught, b.open])
+const basePinned = (): string[] => [...Object.values(SE), ...BALL_IDS, ...Object.values(TRAY_SE_EMERALD), ...BASE_BATTLE_SONGS].map((id) => 's' + id)
 const PINNED = new Set(basePinned())
 type WildMusic = Awaited<ReturnType<typeof window.api.getWildMusic>>
 // musiques de combat de la ROM : ajoutées aux chansons de combat (gardées en mémoire, la carte reprend après elles)
@@ -502,6 +506,18 @@ class GameAudio {
     g.setValueAtTime(this.vol.music * 0.12, t + dur)
     g.linearRampToValueAtTime(this.vol.music, t + dur + 0.6)
     return dur // secondes
+  }
+
+  /** Numéros de sons de la Ball de la ROM de la partie (Rouge Feu ou Émeraude), après chargement du son. */
+  async ballSe(): Promise<BallSe> {
+    await this.init()
+    return ballSeOf(this.index?.engine)
+  }
+
+  /** Sons du résumé d'équipe (barre, balles) de la ROM de la partie. */
+  async traySe(): Promise<{ enter: number; ball: number; empty: number }> {
+    await this.init()
+    return this.index?.engine === 'emerald' ? TRAY_SE_EMERALD : TRAY_SE
   }
 
   /** Effet nommé (numéros de chanson de la ROM FR vérifiés : durées et pistes cohérentes). */

@@ -44,7 +44,25 @@ export function scanlineReg(e: AnimEngine, H: number): { reg: number; values: Ui
   return { reg: dest & 0x3ff, values }
 }
 
-export function renderBg(e: AnimEngine, n: number, W: number, H: number, lineX?: Uint16Array, lineY?: Uint16Array): Uint8ClampedArray | null {
+// Fond plein écran (30 x 20 tuiles remplies, colonnes suivantes vides, ex. Psyko) : période horizontale
+// en tuiles pour le prolonger en écran large sans couture (30 = l'image entière répétée) ; 0 = carte normale.
+function screenPeriod(vram: Uint8Array, screen: number, cols: number): number {
+  const ent = (c: number, r: number): number => {
+    const at = screen + (c >> 5) * 0x800 + (r * 32 + (c & 31)) * 2
+    return at + 1 < vram.length ? vram[at] | (vram[at + 1] << 8) : 0
+  }
+  for (let r = 0; r < 20; r++) for (let c = 0; c < 30; c++) if (!ent(c, r)) return 0
+  for (let r = 0; r < 20; r++) for (let c = 30; c < cols; c++) if (ent(c, r)) return 0
+  for (let p = 1; p < 30; p++) {
+    let ok = true
+    for (let r = 0; r < 20 && ok; r++) for (let c = 0; c + p < 30; c++) if (ent(c, r) !== ent(c + p, r)) { ok = false; break }
+    if (ok) return p
+  }
+  return 30
+}
+
+// x0 : abscisse écran de la 1re colonne (négative en écran large : les cartes de fond se répètent, comme sur la console)
+export function renderBg(e: AnimEngine, n: number, W: number, H: number, lineX?: Uint16Array, lineY?: Uint16Array, x0 = 0): Uint8ClampedArray | null {
   const m = e.mem
   const cnt = e.gpuReg(0x08 + n * 2)
   if (cnt & 0x80) return null // 256 couleurs : pas utilisé par les animations
@@ -59,12 +77,15 @@ export function renderBg(e: AnimEngine, n: number, W: number, H: number, lineX?:
   const pal = e.palFaded
   const out = new Uint8ClampedArray(W * H * 4)
   const vram = m.vram
+  const period = x0 !== 0 || W > 240 ? screenPeriod(vram, screen, wide ? 64 : 32) : 0
   let any = false
   for (let y = 0; y < H; y++) {
     const py = (y + (lineY ? s16(lineY[y]) : sy)) & (tall ? 511 : 255)
     const lx = lineX ? s16(lineX[y]) : sx
     for (let x = 0; x < W; x++) {
-      const px = (x + lx) & (wide ? 511 : 255)
+      const raw = x + x0 + lx
+      let px = raw & (wide ? 511 : 255)
+      if (period && px >> 3 >= 30) px = ((((raw >> 3) % period) + period) % period) * 8 + (raw & 7)
       const block = (px >> 8) + (py >> 8) * (wide ? 2 : 1)
       const at = screen + block * 0x800 + (((py & 255) >> 3) * 32 + ((px & 255) >> 3)) * 2
       if (at + 1 >= vram.length) continue
@@ -85,7 +106,7 @@ export function renderBg(e: AnimEngine, n: number, W: number, H: number, lineX?:
 }
 
 // Fonds 1 et 2 (ceux des animations), du plus loin au plus proche.
-export function animBgLayers(e: AnimEngine, W: number, H: number): BgLayer[] {
+export function animBgLayers(e: AnimEngine, W: number, H: number, x0 = 0): BgLayer[] {
   if (!e.g.bg) return []
   const disp = e.gpuReg(0x00)
   const bld = e.gpuReg(0x50)
@@ -97,7 +118,7 @@ export function animBgLayers(e: AnimEngine, W: number, H: number): BgLayer[] {
     if (disp & 0x0f00 && !(disp & (0x100 << n))) continue
     const lineX = line?.reg === 0x10 + n * 4 ? line.values : undefined
     const lineY = line?.reg === 0x12 + n * 4 ? line.values : undefined
-    const rgba = renderBg(e, n, W, H, lineX, lineY)
+    const rgba = renderBg(e, n, W, H, lineX, lineY, x0)
     if (!rgba) continue
     const blended = (bld & (1 << n)) !== 0 && ((bld >> 6) & 3) === 1
     // transparence ligne par ligne (ex. vague de Surf) : mise dans la couche alpha de chaque ligne

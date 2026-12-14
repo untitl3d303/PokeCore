@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom'
 import type { BattleUi } from '@shared/battleUi'
 import GbaTextbox from './GbaTextbox'
 import ModernTextbox from './ModernTextbox'
+import ChoiceBox from './ChoiceBox'
 import { gbaUpper } from './gameText'
 
 // Petit sprite de face d'un monstre de l'équipe (cadres modernes), image de la ROM mise en cache.
@@ -251,6 +252,8 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
             pp: m ? ([m.pp, m.maxPp] as [number, number]) : undefined,
             type: m ? (t.types[m.type] ?? m.type) : undefined,
             mult: m && showEffect ? m.mult : undefined,
+            power: m?.power,
+            accuracy: m?.accuracy,
             disabled: en.disabled,
             onPick: en.run
           }
@@ -283,6 +286,37 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
     )
   }
 
+  // « Voulez-vous changer de monstre ? » : petite fenêtre OUI/NON collée en haut à droite de la boîte de texte,
+  // comme la console (fenêtre de combat 25,9 4x4 tuiles, réduite comme sur la carte) ; cadre ROM en GBA, menu HUD en moderne
+  if (gbaSlot && ask && !ask.picking) {
+    return createPortal(
+      <div className="pointer-events-none absolute inset-x-0 bottom-full" style={{ containerType: 'inline-size' }}>
+        <div className="pointer-events-auto absolute bottom-0 right-0" style={glass ? { right: '0.5rem', bottom: '0.5rem' } : undefined}>
+          <ChoiceBox options={[t.yes, t.no]} cursor={selected} onHover={setCursor} onPick={(i) => entries[i]?.run()} unit="calc(100cqw / 240)" romUi={ui?.menu ? { frame: ui.menu, font: ui.fontNormal ?? null } : null} />
+        </div>
+      </div>,
+      gbaSlot
+    )
+  }
+  const body = menuBody()
+  // bande de texte (HUD ou GBA) qui remplit le bas de l'écran : Sac, équipe, cible, nouvelle attaque se dessinent
+  // dans sa moitié droite (le message reste visible à gauche), au lieu de sous l'écran
+  if (gbaSlot) {
+    return createPortal(
+      <div className="flex h-full w-full justify-end p-2 pointer-events-none">
+        <div
+          className={`pointer-events-auto h-full overflow-y-auto px-3 pb-3 ${glass ? '' : 'rounded-lg bg-slate-950/95'}`}
+          style={{ flex: '0 0 50%', background: glass ? 'var(--hud-base, #0e0203)' : undefined }}
+        >
+          {body}
+        </div>
+      </div>,
+      gbaSlot
+    )
+  }
+  return body
+
+  function menuBody(): React.JSX.Element {
   if (learn) {
     return (
       <div className="mt-3">
@@ -313,4 +347,5 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
       )}
     </div>
   )
+  }
 }

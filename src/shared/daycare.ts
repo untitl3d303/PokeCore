@@ -21,6 +21,7 @@ export interface DaycareData {
 export interface DaycareTexts {
   compat: string[] // 0 : s'entendent très bien (70 %), 1 : bien (50 %), 2 : pas trop (20 %), 3 : pas du tout (0 %)
   hatch?: string // « {STR1} vient de sortir de l'OEUF ! »
+  nick?: string // « Voulez-vous donner un surnom au {STR1} nouveau-né ? »
 }
 
 export const EGG_GROUP_DITTO = 13
@@ -137,10 +138,12 @@ export interface SpecialResult {
   vars?: Record<number, number> // variables posées par le special (0x8005 = prix)
   str?: Record<number, string> // 0..2 = {STR1}..{STR3}, 3 = gStringVar4 (affiché par le special 141)
   menu?: { options: string[]; values: number[]; cancel: number; target: number } // choix à faire par le joueur
+  pick?: { cancel: number; target: number; noEgg?: boolean } // choix d'un monstre dans l'écran Équipe (annulé = cancel)
 }
 
 export interface DaycareTick {
   eggReady?: boolean // un oeuf attend : le drapeau 0x266 est posé
-  hatch?: { text: string; species: number }
+  // un oeuf vient d'éclore : texte du jeu, espèce (cri, image), place dans l'équipe, proposition de surnom
+  hatch?: { text: string; species: number; shiny: boolean; slot: number; name: string; nickText: string }
 }
 

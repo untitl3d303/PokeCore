@@ -28,6 +28,7 @@ interface Props {
   species: [number | null, number | null] // espèce de chaque côté (cris des attaques)
   monSrc?: [string | null, string | null] // image de chaque monstre (64x64, centrée) : forme des fonds « fenêtre OBJ »
   back?: React.RefObject<HTMLCanvasElement | null> // toile sous les monstres : fond d'attaque (fadetobg) et fondu du décor
+  side?: React.RefObject<HTMLCanvasElement | null> // écran large : toile de toute la largeur derrière la scène (largeur = scène + 2 marges)
   onMons: (fx: [MonFx, MonFx]) => void
   onDone: () => void
 }
@@ -113,7 +114,7 @@ export function canPlayMove(assets: MoveAnimAssets | null, moveId: number): bool
 }
 
 // Joue l'animation d'une attaque lue dans la ROM, par-dessus la scène de combat.
-export default function MoveAnimation({ assets, moveId, attacker, target, animArg, statusAnim, center, species, monSrc, back, sceneW, sceneH, onMons, onDone }: Props) {
+export default function MoveAnimation({ assets, moveId, attacker, target, animArg, statusAnim, center, species, monSrc, back, side, sceneW, sceneH, onMons, onDone }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const cb = useRef({ onMons, onDone, center, species, monSrc })
   cb.current = { onMons, onDone, center, species, monSrc }
@@ -142,6 +143,9 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
     }
     let raf = 0
     let cancelled = false
+    const clearOut = (): void => {
+      for (const c of [back?.current, side?.current]) c?.getContext('2d')?.clearRect(0, 0, c.width, c.height)
+    }
     const monImgs: [MonImage | null, MonImage | null] = [null, null]
     const start = (): void => {
     if (assets.engine) assets.engine.mons = [monImgs[0]?.pic ?? null, monImgs[1]?.pic ?? null]
@@ -150,10 +154,27 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
     let acc = 0
     let finished = false
     const engine = assets.engine
-    const layer = document.createElement('canvas')
-    layer.width = sceneW
-    layer.height = sceneH
+    // fonds dessinés sur toute la largeur (marge de chaque côté en écran large), puis le milieu va dans la scène
+    const mk = (): HTMLCanvasElement => {
+      const c = document.createElement('canvas')
+      c.width = sceneW
+      c.height = sceneH
+      return c
+    }
+    const layer = mk()
+    const wideBack = mk()
+    const wideFront = mk()
     const lg = layer.getContext('2d')
+    const wb = wideBack.getContext('2d')
+    const wf = wideFront.getContext('2d')
+    let pad = 0
+    let W = sceneW
+    const fit = (): void => {
+      const sc = side?.current
+      pad = sc ? Math.max(0, (sc.width - sceneW) >> 1) : 0
+      W = sceneW + 2 * pad
+      for (const c of [layer, wideBack, wideFront]) if (c.width !== W) c.width = W
+    }
     const mons: [HTMLImageElement | null, HTMLImageElement | null] = [null, null]
     cb.current.monSrc?.forEach((src, i) => {
       if (!src) return
@@ -163,42 +184,57 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
     })
     // fonds (BG) des animations, lus dans la mémoire vidéo émulée, sous les sprites d'effets
     const drawBgs = (): void => {
+      if (!wf) return
+      wf.clearRect(0, 0, W, sceneH)
       if (!engine || !lg) return
-      for (const l of animBgLayers(engine, sceneW, sceneH)) {
+      for (const l of animBgLayers(engine, W, sceneH, -pad)) {
         lg.globalCompositeOperation = 'source-over'
-        lg.putImageData(new ImageData(l.rgba as Uint8ClampedArray<ArrayBuffer>, sceneW, sceneH), 0, 0)
+        lg.putImageData(new ImageData(l.rgba as Uint8ClampedArray<ArrayBuffer>, W, sceneH), 0, 0)
         if (l.objWindow) {
           // visible seulement dans la forme du monstre (fenêtre OBJ du jeu)
           const side = objWindowSide(engine)
           const im = mons[side]
           const c = cb.current.center(side)
           lg.globalCompositeOperation = 'destination-in'
-          if (im?.complete) lg.drawImage(im, Math.round(c.x + vm.mons[side].x - 32), Math.round(c.y + vm.mons[side].y - 32), 64, 64)
-          else lg.clearRect(0, 0, sceneW, sceneH)
+          if (im?.complete) lg.drawImage(im, Math.round(pad + c.x + vm.mons[side].x - 32), Math.round(c.y + vm.mons[side].y - 32), 64, 64)
+          else lg.clearRect(0, 0, W, sceneH)
         }
-        g.globalAlpha = l.alpha
-        g.drawImage(layer, 0, 0)
-        g.globalAlpha = 1
+        wf.globalAlpha = l.alpha
+        wf.drawImage(layer, 0, 0)
+        wf.globalAlpha = 1
       }
+      g.drawImage(wideFront, -pad, 0)
     }
     // sous les monstres : fond d'attaque chargé dans le fond 3, puis voile du fondu matériel
     const drawBack = (): void => {
+      if (!wb) return
+      wb.clearRect(0, 0, W, sceneH)
+      if (engine?.animBg) {
+        const rgba = renderBg(engine, 3, W, sceneH, undefined, undefined, -pad)
+        if (rgba) wb.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, W, sceneH), 0, 0)
+      }
+      const fade = engine ? bgFade(engine) : null
+      if (fade) {
+        wb.fillStyle = fade.white ? '#fff' : '#000'
+        wb.globalAlpha = fade.alpha
+        wb.fillRect(0, 0, W, sceneH)
+        wb.globalAlpha = 1
+      }
       const bc = back?.current
       const bg = bc?.getContext('2d')
-      if (!bc || !bg) return
-      bg.clearRect(0, 0, bc.width, bc.height)
-      if (!engine) return
-      if (engine.animBg) {
-        const rgba = renderBg(engine, 3, sceneW, sceneH)
-        if (rgba) bg.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, sceneW, sceneH), 0, 0)
+      if (bc && bg) {
+        bg.clearRect(0, 0, bc.width, bc.height)
+        bg.drawImage(wideBack, -pad, 0)
       }
-      const fade = bgFade(engine)
-      if (fade) {
-        bg.fillStyle = fade.white ? '#fff' : '#000'
-        bg.globalAlpha = fade.alpha
-        bg.fillRect(0, 0, bc.width, bc.height)
-        bg.globalAlpha = 1
-      }
+    }
+    // côtés de l'écran large : fond d'attaque + voile + fonds d'animation (le milieu est caché par la scène)
+    const drawSide = (): void => {
+      const sc = side?.current
+      const sg = sc?.getContext('2d')
+      if (!sc || !sg) return
+      sg.clearRect(0, 0, sc.width, sc.height)
+      sg.drawImage(wideBack, 0, 0)
+      sg.drawImage(wideFront, 0, 0)
     }
     const monFx = (side: 0 | 1): MonFx => {
       const fx: MonFx = { ...vm.mons[side] }
@@ -213,8 +249,10 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
     }
     const draw = (): void => {
       g.clearRect(0, 0, sceneW, sceneH)
+      fit()
       drawBack()
       drawBgs()
+      drawSide()
       const blendAlpha = engine ? spriteAlpha(engine) : 1
       const list = [...vm.sprites].sort((a, b) => b.priority - a.priority)
       for (const s of list) {
@@ -245,8 +283,7 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
         if (!finished) {
           finished = true
           g.clearRect(0, 0, sceneW, sceneH)
-          const bc = back?.current
-          bc?.getContext('2d')?.clearRect(0, 0, bc.width, bc.height)
+          clearOut()
           cb.current.onDone()
         }
         return
@@ -264,8 +301,7 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
     return () => {
       cancelled = true
       cancelAnimationFrame(raf)
-      const bc = back?.current
-      bc?.getContext('2d')?.clearRect(0, 0, bc.width, bc.height)
+      clearOut()
     }
   }, [assets, moveId, attacker, target, animArg, statusAnim, sceneW, sceneH])
 

@@ -601,7 +601,7 @@ export class BattleSession {
         const mults = foes.map((f) => (gameDex.getImmunity(dm.type, f.getTypes()) ? 2 ** gameDex.getEffectiveness(dm.type, f.getTypes()) : 0))
         if (mults.every((x) => x === mults[0])) mult = mults[0]
       }
-      return { name: m.move, pp: m.pp ?? 0, maxPp: m.maxpp ?? 0, disabled: !!m.disabled, type: dm.type, mult }
+      return { name: m.move, pp: m.pp ?? 0, maxPp: m.maxpp ?? 0, disabled: !!m.disabled, type: dm.type, mult, power: dm.basePower, accuracy: dm.accuracy === true ? 0 : dm.accuracy }
     })
   }
 

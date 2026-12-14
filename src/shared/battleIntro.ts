@@ -27,6 +27,8 @@ export function grassSlideAt(f: number): { x: number; y: number } | null {
 export const TRAINER_SLIDE_FRAMES = 120
 // Sons du résumé (lus dans le code de la ROM FR) : entrée de la barre 107, balle posée 108, case vide 109.
 export const TRAY_SE = { enter: 107, ball: 108, empty: 109 } as const
+// Émeraude : mêmes sons décalés de 7 (appels de PlaySE avec 114 et 116 dans le code de la ROM FR et USA).
+export const TRAY_SE_EMERALD = { enter: 114, ball: 115, empty: 116 } as const
 // Barre : arrive de 100 px de côté, 5 px par image. Balle i (ordre de l'équipe) : attente de i*7+10 images
 // (adversaire : (i+1)*7+10, sa première balle est au bout de la barre), puis glisse de 120 px (reconstitution : 15 px par image).
 const BAR_FROM = 100

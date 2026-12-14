@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { audio } from '../audio'
 import BattleScreen from './BattleScreen'
 import { isDarkUnlit, isSurfing } from './MapScene'
-import { drawTransition, snapshotMap } from './transitionDraw'
+import { drawTransition, snapshotMap, transitionWidth } from './transitionDraw'
 import MugshotTransition from './MugshotTransition'
 import type { MugshotView } from '@shared/api'
 import { SCREEN_H, SCREEN_W, chooseTransition, transitionEnv, transitionPhase, type TransitionKind } from '@shared/battleTransition'
@@ -15,19 +15,23 @@ function TransitionOverlay({ kind, onDone }: { kind: TransitionKind; onDone: () 
   useEffect(() => {
     let alive = true
     let raf = 0
-    const ctx = ref.current?.getContext('2d')
-    const snap = snapshotMap() // image de la carte, prise une fois au début
+    const cv = ref.current
+    // largeur du dessin à la proportion de la fenêtre (16/9...), hauteur 160 : remplit tout l'écran
+    const W = cv ? transitionWidth(cv.clientWidth, cv.clientHeight) : SCREEN_W
+    if (cv) cv.width = W
+    const ctx = cv?.getContext('2d')
+    const snap = snapshotMap(W) // image de la carte, prise une fois au début
     const start = performance.now()
     const tick = (): void => {
       if (!alive) return
       const ms = performance.now() - start
       const f = transitionPhase(kind, ms)
       if (ctx) {
-        ctx.clearRect(0, 0, SCREEN_W, SCREEN_H)
+        ctx.clearRect(0, 0, W, SCREEN_H)
         if (f.t > 0) drawTransition(ctx, kind, f.t, ms, snap)
         if (f.flash > 0) {
           ctx.fillStyle = `rgba(255,255,255,${f.flash})`
-          ctx.fillRect(0, 0, SCREEN_W, SCREEN_H)
+          ctx.fillRect(0, 0, W, SCREEN_H)
         }
       }
       if (f.done) onDone()
@@ -47,7 +51,7 @@ function TransitionOverlay({ kind, onDone }: { kind: TransitionKind; onDone: () 
       width={SCREEN_W}
       height={SCREEN_H}
       className="pointer-events-none absolute inset-0 z-40 h-full w-full"
-      style={{ imageRendering: 'pixelated', objectFit: 'contain' }}
+      style={{ imageRendering: 'pixelated' }}
     />
   )
 }

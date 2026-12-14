@@ -14,6 +14,8 @@ export interface AudioIndex {
   dexOrder?: number[]
   /** empreinte de la ROM (ajoutée par l IPC, pas dans le cache) */
   sha1?: string
+  /** moteur de la ROM (ajouté par l IPC) : les numéros de sons de la Ball diffèrent entre Rouge Feu et Émeraude */
+  engine?: 'firered' | 'emerald'
   /** « groupe-carte » -> numéro de chanson */
   mapMusic: Record<string, number>
 }

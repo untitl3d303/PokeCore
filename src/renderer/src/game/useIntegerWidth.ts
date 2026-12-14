@@ -4,11 +4,17 @@ import { integerWidth } from './pixelFit'
 // Largeur CSS (px) d'un écran de jeu de sceneW × sceneH pixels, agrandi d'un nombre entier de fois pour rester net.
 // el = conteneur dont on prend la largeur (moins padX) ; reserveH = hauteur de fenêtre laissée au reste (px CSS).
 // null tant que ce n'est pas mesuré ou si même ×1 ne rentre pas.
-export function useIntegerWidth(el: HTMLElement | null, sceneW: number, sceneH: number, padX: number, reserveH: number): number | null {
+// exact = remplir tout le conteneur en gardant les proportions (agrandissement pas forcément entier, choix du joueur).
+export function useIntegerWidth(el: HTMLElement | null, sceneW: number, sceneH: number, padX: number, reserveH: number, exact = false): number | null {
   const [w, setW] = useState<number | null>(null)
   useEffect(() => {
     if (!el) return
-    const apply = (): void => setW(integerWidth(el.clientWidth - padX, window.innerHeight - reserveH, sceneW, sceneH, window.devicePixelRatio || 1))
+    const apply = (): void =>
+      setW(
+        exact
+          ? Math.floor(Math.min(el.clientWidth, (el.clientHeight * sceneW) / sceneH))
+          : integerWidth(el.clientWidth - padX, window.innerHeight - reserveH, sceneW, sceneH, window.devicePixelRatio || 1)
+      )
     apply()
     const ro = new ResizeObserver(apply)
     ro.observe(el)
@@ -17,7 +23,7 @@ export function useIntegerWidth(el: HTMLElement | null, sceneW: number, sceneH: 
       ro.disconnect()
       window.removeEventListener('resize', apply)
     }
-  }, [el, sceneW, sceneH, padX, reserveH])
+  }, [el, sceneW, sceneH, padX, reserveH, exact])
   return w
 }
 

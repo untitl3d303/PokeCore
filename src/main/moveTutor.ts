@@ -54,7 +54,7 @@ export function learnOrDefer(mon: StoredMon, moves: string[], names: GameNames |
 // Liste affichée par le panneau : attaques connues + attaques proposées (`only` = seulement celles-ci).
 export async function moveLearnView(save: SaveData, uid: string, names: GameNames | null, only?: string[]): Promise<MoveLearnView | null> {
   const mon = findMon(save, uid)
-  if (!mon) return null
+  if (!mon || mon.egg !== undefined) return null // un oeuf n'apprend rien
   const all = await relearnableMoves(mon)
   const list = only ? all.filter((m) => only.includes(m.id)) : all
   const view = (id: string): { id: string; name: string; type: string; power: number; pp: number } => {
@@ -71,7 +71,7 @@ export async function moveLearnView(save: SaveData, uid: string, names: GameName
 // Apprend `moveId` (doit être réapprenable) ; `forget` = indice de l'attaque remplacée quand il en connaît 4.
 export async function learnMove(save: SaveData, uid: string, moveId: string, forget: number | undefined, names: GameNames | null): Promise<{ ok: boolean; message: string }> {
   const mon = findMon(save, uid)
-  if (!mon) return { ok: false, message: tr('Impossible.', 'Not possible.') }
+  if (!mon || mon.egg !== undefined) return { ok: false, message: tr('Impossible.', 'Not possible.') }
   if (!(await relearnableMoves(mon)).some((m) => m.id === moveId)) return { ok: false, message: msg().cantLearnIt }
   const pp = gameDex.moves.get(moveId).pp
   if (mon.moves.length < 4) {

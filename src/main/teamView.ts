@@ -26,6 +26,8 @@ export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView 
     const frSpecies = names?.species[sp.num] || sp.name
     return {
       uid: p.uid,
+      egg: p.egg !== undefined ? true : undefined,
+      eggCycles: p.egg,
       name: p.egg !== undefined ? 'OEUF' : (p.nickname ?? frSpecies), // oeuf de la pension : espèce cachée jusqu'à l'éclosion
       species: p.egg !== undefined ? 'OEUF' : frSpecies,
       dex: sp.num,

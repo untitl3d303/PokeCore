@@ -11,6 +11,7 @@ import { BIRCH_RATING_SPECIAL, OAK_RATING_SPECIAL } from './daycare'
 export interface ScriptState {
   flags: number[]
   vars: Record<number, number>
+  beaten?: Record<number, number> // heure (ms) de la dernière victoire par dresseur : réglage « Dresseurs reset »
 }
 
 // Comme ClearTempFieldEventData du jeu à chaque changement de carte : drapeaux 0x00-0x1F et variables 0x4000-0x400F remis à zéro
@@ -84,6 +85,9 @@ export interface VmHost {
   nationalOf?: (internal: number) => number // numéro d'espèce des scripts (interne ROM) -> numéro national du reste du jeu
   trainerSight?: (trainerId: number) => void // le dresseur vous repère : musique de rencontre
   trainerBattle?: (trainerId: number) => Promise<boolean> // combat de dresseur ; vrai = victoire
+  rematch?: (trainerId: number, type: number, flags: Set<number>) => number // réglage « Dresseurs reset » : dresseur à affronter (0 = pas de revanche)
+  vsRematch?: (trainerId: number, flags: Set<number>) => number // trainerbattle de revanche (type 5/7, Cherche VS) : dresseur à affronter, 0 = pas prêt
+  trainerBeaten?: (trainerId: number) => void // victoire contre un dresseur (heure retenue pour la revanche)
   flagChanged?: (flag: number, on: boolean) => void // un PNJ dont le drapeau est posé disparaît, effacé il apparaît
   setObjectMovement?: (id: number, type: number) => void // setobjectmovementtype
   objectFlag?: (localId: number) => number // drapeau « caché » de l'objet de la carte courante (0 = aucun)
@@ -99,6 +103,7 @@ export interface SpecialCtx {
   vars: Record<number, number>
   buffers: string[]
   flags?: Set<number> // drapeaux à jour pendant le script (removeobject juste avant : rocher cassé...)
+  trainer?: number // dernier dresseur d'un trainerbattle (gTrainerBattleOpponent_A : specials de revanche 57/58)
 }
 
 const FACING: Dir[] = ['down', 'down', 'up', 'left', 'right'] // codes des événements : 1 bas, 2 haut, 3 gauche, 4 droite
@@ -181,6 +186,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
   // special 180 (0x80CA9C4) : renvoie l'octet « résultat du dernier combat » (ex. Ronflex : 1/4/5 -> il s'en va)
   const OUTCOME_SPECIAL = 180
   let outcome = 0
+  let lastTrainer = 0 // gTrainerBattleOpponent_A
   let messages = 0
   const fieldArgs: number[] = [] // gFieldEffectArguments
   const loop = new LoopGuard()
@@ -338,6 +344,29 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           const intro = a[0] === 3 || a[0] === 9 ? 0 : ptr(3)
           const defeat = a[0] === 3 || a[0] === 9 ? ptr(3) : ptr(5)
           const cont = a[0] === 1 || a[0] === 2 ? ptr(7) : a[0] === 6 || a[0] === 8 ? ptr(9) : 0 // 6/8 : doubles (après « il faut deux monstres »)
+          lastTrainer = id
+          // revanche : « Dresseurs reset » (dresseur battu depuis 6 h) ou Cherche VS (type 5/7 : la ROM a choisi l'équipe plus forte)
+          const vsType = a[0] === 5 || a[0] === 7
+          const rid = !flags.has(0x500 + id) ? 0 : vsType ? (host.vsRematch?.(id, flags) ?? 0) : (host.rematch?.(id, a[0], flags) ?? 0)
+          if (rid) {
+            // intro, combat, texte de défaite puis fin du script (comme une revanche de la ROM : pas de suite ni de cadeau)
+            loop.decision()
+            host.trainerSight?.(rid) // PlayTrainerEncounterMusic
+            const rIntro = a[0] === 3 || a[0] === 9 ? 0 : ptr(3)
+            if (rIntro) {
+              await (host.showText ?? host.message)(textAt(rIntro))
+              await host.waitButton?.()
+            }
+            const rWon = host.trainerBattle ? await host.trainerBattle(rid) : true
+            if (!rWon) return
+            flags.add(0x500 + rid)
+            host.trainerBeaten?.(id)
+            if (defeat) {
+              await (host.showText ?? host.message)(textAt(defeat))
+              await host.waitButton?.()
+            }
+            return
+          }
           if (!flags.has(0x500 + id)) {
             loop.decision()
             host.trainerSight?.(id)
@@ -353,6 +382,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
               break
             }
             flags.add(0x500 + id)
+            host.trainerBeaten?.(id)
             if (defeat) {
               await (host.showText ?? host.message)(textAt(defeat))
               await host.waitButton?.()
@@ -461,7 +491,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
             await (host.showText ?? host.message)(buffers[3])
             buffers[3] = ''
           } else {
-            await host.special(a[0], vars[0x8004] ?? 0, { vars, buffers, flags })
+            await host.special(a[0], vars[0x8004] ?? 0, { vars, buffers, flags, trainer: lastTrainer })
             if ((a[0] === OAK_RATING_SPECIAL || a[0] === BIRCH_RATING_SPECIAL) && buffers[3]) {
               // GetProfOaksRatingMessage affiche lui-même l'évaluation du dex (texte ROM choisi par l'hôte)
               await (host.showText ?? host.message)(buffers[3])
@@ -473,7 +503,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           break
         case 'specialvar':
           if (a[1] === OUTCOME_SPECIAL) { vars[a[0]] = outcome; break }
-          if (known(a[1])) loop.decision(); vars[a[0]] = (await host.special(a[1], vars[0x8004] ?? 0, { vars, buffers, flags })) & 0xffff; break
+          if (known(a[1])) loop.decision(); vars[a[0]] = (await host.special(a[1], vars[0x8004] ?? 0, { vars, buffers, flags, trainer: lastTrainer })) & 0xffff; break
         default:
           host.unsupported?.(op)
       }

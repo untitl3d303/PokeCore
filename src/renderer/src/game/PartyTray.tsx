@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { TRAY_SE, trayAt } from '@shared/battleIntro'
+import { trayAt } from '@shared/battleIntro'
 import type { TrayBall } from '@shared/battle'
 import { audio } from '../audio'
 
@@ -25,7 +25,11 @@ export default function PartyTray({ side, balls, tray, trayBalls, leaving, scene
   const sounded = useRef(new Set<number>())
   useEffect(() => {
     const start = performance.now()
-    if (side === 'player') void audio.playSe(TRAY_SE.enter) // la barre arrive (un seul son pour les deux résumés)
+    let tray = { enter: 107, ball: 108, empty: 109 }
+    void audio.traySe().then((t) => {
+      tray = t
+      if (side === 'player') void audio.playSe(t.enter) // la barre arrive (un seul son pour les deux résumés)
+    })
     let raf = 0
     const step = (now: number): void => {
       const t = ((now - start) * 60) / 1000
@@ -34,7 +38,7 @@ export default function PartyTray({ side, balls, tray, trayBalls, leaving, scene
       pose.balls.forEach((off, i) => {
         if (off > 0 || sounded.current.has(i)) return
         sounded.current.add(i)
-        void audio.playSe(balls[i] === 'empty' ? TRAY_SE.empty : TRAY_SE.ball, foe ? -0.5 : 0.5)
+        void audio.playSe(balls[i] === 'empty' ? tray.empty : tray.ball, foe ? -0.5 : 0.5)
       })
       if (sounded.current.size < 6) raf = requestAnimationFrame(step)
     }

@@ -3,6 +3,7 @@ import type { WallClockMeta, WallClockPayload } from '@shared/wallClock'
 import type { StarterChooseMeta, StarterChooseView } from '@shared/starterChoose'
 import { tr } from '@shared/lang/tr'
 import { cleanRules } from '@shared/rules'
+import { cleanBeaten } from '@shared/trainerRematch'
 import { readFile } from 'fs/promises'
 import { isOutdoorType, type FieldFxMeta } from '@shared/fieldFx'
 import { getAvatarParts } from './avatarParts'
@@ -51,6 +52,8 @@ import { scaleLevel, type Difficulty } from '@shared/difficulty'
 import { itemKey, storyOp } from './storyOps'
 import type { GameNames } from '@shared/names'
 import { daycareSpecial, daycareTick } from './daycare'
+import { vsSeekerCheck, vsSeekerData, vsSeekerDrain, vsSeekerStep } from './vsSeeker'
+import { EGG_DEX } from '@shared/team'
 import { devAct, devCatalog, devGet } from './devTools'
 import { openDevWindow } from './devWindow'
 import { openLogFolder } from './logFile'
@@ -98,6 +101,7 @@ import { registerSlotIpc } from './slotIpc'
 import { countBadges } from '@shared/coop/levelCap'
 import { registerSoulLinkIpc } from './soulLink'
 import { applyChainIvs, registerShinyHuntIpc, settleShiny, wildShinyOdds } from './shinyHunt'
+import { engineOfCode } from '@shared/gameProfile'
 
 let current: BattleSession | null = null
 let fieldWeather = 0 // météo affichée sur le terrain (envoyée par le jeu : en-tête, scripts, cases météo)
@@ -454,6 +458,10 @@ export function registerIpc(): void {
     const rom = await activeRom()
     if (!rom || !Number.isInteger(dexNum) || dexNum < 0) return { front: null, back: null }
     const dir = cacheDirFor(rom.sha1)
+    if (dexNum === EGG_DEX) {
+      const egg = await readPngDataUrl(join(dir, 'egg-front.png')) // l'oeuf : même image de face et de dos
+      return { front: egg, back: egg }
+    }
     const frontShiny = await readPngDataUrl(join(dir, `mon-f-s-${dexNum}.png`))
     const backShiny = await readPngDataUrl(join(dir, `mon-b-s-${dexNum}.png`))
     const frontNormal = await readPngDataUrl(join(dir, `mon-f-${dexNum}.png`))
@@ -565,7 +573,8 @@ export function registerIpc(): void {
     // les variables temporaires (0x8000 et plus) ne sont pas sauvegardées
     const vars: Record<number, number> = {}
     for (const [k, v] of Object.entries(state.vars)) if (Number(k) < VAR_TEMP) vars[Number(k)] = v
-    save.story = { flags: state.flags, vars }
+    const beaten = cleanBeaten(state.beaten)
+    save.story = Object.keys(beaten).length ? { flags: state.flags, vars, beaten } : { flags: state.flags, vars }
     await writeSave(save)
   })
 
@@ -659,7 +668,7 @@ export function registerIpc(): void {
     const rom = await activeRom()
     if (!rom) return null
     try {
-      return { ...JSON.parse(await readFile(join(cacheDirFor(rom.sha1), "audio.json"), "utf-8")), sha1: rom.sha1 } // sha1 : le son suit la ROM de la partie
+      return { ...JSON.parse(await readFile(join(cacheDirFor(rom.sha1), "audio.json"), "utf-8")), sha1: rom.sha1, engine: engineOfCode(rom.gameCode) } // sha1 : le son suit la ROM de la partie
     } catch {
       return null
     }
@@ -747,12 +756,13 @@ export function registerIpc(): void {
     const left = save.repelSteps ?? 0
     const rate = save.flute === 'black' ? 0.5 : save.flute === 'white' ? 1.5 : 1
     const daycare = (await daycareTick(save)) ?? undefined
+    const vsCharge = vsSeekerStep(save) // Cherche VS : la batterie se recharge en marchant
     if (left > 0) save.repelSteps = left - 1
     // Parc Safari : un pas de moins ; au dernier, le script « temps écoulé » de la ROM est joué par la carte
     const inSafari = save.safari !== undefined
     const safariEnd = safariStep(save)
     const safari = save.safari ? { ...save.safari } : undefined
-    if (left > 0 || daycare || inSafari) await writeSave(save)
+    if (left > 0 || daycare || inSafari || vsCharge) await writeSave(save)
     const max = save.repelMax ?? left
     if (left <= 0) return { active: false, ended: false, steps: 0, max, rate, daycare, safari, safariEnd }
     const ended = left - 1 === 0
@@ -765,6 +775,9 @@ export function registerIpc(): void {
     }
     return { active: left - 1 > 0, ended, steps: left - 1, max, again, rate, daycare, safari, safariEnd }
   })
+  ipcMain.handle(IPC.vsSeekerGet, () => vsSeekerData())
+  ipcMain.handle(IPC.vsSeekerCheck, (_e, group: number, index: number) => vsSeekerCheck(Number(group), Number(index)))
+  ipcMain.handle(IPC.vsSeekerDrain, () => vsSeekerDrain())
   ipcMain.handle(IPC.repelStatus, async () => {
     const save = await loadSave()
     return { steps: save.repelSteps ?? 0, max: save.repelMax ?? save.repelSteps ?? 0 }
@@ -1138,6 +1151,13 @@ export function registerIpc(): void {
     const rom = await activeRom()
     if (!rom || !Number.isInteger(id) || id < 1 || id > 999) return null
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `mon-icon-${id}.png`))
+  })
+
+  ipcMain.handle(IPC.eggGfx, async () => {
+    const rom = (await listRoms()).kanto
+    if (!rom) return { hatch: null, shard: null, front: null }
+    const dir = cacheDirFor(rom.sha1)
+    return { hatch: await readPngDataUrl(join(dir, 'egg-hatch.png')), shard: await readPngDataUrl(join(dir, 'egg-shard.png')), front: await readPngDataUrl(join(dir, 'egg-front.png')) }
   })
 
   ipcMain.handle(IPC.badgeImage, async (_e, n: number): Promise<string | null> => {

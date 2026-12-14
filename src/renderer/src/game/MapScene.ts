@@ -15,6 +15,7 @@ import { runFishing } from './fishingRun'
 import { ARROW_WARP, SPIN_STOP, spinDir } from '@shared/spinTiles'
 import { FALL_WARP, STRENGTH_BUTTON, doorEnterable, isStepWarp } from '@shared/warpTiles'
 import { moveIntent, newTurnState, releaseTurn } from '@shared/turnInPlace'
+import { latestDirection, pushKey, removeKey } from '@shared/heldDirection'
 const SPIN_TURN = ['down', 'left', 'up', 'right'] as const
 import { WATERFALL_BEHAVIOR, type FishTexts, type Rod } from '@shared/fishing'
 
@@ -125,6 +126,9 @@ export interface SpriteImage {
 }
 
 // Carte reliée par une « connexion » (bord de carte) : dessinée autour de la nôtre, praticable ; on y passe sans coupure.
+// Horloge globale des décors animés : commune à toutes les cartes et à toutes les scènes.
+const CLOCK_START = performance.now()
+
 export interface NeighborView {
   group: number
   index: number
@@ -141,6 +145,7 @@ export interface NeighborView {
   sprites: Record<number, SpriteImage>
   image: HTMLImageElement
   topImage: HTMLImageElement | null
+  anim?: { image: HTMLImageElement; cells: { x: number; y: number }[]; phases: number; cols: number; slot?: number[]; tickMs?: number } | null // décor animé de la voisine
 }
 
 // Passage invisible d'une carte à l'autre (franchir un bord relié) : pas de fondu, direction gardée.
@@ -164,6 +169,7 @@ export function waitBorderStep(): Promise<void> {
 // Touches maintenues, gardées d'une carte à l'autre : la nouvelle scène sait tout de suite que B (course) et la flèche sont
 // encore appuyées (sinon seule la dernière touche se répète et la course s'arrête au passage d'un bord).
 const heldKeys = new Set<number>()
+const keyOrder: number[] = [] // ordre de pression des touches (la direction la plus récente gagne)
 let keysTracked = false
 function trackKeys(): void {
   if (keysTracked) return
@@ -171,11 +177,18 @@ function trackKeys(): void {
   window.addEventListener('keydown', (e) => {
     if (isPaused()) return
     heldKeys.add(e.keyCode)
+    pushKey(keyOrder, e.keyCode)
     if (!e.repeat) runKeyPressed(e.keyCode) // Maj : bascule marche / course
   })
-  window.addEventListener('keyup', (e) => heldKeys.delete(e.keyCode))
+  window.addEventListener('keyup', (e) => {
+    heldKeys.delete(e.keyCode)
+    removeKey(keyOrder, e.keyCode)
+  })
   // fenêtre quittée / reprise (Alt+Tab), menu ouvert ou fermé : plus aucune touche « coincée » (src/renderer/src/input/inputReset.ts)
-  onInputReset(() => heldKeys.clear())
+  onInputReset(() => {
+    heldKeys.clear()
+    keyOrder.length = 0
+  })
 }
 
 export interface MapSceneData {
@@ -376,6 +389,8 @@ export default class MapScene extends Phaser.Scene {
       }
     }
     this.startTileAnim()
+    this.nbSeq = 0
+    for (const nb of this.mapData.neighbors ?? []) this.addAnimSprites(nb.anim, `nb-anim-${this.nbSeq++}`, nb.ox, nb.oy)
     const dr = this.mapData.doors
     this.doorFx = dr && dr.info.cells.length > 0 ? new DoorFx(this, dr.info, dr.image) : null
 
@@ -682,27 +697,38 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // Eau, rives, cascades : les cases animées sont redessinées par-dessus la carte, une phase après l'autre.
+  // Décor animé d'une carte (la nôtre ou une voisine, décalée de ox/oy cases). La phase vient d'une horloge globale
+  // (temps depuis le lancement) : une carte qui devient la nôtre, ou qu'on retrouve après une porte, reste à la même image.
   private startTileAnim(): void {
     const a = this.mapData.anim
-    if (!a || a.cells.length === 0) return
-    if (this.textures.exists('tile-anim')) this.textures.remove('tile-anim')
-    this.textures.addSpriteSheet('tile-anim', a.image, { frameWidth: 16, frameHeight: 16 })
+    const sprites = this.addAnimSprites(a, 'tile-anim', 0, 0)
+    if (a && sprites) a.cells.forEach((c, i) => this.animSprites.set(c.y * this.mapData.width + c.x, sprites[i]))
+  }
+
+  private addAnimSprites(a: NeighborView['anim'], key: string, ox: number, oy: number): Phaser.GameObjects.Sprite[] | null {
+    if (!a || a.cells.length === 0) return null
+    if (this.textures.exists(key)) this.textures.remove(key)
+    this.textures.addSpriteSheet(key, a.image, { frameWidth: 16, frameHeight: 16 })
     const rows = Math.ceil((a.slot ? Math.max(...a.slot) + 1 : a.cells.length) / a.cols)
     const frameOf = (p: number, i: number): number => {
       const s = a.slot ? a.slot[i] : i
       return (p * rows + Math.floor(s / a.cols)) * a.cols + (s % a.cols)
     }
-    const sprites = a.cells.map((c, i) => this.add.sprite(c.x * TILE, c.y * TILE, 'tile-anim', frameOf(0, i)).setOrigin(0, 0).setDepth(0.00001))
-    a.cells.forEach((c, i) => this.animSprites.set(c.y * this.mapData.width + c.x, sprites[i]))
-    let phase = 0
+    const tick = a.tickMs ?? TILE_ANIM_MS
+    const phaseNow = (): number => Math.floor((performance.now() - CLOCK_START) / tick) % a.phases
+    let phase = phaseNow()
+    const sprites = a.cells.map((c, i) => this.add.sprite((ox + c.x) * TILE, (oy + c.y) * TILE, key, frameOf(phase, i)).setOrigin(0, 0).setDepth(0.00001))
     this.time.addEvent({
-      delay: a.tickMs ?? TILE_ANIM_MS,
+      delay: Math.max(16, tick / 4), // plusieurs lectures par phase : le changement tombe à l'heure de l'horloge, sans dérive
       loop: true,
       callback: () => {
-        phase = (phase + 1) % a.phases
-        sprites.forEach((s, i) => s.setFrame(frameOf(phase, i)))
+        const p = phaseNow()
+        if (p === phase) return
+        phase = p
+        sprites.forEach((s, i) => s.setFrame(frameOf(p, i)))
       }
     })
+    return sprites
   }
 
   private poseNpc(n: Npc, walk: 0 | 1 | null): void {
@@ -779,6 +805,14 @@ export default class MapScene extends Phaser.Scene {
     return { x: this.tx, y: this.ty }
   }
 
+  // Cherche VS : dresseurs présents (pas cachés) et leur case actuelle ; verrou du joueur pendant l'utilisation.
+  seekerTrainers(): { localId: number; x: number; y: number; script: number }[] {
+    return this.npcs.filter((n) => n.o.trainer && !this.hiddenIds.has(n.o.localId)).map((n) => ({ localId: n.o.localId, x: n.o.x, y: n.o.y, script: n.o.script }))
+  }
+  setLocked(on: boolean): void {
+    this.locked = on
+  }
+
   // ---------- scènes scriptées (applymovement, addobject, fadescreen, warp...) ----------
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => this.time.delayedCall(Math.max(1, ms), resolve))
@@ -825,6 +859,37 @@ export default class MapScene extends Phaser.Scene {
     px(8, 13, '#ffffff')
     rows.forEach((row, ry) => [...row].forEach((ch, rx) => ch === '#' && px(2 + rx, 2 + ry, '#e02020')))
     tex.refresh()
+  }
+
+  // Réglage « Dresseurs reset » : « ! » à demi transparent au-dessus des dresseurs prêts pour une revanche (posé dans update)
+  private rematchIds: number[] = []
+  private rematchDirty = false
+  private rematchMarks = new Map<number, Phaser.GameObjects.Image>()
+  setRematchMarks(ids: number[]): void {
+    this.rematchIds = ids
+    this.rematchDirty = true
+  }
+
+  private placeRematchMarks(): void {
+    if (this.rematchDirty) {
+      this.rematchDirty = false
+      const want = new Set(this.rematchIds)
+      for (const [id, img] of this.rematchMarks)
+        if (!want.has(id)) {
+          img.destroy()
+          this.rematchMarks.delete(id)
+        }
+      const key = 'emote-!'
+      if (want.size && !this.textures.exists(key)) this.makeEmoteTexture(key, EMOTE_GLYPHS['!'])
+      for (const id of want)
+        if (!this.rematchMarks.has(id)) this.rematchMarks.set(id, this.add.image(0, 0, key).setOrigin(0.5, 1).setAlpha(0.55).setDepth(49).setVisible(false))
+    }
+    for (const [id, img] of this.rematchMarks) {
+      const n = this.npcOf(id)
+      const show = !!n && n.sprite.active && n.sprite.visible && !this.hiddenIds.has(id)
+      img.setVisible(show)
+      if (n && show) img.setPosition(n.sprite.x, n.sprite.y - TILE * 1.4)
+    }
   }
 
   private async emoteAbove(sprite: Phaser.GameObjects.Sprite, e: string): Promise<void> {
@@ -1488,8 +1553,14 @@ export default class MapScene extends Phaser.Scene {
     this.showMessage(tr(`${kind} n°${o.localId} (sprite ${o.graphicsId}). Pas de texte lu.`, `${kind} No.${o.localId} (sprite ${o.graphicsId}). No text read.`))
   }
 
-  private pressed(d: Direction): boolean {
-    return this.down.has(ARROWS[d]) || this.down.has(getBindings()[d].code)
+  // direction à suivre : la dernière touche pressée encore tenue (flèches, ZQSD/WASD, manette)
+  private heldDir(): Direction | null {
+    const b = getBindings()
+    const dirOf = (c: number): Direction | null => {
+      for (const d of ['up', 'down', 'left', 'right'] as const) if (ARROWS[d] === c || b[d].code === c) return d
+      return null
+    }
+    return latestDirection(keyOrder, this.down, dirOf)
   }
 
   private lightGfx: Phaser.GameObjects.Graphics | null = null
@@ -1580,6 +1651,7 @@ export default class MapScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.advanceWalk(delta)
+    this.placeRematchMarks()
     if (this.follower) {
       if (!this.moving) this.follower.snapUnder(this.tx, this.ty)
       this.follower.update(delta)
@@ -1590,6 +1662,7 @@ export default class MapScene extends Phaser.Scene {
     if (this.camGlide) this.camGlide.t += delta
     if (isPaused()) {
       this.down.clear()
+      keyOrder.length = 0
       this.wantInteract = false
       releaseTurn(this.turn)
       return
@@ -1629,10 +1702,11 @@ export default class MapScene extends Phaser.Scene {
     this.coast = false
     let dx = 0
     let dy = 0
-    if (this.pressed('left')) dx = -1
-    else if (this.pressed('right')) dx = 1
-    else if (this.pressed('up')) dy = -1
-    else if (this.pressed('down')) dy = 1
+    const hd = this.heldDir()
+    if (hd === 'left') dx = -1
+    else if (hd === 'right') dx = 1
+    else if (hd === 'up') dy = -1
+    else if (hd === 'down') dy = 1
     if (dx === 0 && dy === 0 && machCoasting() && this.gait === 'bike' && this.stepCarryFrame === this.game.loop.frame) {
       ;[dx, dy] = FACING[this.facing] // vélo Course lancé : il roule encore une case en ralentissant
       this.coast = true

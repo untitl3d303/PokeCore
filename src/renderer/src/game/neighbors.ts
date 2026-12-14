@@ -58,6 +58,8 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
           if (o.flag === 0 && o.x >= 0 && o.y >= 0 && o.x < m.width && o.y < m.height) blocked.add(o.y * m.width + o.x)
         }
         const [image, topImage] = await Promise.all([decodeCached(m.pngBase64), m.topPngBase64 ? decodeCached(m.topPngBase64) : null])
+        const animImg = m.anim ? await decodeCached(m.anim.pngBase64).catch(() => null) : null
+        const anim = m.anim && animImg ? { image: animImg, cells: m.anim.cells, phases: m.anim.phases, cols: m.anim.cols, slot: m.anim.slot, tickMs: m.anim.tickMs } : null
         const sprites: NeighborView['sprites'] = {}
         await Promise.all(
           Object.entries(m.sprites ?? {}).map(async ([id, s]) => {
@@ -65,7 +67,7 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
             if (img) sprites[Number(id)] = { image: img, width: s.width, height: s.height, frames: s.frames, still: s.still }
           })
         )
-        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, wildAttr: m.wildAttr, blocked, objects: m.objects ?? [], sprites, image, topImage }
+        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, wildAttr: m.wildAttr, blocked, objects: m.objects ?? [], sprites, image, topImage, anim }
       } catch (e) {
         console.error('Carte voisine illisible', c, e)
         return null

@@ -46,6 +46,8 @@ import { extractBadges } from './gbaBadges'
 import { extractRegionMap } from './gbaTownMap'
 import { extractGrowth } from './gbaBaseStats'
 import { extractDaycare } from './gbaDaycare'
+import { extractVsSeeker } from './gbaVsSeeker'
+import { extractEgg } from './gbaEgg'
 import { extractNormalFont, extractSmallFont } from './gbaBattleFont'
 import { extractMonCoords } from './gbaMonCoords'
 import { extractNames } from './gbaNames'
@@ -526,6 +528,10 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       if (growth) await writeFile(join(dir, 'growth.json'), JSON.stringify(growth))
       const daycare = extractDaycare(reader)
       if (daycare) await writeFile(join(dir, 'daycare.json'), JSON.stringify(daycare))
+      const vsSeeker = extractVsSeeker(reader)
+      if (vsSeeker) await writeFile(join(dir, 'vs-seeker.json'), JSON.stringify(vsSeeker))
+      const egg = extractEgg(reader) // image d'oeuf et animation d'éclosion
+      if (egg) for (const f of egg.files) await writeFile(join(dir, f.name), f.data)
       const coords = extractMonCoords(reader)
       if (coords) await writeFile(join(dir, 'mon-coords.json'), JSON.stringify(coords))
     } catch {

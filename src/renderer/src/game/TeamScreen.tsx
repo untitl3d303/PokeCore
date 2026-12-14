@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { isBackKey } from './controls'
 import { STAT_IDS, type StatId } from '@shared/mon'
-import { STAT_LABELS, type TeamMonView } from '@shared/team'
+import { EGG_DEX, STAT_LABELS, type TeamMonView } from '@shared/team'
 import { TYPE_COLOR, TYPE_FR as BATTLE_TYPE_FR } from '@shared/battle'
 import { isConfirmKey, menuDirection } from './menuNav'
 import ItemIcon from './ItemIcon'
-import { IvHexagon, ivColor } from './MonSummary'
+import { eggHint, IvHexagon, ivColor, MonSprite } from './MonSummary'
 import MenuFrame from './MenuFrame'
 import { monCardFrom } from '@shared/coop/chat'
 import { MON_DRAG_TYPE } from './chat/monDrag'
@@ -32,6 +32,8 @@ const MENU_ITEMS: { action: MenuAction; label: string }[] = [
 const FIELD_MOVES =new Set(['flash']) // attaques utilisables hors combat depuis l'équipe
 
 interface Props {
+  pick?: { noEgg: boolean } // mode « choisir un monstre » (pension, échanges) : Entrée choisit, Échap annule
+  onPick?: (slot: number) => void
   onFieldMove?: (moveId: string) => void // utiliser une attaque hors combat (Flash...)
   onClose: () => void
 }
@@ -72,7 +74,7 @@ function TypeBadge({ type }: { type: string }) {
   )
 }
 
-export default function TeamScreen({ onClose, onFieldMove }: Props) {
+export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props) {
   const [team, setTeam] = useState<TeamMonView[] | null>(null)
   const [sel, setSel] = useState(0)
   const [swapFrom, setSwapFrom] = useState<number | null>(null) // mode « échanger » : place choisie en premier
@@ -143,7 +145,9 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
 
   const selEvo = team?.[sel] ? (evoByUid[team[sel].uid] ?? null) : null
   const followSlot = team ? followerIndex(team, false) : -1
-  const menuItems = MENU_ITEMS.filter((it) => (it.action !== 'evolve' || selEvo) && (it.action !== 'follow' || sel === followSlot))
+  const selEgg = team?.[sel]?.egg === true
+  // un oeuf ne peut que changer de place (pas de soin, d'objet, d'évolution...)
+  const menuItems = MENU_ITEMS.filter((it) => (selEgg ? it.action === 'swap' : (it.action !== 'evolve' || selEvo) && (it.action !== 'follow' || sel === followSlot)))
 
   // Menu déroulant d'un monstre (clic droit ou touche d'action).
   const openMenu = useCallback((i: number) => {
@@ -151,6 +155,16 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
     setSel(i)
     setMenu({ cursor: 0, top: (el?.offsetTop ?? 0) + 24 })
   }, [])
+
+  // Mode « choisir » : un oeuf ne peut pas être confié à la pension.
+  const choose = (i: number): void => {
+    if (!pick || !team?.[i]) return
+    if (pick.noEgg && team[i].egg) {
+      setMsg(tr("Un OEUF ne peut pas être confié.", "An EGG can't be left here."))
+      return
+    }
+    onPick?.(i)
+  }
 
   const runMenu = (action: MenuAction): void => {
     setMenu(null)
@@ -202,7 +216,8 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
       }
       if (team && team.length > 0 && isConfirmKey(e.keyCode)) {
         e.preventDefault()
-        openMenu(sel)
+        if (pick) choose(sel)
+        else openMenu(sel)
         return
       }
       // flèches, WASD, ZQSD : changer de monstre
@@ -219,8 +234,8 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
 
   const mon = team?.[sel]
   const [sprite, setSprite] = useState<string | null>(null)
-  const monDex = mon?.dex
-  const monShiny = mon?.shiny
+  const monDex = mon ? (mon.egg ? EGG_DEX : mon.dex) : undefined // un oeuf montre l'image d'oeuf
+  const monShiny = mon?.egg ? false : mon?.shiny
   useEffect(() => {
     if (monDex === undefined) return
     let alive = true
@@ -258,7 +273,12 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
         />
       )}
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{tr('Équipe', 'Team')}</h2>
+        <h2 className="text-lg font-semibold">{pick ? tr('Choisis un {#Mon}', 'Choose a {#Mon}') : tr('Équipe', 'Team')}</h2>
+        {pick && team && team.length > 0 && (
+          <button type="button" tabIndex={-1} onClick={() => choose(sel)} className="rounded-xl bg-[var(--accent)] px-3 py-1 text-sm font-bold text-slate-950">
+            {tr('Choisir (Entrée)', 'Choose (Enter)')}
+          </button>
+        )}
         <button type="button" tabIndex={-1} onClick={onClose} className={btn}>
           {tr('Fermer (Échap) · ↑↓ ou ZQSD : changer de {#Mon}', 'Close (Esc) · ↑↓ or WASD: switch {#Mon}')}
         </button>
@@ -297,7 +317,7 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
                 data-mon={i}
                 type="button"
                 tabIndex={-1}
-                draggable
+                draggable={!pick}
                 onDragStart={(e) => {
                   setDragFrom(i)
                   // glisser vers le chat coop : la fiche du monstre (IV, talent, nature, attaques)
@@ -318,25 +338,31 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault()
+                  if (pick) return
                   setSwapFrom(null)
                   openMenu(i)
                 }}
                 className={`rounded-xl border-2 px-2 py-1 text-left text-sm ${
                   swapFrom === i ? 'border-sky-400 bg-slate-700' : i === sel ? 'border-[var(--accent)] bg-slate-700' : 'border-transparent bg-slate-800/60 hover:bg-slate-800'
                 } ${dragFrom === i ? 'opacity-50' : ''}`}
-                style={swapFrom === i || i === sel ? { backgroundColor: hpTint(m.hp, m.stats.hp).backgroundColor } : hpTint(m.hp, m.stats.hp)}
+                style={m.egg ? undefined : swapFrom === i || i === sel ? { backgroundColor: hpTint(m.hp, m.stats.hp).backgroundColor } : hpTint(m.hp, m.stats.hp)}
               >
                 <div className="flex items-center gap-1 font-semibold">
+                  {m.egg && <MonSprite dex={m.dex} egg shiny={false} className="h-7 w-7 shrink-0" />}
                   <span className="min-w-0 flex-1 truncate">
-                    {m.shiny ? '★ ' : ''}
+                    {m.shiny && !m.egg ? '★ ' : ''}
                     {m.name}
                   </span>
                   {m.heldItemNum ? <span title={m.heldItem}><ItemIcon n={m.heldItemNum} /></span> : null}
                 </div>
-                <div className="text-xs text-slate-400">
-                  {tr('N.', 'Lv.')}{m.level} · {tr('PV', 'HP')} {m.hp}/{m.stats.hp}
-                </div>
-                <HpBar hp={m.hp} max={m.stats.hp} />
+                {m.egg ? null : (
+                  <>
+                    <div className="text-xs text-slate-400">
+                      {tr('N.', 'Lv.')}{m.level} · {tr('PV', 'HP')} {m.hp}/{m.stats.hp}
+                    </div>
+                    <HpBar hp={m.hp} max={m.stats.hp} />
+                  </>
+                )}
               </button>
             ))}
             <div className="mt-1 flex flex-col gap-1 border-t border-slate-700 pt-2 text-xs text-slate-400">
@@ -379,6 +405,19 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
                 )}
               </div>
             )}
+            {mon.egg ? (
+              <div className="flex items-center gap-4">
+                <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800">
+                  {sprite && <img src={sprite} alt="" className="h-32 w-32" style={{ imageRendering: 'pixelated' }} />}
+                </div>
+                <div>
+                  <div className="text-xl font-semibold">{tr('OEUF', 'EGG')}</div>
+                  <div className="text-sm text-slate-300">{eggHint(mon.eggCycles ?? 0)}</div>
+                  <div className="text-xs text-slate-500">{tr('Marche pour le faire éclore (un cycle tous les 256 pas).', 'Walk to hatch it (one cycle every 256 steps).')}</div>
+                </div>
+              </div>
+            ) : (
+              <>
             <div className="flex items-center gap-4">
               <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800">
                 {sprite && <img src={sprite} alt={mon.species} className="h-32 w-32" style={{ imageRendering: 'pixelated' }} />}
@@ -489,6 +528,8 @@ export default function TeamScreen({ onClose, onFieldMove }: Props) {
                 </button>
               )}
             </div>
+              </>
+            )}
           </div>
         </div>
       )}

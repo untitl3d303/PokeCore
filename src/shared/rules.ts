@@ -20,13 +20,14 @@ export interface GameRules {
   pvp: boolean // coop : combat automatique quand deux joueurs se croisent du regard (après le dex)
   teams: boolean // coop : équipes de 2 (pas de PvP entre alliés, notifs de capture aux alliés, classement Shiny Rival par équipe)
   shinyHunt: ShinyHuntRules // réglages du Shiny Hunt (utilisés si mode = shinyhunt)
+  trainerReset: boolean // dresseurs battus rebattables 6 h après (en leur parlant, « ! » au-dessus) ; non = jeu d'origine
 }
 
 export const NORMAL_SHINY = 8192
 export const MAX_SHINY_ODDS = 65536
 export const SHINY_STEPS = [8192, 4096, 2048, 1024, 512, 256, 128]
 
-export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, levelCap: false, levelCaps: [...LEVEL_CAPS_BY_BADGES], capRule: 'own', random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false, shinyHunt: DEFAULT_SHINY_HUNT }
+export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, levelCap: false, levelCaps: [...LEVEL_CAPS_BY_BADGES], capRule: 'own', random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false, shinyHunt: DEFAULT_SHINY_HUNT, trainerReset: false }
 
 export function cleanShinyOdds(v: unknown, d = NORMAL_SHINY): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(MAX_SHINY_ODDS, Math.round(v))) : d
@@ -51,6 +52,7 @@ export function cleanRulesPatch(v: unknown): Partial<GameRules> {
   if (typeof r.pvp === 'boolean') out.pvp = r.pvp
   if (typeof r.teams === 'boolean') out.teams = r.teams
   if ('shinyHunt' in r) out.shinyHunt = cleanShinyHunt(r.shinyHunt)
+  if (typeof r.trainerReset === 'boolean') out.trainerReset = r.trainerReset
   return out
 }
 

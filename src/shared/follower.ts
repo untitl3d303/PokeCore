@@ -1,9 +1,9 @@
 import type { Direction } from './maps'
 
 // Compagnon qui suit le joueur sur la carte : le 1er monstre de l'équipe encore debout (rangé = personne).
-export function followerIndex(team: { hp: number }[], off: boolean): number {
+export function followerIndex(team: { hp: number; egg?: boolean }[], off: boolean): number {
   if (off) return -1
-  return team.findIndex((m) => m.hp > 0)
+  return team.findIndex((m) => m.hp > 0 && !m.egg) // un oeuf ne suit pas
 }
 
 // Sens d'un pas d'une case à une autre (null si même case ou pas voisines en ligne).

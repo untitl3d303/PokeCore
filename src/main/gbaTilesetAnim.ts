@@ -28,12 +28,17 @@ const cache = new WeakMap<Reader, Map<number, TilesetAnimation | null>>()
 
 // Pointeur de fonction « à chaque image » et compteur maximum : ce sont les seules valeurs que l'init écrit
 // (le maximum est un u16 situé 8 octets avant le pointeur, vérifié sur les 7 tilesets animés de la ROM FR).
-function installedCallback(mem: Memory): { fn: number; max: number } | null {
+// Émeraude, tileset secondaire : son compteur maximum recopie celui du primaire (InitTilesetAnim_Rustboro... :
+// sSecondaryTilesetAnimCounterMax = sPrimaryTilesetAnimCounterMax), qui vaut 0 ici (primaire non initialisé) :
+// on prend 256, le maximum que posent les initialisations des tilesets primaires d'Émeraude.
+const EM_PRIMARY_MAX = 256
+
+function installedCallback(mem: Memory, copiesPrimaryMax = false): { fn: number; max: number } | null {
   let found: { fn: number; max: number } | null = null
   for (const [base, arr] of [[IWRAM, mem.iwram], [EWRAM, mem.ewram]] as const) {
     for (let i = 8; i < arr.length; i += 4) {
       const v = mem.r32(base + i)
-      if (v >>> 24 === 8 && (v & 1) === 1) found = { fn: v, max: mem.r16(base + i - 8) }
+      if (v >>> 24 === 8 && (v & 1) === 1) found = { fn: v, max: mem.r16(base + i - 8) || (copiesPrimaryMax ? EM_PRIMARY_MAX : 0) }
     }
   }
   return found && found.max > 0 && found.max <= 4096 ? found : null
@@ -64,7 +69,7 @@ function run(r: Reader, init: number, secondary: boolean): TilesetAnimation | nu
   const mem = new Memory(r.rom)
   const cpu = new Cpu(mem)
   cpu.call(init & ~1 | 1, [])
-  const cb = installedCallback(mem)
+  const cb = installedCallback(mem, secondary && gameProfileOf(r).engine === 'emerald')
   if (!cb) return null
   const byDest = new Map<string, TileAnim>()
   let now = 0

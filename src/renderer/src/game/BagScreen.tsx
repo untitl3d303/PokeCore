@@ -11,12 +11,14 @@ import type { PendingLearn } from '@shared/moveLearn'
 import type { EvoInfo } from '@shared/evolution'
 import { bikeOfKey } from '@shared/bike'
 import { rodOfItem, type Rod } from '@shared/fishing'
+import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 
 interface Props {
   onClose: () => void
   onTeleport?: (t: { group: number; index: number; x: number; y: number }) => void // Corde Sortie
   onBike?: (key: string) => void // vélo (Bicyclette, Course, Cross) : le Sac se ferme et le joueur monte / descend
   onFish?: (rod: Rod) => void // Cannes : le Sac se ferme et le joueur pêche (ou le refus s'affiche sur la carte)
+  onVsSeeker?: () => void // Cherche VS : le Sac se ferme et l'objet s'utilise sur la carte
   initialKey?: string // objet assigné : ouvre le sac directement sur lui, prêt à choisir le monstre
 }
 
@@ -49,7 +51,7 @@ const POCKETS: { id: number; readonly label: string }[] = [
 ]
 
 // Sac du joueur : on choisit un objet de soin, puis le monstre à soigner.
-export default function BagScreen({ onClose, onTeleport, onBike, onFish, initialKey }: Props) {
+export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSeeker, initialKey }: Props) {
   const [all, setAll] = useState<BagItem[] | null>(null)
   const [pocket, setPocket] = useState(0) // indice dans POCKETS
   const [team, setTeam] = useState<TeamMonView[]>([])
@@ -126,6 +128,10 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, initial
         onBike(it.id)
         return
       }
+      if (it.num === VS_SEEKER_ITEM && onVsSeeker) {
+        onVsSeeker()
+        return
+      }
       const rod = rodOfItem(it.num)
       if (rod !== null && onFish) {
         onFish(rod)
@@ -151,7 +157,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, initial
         await refresh()
       }
     },
-    [items, sel, refresh, onTeleport, onBike, onFish, giving]
+    [items, sel, refresh, onTeleport, onBike, onFish, onVsSeeker, giving]
   )
 
   const forgetPick = useCallback(

@@ -12,6 +12,8 @@ import { expForLevel, MAX_LEVEL } from '@shared/exp'
 import type { SaveData, StoredMon } from '@shared/mon'
 import { logEvent, stampNew } from '@shared/trust'
 import { itemNumberOf } from './bagUse'
+import { buildEggMoves } from './eggMoves'
+import { stepEggCycle } from './eggHatch'
 import { loadGameNames } from './frNames'
 import { gameDex, GEN, levelUpMoves, movesLearnedAt } from './gameData'
 import { loadGrowth } from './growthStore'
@@ -136,13 +138,7 @@ async function makeEgg(save: SaveData, d: DaycareData): Promise<StoredMon | null
   if (id === 'wynaut' && !incense(LAX_INCENSE)) id = 'wobbuffet'
   if (id === 'nidoranf' && Math.random() < 0.5) id = 'nidoranm'
   if (id === 'illumise' && Math.random() < 0.5) id = 'volbeat'
-  // attaques : celles du niveau 5, puis celles que les deux parents connaissent et que l'espèce apprend, puis les attaques oeuf du père
-  let moves = await levelUpMoves(id, 5)
-  const learnset = (await gameDex.learnsets.get(id)).learnset ?? {}
-  for (const mv of father.moves) {
-    if (mother.moves.includes(mv) && learnset[mv]?.some((s) => s.startsWith(`${GEN}L`))) moves = pushMove(moves, mv)
-  }
-  for (const mv of father.moves) if (learnset[mv]?.includes(`${GEN}E`)) moves = pushMove(moves, mv)
+  const moves = await buildEggMoves(id, father.moves, mother.moves) // niveau 5, attaques oeuf et CT du père, attaques communes
   const growth = await loadGrowth()
   const num = gameDex.species.get(id).num
   const egg = createMon(id, 5, {
@@ -257,11 +253,10 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
       return done({ result: 0 })
     }
     case 188: { // ChooseSendDaycareMon : écran de l'équipe (les oeufs ne peuvent pas être confiés)
-      const list = save.party.map((m, i) => ({ m, i })).filter((x) => x.m.egg === undefined)
-      return { result: 0, menu: { options: list.map((x) => tr(`${c.nick(x.m)} N.${x.m.level}`, `${c.nick(x.m)} Lv.${x.m.level}`)), values: list.map((x) => x.i), cancel: NO_CHOICE, target: 0x8004 } }
+      return { result: 0, pick: { cancel: NO_CHOICE, target: 0x8004, noEgg: true } }
     }
     case 159: { // ChoosePartyMon : écran de l'équipe (échanges avec les PNJ) ; annuler = 7 (le script compare à 6)
-      return { result: 0, menu: { options: save.party.map((m) => tr(`${c.nick(m)} N.${m.level}`, `${c.nick(m)} Lv.${m.level}`)), values: save.party.map((_m, i) => i), cancel: NO_CHOICE, target: 0x8004 } }
+      return { result: 0, pick: { cancel: NO_CHOICE, target: 0x8004 } }
     }
     case 252: { // GetInGameTradeSpeciesInfo : STR1 = espèce demandée, STR2 = espèce offerte
       const t = randomTrade(v8004, await tradeEntry(v8004))
@@ -323,21 +318,19 @@ export async function daycareTick(save: SaveData): Promise<DaycareTick | null> {
     out.eggReady = true
   }
   if (r.cycle) {
-    const fast = save.party.some((p) => p.egg === undefined && (p.ability === 'flamebody' || p.ability === 'magmaarmor'))
-    for (const e of eggs) {
-      if ((e.egg ?? 0) > 0) {
-        e.egg = Math.max(0, (e.egg ?? 0) - (fast ? 2 : 1))
-        continue
-      }
-      if (out.hatch) continue // un seul oeuf éclot par pas
-      e.egg = undefined
-      e.friendship = 120
-      const num = numOf(e)
-      for (const list of [save.dex.seen, save.dex.caught]) if (!list.includes(num)) list.push(num)
-      logEvent(e, 'gift', 'éclos')
+    const e = stepEggCycle(save)
+    if (e) {
       const t = await loadTexts()
       const c = await context()
-      out.hatch = { text: (t?.hatch ?? tr("{STR1} vient de sortir de l'OEUF !", '{STR1} hatched from the EGG!')).replace('{STR1}', c.nick(e)), species: num }
+      const name = c.nick(e)
+      out.hatch = {
+        text: (t?.hatch ?? tr("{STR1} vient de sortir de l'OEUF !", '{STR1} hatched from the EGG!')).replace('{STR1}', name),
+        species: numOf(e),
+        shiny: e.shiny,
+        slot: save.party.indexOf(e),
+        name,
+        nickText: (t?.nick ?? tr('Veux-tu donner un surnom à {STR1} ?', 'Would you like to nickname {STR1}?')).replace('{STR1}', name)
+      }
     }
   }
   return out

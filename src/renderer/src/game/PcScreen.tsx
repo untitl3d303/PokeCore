@@ -75,14 +75,14 @@ function MonCell({
     >
       {mon ? (
         <>
-          <MonSprite dex={mon.dex} shiny={mon.shiny} className={`h-11 w-11 shrink-0 ${mon.dead ? 'opacity-40 grayscale' : ''}`} />
+          <MonSprite dex={mon.dex} egg={mon.egg} shiny={mon.shiny} className={`h-11 w-11 shrink-0 ${mon.dead ? 'opacity-40 grayscale' : ''}`} />
           <span className="flex min-w-0 flex-col items-start">
           <span className={`max-w-full truncate font-semibold ${mon.shiny ? 'text-[var(--accent)]' : 'text-slate-100'}`}>
             {mon.shiny ? '★ ' : ''}
             {mon.name}
           </span>
           <span className="text-slate-400">
-            {tr('N.', 'Lv.')}{mon.level}
+            {mon.egg ? '' : <>{tr('N.', 'Lv.')}{mon.level}</>}
             {mon.dead ? tr(' · Mort', ' · Dead') : mon.hp <= 0 ? tr(' · K.O.', ' · Fainted') : ''}
           </span>
           </span>

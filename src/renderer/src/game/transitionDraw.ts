@@ -1,4 +1,12 @@
-import { SCREEN_H as H, SCREEN_W as W, type TransitionKind } from '@shared/battleTransition'
+import { SCREEN_H, SCREEN_W, type TransitionKind } from '@shared/battleTransition'
+
+// Taille du dessin : hauteur de la console (160), largeur à la proportion de la fenêtre (16/9 -> ~284).
+let W = SCREEN_W
+const H = SCREEN_H
+/** Largeur de dessin pour une zone d'affichage cw x ch (hauteur 160, proportion gardée). */
+export function transitionWidth(cw: number, ch: number): number {
+  return cw > 0 && ch > 0 ? Math.max(1, Math.round((H * cw) / ch)) : SCREEN_W
+}
 
 // Dessin des transitions d'entrée en combat (reconstitutions des effets du jeu).
 // snap = image de la carte au moment du combat (pour les effets qui déforment l'écran) ; t = avancement 0..1.
@@ -8,7 +16,8 @@ let mapCanvas: HTMLCanvasElement | null = null
 export function setMapCanvas(c: HTMLCanvasElement | null): void {
   mapCanvas = c
 }
-export function snapshotMap(): HTMLCanvasElement | null {
+export function snapshotMap(width: number): HTMLCanvasElement | null {
+  W = width
   if (!mapCanvas) return null
   const c = document.createElement('canvas')
   c.width = W
@@ -17,7 +26,7 @@ export function snapshotMap(): HTMLCanvasElement | null {
   if (!g) return null
   try {
     g.imageSmoothingEnabled = false
-    // la carte remplit la fenêtre (pas toujours 3:2) : on garde le centre, à la proportion de l'écran du jeu
+    // la carte remplit la fenêtre : on garde le centre, à la proportion du dessin
     const sw = Math.min(mapCanvas.width, (mapCanvas.height * W) / H)
     const sh = (sw * H) / W
     g.drawImage(mapCanvas, (mapCanvas.width - sw) / 2, (mapCanvas.height - sh) / 2, sw, sh, 0, 0, W, H)
@@ -72,6 +81,7 @@ function drawBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number
 }
 
 export function drawTransition(ctx: CanvasRenderingContext2D, kind: TransitionKind, t: number, ms: number, snap: HTMLCanvasElement | null): void {
+  W = ctx.canvas.width
   ctx.imageSmoothingEnabled = false
   switch (kind) {
     case 'sliced': {

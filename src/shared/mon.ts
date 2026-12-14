@@ -56,6 +56,7 @@ export interface SaveData {
   quickItem?: string // objet assigné au bouton rapide (clé du sac)
   flute?: 'black' | 'white' // Flûte Noire (moins de rencontres) ou Blanche (plus) jouée
   repelSteps?: number // pas restants de l'effet Repousse
+  vsSeekerSteps?: number // Cherche VS : pas faits avec l'objet dans le Sac (100 = batterie pleine)
   repelItem?: string // dernier Repousse utilisé (clé du sac) : proposé de nouveau à la fin de l'effet
   repelMax?: number // pas du dernier Repousse utilisé (compteur affiché)
   hotbar?: (string | null)[] // 10 raccourcis d'objets (touches 1 à 0), clés du sac

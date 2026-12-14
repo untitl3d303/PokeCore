@@ -3,6 +3,7 @@ import type { TradeOffer } from '@shared/coop/tradeProtocol'
 import type { TradeState } from '@shared/coop/tradeState'
 import { ableDuringTrade } from '@shared/coop/reconcile'
 import { tr } from '@shared/lang/tr'
+import { EGG_DEX } from '@shared/team'
 
 interface Props {
   state: TradeState
@@ -17,9 +18,9 @@ function MonCard({ title, offer, ok }: { title: string; offer: TradeOffer | null
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     setSrc(null)
-    if (!offer || offer.egg) return
+    if (!offer) return
     let alive = true
-    void window.api.getBattleSprites(offer.dex, offer.shiny).then((s) => alive && setSrc(s.front)).catch(() => undefined)
+    void window.api.getBattleSprites(offer.egg ? EGG_DEX : offer.dex, offer.egg ? false : offer.shiny).then((s) => alive && setSrc(s.front)).catch(() => undefined)
     return () => {
       alive = false
     }
@@ -29,7 +30,6 @@ function MonCard({ title, offer, ok }: { title: string; offer: TradeOffer | null
       <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{title}</div>
       <div className="flex h-32 w-32 items-center justify-center">
         {offer && src && <img src={src} alt="" className="h-32 w-32" style={{ imageRendering: 'pixelated' }} />}
-        {offer?.egg && <span className="text-4xl">🥚</span>}
         {!offer && <span className="text-sm text-slate-500">{tr('Pas encore choisi', 'Not chosen yet')}</span>}
       </div>
       <div className="h-5 text-sm font-semibold">

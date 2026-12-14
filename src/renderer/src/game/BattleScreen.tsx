@@ -49,7 +49,7 @@ interface Props {
 // Les positions sont celles de la console, converties en pourcentages.
 const SCENE_W = 240
 const SCENE_H = 112
-const WIDE_PAD = 512 // pixels du jeu ajoutés de chaque côté (multiple de 16 : la bande de fond reste alignée)
+const WIDE_PAD = 512 //pixels du jeu ajoutés de chaque côté (multiple de 16 : la bande de fond reste alignée)
 const SPRITE = 64
 // Positions de base du jeu ; le décalage vertical de chaque espèce (lu dans la ROM) s'y ajoute.
 // (en combat double, la place 0 de chaque côté prend sa position double : DoubleField.tsx)
@@ -142,14 +142,35 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
     return () => clearTimeout(k)
   }, [failText])
   const [ui, setUi] = useState<BattleUi | null>(null)
+  const [uiReady, setUiReady] = useState(false) // cadres ROM lus (ou absents) : avant, on ne sait pas encore où dessiner le menu
   const [gbaSlot, setGbaSlot] = useState<HTMLDivElement | null>(null) // menu dessiné dans la boîte de texte ROM
   const hudScale = useSyncExternalStore(subscribeDisplay, () => getDisplay().hudScale)
   // bande de texte sous la scène, comme sur la console : boîte de la ROM, ou version moderne
   const strip: 'gba' | 'modern' | null = modernHud ? 'modern' : ui?.textbox && ui.fontNormal ? 'gba' : null
   const gbaBox = strip !== null
+  const gbaFill = strip === 'gba' // cadre GBA : scène + boîte agrandies jusqu'à remplir la hauteur, proportions gardées (choix du joueur)
+  // premières images : en ROM, la boîte n'est pas encore lue ; en HUD/ROM, la case du menu n'est pas encore posée.
+  // Sans ça le menu et le message s'affichaient un instant en grand sous la scène (bandeau qui saute)
+  const stripPending = !modernHud && !uiReady
+  const hudFill = strip === 'modern' // cadres HUD : la bande de texte va jusqu'aux bords et en bas de la fenêtre (pas de bandes noires)
   // agrandissement entier (pixels nets) : scène + bande de texte quand elle est dessous
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null)
-  const pixelW = useIntegerWidth(frameEl, SCENE_W, SCENE_H + (strip === 'modern' ? 36 : strip === 'gba' ? 48 : 0), 24, gbaBox ? 80 : 224)
+  // cadres HUD : haut de la bande de texte (px depuis le haut de l'écran de combat), mesuré sur la case qui garde sa place
+  const [stripSpacer, setStripSpacer] = useState<HTMLDivElement | null>(null)
+  const [stripTop, setStripTop] = useState<number | null>(null)
+  useEffect(() => {
+    if (!stripSpacer || !frameEl) {
+      setStripTop(null)
+      return
+    }
+    const apply = (): void => setStripTop(stripSpacer.getBoundingClientRect().top - frameEl.getBoundingClientRect().top)
+    apply()
+    const ro = new ResizeObserver(apply)
+    ro.observe(frameEl)
+    ro.observe(stripSpacer)
+    return () => ro.disconnect()
+  }, [stripSpacer, frameEl])
+  const pixelW = useIntegerWidth(frameEl, SCENE_W, SCENE_H + (strip === 'modern' ? 36 : strip === 'gba' ? 48 : 0), 24, gbaBox ? 80 : 224, gbaFill)
   const [assets, setAssets] = useState<MoveAnimAssets | null>(null)
   const assetsRef = useRef<MoveAnimAssets | null>(null)
   assetsRef.current = assets
@@ -158,6 +179,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   const [monOff, setMonOff] = useState<[MonFx, MonFx]>([{ x: 0, y: 0 }, { x: 0, y: 0 }])
   const offSlots = moveAnim?.slots ?? [0, 0]
   const animBack = useRef<HTMLCanvasElement>(null)
+  const animSide = useRef<HTMLCanvasElement>(null) // écran large : fonds d'attaque (Psyko...) prolongés sur les côtés
   const playMove = useCallback((ev: BattleEvent, extra?: ExtraAnim): Promise<void> | null => {
     const slots: [0 | 1, 0 | 1] = [0, 0]
     slots[ev.side] = ev.slot ?? 0
@@ -391,6 +413,9 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         if (alive) setUi(u)
       })
       .catch(() => undefined)
+      .finally(() => {
+        if (alive) setUiReady(true)
+      })
     return () => {
       alive = false
     }
@@ -538,8 +563,15 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
     if (gate && defeatText) lines = [defeatText]
   }
 
+  // marge visible de chaque côté de la scène, en pixels du jeu (multiple de 8, au plus WIDE_PAD)
+  const animPad =
+    gbaBox && bgWide && pixelW ? Math.max(0, Math.min(WIDE_PAD, Math.ceil(((((frameEl?.clientWidth ?? 0) - pixelW) / 2) * SCENE_W) / pixelW / 8) * 8)) : 0
+
   return (
-    <div ref={setFrameEl} className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 overflow-hidden bg-slate-950 p-3">
+    <div
+      ref={setFrameEl}
+      className={`absolute inset-0 z-30 flex flex-col items-center justify-center overflow-hidden bg-slate-950 ${gbaFill ? "" : "gap-3 p-3"}`}
+    >
       {/* écran large : la bande de fond du décor (et l'herbe d'entrée) continue de chaque côté, accrochée à la scène */}
       <div className={gbaBox ? 'relative' : 'contents'}>
       {gbaBox && bgWide && pixelW !== null && (
@@ -556,10 +588,23 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
           }}
         >
           {entryLayer && <GrassSlide src={entryLayer} sceneW={SCENE_W + 2 * WIDE_PAD} sceneH={SCENE_H} originX={WIDE_PAD} />}
+          {animPad > 0 && (
+            <canvas
+              ref={animSide}
+              width={SCENE_W + 2 * animPad}
+              height={SCENE_H}
+              className="pointer-events-none absolute top-0 h-full"
+              style={{
+                left: ((WIDE_PAD - animPad) * pixelW) / SCENE_W,
+                width: ((SCENE_W + 2 * animPad) * pixelW) / SCENE_W,
+                imageRendering: 'pixelated'
+              }}
+            />
+          )}
         </div>
       )}
       <div
-        className={gbaBox ? 'relative flex flex-col overflow-hidden rounded-lg' : 'contents'}
+        className={gbaBox ? `relative flex flex-col overflow-hidden ${hudFill || gbaFill ? '' : 'rounded-lg'}` : 'contents'}
         style={gbaBox ? { width: pixelW !== null ? `${pixelW}px` : `min(100%, calc((100vh - 5rem) * ${SCENE_W} / ${SCENE_H + 48}))` } : undefined}
       >
       <div
@@ -681,6 +726,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
               (moveAnim.slots[1] === 1 ? foeSprites2 : foeSprites).front ?? null
             ]}
             back={animBack}
+            side={animSide}
             onMons={(o) => setMonOff([clampOff(o[0]), clampOff(o[1])])}
             onDone={() => {
               moveAnim.resolve()
@@ -855,24 +901,36 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         )}
       </div>
       {strip && (
-        <div className="relative w-full" style={{ aspectRatio: `${SCENE_W} / ${strip === 'modern' ? 36 : 48}` }}>
-          {strip === 'gba' && ui?.fontNormal ? (
-            <GbaTextbox ui={ui} layout={0} lines={wrapGameText(ui.fontNormal, lines.join(' '), 208).slice(-2)} />
-          ) : (
-            <ModernTextbox layout={0} lines={lines} />
+        // cadres HUD : cette case garde la place (la scène ne bouge pas), la vraie bande est dessinée plus bas
+        <div ref={hudFill ? setStripSpacer : undefined} className="relative w-full" style={{ aspectRatio: `${SCENE_W} / ${strip === 'modern' ? 36 : 48}` }}>
+          {!hudFill && (
+            <>
+              {strip === 'gba' && ui?.fontNormal ? (
+                <GbaTextbox ui={ui} layout={0} lines={wrapGameText(ui.fontNormal, lines.join(' '), 208).slice(-2)} />
+              ) : (
+                <ModernTextbox layout={0} lines={lines} />
+              )}
+              <div ref={setGbaSlot} className="absolute inset-0 empty:pointer-events-none" />
+            </>
           )}
-          <div ref={setGbaSlot} className="absolute inset-0 empty:pointer-events-none" />
         </div>
       )}
       </div>
       </div>
+      {/* cadres HUD : la bande de texte et le menu vont d'un bord à l'autre de la fenêtre et jusqu'en bas */}
+      {hudFill && stripTop !== null && (
+        <div className="absolute inset-x-0 bottom-0" style={{ top: stripTop }}>
+          <ModernTextbox layout={0} lines={lines} />
+          <div ref={setGbaSlot} className="absolute inset-0 empty:pointer-events-none" />
+        </div>
+      )}
       {leaving && <ExitFade kind={leaving} onDone={() => onClose(view?.result ?? null)} />}
-      <div className="mx-auto w-full max-w-3xl">
-        {!gbaBox && <DialogFrame text={lines.join('\n')} waiting={false} />}
+      <div className={hudFill || gbaFill ? 'absolute bottom-4 left-1/2 z-10 w-full max-w-3xl -translate-x-1/2' : 'mx-auto w-full max-w-3xl'}>
+        {!gbaBox && !stripPending && <DialogFrame text={lines.join('\n')} waiting={false} />}
         {canPick && view?.targetPrompt && (
           <TargetMenu prompt={view.targetPrompt} onPick={(index) => void window.api.battleAct({ type: 'target', index })} />
         )}
-        {canPick && view && !view.targetPrompt && (
+        {canPick && view && !view.targetPrompt && !stripPending && (!gbaBox || gbaSlot) && (
           // en double, le menu repart de zéro pour chaque monstre qui choisit
           <BattleMenu key={view.choosing ?? 0} view={view} onAct={(a) => (pvp ? pvp.act(a) : void window.api.battleAct(a))} gbaSlot={gbaBox ? gbaSlot : null} ui={ui} />
         )}

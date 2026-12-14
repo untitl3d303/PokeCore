@@ -1,5 +1,6 @@
 import { effectLabel } from '@shared/battle'
 import type { ModernItem } from './ModernTextbox'
+import { tr } from '@shared/lang/tr'
 
 // Bande de texte du combat au style HUD de l'interface (step 391), mêmes emplacements que celle du jeu :
 // layout 0 = message sur toute la largeur, 1 = message à gauche + menu 2x2 à droite, 2 = attaques 2x2.
@@ -120,12 +121,18 @@ export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }
                     {on ? '▸ ' : ''}
                     {it.label}
                   </span>
-                  {(it.type || it.mult !== undefined || it.pp) && (
+                  {(it.type || it.mult !== undefined || it.pp || it.power !== undefined) && (
                     <span className="flex min-w-0 items-center gap-1.5" style={{ fontSize: SMALL }}>
                       {it.type && <Tag bg={c}>{it.type}</Tag>}
                       {it.mult !== undefined && <Tag bg={multColor(it.mult)}>{multText(it.mult)}</Tag>}
+                      {(it.power !== undefined || it.accuracy !== undefined) && (
+                        <span className="ml-auto shrink-0 whitespace-pre font-semibold" style={{ letterSpacing: '0.06em', fontVariantNumeric: 'tabular-nums', color: soft(0.9) }}>
+                          {it.power !== undefined && `${tr('PUI', 'POW')} ${it.power || '—'}`}
+                          {it.accuracy !== undefined && `  ${tr('PRÉ', 'ACC')} ${it.accuracy ? it.accuracy + '%' : '—'}`}
+                        </span>
+                      )}
                       {it.pp && (
-                        <span className="ml-auto truncate font-semibold" style={{ letterSpacing: '0.06em', fontVariantNumeric: 'tabular-nums', color: it.pp[0] === 0 ? '#f87171' : soft(0.9) }}>
+                        <span className="truncate font-semibold" style={{ marginLeft: it.power !== undefined || it.accuracy !== undefined ? '1.2em' : 'auto', letterSpacing: '0.06em', fontVariantNumeric: 'tabular-nums', color: it.pp[0] === 0 ? '#f87171' : soft(0.9) }}>
                           PP {it.pp[0]}/{it.pp[1]}
                         </span>
                       )}

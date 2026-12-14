@@ -35,13 +35,15 @@ export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, geo
     let raf = 0
     const row = BALL_SPRITE_ROW[ball] ?? 0
     const params = { shakes, caught }
-    const sounds = captureSounds(params)
+    let sounds: ReturnType<typeof captureSounds> = []
     let nextSound = 0
     void Promise.all([
       ui.balls ? load(ui.balls) : Promise.resolve(null),
       ui.particles ? load(ui.particles) : Promise.resolve(null),
-      foeSrc ? load(foeSrc) : Promise.resolve(null)
-    ]).then(([balls, particles, foe]) => {
+      foeSrc ? load(foeSrc) : Promise.resolve(null),
+      audio.ballSe()
+    ]).then(([balls, particles, foe, ballSe]) => {
+      sounds = captureSounds(params, ballSe)
       const canvas = ref.current
       const ctx = canvas?.getContext('2d')
       if (!alive || !canvas || !ctx) return

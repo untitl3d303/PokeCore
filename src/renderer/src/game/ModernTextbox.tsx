@@ -6,6 +6,8 @@ export interface ModernItem extends GbaMenuItem {
   type?: string // nom du type en français (attaques)
   mult?: number // efficacité contre l'adversaire (attaques offensives)
   pp?: [number, number]
+  power?: number // puissance (0 = statut ou variable : « — »)
+  accuracy?: number // précision en % (0 = ne rate jamais : « — »)
 }
 
 export { default } from './HudTextbox'

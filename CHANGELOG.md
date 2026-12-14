@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.4.8
+- Combat sans bandes noires
+- Cherche VS et revanches
+- Pension ajoutée
+- Écran de chargement animé
+- Fonds d'attaque élargis
+- Menu de combat stabilisé
+
 ## 0.4.7
 - Personnage par pièces
 - Coiffures des PNJ

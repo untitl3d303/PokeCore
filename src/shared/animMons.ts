@@ -1,6 +1,6 @@
 import type { AnimEngine, Hle } from './animEngine'
 import type { MoveAnimData } from './moveAnimTypes'
-import { fingerprintRom } from './fingerprint'
+import { canonFp } from './animAliases'
 import { blTargets, findCallee, romLiterals } from './romScan'
 
 // Step 289 : les monstres dans les animations d'attaques.
@@ -64,8 +64,8 @@ export function findCmdGlobals(rom: Uint8Array, data: MoveAnimData): CmdGlobals 
   // relais, empreinte partagée avec d'autres relais : reconnu ici par son adresse) et LoadMoveBg
   const task = romLiterals(rom, cmds[OP_FADETOBG] | 1, 40).find((v) => v >>> 24 === 8 && v & 1) ?? 0
   const calls = task ? blTargets(rom, task, 120) : []
-  const loadMoveBg = calls.find((t) => fingerprintRom(rom, t | 1) === LOAD_MOVE_BG) ?? 0
-  const loadDefaultBg = loadMoveBg ? (calls.find((t) => fingerprintRom(rom, t | 1) === LOAD_DEFAULT_BG) ?? 0) : 0
+  const loadMoveBg = calls.find((t) => canonFp(rom, t | 1) === LOAD_MOVE_BG) ?? 0
+  const loadDefaultBg = loadMoveBg ? (calls.find((t) => canonFp(rom, t | 1) === LOAD_DEFAULT_BG) ?? 0) : 0
   return { cmds, scriptPtr, unfaded: pl[0] ?? 0, faded: pl[1] ?? 0, monGfx, loadMoveBg, loadDefaultBg }
 }
 

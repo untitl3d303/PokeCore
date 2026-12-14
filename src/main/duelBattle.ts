@@ -366,7 +366,7 @@ export class PvpSession {
       if (foe && !foe.fainted && foe.hp > 0 && dm.category !== 'Status') {
         mult = gameDex.getImmunity(dm.type, foe.getTypes()) ? 2 ** gameDex.getEffectiveness(dm.type, foe.getTypes()) : 0
       }
-      return { name: m.move, pp: m.pp ?? 0, maxPp: m.maxpp ?? 0, disabled: !!m.disabled, type: dm.type, mult }
+      return { name: m.move, pp: m.pp ?? 0, maxPp: m.maxpp ?? 0, disabled: !!m.disabled, type: dm.type, mult, power: dm.basePower, accuracy: dm.accuracy === true ? 0 : dm.accuracy }
     })
   }
 

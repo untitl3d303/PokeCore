@@ -1,3 +1,4 @@
+import type { VsSeekerData } from './vsSeeker'
 import type { SafariData } from './safariData'
 import type { FieldFxMeta } from './fieldFx'
 import type { EndingView } from './ending'
@@ -139,6 +140,7 @@ export const IPC = {
   battleUi: 'battle:ui',
   itemIcon: 'item:icon',
   monIcon: 'mon:icon',
+  eggGfx: 'egg:gfx',
   badgeImage: 'badge:image',
   moveAnim: 'battle:moveanim',
   romBytes: 'battle:rombytes',
@@ -228,6 +230,9 @@ export const IPC = {
   tutorView: 'move:tutor-view',
   tutorTeach: 'move:tutor-teach',
   repelTick: 'repel:tick',
+  vsSeekerGet: 'vsseeker:get',
+  vsSeekerCheck: 'vsseeker:check',
+  vsSeekerDrain: 'vsseeker:drain',
   repelStatus: 'repel:status',
   safariGet: 'safari:get',
   daycareSpecial: 'daycare:special',
@@ -288,6 +293,7 @@ export interface PreloadApi {
   getBattleUi: () => Promise<BattleUi | null>
   getBadgeImage: (n: number) => Promise<string | null> // sprite 16x16 du badge n (0-7), lu dans la ROM
   getItemIcon: (n: number) => Promise<string | null> // icône 24x24 de l'objet n (PNG en data URL), lue dans la ROM
+  getEggGfx: () => Promise<{ hatch: string | null; shard: string | null; front: string | null }> // animation d'éclosion (4 images 32x32, 4 éclats 8x8) et image de l'oeuf, lues dans la ROM
   getMonIcon: (id: number) => Promise<string | null> // icône 32x64 (2 images) de l'espèce id, lue dans la ROM (compagnon)
   getRomBytes: () => Promise<Uint8Array | null>
   getAvatarParts: () => Promise<Record<number, import('./avatarRom').PartSheet> | null> // planches de marche de la ROM (personnage composé)
@@ -380,6 +386,10 @@ export interface PreloadApi {
   // steps/max : compteur du Repousse ; again : un Repousse du sac à proposer quand l'effet vient de se dissiper
   repelTick: () => Promise<{ active: boolean; ended: boolean; steps: number; max: number; again?: { id: string; name: string }; rate: number; daycare?: DaycareTick; safari?: SafariStatus; safariEnd?: boolean }>
   repelStatus: () => Promise<{ steps: number; max: number }>
+  // Cherche VS : table des revanches et messages de la ROM (null = pas dans ce jeu) ; état de la batterie ; batterie vidée
+  vsSeekerGet: () => Promise<VsSeekerData | null>
+  vsSeekerCheck: (group: number, index: number) => Promise<{ status: 'notHere' | 'battery' | 'ready'; left: number }>
+  vsSeekerDrain: () => Promise<void>
   safariGet: () => Promise<{ status?: SafariStatus; data: SafariData | null }> // Parc Safari : balles/pas restants, scripts et textes de la ROM
   daycareSpecial: (id: number, v8004: number, v8005: number) => Promise<SpecialResult | null> // specials de la pension (MAIN_SPECIALS)
   tentSpecial: (id: number, v: [number, number, number], here: SaveLocation | null) => Promise<SpecialResult | null> // Tente de Poivressel (VAR_0x8004-0x8006)

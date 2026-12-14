@@ -174,6 +174,7 @@ export interface PcMonView {
   level: number
   shiny: boolean
   dex: number
+  egg?: boolean // oeuf : image d'oeuf, nom caché
   hp: number
   status?: string
   dead?: boolean // mort (cimetière du Nuzlocke / Mode K.O.)

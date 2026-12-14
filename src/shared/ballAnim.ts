@@ -53,17 +53,25 @@ export function totalFrames(p: BallAnimParams): number {
 // Sons de la capture, numéros relevés dans le code de la ROM FR (battle_anim_special, 0x80EFB60-0x80F032C) :
 // lancer 54, ouverture/absorption 53, rebonds 49 puis 50, 51, secousses 23, clic de capture 247, balle qui s'ouvre (monstre libéré) 15.
 export const BALL_SE = { throw: 54, absorb: 53, bounce: [49, 50, 51, 52], shake: 23, caught: 247, open: 15 } as const
+// Émeraude : la liste des chansons a 7 sons de plus avant ceux-ci (lancer 61, absorption 60, rebonds 56 à 59), et le clic de capture est
+// celui de Rouge Feu recopié en 254 ; secousse 23 et ouverture 15 inchangées. Vérifié dans les ROM FR et USA : appels de PlaySE (0x80A37B8)
+// avec ces constantes dans les fonctions de la Ball (rebonds 0x80758A0-0x80758B8, lancer 0x80755FA, clic 0x80F59F0), scripts/ballse.mjs.
+export type BallSe = { throw: number; absorb: number; bounce: readonly number[]; shake: number; caught: number; open: number }
+export const BALL_SE_EMERALD: BallSe = { throw: 61, absorb: 60, bounce: [56, 57, 58, 59], shake: 23, caught: 254, open: 15 }
+export function ballSeOf(engine: string | undefined): BallSe {
+  return engine === 'emerald' ? BALL_SE_EMERALD : BALL_SE
+}
 
-export function captureSounds(p: BallAnimParams): { frame: number; se: number }[] {
+export function captureSounds(p: BallAnimParams, ids: BallSe = BALL_SE): { frame: number; se: number }[] {
   const out: { frame: number; se: number }[] = [
-    { frame: 0, se: BALL_SE.throw },
-    { frame: THROW, se: BALL_SE.absorb },
-    { frame: 76, se: BALL_SE.bounce[0] },
-    { frame: 92, se: BALL_SE.bounce[1] },
-    { frame: DROP_END, se: BALL_SE.bounce[2] }
+    { frame: 0, se: ids.throw },
+    { frame: THROW, se: ids.absorb },
+    { frame: 76, se: ids.bounce[0] },
+    { frame: 92, se: ids.bounce[1] },
+    { frame: DROP_END, se: ids.bounce[2] }
   ]
-  for (let i = 0; i < p.shakes; i++) out.push({ frame: SHAKE_START + i * SHAKE_STEP, se: BALL_SE.shake })
-  out.push({ frame: SHAKE_START + p.shakes * SHAKE_STEP, se: p.caught ? BALL_SE.caught : BALL_SE.open })
+  for (let i = 0; i < p.shakes; i++) out.push({ frame: SHAKE_START + i * SHAKE_STEP, se: ids.shake })
+  out.push({ frame: SHAKE_START + p.shakes * SHAKE_STEP, se: p.caught ? ids.caught : ids.open })
   return out
 }
 

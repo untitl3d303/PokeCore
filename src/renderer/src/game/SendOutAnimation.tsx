@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { BALL_SE, FPS, sendOutFrame, sendOutMs, type SendOutGeometry } from '@shared/ballAnim'
+import { ballSeOf, FPS, sendOutFrame, sendOutMs, type SendOutGeometry } from '@shared/ballAnim'
 import { audio } from '../audio'
 import { BALL_SPRITE_ROW, type BattleUi } from '@shared/battleUi'
 
@@ -38,16 +38,18 @@ export default function SendOutAnimation({ ui, ball = 'pokeball', geometry, scen
     // sons de la ROM : lancer (54, tâche d envoi de la Ball) puis ouverture (15, particules d'ouverture de la balle)
     const pan = geometry.to.x < sceneW / 2 ? -0.5 : 0.5
     let thrown = false
+    let se = ballSeOf(undefined)
     const reveal = (): void => {
       if (!revealed) {
         revealed = true
-        void audio.playSe(BALL_SE.open, pan)
+        void audio.playSe(se.open, pan)
         onReveal()
       }
     }
-    void Promise.all([ui.balls ? load(ui.balls) : Promise.resolve(null), ui.particles ? load(ui.particles) : Promise.resolve(null)]).then(
-      ([balls, particles]) => {
+    void Promise.all([ui.balls ? load(ui.balls) : Promise.resolve(null), ui.particles ? load(ui.particles) : Promise.resolve(null), audio.ballSe()]).then(
+      ([balls, particles, ballSe]) => {
         if (!alive) return
+        se = ballSe
         const ctx = ref.current?.getContext('2d')
         if (ctx) ctx.imageSmoothingEnabled = false
         const start = performance.now()
@@ -57,7 +59,7 @@ export default function SendOutAnimation({ ui, ball = 'pokeball', geometry, scen
           const f = sendOutFrame(geometry, ms)
           if (!thrown && (ms * FPS) / 1000 >= (geometry.delayFrames ?? 0)) {
             thrown = true
-            void audio.playSe(BALL_SE.throw, pan)
+            void audio.playSe(se.throw, pan)
           }
           if (f.revealed) reveal()
           if (ctx) {

@@ -31,8 +31,11 @@ import type { NurseTexts } from '@shared/nurse'
 import type { Direction, ObjectEvent } from '@shared/maps'
 import { ROM_BASE } from '@shared/scriptIr'
 import { clearTempFieldData, runScript, VAR_RESULT, type ScriptState } from '@shared/scriptVm'
+import { rematchableType, rematchReady } from '@shared/trainerRematch'
+import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
+import { VsSeekerField } from './vsSeekerField'
 import { capWait } from '@shared/scriptGuards'
-import { FLAG_PENDING_EGG, MAIN_SPECIALS, ROM_SPECIALS } from '@shared/daycare'
+import { FLAG_PENDING_EGG, MAIN_SPECIALS, ROM_SPECIALS, type DaycareTick } from '@shared/daycare'
 import { STATE_SPECIALS } from '@shared/stateSpecials'
 import { callText, EM_POKENAV_START_MENU, EM_POKENAV_TUTORIAL, MENU_B_PRESSED, START_MENU_PLAYER, START_MENU_POKENAV } from '@shared/pokenav'
 import { fluteFromRate } from '@shared/wild'
@@ -45,6 +48,8 @@ import PcItemsScreen from './PcItemsScreen'
 import { BOX_MON_NICKNAME } from '@shared/daycare'
 import { PC_OFF_SPECIALS, PC_ON_SPECIALS, PLAYER_PC_SPECIALS, type PcEffect } from '@shared/pcAnim'
 import TeamScreen from './TeamScreen'
+import HatchScreen from './HatchScreen'
+import { refreshFollower } from './follower'
 import BagScreen from './BagScreen'
 import ShopScreen from './ShopScreen'
 import TentScreen from './TentScreen'
@@ -216,6 +221,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const [monPic, setMonPic] = useState<string | null>(null) // image du monstre montrée par un script (showmonpic)
   const [choiceNo, setChoiceNo] = useState(false) // curseur du menu OUI / NON (faux = OUI)
   const [teamOpen, setTeamOpen] = useState(false)
+  const [hatching, setHatching] = useState<DaycareTick['hatch'] | null>(null) // un oeuf éclot : écran d'éclosion
+  const [teamPick, setTeamPick] = useState<{ noEgg: boolean; resolve: (slot: number) => void } | null>(null) // écran Équipe en mode « choisir un monstre » (pension, échanges)
   const fluteRate = useRef(1) // Flûte Noire / Blanche : multiplicateur des rencontres
   const wildDone = useRef<(() => void) | null>(null) // fin du combat sauvage lancé par un rocher cassé
   const [bagOpen, setBagOpen] = useState(false)
@@ -305,6 +312,28 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const arrivalTile = useRef<{ x: number; y: number } | null>(null) // case d'arrivée pendant les scripts de chargement (getplayerxy : sable de la Route 111)
   const fromMap = useRef<{ group: number; index: number } | null>(null) // carte précédente (UpdateCyclingRoadState)
   const curMap = useRef<{ group: number; index: number } | null>(null)
+  const mapObjects = useRef<ObjectEvent[]>([]) // objets de la carte courante avec leur script (dresseurs à revanche)
+  const trainerReset = useRef(false) // réglage « Dresseurs reset » (relu à chaque carte, après chaque script et chaque minute)
+  const vs = useRef(new VsSeekerField()) // Cherche VS : dresseurs qui attendent leur revanche sur cette carte, batterie
+  // Dresseurs de la carte prêts pour une revanche : « ! » au-dessus de leur tête
+  const refreshRematch = async (): Promise<void> => {
+    trainerReset.current = !!(await window.api.getRun()).trainerReset
+    const scene = sceneRef.current
+    const ir = res0.current?.scriptIr
+    if (!scene) return
+    const waiting = vs.current.waitingIds() // Cherche VS : dresseurs qui attendent qu'on leur parle
+    if (!trainerReset.current || !ir) return scene.setRematchMarks(waiting)
+    const st = await loadStory()
+    const flags = new Set(st.flags)
+    const now = Date.now()
+    const ids = mapObjects.current
+      .filter((o) => {
+        const first = ir.scripts[String(o.script - ROM_BASE)]?.[0]
+        return !!first && first[0] === 'trainerbattle' && rematchableType(Number(first[1])) && flags.has(0x500 + Number(first[2])) && rematchReady(st.beaten, Number(first[2]), now)
+      })
+      .map((o) => o.localId)
+    scene.setRematchMarks([...new Set([...ids, ...waiting])])
+  }
   const gridRef = useRef<{ width: number; height: number; blocks: number[] } | null>(null) // blocs de la carte (arène de Voltère)
   const namesCache = useRef<Awaited<ReturnType<typeof window.api.getNames>> | undefined>(undefined)
 
@@ -396,6 +425,15 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       },
       ending: () => (silent ? Promise.resolve() : new Promise<void>((resolve) => setEnding({ resolve }))),
       trainerBattle: (id) => (silent ? Promise.resolve(true) : new Promise<boolean>((resolve) => setTrainerFight({ id, resolve }))),
+      // revanche seulement en parlant au dresseur (pas quand il vous repère), réglage « Dresseurs reset » coché
+      // équipe de revanche : la suivante de la table du Cherche VS quand la ROM en a une, sinon la même
+      rematch: (id, type, flags) =>
+        !silent && talked !== undefined && trainerReset.current && rematchableType(type) && rematchReady(state.beaten, id, Date.now()) ? vs.current.strongerTeam(id, flags) : 0,
+      vsRematch: (id, flags) => (silent ? 0 : vs.current.rematchFor(id, talked, flags)),
+      trainerBeaten: (id) => {
+        state.beaten = { ...state.beaten, [id]: Date.now() }
+        vs.current.done(talked) // ClearRematchStateOfLastTalked
+      },
       slotMachine: (luck) => (silent ? Promise.resolve() : new Promise<void>((done) => setSlotScreen({ luck, done }))),
       fieldEffect: async (id, args) => {
         if (silent || (id !== FLDEFF.cutTree && id !== FLDEFF.rockSmash && id !== FLDEFF.strength)) return
@@ -463,6 +501,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       sys: sys.current,
       knowsSpecial: (id) => hostKnows(id) || id === 272,
       special: async (id, slot, ctx) => {
+        // Cherche VS : ShouldTryRematchBattle (57), IsTrainerReadyForRematch (58) ; Rouge Feu seulement (table absente sinon)
+        const vsAns = ctx?.flags ? vs.current.special(id, ctx.trainer ?? 0, talked, ctx.flags) : null
+        if (vsAns !== null) return vsAns
         if (isMauvilleSpecial(id)) {
           // Lavandia / Route 110 : vélos, Piste Cyclable, barrières de l'arène de Voltère (ROM), barde du Centre
           return mauvilleHostSpecial(id, ctx, { grid: () => gridRef.current, setMetatile: (x, y, m, imp) => putMetatile(silent, x, y, m, imp), from: () => fromMap.current })
@@ -593,6 +634,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             if (id === SAFARI_ENTER) st.flags.push(SAFARI_FLAG)
             setSafari((await window.api.safariGet()).status)
           }
+          if (r.pick) {
+            const pk = r.pick
+            const i = await new Promise<number>((resolve) => setTeamPick({ noEgg: !!pk.noEgg, resolve }))
+            const v = i < 0 ? pk.cancel : i
+            if (ctx) ctx.vars[pk.target] = v
+            if (id === 188) await sceneRef.current?.fadeScreen(0) // l'écran de l'équipe referme le fondu noir du script
+            return v
+          }
           if (!r.menu) return r.result
           const m = r.menu
           const i = m.options.length > 0 ? await new Promise<number>((resolve) => setMenu({ options: m.options, cancelable: true, resolve })) : -1
@@ -697,6 +746,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       sceneRef.current?.ensureVisible() // un fondu laissé à moitié ne doit pas laisser l'écran noir
     }
     await window.api.setStory(state)
+    if (!silent) void refreshRematch()
     return shown
   }
 
@@ -736,6 +786,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       }),
     []
   )
+  // « Dresseurs reset » : un dresseur peut redevenir prêt pendant qu'on est sur la carte (6 h écoulées, réglage changé)
+  useEffect(() => {
+    void vs.current.load()
+    const t = window.setInterval(() => void refreshRematch(), 60_000)
+    return () => window.clearInterval(t)
+  }, [])
   useEffect(() => {
     void window.api.nzStatus().then((st) => {
       nzNoCenters.current = st.noCenters
@@ -784,8 +840,37 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     if (no) openDialog(no)
   }
 
+  // Cherche VS utilisé depuis le Sac, SELECT ou un raccourci
+  const seekVs = (): void => {
+    const sc = sceneRef.current
+    const here = curMap.current
+    if (!sc || !here) return
+    void (async () => {
+      const st = await loadStory()
+      const ir = res0.current?.scriptIr
+      const trainers = sc.seekerTrainers().flatMap((t) => {
+        const first = ir?.scripts[String(t.script - ROM_BASE)]?.[0]
+        return first && first[0] === 'trainerbattle' ? [{ localId: t.localId, x: t.x, y: t.y, base: Number(first[2]) }] : []
+      })
+      await vs.current.use({
+        group: here.group,
+        index: here.index,
+        player: sc.getTile(),
+        trainers,
+        flags: new Set(st.flags),
+        say: (t) => new Promise<void>((done) => openDialog(t, done)),
+        move: (id, acts) => sc.moveObject(id, acts),
+        se: (id) => void audio.playSe(id),
+        lock: (on) => sc.setLocked(on)
+      })
+      void refreshRematch()
+    })()
+  }
+  const isVsSeeker = (key: string): boolean => key === `item:${VS_SEEKER_ITEM}`
+
   const openQuick = (): void => {
     if (!quick) return
+    if (isVsSeeker(quick.id)) return seekVs()
     if (bikeOfKey(quick.id)) return toggleBike(quick.id) // objet enregistré = Bicyclette : SELECT monte / descend directement
     const rod = rodOfItem(Number(quick.id.split(':')[1]))
     if (rod !== null) return startFishing(rod) // canne enregistrée : SELECT pêche directement
@@ -895,6 +980,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     const it = hotbar[i]
     if (!it || it.count < 1) return
     if (bikeOfKey(it.id)) return toggleBike(it.id)
+    if (isVsSeeker(it.id)) return seekVs()
     const rod = rodOfItem(it.num)
     if (rod !== null) return startFishing(rod)
     void window.api.getBag().then(async (bag) => {
@@ -962,8 +1048,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   }, [choice])
 
   useEffect(() => {
-    setControlsPaused(quitAsk || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || pcOpen || !!pcItems || teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
-  }, [quitAsk, quitFor, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, dexOpen, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, ending, tradeOpen, duelOpen])
+    setControlsPaused(quitAsk || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || dexOpen || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
+  }, [quitAsk, quitFor, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, dexOpen, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen])
 
   // PvP automatique : murs entre deux joueurs vérifiés sur la carte affichée
   useEffect(() => {
@@ -992,7 +1078,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
 
   // Sons des menus, comme la ROM (menu Start 0x806F2A4 et menus de choix) : bip 5 pour chaque mouvement du curseur, valider et retour ;
   // ouvrir un écran = bip 5 (choix dans le menu Start), ouvrir les réglages (Échap, à la place du menu Start) = son 6.
-  const screenOpen = teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop !== null || pcOpen
+  const screenOpen = teamOpen || teamPick !== null || bagOpen || dexOpen || mapHere !== undefined || shop !== null || pcOpen
   const prevScreen = useRef(false)
   useEffect(() => {
     if (screenOpen && !prevScreen.current && !pcOpen) audio.se('select')
@@ -1092,6 +1178,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       fromMap.current = curMap.current
       curMap.current = { group: here.group, index: here.index }
     }
+    vs.current.reset() // MapResetTrainerRematches
     let cancelled = false
     const t0 = performance.now()
     setError(null)
@@ -1164,6 +1251,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           }
         }
         curObjects.current = res.map.objects ?? []
+        mapObjects.current = res.map.objects ?? []
         res0.current = res.map
         const ir = res.map.scriptIr
         const events = res.map.events
@@ -1374,17 +1462,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           repelTick: async (): Promise<boolean> => {
             const r = await window.api.repelTick()
             fluteRate.current = r.rate
+            if (vs.current.step()) void refreshRematch() // Cherche VS : 100 pas après, plus personne n'attend
             setSafari(r.safari)
             if (r.safariEnd) void runSafari('timeUp') // « Ding-dong! Le temps est écoulé! »
             setRepel(r.steps > 0 ? { steps: r.steps, max: r.max } : null)
             if (r.ended) repelEnded(r.again)
             // pension : un oeuf attend (drapeau du jeu, que le script de la carte lit) ; un oeuf de l'équipe éclot
             if (r.daycare?.eggReady && story.current && !story.current.flags.includes(FLAG_PENDING_EGG)) story.current.flags.push(FLAG_PENDING_EGG)
-            const hatch = r.daycare?.hatch
-            if (hatch) openDialog(tr('Oh ?', 'Huh?'), () => {
-              void audio.playCry(hatch.species)
-              openDialog(hatch.text)
-            })
+            if (r.daycare?.hatch) setHatching(r.daycare.hatch) // écran d'éclosion (animation de la ROM, texte, surnom)
             return r.active
           },
           encounterRate: () => fluteRate.current,
@@ -1413,6 +1498,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         sceneRef.current = (game.scene.getScene('map') as MapScene | null) ?? null
         sceneRef.current?.setGhosts(onMapAround(coopRef.current.table, here.group, here.index, sceneRef.current?.neighborOrigins() ?? []))
         setSceneOk(true)
+        void refreshRematch()
         console.info(`[carte] ${here.group}-${here.index} prête en ${Math.round(performance.now() - t0)} ms`)
         // pendant qu'on marche : prépare les cartes voisines du prochain passage de bord
         window.setTimeout(() => {
@@ -1751,7 +1837,32 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           ))}
         </div>
       )}
-      {teamOpen && (
+      {hatching && (
+        <HatchScreen
+          hatch={hatching}
+          onDone={() => {
+            setHatching(null)
+            if (dest) void audio.enterMap(dest.group, dest.index) // la carte reprend sa musique
+            void refreshFollower()
+          }}
+        />
+      )}
+      {teamPick && (
+        <TeamScreen
+          pick={{ noEgg: teamPick.noEgg }}
+          onPick={(slot) => {
+            const p = teamPick
+            setTeamPick(null)
+            p.resolve(slot)
+          }}
+          onClose={() => {
+            const p = teamPick
+            setTeamPick(null)
+            p.resolve(-1)
+          }}
+        />
+      )}
+      {teamOpen && !teamPick && (
         <TeamScreen
           onClose={() => setTeamOpen(false)}
           onFieldMove={(id) => {
@@ -1825,6 +1936,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             setBagOpen(false)
             setBagKey(undefined)
             startFishing(rod)
+          }}
+          onVsSeeker={() => {
+            setBagOpen(false)
+            setBagKey(undefined)
+            seekVs()
           }}
           onClose={() => {
             setBagOpen(false)

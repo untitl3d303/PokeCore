@@ -24,13 +24,19 @@ function compatTexts(r: Reader): string[] | null {
   return null
 }
 
-// « {STR1} vient de sortir de l'OEUF ! » / « {STR1} hatched from the EGG! » : retrouvée par son contenu.
-function hatchText(r: Reader): string | null {
+// « {STR1} vient de sortir de l'OEUF ! » / « {STR1} hatched from the EGG! » : retrouvée par son contenu ;
+// la phrase suivante dans la ROM est la proposition de surnom (« Voulez-vous donner un surnom au {STR1} nouveau-né ? »).
+function hatchText(r: Reader): { hatch: string; nick?: string } | null {
   const enc = (s: string): number[] =>
     [...s].map((c) => (c === ' ' ? 0 : c === "'" ? 0xb4 : c >= 'A' && c <= 'Z' ? 0xbb + c.charCodeAt(0) - 65 : 0xd5 + c.charCodeAt(0) - 97))
   for (const p of ["vient de sortir de l'OEUF", 'hatched from the EGG']) {
     const at = r.rom.indexOf(Buffer.from([0xfd, 0x02, 0x00, ...enc(p)]))
-    if (at > 0 && r.rom[at - 1] === 0xff) return decode(r, at)
+    if (at > 0 && r.rom[at - 1] === 0xff) {
+      let e = at
+      while (e < r.rom.length && r.rom[e] !== 0xff) e++
+      const nick = decode(r, e + 1)
+      return { hatch: decode(r, at) ?? '', nick: nick && nick.includes('{STR1}') && nick.length < 120 ? nick : undefined }
+    }
   }
   return null
 }
@@ -38,5 +44,6 @@ function hatchText(r: Reader): string | null {
 export function extractDaycare(r: Reader): DaycareTexts | null {
   const compat = compatTexts(r)
   if (!compat) return null
-  return { compat, hatch: hatchText(r) ?? undefined }
+  const h = hatchText(r)
+  return { compat, hatch: h?.hatch || undefined, nick: h?.nick }
 }

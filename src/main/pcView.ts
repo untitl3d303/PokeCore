@@ -11,10 +11,11 @@ function monView(mon: StoredMon, names: GameNames | null, withDetail = true, sav
   const link = save ? linkLabel(save, mon) : undefined
   return {
     uid: mon.uid,
-    name: mon.nickname ?? speciesName(names, mon.species) ?? mon.species,
+    name: mon.egg !== undefined ? 'OEUF' : (mon.nickname ?? speciesName(names, mon.species) ?? mon.species), // l'espèce d'un oeuf reste cachée
     level: mon.level,
     shiny: mon.shiny,
     dex: gameDex.species.get(mon.species).num,
+    egg: mon.egg !== undefined ? true : undefined,
     hp: mon.currentHp,
     status: mon.status,
     dead: mon.dead,

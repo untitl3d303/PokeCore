@@ -18,6 +18,7 @@ export function swapParty(save: SaveData, a: number, b: number): ActResult {
 // Donne l'objet du sac à l'équipier ; l'objet qu'il tenait retourne dans le sac.
 export function giveHeldItem(save: SaveData, slot: number, key: string, label: string): ActResult {
   const mon = save.party[slot]
+  if (mon?.egg !== undefined) return { ok: false, message: tr('Un OEUF ne peut pas tenir d\'objet.', 'An EGG can\'t hold an item.') }
   if (!mon || (save.items[key] ?? 0) < 1) return { ok: false, message: tr('Impossible.', 'Not possible.') }
   if (rulesOf(save).nz?.noHeldItems) return { ok: false, message: tr('Objets tenus interdits par le Nuzlocke.', 'Held items are banned by the Nuzlocke.') }
   const old = mon.heldItem
@@ -30,6 +31,7 @@ export function giveHeldItem(save: SaveData, slot: number, key: string, label: s
 
 export function takeHeldItem(save: SaveData, slot: number): ActResult {
   const mon = save.party[slot]
+  if (mon?.egg !== undefined) return { ok: false, message: tr('Un OEUF ne tient aucun objet.', 'An EGG isn\'t holding anything.') }
   if (!mon || !mon.heldItem) return { ok: false, message: tr('Il ne tient aucun objet.', 'It is not holding anything.') }
   save.items[mon.heldItem] = (save.items[mon.heldItem] ?? 0) + 1
   mon.heldItem = undefined
@@ -40,7 +42,7 @@ export function takeHeldItem(save: SaveData, slot: number): ActResult {
 export function swapMoves(save: SaveData, slot: number, a: number, b: number): ActResult {
   const mon = save.party[slot]
   const n = mon?.moves.length ?? 0
-  if (!mon || !Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a >= n || b >= n || a === b) return { ok: false, message: tr('Impossible.', 'Not possible.') }
+  if (!mon || mon.egg !== undefined || !Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a >= n || b >= n || a === b) return { ok: false, message: tr('Impossible.', 'Not possible.') }
   for (const arr of [mon.moves, mon.pp, mon.ppUps]) {
     if (arr && arr.length > Math.max(a, b)) [arr[a], arr[b]] = [arr[b], arr[a]]
   }
