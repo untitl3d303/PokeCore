@@ -16,14 +16,24 @@ export interface BattleTexts {
   abilityStatus?: Partial<Record<'slp' | 'psn' | 'brn' | 'frz' | 'par', string>> // « {ABILITY} de {HOLDER} paralyse {TARGET} ! » (Statik, Point Poison...)
   abilityHurt?: string // « {ABILITY} du {HOLDER} blesse {TARGET} ! » (Peau Dure)
   abilityLove?: string // « {ABILITY} du {HOLDER} rend {TARGET} amoureux ! » (Joli Sourire)
+  abilityMsg?: Partial<Record<AbilityMsgKey, string>> // autres talents (Intimidation, Absorb Volt...) : {MOVE} = attaque, {X} = stat / statut / type
   dontLeaveBirch?: string // Émeraude : fuite refusée au 1er combat (« PROF. SEKO : Ne me laisse pas comme ça ! »)
   wally?: { usedItem: string; caught: string; throwNow: string } // Émeraude, capture guidée : « TIMMY utilise {ITEM} ! », « Et hop ! {MON} est attrapé ! », « Tu lances une balle... »
   weatherStarts?: { rain: string; sandstorm: string; sun: string } // météo du terrain au début du combat (« Il pleut. »...)
 }
 
+// Phrases des autres talents (même clé dans le cache et dans les textes de secours de l'appli, shared/lang/battleMsg)
+export type AbilityMsgKey =
+  | 'intimidate' | 'blockedIntimidate' | 'noStatLoss' | 'noLoss' | 'speedBoost' | 'rain' | 'sand' | 'sun' | 'rainDish'
+  | 'absorbHeal' | 'useless' | 'ineffective' | 'noBurn' | 'noPar' | 'noPsn' | 'awake' | 'noConfusion' | 'noLove' | 'traced'
+  | 'tookAttack' | 'anchors' | 'damp' | 'blocks' | 'flashFire' | 'colorChange' | 'levitate' | 'protectedBy' | 'stickyHold'
+  | 'loafing' | 'liquidOoze'
+
 // Remplit un texte de talent de la ROM ; les retours à la ligne deviennent des espaces, les paragraphes restent séparés.
-export function fillAbilityText(template: string, v: { ability: string; holder: string; target: string }): string {
+export function fillAbilityText(template: string, v: { ability: string; holder: string; target: string; move?: string; x?: string }): string {
   return template
+    .replace(/\{MOVE\}/g, v.move ?? '')
+    .replace(/\{X\}/g, v.x ?? '')
     .replace(/\{ABILITY\}/g, v.ability)
     .replace(/\{HOLDER\}/g, v.holder)
     .replace(/\{TARGET\}/g, v.target)

@@ -1,4 +1,4 @@
-import type { BattleTexts } from '@shared/battleTexts'
+import type { AbilityMsgKey, BattleTexts } from '@shared/battleTexts'
 import { engineOf, type Reader } from './gbaMaps'
 import { chr } from './gbaText'
 import { titleCase } from './gbaNames'
@@ -137,6 +137,44 @@ function abilityNames(r: Reader): string[] | null {
   return null
 }
 
+// Autres talents : place dans la table (STRINGID - 12) et rôle de chaque code du jeu dans la phrase.
+// Codes : 0F attaquant, 10 défenseur, 11 monstre touché par l'effet, 13 monstre du script ; 18/19/1A/1B leurs talents ; 14 attaque ; 00/01 tampons.
+const H = '{HOLDER}'
+const T = '{TARGET}'
+const A = '{ABILITY}'
+const ABILITY_MSG: Record<AbilityMsgKey, [number, Record<number, string>]> = {
+  intimidate: [193, { 0x13: H, 0x1a: A, 0x10: T }], // « {HOLDER}'s INTIMIDATE cuts {TARGET}'s ATTACK! »
+  blockedIntimidate: [329, { 0x10: H, 0x19: A, 0x13: T, 0x00: '{X}' }], // Corps Sain contre Intimidation ({X} = Intimidation)
+  noStatLoss: [194, { 0x13: H, 0x1a: A }],
+  noLoss: [297, { 0x13: H, 0x1a: A, 0x00: '{X}' }], // Hyper Cutter, Regard Vif ({X} = stat)
+  speedBoost: [182, { 0x13: H, 0x1a: A }],
+  rain: [181, { 0x13: H, 0x1a: A }],
+  sand: [296, { 0x13: H, 0x1a: A }],
+  sun: [319, { 0x13: H, 0x1a: A }],
+  rainDish: [295, { 0x0f: H, 0x18: A }],
+  absorbHeal: [185, { 0x10: H, 0x19: A }], // Absorb Volt / Absorb Eau
+  useless: [315, { 0x10: H, 0x19: A, 0x14: '{MOVE}' }],
+  ineffective: [334, { 0x13: H, 0x1a: A }], // Garde Mystik
+  noBurn: [293, { 0x11: H, 0x1b: A }],
+  noPar: [187, { 0x11: H, 0x19: A }],
+  noPsn: [189, { 0x11: H, 0x19: A }],
+  awake: [107, { 0x10: H, 0x19: A }],
+  noConfusion: [190, { 0x10: H, 0x19: A }],
+  noLove: [188, { 0x10: H, 0x19: A }],
+  traced: [196, { 0x13: H, 0x00: T, 0x01: A }], // Calque : {ABILITY} = talent copié sur {TARGET}
+  tookAttack: [322, { 0x10: H, 0x19: A }],
+  anchors: [192, { 0x10: H, 0x19: A }],
+  damp: [184, { 0x10: H, 0x19: A, 0x0f: T, 0x14: '{MOVE}' }],
+  blocks: [294, { 0x10: H, 0x19: A, 0x14: '{MOVE}' }],
+  flashFire: [191, { 0x10: H, 0x19: A }],
+  colorChange: [186, { 0x10: H, 0x19: A, 0x00: '{X}' }],
+  levitate: [320, { 0x10: H, 0x19: A }],
+  protectedBy: [183, { 0x10: H, 0x19: A }],
+  stickyHold: [299, { 0x10: H, 0x19: A, 0x14: '{MOVE}' }],
+  loafing: [266, { 0x0f: H }],
+  liquidOoze: [301, {}]
+}
+
 // Messages des talents de contact (Statik, Point Poison, Corps Ardent, Pose Spore, Peau Dure, Joli Sourire).
 // Places dans la table (vérifiées sur Rouge Feu FR et US) : codes {1A}/{19} = talent, {13}/{10} = porteur, {11}/{0F} = cible.
 function extractAbilityTexts(r: Reader): Partial<BattleTexts> {
@@ -151,6 +189,9 @@ function extractAbilityTexts(r: Reader): Partial<BattleTexts> {
   const def = { 0x19: '{ABILITY}', 0x10: '{HOLDER}', 0x0f: '{TARGET}' }
   out.abilityHurt = at(195, def)
   out.abilityLove = at(298, def)
+  const msgs: Partial<Record<AbilityMsgKey, string>> = {}
+  for (const [key, [i, map]] of Object.entries(ABILITY_MSG)) msgs[key as AbilityMsgKey] = at(i, map)
+  out.abilityMsg = msgs
   // Émeraude : STRINGID_DONTLEAVEBIRCH (227) -> place 215, fuite refusée au 1er combat (vérifié FR/US : romEmerald.test.ts)
   if (engineOf(r) === 'emerald') out.dontLeaveBirch = at(215, {})
   // Émeraude, capture guidée de Timmy : STRINGID_WALLYUSEDITEM 258, GOTCHAPKMNCAUGHTWALLY 268, YOUTHROWABALLNOWRIGHT 333

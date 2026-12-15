@@ -24,7 +24,7 @@ export function eventTimings(ev: BattleEvent): EventTimings {
     case 'stat':
       return { beforeMs: 0, fxMs: 500, waitMs: 900 }
     default:
-      return { beforeMs: 0, fxMs: 0, waitMs: ev.text ? 1100 : 0 }
+      return { beforeMs: 0, fxMs: 0, waitMs: ev.text ? (ev.hold ? 2000 : 1100) : 0 }
   }
 }
 

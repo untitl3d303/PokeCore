@@ -25,6 +25,7 @@ import { giveExp, mergeRewards, type RewardIo } from './battleExp'
 import { baseExp, ExpLedger } from './battleReward'
 import { computeStats } from './dex'
 import { translateLine } from './battleText'
+import { AbilityTrail } from './battleAbility'
 import { msg } from './gameLang'
 import { statAnimArg, statusAnimFor } from '@shared/battleAnims'
 import { collectSide, orderParty, restoreSide, toSet } from './battleSetup'
@@ -204,6 +205,8 @@ export class BattleSession {
     const why = this.rule?.(kind, key) ?? null
     if (!why || this.finished) return false
     this.pushLog(why)
+    // message seul dans la boîte du combat (menu caché le temps de le lire), puis retour au choix
+    this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 0, text: why, hold: true })
     this.emit()
     return true
   }
@@ -433,8 +436,10 @@ export class BattleSession {
   }
 
   private translate(parts: string[]): string | null {
-    return translateLine(parts, (tag) => this.labelOfTag(tag), this.trainerLabel || this.trainerName || undefined, this.texts?.sendsOut, msg(), this.texts)
+    return translateLine(parts, (tag) => this.labelOfTag(tag), this.trainerLabel || this.trainerName || undefined, this.texts?.sendsOut, msg(), this.texts, this.trail)
   }
+
+  private trail = new AbilityTrail() // messages des talents qui dépendent des lignes d'avant (Intimidation, Torche...)
 
   private simMon(tag: string): SimMon | undefined {
     const uid = tag.slice(tag.indexOf(': ') + 2)
@@ -460,6 +465,12 @@ export class BattleSession {
     } else if (kind === '-status' && parts[3] === 'slp' && !parts.some((p) => p.startsWith('[from]')) && hit && hit !== tag) {
       // Pose Spore (gen 3) : Showdown n'écrit pas la source du sommeil ; on la rajoute pour le message de la ROM
       if (this.simMon(hit)?.ability === 'effectspore') parts.push('[from] ability: Effect Spore', `[of] ${hit}`)
+    } else if (kind === '-immune' && !parts.some((p) => p.startsWith('[from]'))) {
+      // Lévitation (attaque Sol) et Benêt (Attraction) : Showdown n'écrit pas le talent ; on le rajoute pour le message de la ROM
+      const ab = this.simMon(tag)?.ability
+      const mv = gameDex.moves.get(this.trail.lastMove)
+      if (ab === 'levitate' && mv.exists && mv.type === 'Ground') parts.push('[from] ability: Levitate')
+      else if (ab === 'oblivious' && mv.id === 'attract') parts.push('[from] ability: Oblivious')
     }
   }
 

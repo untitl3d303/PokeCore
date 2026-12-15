@@ -89,6 +89,7 @@ export interface BattleEvent {
   mon?: BattleMon // enter : le monstre qui arrive (PV comme dans le message du jeu)
   recallText?: string // enter (changement) : phrase de rappel (« X, reviens ! » ou « Le dresseur retire X ! »), texte de la ROM si possible
   recalled?: BattleMon // enter : seulement si le dresseur change volontairement de monstre : celui qui revient dans sa balle
+  hold?: boolean // text : message à lire plus longtemps (refus d'une balle ou d'un objet)
 }
 
 export type BattleResult ='win' | 'lose' | 'flee' | 'caught'

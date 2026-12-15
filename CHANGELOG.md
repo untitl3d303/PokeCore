@@ -1,5 +1,9 @@
 # Notes de version
 
+## 0.4.9
+- Talents écrits en combat
+- Capture refusée proprement
+
 ## 0.4.8
 - Combat sans bandes noires
 - Cherche VS et revanches

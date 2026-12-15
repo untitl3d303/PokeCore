@@ -1,13 +1,7 @@
 // Messages du combat (français ou anglais, voir @shared/lang/battleMsg), à partir des lignes du simulateur Showdown.
 import { fillAbilityText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
 import { BATTLE_MSG, type BattleMsg } from '@shared/lang/battleMsg'
-import { gameDex } from './gameData'
-
-// Nom d'un talent : celui de la ROM (table des noms, même numéro que Showdown en 3e génération), sinon celui de Showdown.
-function abilityName(showdown: string, rom?: BattleTexts | null): string {
-  const a = gameDex.abilities.get(showdown)
-  return (a.exists && rom?.abilityNames?.[a.num]) || a.name || showdown
-}
+import { abilityName, type AbilityTrail } from './battleAbility'
 
 // Ligne causée par un talent d'un autre monstre : « [from] ability: Static » + « [of] p1a: X » (porteur).
 function fromAbility(parts: string[]): { ability: string; holder: string } | null {
@@ -37,10 +31,13 @@ function abilityLine(kind: string, parts: string[], who: (tag: string) => string
 // `who` = nom affiché du monstre concerné ; une étiquette p1 = monstre du joueur.
 // Le nom d'attaque est marqué [[Nom Showdown]] : frenchView le remplace par le nom de la ROM.
 // `rom` = textes de combat de la ROM (battle-text.json) : messages des talents.
-export function translateLine(parts: string[], who: (tag: string) => string, trainer?: string, sendsOut?: string, m: BattleMsg = BATTLE_MSG.fr, rom?: BattleTexts | null): string | null {
+// `trail` = suivi des lignes du combat : messages des autres talents (Intimidation, Absorb Volt..., voir battleAbility).
+export function translateLine(parts: string[], who: (tag: string) => string, trainer?: string, sendsOut?: string, m: BattleMsg = BATTLE_MSG.fr, rom?: BattleTexts | null, trail?: AbilityTrail): string | null {
   const kind = parts[1]
   const byAbility = abilityLine(kind, parts, who, m, rom)
   if (byAbility) return byAbility
+  const other = trail?.line(parts, who, m, rom)
+  if (other !== undefined) return other
   const tag = parts[2] ?? ''
   const name = who(tag)
   const own = tag.startsWith('p1')

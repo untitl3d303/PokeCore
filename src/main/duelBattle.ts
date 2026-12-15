@@ -9,6 +9,7 @@ import { monToken, type DuelEndReason, type Side } from '@shared/coop/duel'
 import { fillText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
 import { statAnimArg, statusAnimFor } from '@shared/battleAnims'
 import { translateLine } from './battleText'
+import { AbilityTrail } from './battleAbility'
 import { orderParty, restoreSide, toSet } from './battleSetup'
 import { battleFormat, gameDex } from './gameData'
 
@@ -72,6 +73,7 @@ export class PvpSession {
   private seq: [number, number] = [0, 0]
   private finished = false
   texts: [BattleTexts | null, BattleTexts | null] = [null, null] // phrases de la ROM, par joueur (null = phrases par défaut : rien de la ROM vers l'invité)
+  private trails = [new AbilityTrail(), new AbilityTrail()] // messages des talents (Intimidation...), un suivi par joueur
 
   constructor(
     private names: [string, string], // noms affichés des deux joueurs
@@ -234,7 +236,7 @@ export class PvpSession {
     for (const v of [0, 1] as const) {
       const parts = v === 0 ? raw : swapSides(raw)
       const opp = this.names[v === 0 ? 1 : 0]
-      const text = translateLine(parts, (tag) => this.labelOf(v, tag), opp, this.texts[v]?.sendsOut, msg())
+      const text = translateLine(parts, (tag) => this.labelOf(v, tag), opp, this.texts[v]?.sendsOut, msg(), this.texts[v], this.trails[v])
       if (text && parts[1] !== 'switch' && parts[1] !== 'drag') this.pushLog(v, text)
       this.pushEvent(v, parts, text)
     }
