@@ -77,6 +77,11 @@ export function forcedMove(moves: RequestMove[]): boolean {
   return moves.length === 1 && moves[0].pp === undefined
 }
 
+// Plus aucun PP : Showdown ne propose que Lutte. Le joueur garde son menu (Sac, changement, fuite), comme le jeu.
+export function onlyStruggle(moves: RequestMove[]): boolean {
+  return forcedMove(moves) && (moves[0].id ?? '') === 'struggle'
+}
+
 // Attaque choisissable : ni entravée (Entrave), ni sans PP.
 export function moveUsable(m: RequestMove | undefined): boolean {
   return !!m && !m.disabled && (m.pp ?? 1) > 0
@@ -565,6 +570,7 @@ export class BattleSession {
       let req = parseRequest(chunk)
       // choix refusé par Showdown (ex. changer pendant Ligotage) : il ne redemande rien, on rouvre le menu
       if (!req && chunk.includes('|error|') && this.lastReq && !this.finished) {
+        console.warn('[combat] choix du joueur refusé :', chunk.trim(), '· tour', this.view.turn) // trace dans le journal (combat figé)
         // une attaque imposée refusée : on laisse le simulateur choisir, sinon on rouvre le menu
         if (this.autoSent) {
           this.autoSent = false
@@ -585,7 +591,8 @@ export class BattleSession {
       this.view.trapped = req.active?.[0]?.trapped === true
       const mustSwitch = !!req.forceSwitch?.[0]
       // attaque imposée (Danse-Fleur, Mania, Ultralaser qui recharge, Lance-Soleil chargé, Lutte...) : jouée sans menu
-      if (!mustSwitch && forcedMove(req.active?.[0]?.moves ?? [])) {
+      const struggle = !mustSwitch && onlyStruggle(req.active?.[0]?.moves ?? [])
+      if (!mustSwitch && !struggle && forcedMove(req.active?.[0]?.moves ?? [])) {
         this.autoSent = true
         this.view.mustSwitch = false
         this.send('move 1')
@@ -595,7 +602,8 @@ export class BattleSession {
         this.wallyAct()
         continue
       }
-      this.view.moves = this.moveViews(mustSwitch ? [] : (req.active?.[0]?.moves ?? []))
+      this.view.struggle = struggle || undefined
+      this.view.moves = this.moveViews(mustSwitch || struggle ? [] : (req.active?.[0]?.moves ?? []))
       this.view.mustSwitch = mustSwitch
       this.view.waiting = false
       this.emit()
@@ -642,14 +650,16 @@ export class BattleSession {
     }
     this.curSlot = slot
     const req = this.lastReq
-    if (!this.view.mustSwitch && forcedMove(req?.active?.[slot]?.moves ?? [])) {
+    const struggle = !this.view.mustSwitch && onlyStruggle(req?.active?.[slot]?.moves ?? [])
+    if (!this.view.mustSwitch && !struggle && forcedMove(req?.active?.[slot]?.moves ?? [])) {
       // attaque imposée en double : même commande que Showdown attend, sans menu (cible gardée par le simulateur)
       this.queue.push('move 1')
       return this.nextChoice()
     }
     this.view.choosing = slot
     this.view.trapped = req?.active?.[slot]?.trapped === true
-    this.view.moves = this.moveViews(this.view.mustSwitch ? [] : (req?.active?.[slot]?.moves ?? []))
+    this.view.struggle = struggle || undefined
+    this.view.moves = this.moveViews(this.view.mustSwitch || struggle ? [] : (req?.active?.[slot]?.moves ?? []))
     this.emit()
   }
 
@@ -730,6 +740,7 @@ export class BattleSession {
       const req = parseRequest(chunk)
       // choix de l'ennemi refusé par Showdown : il ne redemande rien, on laisse le simulateur choisir (sinon le combat se fige)
       if (!req && chunk.includes('|error|') && !this.finished) {
+        console.warn('[combat] choix adverse refusé :', chunk.trim(), '· tour', this.view.turn)
         void this.streams.p2.write('default')
         continue
       }
@@ -1005,6 +1016,16 @@ export class BattleSession {
   }
 
   private chooseMove(index: number): void {
+    if (this.view.struggle && !this.view.mustSwitch) {
+      // « {MON} n'a plus de capacité ! » (texte de la ROM), puis Lutte
+      const who = this.view.doubles && this.curSlot === 1 ? this.view.player2 : this.view.player
+      const name = who?.name ?? msg().yourMon
+      const text = this.texts?.noMovesLeft ? fillText(this.texts.noMovesLeft, { mon: name }) : msg().noMovesLeft(name)
+      this.pushLog(text)
+      this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 0, text })
+      this.view.struggle = undefined
+      return this.commit('move 1')
+    }
     const m = this.view.moves[index]
     if (m?.disabled && !this.view.mustSwitch) {
       // attaque sous Entrave : refusée avec un message, le menu reste ouvert

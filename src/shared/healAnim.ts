@@ -1,12 +1,12 @@
 // Machine de soin du Centre de soins : chronologie (testée). Chiffres lus dans le code de la ROM FR
 // (effet de champ n°25, fonctions vers 0x8083BB0 à 0x80842B0) ; à recontrôler pour une ROM USA.
 //   - les Balls se posent une à une toutes les 25 images (60 par seconde), à (93,36) de l'écran + décalages ci-dessous ;
-//   - 32 images plus tard, l'écran (en 128,24) s'anime et les balles clignotent : 12 phases de 8 images (3 tours de 4) ;
+//   - 32 images plus tard, l'écran (en 128,24, caché jusque-là) s'anime et les balles clignotent : 12 phases de 8 images (3 tours de 4) ;
 //   - puis 3 phases de 8 images où le clignotement s'éteint, puis 30 images de calme. (Le jeu attend ensuite la fin
 //     de la fanfare de soin ; sans son, on ne l'attend pas.)
-// Les positions sont celles de l'écran GBA 240x160, où la case du joueur est toujours en (112,64) : on les convertit
-// en positions de carte à partir de la case du joueur.
-export const HEAL_SCREEN = { playerX: 112, playerY: 64, ballX: 93, ballY: 36, monitorX: 128, monitorY: 24 }
+// Les positions sont celles de l'écran GBA 240x160, où la case du joueur est toujours en (112,72) (caméra : la carte est
+// remontée de 32+8 px, case du joueur à 7 cases du coin) : on les convertit en positions de carte à partir de la case du joueur.
+export const HEAL_SCREEN = { playerX: 112, playerY: 72, ballX: 93, ballY: 36, monitorX: 128, monitorY: 24 }
 export const BALL_OFFSETS: [number, number][] = [
   [0, 0],
   [6, 0],
@@ -61,31 +61,27 @@ export function glowLevel(variant: number, k: number): number {
   return 0
 }
 
-// Image de l'écran de la machine : 0 au repos ; au clignotement 1, 2, 3 puis la boucle 2, 1, 0 (durées 5, 5, 7 puis 5, 5, 5).
-const MON_INTRO: [number, number][] = [
+// Écran de la machine (animation de la ROM, FR 0x3C62AC) : caché au repos ; au clignotement, images 1, 2, 3, 2, 1, 0
+// (durées 5, 5, 7, 5, 5, 5) jouées 4 fois (boucle 3), puis il disparaît. -1 = caché.
+const MON_SEQ: [number, number][] = [
   [1, 5],
   [2, 5],
-  [3, 7]
-]
-const MON_LOOP: [number, number][] = [
+  [3, 7],
   [2, 5],
   [1, 5],
   [0, 5]
 ]
+const MON_PLAYS = 4
+const MON_LEN = MON_SEQ.reduce((s, x) => s + x[1], 0)
 export function monitorImage(n: number, t: number): number {
   let dt = t - flashStart(n)
-  if (dt < 0) return 0
-  for (const [img, d] of MON_INTRO) {
+  if (dt < 0 || dt >= MON_LEN * MON_PLAYS) return -1
+  dt %= MON_LEN
+  for (const [img, d] of MON_SEQ) {
     if (dt < d) return img
     dt -= d
   }
-  const loop = MON_LOOP.reduce((s, x) => s + x[1], 0)
-  dt %= loop
-  for (const [img, d] of MON_LOOP) {
-    if (dt < d) return img
-    dt -= d
-  }
-  return 0
+  return -1
 }
 
 // Position (px de carte) d'un point de l'écran GBA, d'après la case du joueur (tx, ty).

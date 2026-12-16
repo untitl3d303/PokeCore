@@ -102,6 +102,7 @@ export interface BattleView {
   party: PartyMember[]
   trapped?: boolean // piégé (Ligotage...) : changer de monstre est impossible
   mustSwitch: boolean // le monstre actif est K.O. : il faut en envoyer un autre
+  struggle?: boolean // plus aucun PP : ATTAQUE lance Lutte directement (Sac, changement et fuite restent possibles)
   log: string[]
   events: BattleEvent[] // derniers événements (les plus récents en dernier)
   result: BattleResult | null

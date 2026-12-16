@@ -2,7 +2,7 @@ import type { DoorInfo } from './doorAnim'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 128
+export const CACHE_VERSION = 129
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267

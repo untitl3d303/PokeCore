@@ -20,7 +20,7 @@ export function playHealFx(scene: Phaser.Scene, image: HTMLImageElement, n: numb
     return scene.add.image(p.x, p.y, KEY, 'ball0').setDepth(20).setVisible(false)
   })
   const mp = screenToMap(HEAL_SCREEN.monitorX, HEAL_SCREEN.monitorY, tx, ty)
-  const monitor = scene.add.image(mp.x, mp.y, KEY, 'mon0-0').setDepth(20)
+  const monitor = scene.add.image(mp.x, mp.y, KEY, 'mon0-0').setDepth(20).setVisible(false)
   const total = totalTicks(count)
   const flash = flashStart(count)
   let lastPlaced = 0
@@ -39,7 +39,9 @@ export function playHealFx(scene: Phaser.Scene, image: HTMLImageElement, n: numb
         }
         if (t === flash) audio.fanfare(SE.healFanfare)
         balls.forEach((b, i) => b.setVisible(i < placed).setFrame(`ball${v}`))
-        monitor.setFrame(`mon${v}-${monitorImage(count, t)}`)
+        const img = monitorImage(count, t) // caché (-1) avant le clignotement et après ses 4 tours, comme dans la ROM
+        monitor.setVisible(img >= 0)
+        if (img >= 0) monitor.setFrame(`mon${v}-${img}`)
         if (++t > total) {
           ev.remove()
           balls.forEach((b) => b.destroy())

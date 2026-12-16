@@ -1,5 +1,10 @@
 # Notes de version
 
+## 0.4.10
+- Lutte sans PP corrigée
+- Une seule fenêtre ouverte
+- Soin du Centre aligné
+
 ## 0.4.9
 - Talents écrits en combat
 - Capture refusée proprement

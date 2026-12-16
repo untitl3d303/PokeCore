@@ -116,7 +116,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
     ]
   } else if (current === 'main') {
     entries = [
-      { key: 'moves', label: `1. ${t.fight}`, color: MAIN_COLORS[0], run: () => go('moves') },
+      { key: 'moves', label: `1. ${t.fight}`, color: MAIN_COLORS[0], run: () => (view.struggle ? act({ type: 'move', index: 0 }) : go('moves')) }, // plus de PP : Lutte tout de suite, comme le jeu
       { key: 'bag', label: `2. ${t.bag}`, color: MAIN_COLORS[1], run: () => go('bag') },
       { key: 'party', label: `3. ${t.partyLabel}`, color: MAIN_COLORS[2], run: () => go('party') },
       { key: 'run', label: `4. ${t.run}`, color: MAIN_COLORS[3], run: () => act({ type: 'run' }) }

@@ -19,6 +19,7 @@ export interface BattleTexts {
   abilityMsg?: Partial<Record<AbilityMsgKey, string>> // autres talents (Intimidation, Absorb Volt...) : {MOVE} = attaque, {X} = stat / statut / type
   dontLeaveBirch?: string // Émeraude : fuite refusée au 1er combat (« PROF. SEKO : Ne me laisse pas comme ça ! »)
   wally?: { usedItem: string; caught: string; throwNow: string } // Émeraude, capture guidée : « TIMMY utilise {ITEM} ! », « Et hop ! {MON} est attrapé ! », « Tu lances une balle... »
+  noMovesLeft?: string // « {MON} n'a plus de capacité ! » (avant Lutte)
   weatherStarts?: { rain: string; sandstorm: string; sun: string } // météo du terrain au début du combat (« Il pleut. »...)
 }
 

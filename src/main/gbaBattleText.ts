@@ -197,6 +197,8 @@ function extractAbilityTexts(r: Reader): Partial<BattleTexts> {
   // Émeraude, capture guidée de Timmy : STRINGID_WALLYUSEDITEM 258, GOTCHAPKMNCAUGHTWALLY 268, YOUTHROWABALLNOWRIGHT 333
   if (engineOf(r) === 'emerald') out.wally = { usedItem: at(246, { 0x16: '{ITEM}' }), caught: at(256, { 0x06: '{MON}' }), throwNow: at(321, {}) }
   // météo du terrain au début du combat : STRINGID_ITISRAINING 272, SANDSTORMISRAGING 273, SUNLIGHTSTRONG 241 (mêmes n° RF / Émeraude)
+  // STRINGID_PKMNHASNOMOVESLEFT 168 -> place 156 (B_ACTIVE_NAME_WITH_PREFIX = 0x12)
+  out.noMovesLeft = at(156, { 0x12: '{MON}' })
   out.weatherStarts = { rain: at(260, {}), sandstorm: at(261, {}), sun: at(229, {}) }
   return out
 }
