@@ -3,7 +3,9 @@ import type { BattleMon, BattleSprites, PuppetSprite } from '@shared/battle'
 import { dsBounds, dsPlace, dsArtScale } from '@shared/dsStage'
 import { puppetQuads } from '@shared/mcss'
 import { PuppetPlayer, type PuppetMood } from '@shared/puppetPlayer'
-import { puppetOf } from './monPlace'
+import { dsPos } from '@shared/dsEffect/bundle'
+import { groundOrigin, picSize, puppetOf } from './monPlace'
+import { dsTagAttrs } from './dsMonStyle'
 import { drawPuppet, paintSheet, readSheet, type PartSheet } from './puppetCanvas'
 
 // Image d'un monstre en combat : fixe, ou animée et placée comme dans Blanc 2 (redessinée à la finesse de l'écran).
@@ -25,7 +27,7 @@ const MonPicture = forwardRef<HTMLDivElement, Props>(function MonPicture({ sprit
   const size = (side === 0 ? sprites.backSize : sprites.frontSize) ?? 64
   const mood: PuppetMood = { status: mon.status, low: (mon.hpBar ?? mon.hp) * 2 <= mon.maxHp }
   return (
-    <div ref={ref} className="absolute" style={{ ...style, aspectRatio: '1' }}>
+    <div ref={ref} className="absolute" style={{ ...style, aspectRatio: '1' }} {...dsTagAttrs(dsPos(side, slot, doubles), picSize(sprites, side, slot, doubles), groundOrigin(sprites, side))}>
       {puppet ? (
         <PuppetCanvas sprite={puppet} size={size} side={side} slot={slot} doubles={doubles} mood={mood} colors={colors} alt={mon.name} />
       ) : (

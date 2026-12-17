@@ -10,12 +10,50 @@ interface Props {
   caught?: boolean
 }
 
-// Cadre de PV au style HUD de l'interface (step 391) : plaque sombre à coin coupé, équerres de la couleur du HUD,
-// nom en capitales espacées, barre de PV graduée. Couleurs = variables CSS du HUD (rouge, bleu ou vert, assets/hud.css).
+// Cadre de PV au style HUD de l'interface (step 391 ; step 490 : version « 3½ » choisie par le joueur, façon Blanc 2).
+// Deux bandeaux penchés du même angle autour du haut du cadre, donc sur la même diagonale : le nom (avec « // » néon)
+// puis « PV » + barre. Fond sombre teinté de la couleur du HUD, lignes d'écran + reflet en haut, trait épais le long
+// de la diagonale, trait en bas. Chiffres sans fond. Texte en Segoe UI demi-gras penché (Black puis gras jugés trop massifs), ombre noire, « N. » jaune (choix du joueur).
+// Couleurs = variables CSS du HUD (rouge, bleu ou vert, assets/hud.css).
 // Tailles en cqw = % de la largeur du cadre (réglage « Taille des cadres »).
 const line = (a: number): string => `rgb(var(--hud-rgb) / ${a})`
 const soft = (a: number): string => `rgb(var(--hud-soft-rgb) / ${a})`
-const corner = (pos: string): string => `linear-gradient(${line(1)}, ${line(1)}) ${pos} / 5cqw 0.5cqw no-repeat, linear-gradient(${line(1)}, ${line(1)}) ${pos} / 0.5cqw 5cqw no-repeat`
+const panel = (a: number): string => `rgb(var(--hud-panel-rgb) / ${a})`
+const glow = '0 0.25cqw 0 #000, 0 0 1.2cqw rgba(0, 0, 0, 0.9)' // ombre noire sous le texte
+const SKEW = 'skewX(-20deg)'
+const UNSKEW = 'skewX(20deg)'
+const X0 = 7 // bord gauche des bandeaux en haut du cadre (cqw)
+const NAME_H = 10
+const GAP = 1.4
+const BAR_H = 5.6
+
+const texture = [
+  `linear-gradient(90deg, ${line(1)} 0 1cqw, transparent 1cqw)`,
+  `linear-gradient(90deg, ${line(0.95)}, ${line(0.15)} 75%) bottom / 100% 0.45cqw no-repeat`,
+  'linear-gradient(180deg, rgba(255,255,255,0.14), transparent 45%)',
+  'repeating-linear-gradient(0deg, rgba(255,255,255,0.06) 0 1px, transparent 1px 3px)',
+  `linear-gradient(90deg, ${line(0.06)}, ${line(0.18)})`,
+  `linear-gradient(90deg, ${panel(0.9)}, ${panel(0.72)} 70%, ${panel(0.6)})`
+].join(', ')
+
+// bandeau penché autour du haut du cadre : tous les bandeaux ont leurs bords sur les mêmes diagonales
+function Band({ top, height }: { top: number; height: number }): React.JSX.Element {
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: `${X0}cqw`,
+        width: `calc(100% - ${X0 + 2}cqw)`,
+        top: `${top}cqw`,
+        height: `${height}cqw`,
+        transform: SKEW,
+        transformOrigin: `0 ${-top}cqw`,
+        background: texture,
+        boxShadow: `inset 0 0 0 1px ${line(0.45)}`
+      }}
+    />
+  )
+}
 
 export default function HudHealthBox({ mon, side, caught }: Props) {
   const exp = useAnimatedExp(mon.level, mon.expPct ?? 0)
@@ -24,51 +62,36 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
   const st = mon.status ? STATUS[mon.status] : undefined
   const hp = hpColor(ratio)
   const foe = side === 'foe'
-  const glow = '0 0 1.2cqw rgb(var(--hud-rgb) / 0.55)'
-  // coin coupé : en haut à droite pour l'adversaire, en bas à droite pour le joueur
-  const cut = foe
-    ? 'polygon(0 0, calc(100% - 6cqw) 0, 100% 6cqw, 100% 100%, 0 100%)'
-    : 'polygon(0 0, 100% 0, 100% calc(100% - 6cqw), calc(100% - 6cqw) 100%, 0 100%)'
-  const chip = (bg: string, children: React.ReactNode): React.JSX.Element => (
-    <span
-      style={{
-        background: bg,
-        color: '#fff',
-        fontSize: '4.2cqw',
-        fontWeight: 700,
-        letterSpacing: '0.08em',
-        padding: '0.3cqw 1.6cqw',
-        clipPath: 'polygon(1.2cqw 0, 100% 0, calc(100% - 1.2cqw) 100%, 0 100%)'
-      }}
-    >
-      {children}
-    </span>
-  )
   return (
     <div style={{ containerType: 'inline-size', width: '100%' }}>
       <div
         style={{
           position: 'relative',
-          clipPath: cut,
-          padding: '2.4cqw 4cqw 2.6cqw 5cqw',
           color: '#f4f6fb',
-          lineHeight: 1.05,
-          fontFamily: "'Bahnschrift', 'Segoe UI', system-ui, sans-serif",
-          background: [
-            corner(foe ? 'bottom left' : 'top left'),
-            `linear-gradient(90deg, ${line(1)}, ${line(1)}) left / 1.2cqw 100% no-repeat`,
-            `linear-gradient(${soft(0.06)} 1px, transparent 1px) 0 0 / 4cqw 4cqw`,
-            `linear-gradient(90deg, rgb(var(--hud-panel-rgb) / 0.95), rgb(var(--hud-panel-rgb) / 0.78) 70%, rgb(var(--hud-panel-rgb) / 0.6))`
-          ].join(', '),
-          boxShadow: `inset 0 0 0 1px ${line(0.35)}`
+          lineHeight: 1,
+          fontWeight: 600,
+          fontStyle: 'italic',
+          fontFamily: "'Segoe UI Semibold', 'Segoe UI', system-ui, sans-serif"
         }}
       >
-        {/* ligne 1 : nom, sexe, Shiny, déjà capturé · niveau à droite */}
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '1.6cqw', minWidth: 0 }}>
+        <Band top={0} height={NAME_H} />
+        <Band top={NAME_H + GAP} height={BAR_H} />
+        {/* bandeau du nom : « // », nom, sexe, Shiny, déjà capturé · niveau à droite */}
+        <div style={{ position: 'relative', height: `${NAME_H}cqw`, display: 'flex', alignItems: 'center', gap: '1.6cqw', minWidth: 0, padding: '0 6cqw 0 6.5cqw' }}>
+          <span
+            style={{
+              flex: 'none',
+              alignSelf: 'stretch',
+              margin: '1.6cqw 0',
+              width: '3cqw',
+              background: `linear-gradient(90deg, ${line(1)} 0 35%, transparent 35% 60%, ${line(0.6)} 60%)`,
+              transform: SKEW,
+              boxShadow: `0 0 1cqw ${line(0.6)}`
+            }}
+          />
           <span
             style={{
               fontSize: '7cqw',
-              fontWeight: 700,
               textTransform: 'uppercase',
               letterSpacing: '0.06em',
               textShadow: glow,
@@ -80,43 +103,35 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
           >
             {mon.name}
           </span>
-          {mon.gender && (
-            <span style={{ fontSize: '6cqw', fontWeight: 700, color: mon.gender === 'M' ? '#5aa8ff' : '#ff7a9a' }}>{mon.gender === 'M' ? '♂' : '♀'}</span>
-          )}
+          {mon.gender && <span style={{ fontSize: '6cqw', color: mon.gender === 'M' ? '#5aa8ff' : '#ff7a9a' }}>{mon.gender === 'M' ? '♂' : '♀'}</span>}
           {mon.shiny && <span style={{ fontSize: '5.6cqw', color: '#ffd24a', textShadow: '0 0 1cqw #ffd24a' }}>★</span>}
           {caught && (
             <span
               title={tr('Déjà capturé', 'Already caught')}
-              style={{ flex: 'none', alignSelf: 'center', width: '3.2cqw', height: '3.2cqw', borderRadius: '50%', background: '#e8302a', border: '0.5cqw solid rgba(255,255,255,0.9)' }}
+              style={{ flex: 'none', width: '3.2cqw', height: '3.2cqw', borderRadius: '50%', background: '#e8302a', border: '0.5cqw solid rgba(255,255,255,0.9)' }}
             />
           )}
           <span style={{ flex: 1 }} />
-          <span style={{ flex: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}>
-            <span style={{ fontSize: '4cqw', color: soft(0.8), letterSpacing: '0.1em' }}>{tr('N.', 'LV.')}</span>
+          <span style={{ flex: 'none', whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '4cqw', color: '#ffd24a', letterSpacing: '0.1em' }}>{tr('N.', 'LV.')}</span>
             <span style={{ fontSize: '6.6cqw', fontVariantNumeric: 'tabular-nums', textShadow: glow }}>{mon.level}</span>
           </span>
         </div>
-        {/* ligne 2 : statut, « PV », barre graduée */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1.6cqw', marginTop: '1.6cqw' }}>
-          {st && chip(st.color, st.label)}
-          <span style={{ fontSize: '4cqw', fontWeight: 700, letterSpacing: '0.12em', color: soft(0.85) }}>{tr('PV', 'HP')}</span>
-          <div
-            style={{
-              position: 'relative',
-              flex: 1,
-              height: '3.4cqw',
-              background: 'rgba(0,0,0,0.55)',
-              boxShadow: `inset 0 0 0 1px ${line(0.4)}`,
-              clipPath: 'polygon(1.4cqw 0, 100% 0, calc(100% - 1.4cqw) 100%, 0 100%)'
-            }}
-          >
+        {/* bandeau de la barre : statut, « PV », barre graduée */}
+        <div style={{ position: 'relative', marginTop: `${GAP}cqw`, height: `${BAR_H}cqw`, display: 'flex', alignItems: 'center', gap: '1.6cqw', padding: '0 10cqw 0 4cqw' }}>
+          {st && (
+            <span style={{ background: st.color, color: '#fff', fontSize: '3.6cqw', letterSpacing: '0.08em', padding: '0.3cqw 1.6cqw', transform: SKEW }}>
+              <span style={{ display: 'inline-block', transform: UNSKEW }}>{st.label}</span>
+            </span>
+          )}
+          <span style={{ fontSize: '4cqw', fontStyle: 'italic', letterSpacing: '0.1em', color: soft(1), textShadow: glow }}>{tr('PV', 'HP')}</span>
+          <div style={{ position: 'relative', flex: 1, height: '2.8cqw', background: 'rgba(0,0,0,0.6)', boxShadow: `inset 0 0 0 1px ${line(0.6)}`, transform: SKEW }}>
             <div
               style={{
                 width: `${ratio * 100}%`,
                 height: '100%',
-                background: `linear-gradient(180deg, ${hp}, ${hp}cc)`,
-                boxShadow: `0 0 1.5cqw ${hp}`,
-                transition: 'background-color 0.2s'
+                background: `linear-gradient(180deg, rgba(255,255,255,0.4) 0 30%, rgba(255,255,255,0) 30%), ${hp}`,
+                boxShadow: `0 0 1.5cqw ${hp}`
               }}
             />
             {/* graduations tous les 10 % */}
@@ -129,14 +144,15 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
             />
           </div>
         </div>
-        {/* ligne 3 : PV en chiffres (joueur) ou pourcentage (adversaire) */}
+        {/* PV en chiffres (joueur) ou pourcentage (adversaire), sans fond */}
         <div
           style={{
+            position: 'relative',
             marginTop: '1cqw',
+            paddingRight: '12cqw',
             textAlign: 'right',
             fontSize: '5.2cqw',
-            fontWeight: 700,
-            letterSpacing: '0.04em',
+            letterSpacing: '0.06em',
             fontVariantNumeric: 'tabular-nums',
             textShadow: glow
           }}
@@ -144,13 +160,16 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
           {foe ? `${pct}%` : (
             <>
               {mon.hp}
-              <span style={{ color: soft(0.7) }}> / {mon.maxHp}</span>
+              <span style={{ color: soft(0.75) }}> / {mon.maxHp}</span>
             </>
           )}
         </div>
         {!foe && (
-          <div style={{ marginTop: '1cqw', height: '1.2cqw', background: 'rgba(0,0,0,0.55)', boxShadow: `inset 0 0 0 1px ${line(0.25)}` }}>
-            <div style={{ width: `${Math.max(0, Math.min(1, exp)) * 100}%`, height: '100%', background: '#4fb4ff', boxShadow: '0 0 1cqw #4fb4ff' }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1.4cqw', marginTop: '0.6cqw', padding: '0 14cqw 0 1cqw' }}>
+            <span style={{ fontSize: '3.4cqw', letterSpacing: '0.06em', color: '#7cc8ff', textShadow: glow }}>EXP</span>
+            <div style={{ flex: 1, height: '1.2cqw', background: 'rgba(0,0,0,0.55)', transform: SKEW }}>
+              <div style={{ width: `${Math.max(0, Math.min(1, exp)) * 100}%`, height: '100%', background: '#4fb4ff', boxShadow: '0 0 1cqw #4fb4ff' }} />
+            </div>
           </div>
         )}
       </div>

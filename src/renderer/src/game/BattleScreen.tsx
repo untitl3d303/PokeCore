@@ -23,7 +23,12 @@ import GrassSlide from './GrassSlide'
 import DsTerrain from './DsTerrain'
 import DsMoveAnim from './DsMoveAnim'
 import type { TerrainFx } from './dsTerrainGl'
+import { applyDsMon } from './dsMonStyle'
+import type { DsTerrainHandle } from './DsTerrain'
+import type { DsCamFrame } from '@shared/dsStage'
 import { dsPos, type DsAnimBundle } from '@shared/dsEffect/bundle'
+import { NONE as NO_DS_POS } from '@shared/dsEffect/vmPlace'
+import { DS_FX } from '@shared/battleAnims'
 import { gbaMoveSounds, type DsMonFx } from '@shared/dsEffect/monFx'
 import type { DsBattleScene } from '@shared/ds3d/battleScene'
 import { hasGrassSlide, TRAINER_SLIDE_FRAMES, TRAY_ENTER_FRAMES, TRAY_SE } from '@shared/battleIntro'
@@ -31,8 +36,8 @@ import PartyTray from './PartyTray'
 import TrainerFigure from './TrainerFigure'
 import { useBattlePlayback, type ExtraAnim, type SwitchHooks } from './useBattlePlayback'
 import MonPicture from './MonPicture'
-import { DEFAULT_BACK_Y, DEFAULT_FRONT_Y, DOUBLE_POS, monCenter, picSize, SINGLE_POS } from './monPlace'
-import { borrowedAnim } from '@shared/moveAnimBorrow'
+import { DEFAULT_BACK_Y, DEFAULT_FRONT_Y, DOUBLE_POS, gbaRemap, monCenter, picSize, SINGLE_POS, type SceneRemap } from './monPlace'
+import { borrowedAnim, dsAnimInOldest } from '@shared/moveAnimBorrow'
 import MoveAnimation, { canPlayMove, type MonFx, type MoveAnimAssets } from './MoveAnimation'
 import type { BattleEvent } from '@shared/battle'
 import type { Point } from '@shared/moveAnimVm'
@@ -83,18 +88,6 @@ const shiftX = (p: { x: number; y: number }, dx: number): { x: number; y: number
 
 const clampOff = (p: MonFx): MonFx => ({ ...p, x: Math.max(-80, Math.min(80, p.x)), y: Math.max(-60, Math.min(60, p.y)) })
 
-// Animation DS -> effets sur l'image d'un monstre (rotation, taille, place, transparence).
-function dsOff(f: DsMonFx | undefined): MonFx {
-  if (!f) return { x: 0, y: 0 }
-  const still = f.rot === 0 && f.scale[0] === 1 && f.scale[1] === 1
-  return clampOff({
-    x: f.x,
-    y: f.y,
-    transform: still ? undefined : `rotate(${f.rot.toFixed(2)}deg) scale(${f.scale[0].toFixed(3)}, ${f.scale[1].toFixed(3)})`,
-    hidden: f.hidden || undefined,
-    alpha: f.alpha < 1 ? f.alpha : undefined
-  })
-}
 
 // Effets de l'animation d'attaque sur un monstre (rotation/zoom, caché, transparence).
 function fxStyle(fx: MonFx): React.CSSProperties {
@@ -155,7 +148,18 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   const [background, setBackground] = useState<string | null>(null)
   const [bgWide, setBgWide] = useState<string | null>(null) // bande de fond du décor, répétée : prolonge la scène sur les côtés
   const [dsScene, setDsScene] = useState<DsBattleScene | null>(null) // décor 3D de Blanc 2 (mode « Blanc 2 uniquement »)
-  const dropDs = useCallback(() => setDsScene(null), [])
+  // Lancement : écran noir (fin de la transition) tant que le décor n'est pas prêt — décor 3D compris, jusqu'à son
+  // premier dessin ; l'intro (glissades, messages) ne démarre qu'ensuite. Au plus 2,5 s d'attente.
+  const [stageReady, setStageReady] = useState(false)
+  const stageShown = useCallback(() => setStageReady(true), [])
+  useEffect(() => {
+    const t = setTimeout(stageShown, 2500)
+    return () => clearTimeout(t)
+  }, [stageShown])
+  const dropDs = useCallback(() => {
+    setDsScene(null)
+    setStageReady(true)
+  }, [])
   const dsSceneRef = useRef(dsScene)
   dsSceneRef.current = dsScene
   const doublesRef = useRef(doubles)
@@ -183,6 +187,8 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   const hudFill = strip === 'modern' // cadres HUD : la bande de texte va jusqu'aux bords et en bas de la fenêtre (pas de bandes noires)
   // agrandissement entier (pixels nets) : scène + bande de texte quand elle est dessous
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null)
+  const frameElRef = useRef<HTMLDivElement | null>(null)
+  frameElRef.current = frameEl
   // cadres HUD : haut de la bande de texte (px depuis le haut de l'écran de combat), mesuré sur la case qui garde sa place
   const [stripSpacer, setStripSpacer] = useState<HTMLDivElement | null>(null)
   const [stripTop, setStripTop] = useState<number | null>(null)
@@ -209,42 +215,72 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   // Blanc 2 uniquement : animation d'attaque DS (machine d'effets), sinon celle de la ROM GBA
   const [dsAnim, setDsAnim] = useState<{ bundle: DsAnimBundle; sounds: number[]; slots: [0 | 1, 0 | 1]; resolve: () => void } | null>(null)
   const offSlots = moveAnim?.slots ?? dsAnim?.slots ?? [0, 0]
+  // animation DS : caméra du moment et effets de tous les monstres posés directement à chaque image (pas d'état React)
+  const terrainMain = useRef<DsTerrainHandle>(null)
+  const terrainSide = useRef<DsTerrainHandle>(null)
+  // plus ancienne génération (pas de décor 3D) : anim Blanc 2 recalée sur les places GBA
+  const remapRef = useRef<SceneRemap | null>(null)
+  const onDsFrame = useCallback((cam: DsCamFrame | null, mons: Map<number, DsMonFx> | null): void => {
+    terrainMain.current?.setCam(cam)
+    terrainSide.current?.setCam(cam)
+    const r = remapRef.current
+    frameElRef.current?.querySelectorAll<HTMLElement>('[data-dspos]').forEach((el) => {
+      const f = mons?.get(Number(el.dataset.dspos))
+      applyDsMon(el, f && r ? { ...f, x: f.x * r.ax, y: f.y * r.ay } : f)
+    })
+  }, [])
   const [terrainFx, setTerrainFx] = useState<TerrainFx | null>(null) // décor 3D caché ou teinté par l'animation DS
   const dsBgBack = useRef<HTMLCanvasElement>(null) // fond plein écran de l'animation DS, sous le décor 3D
   const dsBgSide = useRef<HTMLCanvasElement>(null)
   const animBack = useRef<HTMLCanvasElement>(null)
   const animSide = useRef<HTMLCanvasElement>(null) // écran large : fonds d'attaque (Psyko...) prolongés sur les côtés
+  // dernier script DS lancé : le jeu ne rejoue pas la même hausse/baisse de stats sur le même monstre (BattleViewEffectVM_Start)
+  const lastDsRef = useRef<{ n: number; pos: number } | null>(null)
   const playMove = useCallback((ev: BattleEvent, extra?: ExtraAnim): Promise<void> | null => {
     const slots: [0 | 1, 0 | 1] = [0, 0]
     slots[ev.side] = ev.slot ?? 0
+    const dbl = doublesRef.current
+    // animation DS (attaque ou effet général) ; gbaId : animation GBA de repli et sons empruntés
+    const playDs = (move: number, defender: number, gbaId: number, gbaPlay: (resolve: () => void) => void): Promise<void> | null => {
+      const attacker = dsPos(ev.side, ev.slot ?? 0, dbl)
+      const last = lastDsRef.current
+      lastDsRef.current = { n: move, pos: attacker }
+      if ((move === DS_FX.statUp || move === DS_FX.statDown) && last?.n === move && last.pos === attacker) return Promise.resolve()
+      remapRef.current = dsSceneRef.current ? null : gbaRemap(dbl)
+      const req = { move, attacker, defender, present: dbl ? [2, 3, 4, 5] : [0, 1], doubles: dbl, critical: ev.crit }
+      return new Promise<void>((resolve) => {
+        const fallback = (): void => gbaPlay(resolve)
+        window.api
+          .getDsMoveAnim(req)
+          .then((bundle) => {
+            const data = assetsRef.current?.data
+            if (bundle) setDsAnim({ bundle, sounds: data && gbaId ? gbaMoveSounds(data, gbaId) : [], slots, resolve })
+            else fallback()
+          })
+          .catch(fallback)
+      })
+    }
     if (extra) {
       // animation sur un seul monstre (statut, stats) : attaquant = cible, comme dans le jeu
-      if (!canPlayMove(assetsRef.current, extra.id)) return null
-      return new Promise<void>((resolve) =>
-        setMoveAnim({ id: extra.id, attacker: ev.side, target: ev.side, slots, animArg: extra.animArg, status: extra.status, resolve })
-      )
+      const gbaOk = extra.id > 0 && canPlayMove(assetsRef.current, extra.id)
+      const gbaPlay = (resolve: () => void): void =>
+        gbaOk ? setMoveAnim({ id: extra.id, attacker: ev.side, target: ev.side, slots, animArg: extra.animArg, status: extra.status, resolve }) : resolve()
+      // Blanc 2 uniquement : effet général DS (Vampigraine : la graine va vers le lanceur)
+      if (extra.ds && dsSceneRef.current) {
+        const seeder = ev.targetSide !== undefined && extra.ds === DS_FX.leechSeed ? dsPos(ev.targetSide, ev.targetSlot ?? 0, dbl) : NO_DS_POS
+        return playDs(extra.ds, seeder, extra.id, gbaPlay)
+      }
+      if (!gbaOk) return null
+      return new Promise<void>(gbaPlay)
     }
     const id = ev.moveNum ? borrowedAnim(ev.moveNum) : 0 // attaque récente : animation d'une attaque proche de la GBA
     const gba = id > 0 && canPlayMove(assetsRef.current, id)
     const target = ev.targetSide ?? (ev.side === 0 ? 1 : 0)
     if (target !== ev.side) slots[target] = ev.targetSlot ?? 0
-    if (ev.moveNum && dsSceneRef.current) {
-      const dbl = doublesRef.current
-      const req = {
-        move: ev.moveNum, attacker: dsPos(ev.side, ev.slot ?? 0, dbl), defender: dsPos(target, target === ev.side ? (ev.targetSlot ?? ev.slot ?? 0) : slots[target], dbl),
-        present: dbl ? [2, 3, 4, 5] : [0, 1], doubles: dbl, critical: ev.crit
-      }
-      return new Promise<void>((resolve) => {
-        const fallback = (): void => (gba ? setMoveAnim({ id, attacker: ev.side, target, slots, resolve }) : resolve())
-        window.api
-          .getDsMoveAnim(req)
-          .then((bundle) => {
-            const data = assetsRef.current?.data
-            if (bundle) setDsAnim({ bundle, sounds: data && id ? gbaMoveSounds(data, id) : [], slots, resolve })
-            else fallback()
-          })
-          .catch(fallback)
-      })
+    // Blanc 2 uniquement : toutes les attaques ; plus ancienne génération : 355-559 (décor GBA, caméra fixe)
+    if (ev.moveNum && (dsSceneRef.current || dsAnimInOldest(ev.moveNum))) {
+      const defender = dsPos(target, target === ev.side ? (ev.targetSlot ?? ev.slot ?? 0) : slots[target], dbl)
+      return playDs(ev.moveNum, defender, id, (resolve) => (gba ? setMoveAnim({ id, attacker: ev.side, target, slots, resolve }) : resolve()))
     }
     if (!gba) return null
     return new Promise<void>((resolve) => setMoveAnim({ id, attacker: ev.side, target, slots, resolve }))
@@ -287,7 +323,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   const [slid, setSlid] = useState(!isTrainer)
   const [introOpen, setIntroOpen] = useState(!isTrainer)
   useEffect(() => {
-    if (!isTrainer) return
+    if (!isTrainer || !stageReady) return
     const ms = (f: number): number => (f * 1000) / 60 + 40
     const a = setTimeout(() => setSlid(true), ms(TRAINER_SLIDE_FRAMES))
     const b = setTimeout(() => setIntroOpen(true), ms(TRAINER_SLIDE_FRAMES + TRAY_ENTER_FRAMES))
@@ -295,10 +331,10 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
       clearTimeout(a)
       clearTimeout(b)
     }
-  }, [isTrainer])
+  }, [isTrainer, stageReady])
   // balle en vol / qui secoue / message d'échec : le tour adverse attend (sinon son attaque trahit l'échec)
   const throwing = anim !== null || failText !== null || (!!view?.captureAnim && view.captureAnim.id !== lastAnimId.current)
-  const play = useBattlePlayback(view, playMove, switchHooks, introOpen && !throwing)
+  const play = useBattlePlayback(view, playMove, switchHooks, introOpen && !throwing && stageReady)
   const foeImg = useRef<HTMLDivElement>(null)
   const playerImg = useRef<HTMLDivElement>(null)
   // Joue l'effet demandé sur le sprite sans jamais le recréer (pas de clignotement parasite)
@@ -340,9 +376,10 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   // Les dresseurs glissent depuis les bords au début du combat (reconstitution : le jeu les fait entrer des côtés opposés).
   const [entered, setEntered] = useState(false)
   useEffect(() => {
+    if (!stageReady) return
     const t = setTimeout(() => setEntered(true), 40)
     return () => clearTimeout(t)
-  }, [])
+  }, [stageReady])
   // Red (ou Leaf) vu de dos : debout, puis il lance la balle (cadres 1 à 4 de la ROM) et sort de l'écran à gauche.
   const [playerBack, setPlayerBack] = useState<string | null>(null)
   playerBackRef.current = playerBack
@@ -388,6 +425,9 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   const [playerSprites, setPlayerSprites] = useState<BattleSprites>({ front: null, back: null })
   const foeAt = monCenter(foeSprites, 1, 0, doubles)
   const playerAt = monCenter(playerSprites, 0, 0, doubles)
+  const offFor = (side: 0 | 1, slot: 0 | 1): MonFx | null => (offSlots[side] === slot ? monOff[side] : null)
+  const foeOff = offFor(1, 0)
+  const playerOff = offFor(0, 0)
   // Étoiles Shiny : une fois à chaque entrée d'un monstre Shiny (nouveau monstre visible de ce côté)
   const [sparkle, setSparkle] = useState<[number, number]>([0, 0])
   const seenMon = useRef<[string | null, string | null]>([null, null])
@@ -488,14 +528,17 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         void window.api
           .getDsTerrain(b.terrain)
           .then((s) => {
-            if (alive) setDsScene(s)
+            if (!alive) return
+            setDsScene(s)
+            if (!s) setStageReady(true) // sinon : au premier dessin du décor 3D
           })
-          .catch(() => undefined)
+          .catch(() => alive && setStageReady(true))
       })
       .catch(() => {
         if (alive) {
           setBackground(null)
           setBgWide(null)
+          setStageReady(true)
         }
       })
     return () => {
@@ -637,6 +680,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
       ref={setFrameEl}
       className={`absolute inset-0 z-30 flex flex-col items-center justify-center overflow-hidden bg-slate-950 ${gbaFill ? "" : "gap-3 p-3"}`}
     >
+      {!stageReady && <div className="pointer-events-none absolute inset-0 z-[70] bg-black" />}
       {/* écran large : la bande de fond du décor (et l'herbe d'entrée) continue de chaque côté, accrochée à la scène */}
       <div className={gbaBox ? 'relative' : 'contents'}>
       {gbaBox && (bgWide || dsScene) && pixelW !== null && (
@@ -661,6 +705,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
           )}
           {dsScene && sideRoom > 0 && (
             <DsTerrain
+              ref={terrainSide}
               scene={dsScene}
               fx={terrainFx}
               view={{ sceneW: SCENE_W + 2 * Math.ceil(sideRoom), sceneH: SCENE_H, originX: Math.ceil(sideRoom) }}
@@ -701,7 +746,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         {/* le décor et les dresseurs qui glissent restent coupés au bord de la scène */}
         <div className="absolute inset-0 overflow-hidden">
         {dsScene && <canvas ref={dsBgBack} className="pointer-events-none absolute left-0 top-0 h-full w-full bg-black" style={{ imageRendering: 'pixelated' }} />}
-        {dsScene && <DsTerrain scene={dsScene} fx={terrainFx} view={{ sceneW: SCENE_W, sceneH: SCENE_H, originX: 0 }} className="absolute left-0 top-0 h-full w-full" onFail={dropDs} />}
+        {dsScene && <DsTerrain ref={terrainMain} scene={dsScene} fx={terrainFx} onReady={stageShown} view={{ sceneW: SCENE_W, sceneH: SCENE_H, originX: 0 }} className="absolute left-0 top-0 h-full w-full" onFail={dropDs} />}
         {background && !dsScene && (
           <img
             src={background}
@@ -710,6 +755,9 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
             style={{ imageRendering: 'pixelated' }}
           />
         )}
+        {!dsScene && <GbaFieldFx fx={terrainFx} />}
+        {/* plus ancienne génération : fond plein écran d'une anim Blanc 2, par-dessus le décor GBA comme ceux de la GBA */}
+        {!dsScene && <canvas ref={dsBgBack} className="pointer-events-none absolute left-0 top-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />}
         <canvas ref={animBack} width={SCENE_W} height={SCENE_H} className="pointer-events-none absolute left-0 top-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
         {entryLayer && !dsScene && <GrassSlide src={entryLayer} sceneW={SCENE_W} sceneH={SCENE_H} />}
         {trainerPic && picState !== 'gone' && (
@@ -747,7 +795,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         )}
         </div>
         {doubles && (
-          <SecondMon side={1} mon={foeMon2} shown={play.shown[posOf(1, 1)]} sprites={foeSprites2} off={offSlots[1] === 1 ? monOff[1] : null} sceneW={SCENE_W} sceneH={SCENE_H} />
+          <SecondMon side={1} mon={foeMon2} shown={play.shown[posOf(1, 1)]} sprites={foeSprites2} off={offFor(1, 1)} sceneW={SCENE_W} sceneH={SCENE_H} />
         )}
         {foeMon && foeSprites.front && anim === null && !holdF && !play.shown[1].hidden && view?.result !== 'caught' && (
           <MonPicture
@@ -756,12 +804,12 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
             side={1}
             doubles={doubles}
             mon={foeMon}
-            override={offSlots[1] === 0 ? monOff[1].src : undefined}
-            colors={offSlots[1] === 0 ? monOff[1].colors : undefined}
+            override={foeOff?.src}
+            colors={foeOff?.colors}
             style={{
-              ...spriteStyle({ x: foeAt.x + (offSlots[1] === 0 ? monOff[1].x : 0), y: foeAt.y + (offSlots[1] === 0 ? monOff[1].y : 0) }, picSize(foeSprites, 1, 0, doubles)),
+              ...spriteStyle({ x: foeAt.x + (foeOff?.x ?? 0), y: foeAt.y + (foeOff?.y ?? 0) }, picSize(foeSprites, 1, 0, doubles)),
               ...recallStyle(recallFx[1]),
-              ...(offSlots[1] === 0 ? fxStyle(monOff[1]) : {})
+              ...(foeOff ? fxStyle(foeOff) : {})
             }}
           />
         )}
@@ -772,17 +820,17 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
             side={0}
             doubles={doubles}
             mon={playerMon}
-            override={offSlots[0] === 0 ? monOff[0].src : undefined}
-            colors={offSlots[0] === 0 ? monOff[0].colors : undefined}
+            override={playerOff?.src}
+            colors={playerOff?.colors}
             style={{
-              ...spriteStyle({ x: playerAt.x + (offSlots[0] === 0 ? monOff[0].x : 0), y: playerAt.y + (offSlots[0] === 0 ? monOff[0].y : 0) }, picSize(playerSprites, 0, 0, doubles)),
+              ...spriteStyle({ x: playerAt.x + (playerOff?.x ?? 0), y: playerAt.y + (playerOff?.y ?? 0) }, picSize(playerSprites, 0, 0, doubles)),
               ...recallStyle(recallFx[0]),
-              ...(offSlots[0] === 0 ? fxStyle(monOff[0]) : {})
+              ...(playerOff ? fxStyle(playerOff) : {})
             }}
           />
         )}
         {doubles && (
-          <SecondMon side={0} mon={playerMon2} shown={play.shown[posOf(0, 1)]} sprites={playerSprites2} off={offSlots[0] === 1 ? monOff[0] : null} sceneW={SCENE_W} sceneH={SCENE_H} />
+          <SecondMon side={0} mon={playerMon2} shown={play.shown[posOf(0, 1)]} sprites={playerSprites2} off={offFor(0, 1)} sceneW={SCENE_W} sceneH={SCENE_H} />
         )}
         {!ui && view?.foe && (
           <p className="absolute left-2 top-2 rounded bg-slate-100 px-2 py-1 text-sm font-bold text-slate-800">
@@ -834,7 +882,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
             }}
           />
         )}
-        {dsAnim && dsScene && (
+        {dsAnim && (
           <DsMoveAnim
             key={dsAnim.bundle.move + ':' + dsAnim.bundle.battle.attacker}
             bundle={dsAnim.bundle}
@@ -845,17 +893,18 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
             bgSide={dsBgSide}
             sidePad={Math.ceil(sideRoom)}
             onTerrain={setTerrainFx}
+            camera={dsScene !== null} // décor 3D présent = mode « Blanc 2 uniquement » : caméra de Blanc 2
+            remap={remapRef.current ?? undefined}
+            onFrame={onDsFrame}
             cry={(pos) => {
               const side = (pos & 1) as 0 | 1
               const second = doubles && pos >= 4
               const mon = side === 0 ? (second ? playerMon2 : playerMon) : second ? foeMon2 : foeMon
               if (mon?.dexNum) void audio.playCry(mon.dexNum, { pan: side === 0 ? -0.75 : 0.75 })
             }}
-            onMons={(m) => setMonOff([dsOff(m.get(dsPos(0, dsAnim.slots[0], doubles))), dsOff(m.get(dsPos(1, dsAnim.slots[1], doubles)))])}
             onDone={() => {
               dsAnim.resolve()
               setDsAnim(null)
-              setMonOff([{ x: 0, y: 0 }, { x: 0, y: 0 }])
             }}
           />
         )}
@@ -1076,5 +1125,17 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         )}
       </div>
     </div>
+  )
+}
+// Plus ancienne génération : décor GBA caché (noir) ou teinté par une animation Blanc 2 (commandes 42 et 43).
+function GbaFieldFx({ fx }: { fx: TerrainFx | null }): React.JSX.Element | null {
+  if (!fx || (!fx.hideField && !fx.fieldFade)) return null
+  const c = fx.fieldFade?.color ?? 0
+  const ch = (shift: number): number => Math.round((((c >> shift) & 31) * 255) / 31)
+  return (
+    <div
+      className="pointer-events-none absolute inset-0"
+      style={fx.hideField ? { background: '#000' } : { background: `rgb(${ch(0)} ${ch(5)} ${ch(10)})`, opacity: fx.fieldFade!.evy / 16 }}
+    />
   )
 }

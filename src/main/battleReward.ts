@@ -3,7 +3,7 @@
 // - Multi Exp tenu : moitié aux porteurs debout, moitié aux participants ;
 // - combat de dresseur : × 1,5 pour chaque monstre.
 // Elle reste acquise même si le monstre tombe K.O. plus tard ou si le combat est perdu ensuite.
-// Le niveau et les attaques sont donnés à la fin du combat (le simulateur ne change pas de niveau en cours de route).
+// Elle est donnée tout de suite (messages, niveaux, attaques), avant la suite du combat (battle.ts grantExp).
 
 // Expérience de base d'un adversaire vaincu : rendement × niveau / 7 (division entière du jeu).
 export function baseExp(expYield: number, level: number): number {
@@ -40,19 +40,22 @@ export class ExpLedger {
     this.down.delete(uid)
   }
 
-  // K.O. d'un adversaire : partage de son expérience. `holders` = porteurs de Multi Exp de l'équipe (debout ou non).
-  foeFainted(foe: string, base: number, holders: string[], trainer: boolean): void {
+  // K.O. d'un adversaire : partage de son expérience (rend ce que chacun gagne sur CE K.O.). `holders` = porteurs de Multi Exp de l'équipe (debout ou non).
+  foeFainted(foe: string, base: number, holders: string[], trainer: boolean): Map<string, number> {
     const sentIn = [...(this.facing.get(foe) ?? [])].filter((p) => !this.down.has(p))
     const share = holders.filter((p) => !this.down.has(p))
-    if (sentIn.length === 0 && share.length === 0) return
+    const now = new Map<string, number>()
+    if (sentIn.length === 0 && share.length === 0) return now
     const part = Math.max(1, Math.floor((share.length > 0 ? base / 2 : base) / Math.max(1, sentIn.length)))
     const shareExp = share.length > 0 ? Math.max(1, Math.floor(base / 2 / share.length)) : 0
     for (const uid of new Set([...sentIn, ...share])) {
       let gain = (share.includes(uid) ? shareExp : 0) + (sentIn.includes(uid) ? part : 0)
       if (trainer) gain = Math.floor((gain * 150) / 100)
       this.earned.set(uid, (this.earned.get(uid) ?? 0) + gain)
+      now.set(uid, gain)
     }
     this.facing.delete(foe)
+    return now
   }
 
   // Expérience gagnée par chaque monstre depuis le début du combat.

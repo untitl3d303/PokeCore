@@ -19,6 +19,7 @@ import { NEW_SLOT } from './SlotPicker'
 import InviteBanner from './coop/InviteBanner'
 import RomWelcome from './RomWelcome'
 import FirstRunWizard, { isSetupDone } from './FirstRunWizard'
+import DsWelcome, { isDsAsked } from './DsWelcome'
 import FpsCounter from './game/FpsCounter'
 import type { RomEntry } from '@shared/rom'
 import { DEV_MOVE_KEYS, toggleDevMove } from './dev/devMove'
@@ -56,6 +57,8 @@ export default function App() {
   const [romGate, setRomGate] = useState<'checking' | 'done' | RomEntry[]>('checking')
   // Premier lancement : assistant (ROM, contrôles, graphismes, nom en ligne, personnage, interface).
   const [setup, setSetup] = useState(isSetupDone)
+  // Version 0.5 : ROM DS Blanc 2 demandée une fois à tout le monde.
+  const [dsAsked, setDsAsked] = useState(isDsAsked)
   useEffect(() => {
     window.api
       .romEntries()
@@ -254,6 +257,7 @@ export default function App() {
   if (!setup) return <FirstRunWizard onDone={() => { setSetup(true); setRomGate('done') }} />
   if (romGate === 'checking') return <div className="h-full w-full bg-slate-900" />
   if (romGate !== 'done') return <RomWelcome broken={romGate} onDone={() => setRomGate('done')} />
+  if (!dsAsked) return <DsWelcome onDone={() => setDsAsked(true)} />
   if (playing) {
     return (
       <>

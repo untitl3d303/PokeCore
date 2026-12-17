@@ -67,6 +67,7 @@ export async function giveExp(p: StoredMon, rawGain: number, growthRate: number,
   p.exp = Math.max(p.exp, expForLevel(growthRate, p.level)) + gain // anciennes sauvegardes : exp à 0
   const target = levelForExp(growthRate, p.exp)
   while (p.level < target) {
+    io.show(p, 1) // barre pleine avant le message de niveau
     const oldMax = computeStats(p)?.hp ?? 0
     p.level++
     const newMax = computeStats(p)?.hp ?? oldMax
@@ -79,11 +80,11 @@ export async function giveExp(p: StoredMon, rawGain: number, growthRate: number,
   io.show(p, expProgress(growthRate, p.level, p.exp))
 }
 
-// Ajoute à l'état final du combat l'expérience, le niveau, les PV et les attaques gagnés.
+// Ajoute à l'état final du combat l'expérience, le niveau et les attaques gagnés.
 export function mergeRewards(party: PartyResult[], work: Map<string, StoredMon>): PartyResult[] {
   return party.map((r) => {
     const p = work.get(r.uid)
     if (!p) return r
-    return { ...r, hp: p.currentHp, exp: p.exp, level: p.level, moves: [...p.moves], pp: [...(p.pp ?? r.pp)] }
+    return { ...r, exp: p.exp, level: p.level, moves: [...p.moves] } // PV et PP : ceux du simulateur, déjà à jour (battleLevelUp.ts)
   })
 }

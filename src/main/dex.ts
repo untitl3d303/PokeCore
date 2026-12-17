@@ -1,5 +1,6 @@
 import { gameDex, levelUpMoves } from './gameData'
 import { expForLevel } from '@shared/exp'
+import { perfectIvStats } from '@shared/difficulty'
 import { calcStat, emptyStats, STAT_IDS, type StatId, type Stats, type StoredMon } from '@shared/mon'
 
 export interface CreateOptions {
@@ -10,6 +11,7 @@ export interface CreateOptions {
   originTrainer?: string
   ball?: string
   growthRate?: number // courbe de croissance de l'espèce (0 à 5), lue dans la ROM
+  perfectIvs?: number // nombre de statistiques à 31 IV (tirées au hasard)
 }
 
 export function computeStats(p: StoredMon): Stats | null {
@@ -34,6 +36,7 @@ export function createMon(
   if (!sp.exists) return null
   const ivs = emptyStats(0)
   for (const id of STAT_IDS) ivs[id] = Math.floor(Math.random() * 32)
+  for (const id of perfectIvStats(STAT_IDS, opts.perfectIvs ?? 0)) ivs[id] = 31 // dresseurs en Difficile / Hardcore
   const natures = [...gameDex.natures.all()]
   const nature = opts.nature ?? natures[Math.floor(Math.random() * natures.length)].id
   const odds = opts.shinyOdds ?? 8192

@@ -7,6 +7,7 @@ import { collectBundle, dsMoveTarget, type DsAnimBundle, type DsAnimRequest } fr
 import { NONE, TARGET } from '@shared/dsEffect/vmPlace'
 import { LAST_GEN } from '../gameData'
 import { dsEffectBg, dsPalAnimColors } from './dsEffectBg'
+import { openDsSes, type DsSes } from './dsSe'
 import { unpacked, type NdsRom } from './ndsRom'
 
 const MOVES = 'a/0/6/5'
@@ -49,12 +50,22 @@ function showdownTarget(move: number): string | undefined {
 }
 
 /** Fichiers de l'animation d'une attaque (relevés en la jouant une fois), ou null. */
+const seOf = new WeakMap<NdsRom, DsSes | null>()
+
 export function dsMoveAnim(rom: NdsRom, r: DsAnimRequest): DsAnimBundle | null {
-  if (!Number.isInteger(r.move) || r.move < 1 || r.move >= FIRST_EFFECT) return null
-  const moveTarget = dsMoveTarget(showdownTarget(r.move))
+  if (!Number.isInteger(r.move) || r.move < 1 || r.move >= FIRST_EFFECT + dsEffectCounts(rom)[1]) return null
+  // effet général (statut, stats...) : joué sur un monstre, défenseur NONE sauf Vampigraine (graine -> lanceur)
+  const effect = r.move >= FIRST_EFFECT
+  const moveTarget = effect ? 0 : dsMoveTarget(showdownTarget(r.move))
   const spread = SPREAD.has(moveTarget)
   return collectBundle(dsVmFiles(rom), r.move, {
-    style: r.doubles ? 1 : 0, present: r.present, attacker: r.attacker, defender: r.doubles && spread ? NONE : r.defender,
+    style: r.doubles ? 1 : 0, present: r.present, attacker: r.attacker, defender: !effect && r.doubles && spread ? NONE : r.defender,
     moveTarget, critical: r.critical
-  }, { bg: (n) => dsEffectBg(rom, n), palColors: (n) => dsPalAnimColors(rom, n) })
+  }, {
+    bg: (n) => dsEffectBg(rom, n), palColors: (n) => dsPalAnimColors(rom, n),
+    se: (id) => {
+      if (!seOf.has(rom)) seOf.set(rom, openDsSes(rom))
+      return seOf.get(rom)?.se(id) ?? null
+    }
+  })
 }

@@ -88,6 +88,7 @@ export interface BattleEvent {
   up?: boolean // stat : hausse ou baisse
   animArg?: number // stat : argument de l'animation « changement de stats » de la ROM (battleAnims.ts) ; absent = stat bloquée
   statusAnim?: StatusAnimKey // animation de statut de la ROM à jouer sur ce monstre
+  dsFx?: number // effet général Blanc 2 (battleAnims DS_FX), joué en mode « Blanc 2 uniquement »
   mon?: BattleMon // enter : le monstre qui arrive (PV comme dans le message du jeu)
   recallText?: string // enter (changement) : phrase de rappel (« X, reviens ! » ou « Le dresseur retire X ! »), texte de la ROM si possible
   recalled?: BattleMon // enter : seulement si le dresseur change volontairement de monstre : celui qui revient dans sa balle

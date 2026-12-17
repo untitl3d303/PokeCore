@@ -69,3 +69,12 @@ export async function levelUpMoves(species: string, level: number): Promise<stri
 export async function movesLearnedAt(species: string, level: number): Promise<string[]> {
   return (await levelMoves(species)).filter((m) => m.levels.includes(level)).map((m) => m.move)
 }
+
+// Attaques qu'un monstre de ce niveau peut connaître légalement : par niveau (jusqu'au sien), CT/CS et maîtres des capacités.
+export async function legalMoves(species: string, level: number): Promise<string[]> {
+  const out = new Set((await levelMoves(species)).filter((m) => m.levels.some((l) => l <= level)).map((m) => m.move))
+  const prefixes = [...sourcePrefixes(species, 'M'), ...sourcePrefixes(species, 'T')]
+  const data = await gameDex.learnsets.get(species)
+  for (const [move, sources] of Object.entries(data.learnset ?? {})) if (sources.some((s) => prefixes.some((p) => s.startsWith(p)))) out.add(move)
+  return [...out].filter((m) => gameDex.moves.get(m).exists)
+}

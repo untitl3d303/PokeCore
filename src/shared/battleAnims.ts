@@ -31,6 +31,43 @@ export function statAnimArg(up: boolean, stages: number, stat: string | 'multi')
   return (up ? (two ? 38 : 14) : two ? 45 : 21) + n
 }
 
+// Effets généraux de Blanc 2 (a/0/6/6, numéro = 0x231 + rang ; noms de la décompilation, vérifiés par
+// les appels du serveur : ServerControl_AddCondition, ServerControl_ConditionDamage, sWeatherStartTable).
+export const DS_FX = {
+  slp: 0x256, psn: 0x257, brn: 0x258, frz: 0x259, par: 0x25a, confusion: 0x25b, attract: 0x25c,
+  heldItem: 0x25f, statUp: 0x261, statDown: 0x262, rain: 0x268, hail: 0x269, sand: 0x26a, sun: 0x26b,
+  curse: 0x273, nightmare: 0x274, leechSeed: 0x275, ingrain: 0x27d, weatherDamage: 0x290
+} as const
+// Dégâts des attaques qui piègent : une animation par attaque (0x276 Étreinte ... 0x27c Tourbi-Sable).
+const DS_TRAP: Record<string, number> = { bind: 0x276, wrap: 0x277, 'fire spin': 0x278, 'magma storm': 0x279, clamp: 0x27a, whirlpool: 0x27b, 'sand tomb': 0x27c }
+const DS_WEATHER: Record<string, number> = { raindance: DS_FX.rain, primordialsea: DS_FX.rain, hail: DS_FX.hail, snow: DS_FX.hail, sandstorm: DS_FX.sand, sunnyday: DS_FX.sun, desolateland: DS_FX.sun }
+
+const fromOf = (parts: string[]): string | null => {
+  const f = parts.slice(4).find((p) => p.startsWith('[from]'))
+  return f ? f.replace(/^\[from\]\s*/, '').replace(/^move: /, '').toLowerCase() : null
+}
+
+// Effet général Blanc 2 pour une ligne du protocole Showdown (null : aucun) ; joué en mode « Blanc 2 uniquement ».
+export function dsFxFor(kind: string, parts: string[]): number | null {
+  if (kind === '-boost' || kind === '-unboost') return Number(parts[4] ?? 1) > 0 ? (kind === '-boost' ? DS_FX.statUp : DS_FX.statDown) : null
+  if (kind === '-weather') {
+    if (parts.slice(3).includes('[upkeep]')) return null
+    return DS_WEATHER[(parts[2] ?? '').toLowerCase().replace(/[^a-z]/g, '')] ?? null
+  }
+  if (kind === '-enditem') return parts.slice(4).some((p) => p === '[eat]') ? DS_FX.heldItem : null
+  const from = kind === '-damage' || kind === '-heal' ? fromOf(parts) : null
+  if (from?.startsWith('item: ')) return DS_FX.heldItem
+  if (kind === '-heal' && from === 'ingrain') return DS_FX.ingrain
+  if (kind === '-damage' && from) {
+    if (from === 'leech seed') return DS_FX.leechSeed
+    if (from === 'sandstorm' || from === 'hail') return DS_FX.weatherDamage
+    if (from in DS_TRAP) return DS_TRAP[from]
+    if (from === 'infestation' || from === 'snap trap' || from === 'thunder cage') return DS_TRAP.wrap
+  }
+  const sa = statusAnimFor(kind, parts)
+  return sa && sa !== 'wrap' ? DS_FX[sa] : null
+}
+
 // Animation de statut jouée par le jeu pour une ligne du protocole Showdown (null : aucune).
 //   -status (statut infligé), -start (confusion, amour, malédiction, cauchemar),
 //   -activate (confusion / amour au début du tour), cant (endormi, paralysé, gelé), -damage [from] (dégâts de fin de tour).

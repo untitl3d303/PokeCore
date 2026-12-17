@@ -74,8 +74,12 @@ export function dsCamFrame(eye: V3 = CAM, target: V3 = TARGET): DsCamFrame {
   const r = unit(cross(f, [0, 1, 0]))
   return { eye, r, u: cross(r, f), f, kx: KX, ky: KY }
 }
-/** Point du terrain -> [x, y, profondeur] vu par la caméra au repos. */
-export const dsViewPoint = (p: V3): V3 => view(p)
+/** Point du terrain -> [x, y, profondeur] vu par la caméra au repos, ou par la caméra `c` (caméra mobile). */
+export function dsViewPoint(p: V3, c?: DsCamFrame): V3 {
+  if (!c) return view(p)
+  const d: V3 = [p[0] - c.eye[0], p[1] - c.eye[1], p[2] - c.eye[2]]
+  return [dot(d, c.r), dot(d, c.u), dot(d, c.f)]
+}
 /** Pixel de l'écran DS d'un point vu par la caméra (x, y, profondeur). */
 export const dsScreen = (v: V3): { x: number; y: number } => ({ x: 128 + (KX * v[0]) / v[2], y: 96 - (KY * v[1]) / v[2] })
 

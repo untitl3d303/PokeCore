@@ -16,7 +16,11 @@ interface Stored {
   size?: number
   mtimeMs?: number
   sprites?: SpriteSource
+  defaults?: number // version des réglages par défaut déjà appliqués (1 = sprites Blanc 2, version 0.5)
 }
+
+// Version 0.5 : tout le monde passe une fois aux sprites Blanc 2 (le joueur peut revenir en arrière ensuite).
+const DEFAULTS = 1
 
 const file = (): string => join(app.getPath('userData'), 'dsrom.json')
 let stored: Stored | null = null
@@ -28,6 +32,13 @@ async function load(): Promise<Stored> {
       stored = JSON.parse(await readFile(file(), 'utf-8')) as Stored
     } catch {
       stored = {}
+    }
+    if ((stored.defaults ?? 0) < DEFAULTS) {
+      try {
+        await save({ ...stored, sprites: 'ds', defaults: DEFAULTS })
+      } catch {
+        stored = { ...stored, sprites: 'ds', defaults: DEFAULTS }
+      }
     }
   }
   return stored
@@ -100,7 +111,7 @@ export async function dsKey(): Promise<string> {
 }
 
 export async function spriteSource(): Promise<SpriteSource> {
-  return (await load()).sprites === 'ds' ? 'ds' : 'oldest'
+  return (await load()).sprites === 'oldest' ? 'oldest' : 'ds'
 }
 
 export async function dsView(): Promise<DsRomView> {
@@ -143,7 +154,7 @@ export async function importDs(path: string): Promise<{ ok: true; title: string 
 
 export async function removeDs(): Promise<DsRomView> {
   closeRom()
-  const { sprites } = await load()
-  await save({ sprites })
+  const { sprites, defaults } = await load()
+  await save({ sprites, defaults })
   return dsView()
 }

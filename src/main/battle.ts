@@ -19,15 +19,16 @@ import { applyItem, BATTLE_ITEMS, ITEM_EFFECTS, itemNumber } from '@shared/itemU
 import { FOE_ITEMS,bestReplacement, decideFoeAction, itemCures } from '@shared/trainerAi'
 import { buildFoeContext } from './battleFoe'
 import { chooseAiMove, type AiSetup } from './battleAi'
+import { smartChoice, switchThreat } from './battleAiSmart'
 import { fillText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
 import { throwBall } from './battleCatch'
 import { giveExp, mergeRewards, type RewardIo } from './battleExp'
 import { baseExp, ExpLedger } from './battleReward'
-import { computeStats } from './dex'
+import { levelUpSim, syncSimMoves } from './battleLevelUp'
 import { translateLine } from './battleText'
 import { AbilityTrail } from './battleAbility'
 import { msg } from './gameLang'
-import { statAnimArg, statusAnimFor } from '@shared/battleAnims'
+import { DS_FX, dsFxFor, statAnimArg, statusAnimFor } from '@shared/battleAnims'
 import { collectSide, orderParty, restoreSide, toSet } from './battleSetup'
 import { battleFormat, doublesFormat, gameDex } from './gameData'
 import type { SimMon } from './simTypes'
@@ -101,7 +102,6 @@ interface Meta {
   gender?: 'M' | 'F'
   expPct: number
   rate: number // courbe de croissance
-  over?: { level: number; hp: number; maxHp: number } // niveau et PV après une montée de niveau
 }
 
 // lignes Showdown qui indiquent que l'attaque qui vient d'être annoncée n'a rien fait
@@ -146,6 +146,8 @@ export class BattleSession {
   private growth: GrowthData | null = null
   private ledger = new ExpLedger() // expérience gagnée à chaque K.O. adverse (battleReward.ts)
   private rewarding = false
+  private expQueue: Promise<void> = Promise.resolve() // expérience donnée à chaque K.O. adverse, dans l'ordre
+  private work = new Map<string, StoredMon>() // monstres qui ont gagné de l'expérience (niveau, attaques) pendant ce combat
   private lastHit = '' // dernière cible touchée par une attaque (Pose Spore : endormissement sans « [from] » dans Showdown gen 3)
   private learnResolve: ((forget: number) => void) | null = null
   private view: BattleView = {
@@ -354,9 +356,9 @@ export class BattleSession {
     const m = this.meta.get(a.name)
     return {
       name: m?.label ?? a.name,
-      level: m?.over?.level ?? a.level,
-      hp: m?.over?.hp ?? a.hp,
-      maxHp: m?.over?.maxHp ?? a.maxhp,
+      level: a.level,
+      hp: a.hp,
+      maxHp: a.maxhp,
       status: a.status ? (String(a.status) as StatusId) : undefined,
       dexNum: m?.dexNum,
       shiny: m?.shiny,
@@ -394,7 +396,7 @@ export class BattleSession {
     if (this.view.log.length > 60) this.view.log.shift()
   }
 
-  private end(result: BattleResult, work = new Map<string, StoredMon>(), captured?: StoredMon): void {
+  private end(result: BattleResult, work = this.work, captured?: StoredMon): void {
     if (this.finished) return
     this.finished = true
     this.view.result = result
@@ -468,7 +470,9 @@ export class BattleSession {
       const f = this.foes.find((x) => x.uid === uid)
       if (f) {
         const holders = this.noExpShare ? [] : this.party.filter((p) => p.heldItem === MULTI_EXP).map((p) => p.uid)
-        this.ledger.foeFainted(uid, baseExp(this.growth?.expYield[gameDex.species.get(f.species).num] ?? 64, f.level), holders, this.trainerName !== '')
+        const gains = this.ledger.foeFainted(uid, baseExp(this.growth?.expYield[gameDex.species.get(f.species).num] ?? 64, f.level), holders, this.trainerName !== '')
+        // donnée tout de suite après le K.O., comme le jeu ; le combat attend la fin des messages (settleExp)
+        if (gains.size > 0 && !this.noExp) this.expQueue = this.expQueue.then(() => this.grantExp(gains)).catch((e) => console.warn('[combat] expérience :', e))
       }
     } else if (kind === '-status' && parts[3] === 'slp' && !parts.some((p) => p.startsWith('[from]')) && hit && hit !== tag) {
       // Pose Spore (gen 3) : Showdown n'écrit pas la source du sommeil ; on la rajoute pour le message de la ROM
@@ -498,7 +502,7 @@ export class BattleSession {
       const hp = /^(\d+)\/(\d+)(?: (\w+))?/.exec(parts[4] ?? '')
       const mon: BattleMon = {
         name: m?.label ?? uid,
-        level: m?.over?.level ?? (lvl ? Number(lvl[1]) : 100),
+        level: lvl ? Number(lvl[1]) : 100,
         hp: hp ? Number(hp[1]) : 1,
         maxHp: hp ? Number(hp[2]) : 1,
         status: hp?.[3] ? (hp[3] as StatusId) : undefined,
@@ -555,6 +559,14 @@ export class BattleSession {
       if (!ev) ev = { fx: 'text', side }
       ev.statusAnim = sa
     }
+    const ds = dsFxFor(kind, parts)
+    if (ds) {
+      if (!ev) ev = { fx: 'text', side }
+      ev.dsFx = ds
+      // Vampigraine : la graine va vers le lanceur ([of])
+      const of = /^p([12])([ab])/.exec(parts.find((p) => p.startsWith('[of] '))?.slice(5) ?? '')
+      if (ds === DS_FX.leechSeed && of) (ev.targetSide = of[1] === '1' ? 0 : 1), (ev.targetSlot = of[2] === 'b' ? 1 : 0)
+    }
     if (!ev) return
     if (slot === 1 && /^p[12]b/.test(tag)) ev.slot = 1
     this.view.events.push({ ...ev, seq: ++this.eventSeq })
@@ -584,6 +596,8 @@ export class BattleSession {
         req = this.lastReq
       }
       if (!req || req.wait || this.finished) continue
+      await this.settleExp() // expérience du K.O. précédent d'abord (messages, niveau, attaque apprise)
+      if (this.finished) continue
       this.lastReq = req
       this.autoSent = false
       this.view.party = (req.side?.pokemon ?? []).map((m) => parseMember(m, (u) => this.label(u), this.meta))
@@ -675,7 +689,14 @@ export class BattleSession {
     this.nextChoice()
   }
 
+  // IA des dresseurs en Difficile / Hardcore (null = IA de la ROM, Normal et sauvages)
+  private smartAi(): 'smart' | 'perfect' | null {
+    const ai = this.difficulty?.trainerAi
+    return this.trainerName && (ai === 'smart' || ai === 'perfect') ? ai : null
+  }
+
   private allowFoeSwitch(): boolean {
+    if (this.smartAi()) return true
     return this.aiSetup ? this.aiSetup.flags !== 0 : this.aiSkill > 0
   }
 
@@ -683,13 +704,15 @@ export class BattleSession {
     const sides = this.core.battle?.sides
     if (!sides) return null
     const d = this.difficulty
+    const threat = this.smartAi() ? switchThreat(sides[1], sides[0]) : {}
     return buildFoeContext(sides[1], sides[0], {
+      ...threat,
       items: this.foeItems,
       turn,
       lastSwitchTurn: this.lastFoeSwitchTurn,
       switchesDone: this.foeSwitches,
       allowSwitch: this.allowFoeSwitch(),
-      tuning: { switchChance: d?.switchChance ?? 0.3, healBelow: d?.healBelow ?? 0.25, optimal: !!d?.optimalAi }
+      tuning: { switchChance: d?.switchChance ?? 0.3, switchGap: d?.switchGap ?? 3, healBelow: d?.healBelow ?? 0.25, optimal: !!d?.optimalAi, smart: !!this.smartAi() }
     })
   }
 
@@ -748,10 +771,15 @@ export class BattleSession {
         continue
       }
       if (!req || req.wait) continue
+      await this.settleExp() // le dresseur envoie le suivant après les messages d'expérience
+      if (this.finished) continue
       const sides = this.core.battle?.sides
       if (this.view.doubles && sides) {
         // double : chaque monstre du dresseur choisit sa cible et son attaque (pas d'objet ni de changement volontaire)
-        void this.streams.p2.write(foeDoublesCommand(req, sides[1], sides[0], (foe, target, moves) => this.pickFoeMove(foe, target, moves), this.rng))
+        const smart = this.smartAi()
+        // Difficile / Hardcore : cible = celle où sa meilleure attaque est la mieux notée
+        const target = smart ? (foe: SimMon, moves: RequestMove[], opts: SimMon[]): SimMon | null => this.bestSmartTarget(foe, moves, opts, smart === 'perfect') : undefined
+        void this.streams.p2.write(foeDoublesCommand(req, sides[1], sides[0], (foe, target, moves) => this.pickFoeMove(foe, target, moves), this.rng, target))
         continue
       }
       if (req.forceSwitch?.[0]) {
@@ -806,7 +834,15 @@ export class BattleSession {
     if (forcedMove(moves)) return 0
     const effect = (t: string): number => (gameDex.getImmunity(t, mine) ? 2 ** gameDex.getEffectiveness(t, mine) : 0)
     let pick = -1
-    if (this.aiSetup && sides) {
+    const smart = this.smartAi()
+    if (smart) {
+      try {
+        pick = smartChoice(foe, me, moves.map((m) => m.id ?? m.move), moves.map(moveUsable), smart === 'perfect', this.rng).index
+      } catch {
+        pick = -1 // état inattendu : IA de la ROM
+      }
+    }
+    if (pick < 0 && this.aiSetup && sides) {
       try {
         pick = chooseAiMove(this.aiSetup, foe, sides[1], me, sides[0], moves.map(moveUsable), this.view.turn)
       } catch {
@@ -816,6 +852,15 @@ export class BattleSession {
     if (pick < 0 || !moveUsable(moves[pick])) pick = pickFoeMove(aiMoves, own, effect, this.aiSkill, Math.random)
     // jamais une attaque entravée / sans PP (Showdown refuserait le choix et le combat se figerait)
     return validPick(moves, pick)
+  }
+
+  private bestSmartTarget(foe: SimMon, moves: RequestMove[], opts: SimMon[], perfect: boolean): SimMon | null {
+    let best: { mon: SimMon; score: number } | null = null
+    for (const t of opts) {
+      const { score } = smartChoice(foe, t, moves.map((m) => m.id ?? m.move), moves.map(moveUsable), perfect, this.rng)
+      if (!best || score > best.score) best = { mon: t, score }
+    }
+    return best?.mon ?? null
   }
 
   async start(party: StoredMon[], foeOrTeam: StoredMon | StoredMon[], growth: GrowthData | null = null): Promise<void> {
@@ -888,62 +933,82 @@ export class BattleSession {
   private async victory(): Promise<void> {
     if (this.rewarding || this.finished) return
     this.rewarding = true
-    const work = await this.reward()
+    await this.settleExp()
     if (this.trainerName && this.prizeMoney > 0) {
       const wins = this.texts?.wins
       this.pushLog(wins ? fillText(wins, { player: this.trainer || 'Red', money: this.prizeMoney }) : msg().wins(this.trainer, this.prizeMoney))
       this.emit()
     }
-    this.end('win', work)
+    this.end('win')
   }
 
   // Défaite : l'expérience gagnée sur les adversaires déjà vaincus reste acquise (3e génération), puis le combat se termine.
   private async defeat(): Promise<void> {
     if (this.rewarding || this.finished) return
     this.rewarding = true
-    const work = await this.reward()
+    await this.settleExp()
     const t = this.texts?.lostNoMons
     this.pushLog(t ? fillText(t, { player: this.trainer || 'Red' }) : msg().lostNoMons)
-    this.end('lose', work)
+    this.end('lose')
   }
 
-  // Donne à chaque monstre l'expérience gagnée pendant le combat (battleReward.ts) : niveaux, PV, attaques apprises.
-  private async reward(): Promise<Map<string, StoredMon>> {
-    const work = new Map<string, StoredMon>()
+  // Attend que l'expérience des K.O. déjà lus soit donnée (messages, niveaux, attaques) avant que le combat continue.
+  // Le tour de boucle (setImmediate) laisse d'abord le journal du simulateur arriver jusqu'aux lignes « faint ».
+  private async settleExp(): Promise<void> {
+    let q: Promise<void>
+    do {
+      await new Promise<void>((done) => setImmediate(done))
+      q = this.expQueue
+      await q
+    } while (q !== this.expQueue)
+  }
+
+  // Expérience d'UN K.O. adverse (battleReward.ts), donnée tout de suite comme le jeu : messages joués un par un,
+  // niveau, PV et stats pris par le simulateur, attaque apprise utilisable dès le tour suivant. Un monstre K.O. la garde.
+  private async grantExp(gains: Map<string, number>): Promise<void> {
     const battle = this.core.battle
-    const gains = this.ledger.gains()
-    if (battle && gains.size > 0 && !this.noExp) {
-      this.view.moves = []
-      this.view.mustSwitch = false
-      this.view.waiting = false
+    if (!battle || this.finished) return
+    for (const mon of battle.sides[0].pokemon) {
+      const stored = this.work.get(mon.name) ?? this.party.find((p) => p.uid === mon.name)
+      const gain = gains.get(mon.name) ?? 0
+      if (!stored || gain <= 0) continue
+      const down = mon.fainted || mon.hp <= 0
+      const p: StoredMon = { ...stored, moves: [...stored.moves], currentHp: down ? 0 : mon.hp, pp: mon.baseMoveSlots.map((s) => s.pp) }
+      this.work.set(p.uid, p)
+      const meta = this.meta.get(p.uid)
       const io: RewardIo = {
         say: (text) => {
-          this.pushLog(text)
-          this.emit()
+          levelUpSim(battle, mon, p.level)
+          this.expEvent(mon, text)
         },
-        show: (p, pct) => {
-          const m = this.meta.get(p.uid)
-          if (m) {
-            m.expPct = pct
-            m.over = { level: p.level, hp: p.currentHp, maxHp: computeStats(p)?.hp ?? p.currentHp }
-          }
-          this.emit()
+        show: (q, pct) => {
+          if (meta) meta.expPct = pct
+          levelUpSim(battle, mon, q.level)
+          this.expEvent(mon)
         },
-        ask: (p, move) => this.askLearn(p, move)
+        ask: (q, move) => this.askLearn(q, move)
       }
-      for (const mon of battle.sides[0].pokemon) {
-        const stored = this.party.find((p) => p.uid === mon.name)
-        const gain = gains.get(mon.name) ?? 0
-        if (!stored || gain <= 0) continue
-        const down = mon.fainted || mon.hp <= 0
-        const p = { ...stored, moves: [...stored.moves], currentHp: down ? 0 : mon.hp, pp: mon.moveSlots.map((s) => s.pp) }
-        work.set(p.uid, p)
-        await giveExp(p, gain, this.meta.get(p.uid)?.rate ?? 0, io)
-        if (down) p.currentHp = 0 // K.O. après avoir gagné son expérience : la montée de niveau ne le relève pas
-      }
+      await giveExp(p, gain, meta?.rate ?? 0, io)
+      levelUpSim(battle, mon, p.level)
+      syncSimMoves(mon, p)
+      p.currentHp = mon.fainted ? 0 : mon.hp // K.O. après avoir gagné son expérience : la montée de niveau ne le relève pas
     }
-    return work
   }
+
+  // Message d'expérience (ou seule mise à jour de la barre si `text` est absent) : le monstre affiché suit son niveau.
+  private expEvent(mon: SimMon, text?: string): void {
+    if (text) this.pushLog(text)
+    const i = this.core.battle?.sides[0].active.indexOf(mon) ?? -1
+    if (text || i >= 0) {
+      const slot = (i > 0 ? 1 : 0) as Slot
+      const shown = i >= 0 ? (this.activeMon(0, slot) ?? undefined) : undefined
+      this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 0, ...(i > 0 ? { slot } : {}), ...(text ? { text } : {}), ...(shown ? { mon: shown } : {}) })
+      if (this.view.events.length > 80) this.view.events.shift()
+    }
+    this.emit()
+  }
+
+  private learnBefore: { waiting: boolean; mustSwitch: boolean } | null = null
 
   private askLearn(p: StoredMon, move: string): Promise<number> {
     this.view.learnPrompt = {
@@ -951,6 +1016,10 @@ export class BattleSession {
       move: gameDex.moves.get(move).name,
       known: p.moves.map((m) => gameDex.moves.get(m).name)
     }
+    // en plein combat : le menu s'ouvre pour la question, puis l'écran revient à son état d'avant
+    this.learnBefore = { waiting: this.view.waiting, mustSwitch: this.view.mustSwitch }
+    this.view.waiting = false
+    this.view.mustSwitch = false
     this.emit()
     return new Promise((resolve) => {
       this.learnResolve = resolve
@@ -962,6 +1031,8 @@ export class BattleSession {
     if (!resolve || !Number.isInteger(forget)) return
     this.learnResolve = null
     this.view.learnPrompt = undefined
+    if (this.learnBefore) Object.assign(this.view, this.learnBefore)
+    this.learnBefore = null
     this.emit()
     resolve(forget)
   }

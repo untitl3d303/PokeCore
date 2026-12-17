@@ -5,6 +5,14 @@ import { BALL_SE, BALL_SE_EMERALD, ballSeOf, type BallSe } from '@shared/ballAni
 import { M4aRom } from '@shared/m4a/rom'
 import { SongRender, renderSample, type RenderedSong } from '@shared/m4a/render'
 import { readCry } from '@shared/m4a/voice'
+import type { DsSe } from '@shared/dsEffect/bundle'
+
+type PcmSe = DsSe
+/** Bruitage en cours : arrêt (court fondu) ou glissement d'un réglage en sec secondes. */
+export interface PcmSeHandle {
+  stop(): void
+  slide(param: 'pitch' | 'volume' | 'pan', from: number, to: number, sec: number): void
+}
 
 // API du son du jeu. La musique, les effets et les cris sont rendus à partir de la ROM du joueur (lue en local) puis joués par WebAudio.
 //   audio.playSong(id, { loop })   musique (id = numéro de chanson de la ROM, ex. audio.mapMusic(group, index))
@@ -469,6 +477,64 @@ class GameAudio {
       }
     }
     this.playingSe.clear()
+  }
+
+  private pcmBuffers = new WeakMap<object, AudioBuffer>()
+
+  /**
+   * Bruitage déjà rendu (PCM stéréo, bruitages Blanc 2) avec côté (-1..1), hauteur (1/64 de demi-ton) et volume (0..127)
+   * du script. Renvoie de quoi l'arrêter ou faire glisser un réglage, ou null si le son est vide.
+   */
+  playPcmSe(se: PcmSe, o: { pan: number; pitch: number; volume: number }): PcmSeHandle | null {
+    if (!se.left.length) return null
+    const ctx = this.context()
+    let buf = this.pcmBuffers.get(se)
+    if (!buf) {
+      buf = ctx.createBuffer(2, se.left.length, se.rate)
+      buf.copyToChannel(Float32Array.from(se.left, (v) => v / 32768), 0)
+      buf.copyToChannel(Float32Array.from(se.right, (v) => v / 32768), 1)
+      this.pcmBuffers.set(se, buf)
+    }
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    const g = ctx.createGain()
+    const p = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null
+    const rate = (v: number): number => Math.pow(2, v / 768)
+    const vol = (v: number): number => Math.max(0, Math.min(127, v)) / 127
+    const side = (v: number): number => Math.max(-1, Math.min(1, v)) * 0.75
+    src.playbackRate.value = rate(o.pitch)
+    g.gain.value = vol(o.volume)
+    src.connect(g)
+    if (p) {
+      p.pan.value = side(o.pan)
+      g.connect(p)
+      p.connect(this.fxGain as GainNode)
+    } else g.connect(this.fxGain as GainNode)
+    src.start()
+    this.playingSe.add(src)
+    src.onended = () => this.playingSe.delete(src)
+    return {
+      stop: () => {
+        const t = ctx.currentTime
+        g.gain.cancelScheduledValues(t)
+        g.gain.setValueAtTime(g.gain.value, t)
+        g.gain.linearRampToValueAtTime(0, t + 0.03)
+        try {
+          src.stop(t + 0.04)
+        } catch {
+          // déjà fini
+        }
+      },
+      slide: (param, from, to, sec) => {
+        const [a, conv, f, v] =
+          param === 'pitch' ? [src.playbackRate, rate, from, to] : param === 'volume' ? [g.gain, vol, from, to] : p ? [p.pan, side, from, to] : [null, side, 0, 0]
+        if (!a) return
+        const t = ctx.currentTime
+        a.cancelScheduledValues(t)
+        a.setValueAtTime(conv(f), t)
+        a.linearRampToValueAtTime(conv(v), t + Math.max(0.001, sec))
+      }
+    }
   }
 
   // Branche un son sur la sortie des effets, placé à gauche (-1) ou à droite (1) comme le pan du jeu.

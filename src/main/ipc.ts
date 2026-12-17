@@ -22,6 +22,7 @@ import { NATIONAL_COUNT } from '@shared/dexOrder'
 import { MAX_SPECIES } from '@shared/randomizer/options'
 import { dsBattleScene } from './nds/dsTerrain'
 import { dsMoveAnim } from './nds/dsMoveScript'
+import { dsAnimInOldest } from '@shared/moveAnimBorrow'
 import { dsCry, dsNames, dsRom, dsSpecies, dsView, importDs, removeDs, setSpriteSource, spriteSource } from './nds/dsStore'
 import { dsBattleSprites, dsMonIcon } from './nds/dsSprites'
 import { withDsDex } from './nds/dsMerge'
@@ -111,6 +112,9 @@ import { registerSoulLinkIpc } from './soulLink'
 import { applyChainIvs, registerShinyHuntIpc, settleShiny, wildShinyOdds } from './shinyHunt'
 import { engineOfCode } from '@shared/gameProfile'
 import type { DsAnimRequest } from '@shared/dsEffect/bundle'
+
+// Badges du joueur qui combat (bonus de niveau des adversaires selon la difficulté).
+const saveBadges = (save: { story: { flags: number[] }; region?: Parameters<typeof countBadges>[1] }): number => countBadges((f) => save.story.flags.includes(f), save.region)
 
 let current: BattleSession | null = null
 let fieldWeather = 0 // météo affichée sur le terrain (envoyée par le jeu : en-tête, scripts, cases météo)
@@ -297,8 +301,10 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.dsMoveAnim, async (_e, req: DsAnimRequest) => {
-    const rom = (await spriteSource()) === 'ds' ? await dsRom() : null
-    if (!rom || !req || !Array.isArray(req.present)) return null
+    if (!req || !Array.isArray(req.present)) return null
+    // Blanc 2 uniquement : toutes les attaques ; plus ancienne génération : seulement 355-559
+    const rom = (await spriteSource()) === 'ds' || dsAnimInOldest(req.move) ? await dsRom() : null
+    if (!rom) return null
     try {
       return dsMoveAnim(rom, req)
     } catch (e) {
@@ -354,7 +360,7 @@ export function registerIpc(): void {
         return fr ? { ...mon, nickname: fr } : mon
       }
       const diff = currentDifficulty()
-      const foe = await createWithMoves(enc.species, wally ? enc.level : scaleLevel(enc.level, diff), { growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
+      const foe = await createWithMoves(enc.species, wally ? enc.level : scaleLevel(enc.level, diff, saveBadges(save)), { growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
       if (foe) applyChainIvs(save, foe) // Shiny Hunt : IV parfaits garantis par la chaîne
       if (save.party.length === 0 || !foe) return { status: 'error', message: tr('Impossible de créer le combat.', 'Could not create the battle.') }
       if (!wally && !save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
@@ -407,9 +413,9 @@ export function registerIpc(): void {
       session.texts = await loadBattleTexts()
       setXpPolicy(xpPolicyFor(save))
       session.trainer = save.trainerName
-      session.aiSkill = diff.aiSkill
+      session.aiSkill = 0 // sauvages : comme la ROM (attaque au hasard), quelle que soit la difficulté
       const aiData = await loadAi()
-      session.aiSetup = aiData ? { data: aiData, flags: diff.wildFlags } : null
+      session.aiSetup = aiData ? { data: aiData, flags: 0 } : null
       session.itemNames = names?.items ?? []
       session.setBalls(save.items)
       session.noCatch = forced?.noCatch === true || forced?.firstBattle === true // Ossatueur de la Tour de Lavanville (combat GHOST de la ROM : balle esquivée)
@@ -435,7 +441,7 @@ export function registerIpc(): void {
     const diff = currentDifficulty()
     // Tente de combat de Poivressel : monstres loués contre le dresseur tiré (battle-tent.json), rien ne change pour l'équipe
     const tent = id === TENT_TRAINER ? await tentBattle() : null
-    const setup = tent ? { name: tent.name, foes: tent.foes, prize: 0, ai: 0, cls: tent.cls, items: [] as number[], double: false } : await loadTrainer(rom.sha1, id, save.intro?.rivalName ?? 'Blue', rateOf, diff)
+    const setup = tent ? { name: tent.name, foes: tent.foes, prize: 0, ai: 0, cls: tent.cls, items: [] as number[], double: false } : await loadTrainer(rom.sha1, id, save.intro?.rivalName ?? 'Blue', rateOf, diff, { badges: saveBadges(save), league: !!(await getMugshot(id)) })
     if (!setup || (!tent && !save.party.some((p) => canFight(p)))) return { status: 'error', message: tr('Impossible de créer le combat de dresseur.', 'Could not create the Trainer battle.') }
     const names = await loadGameNames()
     const label = (mon: StoredMon): StoredMon => {
@@ -459,9 +465,9 @@ export function registerIpc(): void {
     session.texts = texts
     const cls = texts?.classNames[setup.cls]
     session.trainerLabel = cls ? `${cls} ${setup.name}` : ''
-    session.aiSkill = diff.aiSkill
+    session.aiSkill = diff.trainerAi === 'rom' ? 0 : 1 // IA de secours si la ROM n'a pas de données d'IA
     const aiData = await loadAi()
-    session.aiSetup = aiData ? { data: aiData, flags: (setup.ai | diff.trainerFlags) >>> 0 } : null
+    session.aiSetup = aiData ? { data: aiData, flags: setup.ai >>> 0 } : null // Difficile / Hardcore : IA smart d'abord (battle.ts)
     session.prizeMoney = setup.prize
     session.doubles = setup.double
     session.fieldWeather = fieldWeather
@@ -546,14 +552,14 @@ export function registerIpc(): void {
     const diff = currentDifficulty()
     let foeLevel = 1
     if (Number.isInteger(trainerId) && (trainerId as number) >= 0) {
-      const setup = await loadTrainer(rom.sha1, trainerId as number, 'Blue', () => undefined, diff)
+      const setup = await loadTrainer(rom.sha1, trainerId as number, 'Blue', () => undefined, diff, { badges: saveBadges(save), league: !!(await getMugshot(trainerId as number)) })
       foeLevel = setup?.foes[0]?.level ?? 1 // combat simple : premier monstre de chaque côté
     } else if (Number.isInteger(forcedLevel) && (forcedLevel as number) > 0) foeLevel = forcedLevel as number
     else {
       const enc = pendingEnc && pendingEnc.group === group && pendingEnc.index === index ? pendingEnc.enc : await pickEncounter(getActiveRegion(), group, index)
       if (enc) {
         pendingEnc = { group, index, enc }
-        foeLevel = scaleLevel(enc.level, diff)
+        foeLevel = scaleLevel(enc.level, diff, saveBadges(save))
       }
     }
     const mugshot = Number.isInteger(trainerId) ? await getMugshot(trainerId as number) : null

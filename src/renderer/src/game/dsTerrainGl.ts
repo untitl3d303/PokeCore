@@ -87,7 +87,7 @@ export class TerrainRenderer {
   cam: DsCamFrame = dsCamFrame()
 
   constructor(canvas: HTMLCanvasElement, scene: DsBattleScene) {
-    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true })
+    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
     if (!gl) throw new Error('WebGL2 indisponible')
     this.gl = gl
     const p = gl.createProgram()!

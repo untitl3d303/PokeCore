@@ -8,7 +8,7 @@ import { pickRom } from '../LauncherRoms'
 export function useDsRom(): { ds: DsRomView | null; refresh: () => void } {
   const [ds, setDs] = useState<DsRomView | null>(null)
   const refresh = useCallback(() => {
-    void window.api.getDsRom().then(setDs).catch(() => setDs({ status: 'none', sprites: 'oldest' }))
+    void window.api.getDsRom().then(setDs).catch(() => setDs({ status: 'none', sprites: 'ds' }))
   }, [])
   useEffect(refresh, [refresh])
   return { ds, refresh }

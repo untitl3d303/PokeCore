@@ -7,6 +7,7 @@ import type { StoredMon } from '@shared/mon'
 import { prizeMoney, type MoneyTable, type TrainerData } from './gbaTrainers'
 import { gameDex } from './gameData'
 import { createMon, createWithMoves } from './dex'
+import { coverageMoveset } from './trainerMoveset'
 import { cacheDirFor } from './mapCache'
 import { randomRivalSpecies, randomTrainerTeam } from './randomizer'
 
@@ -43,7 +44,7 @@ function moveId(num: number): string | null {
   return moveIds.get(num) ?? null
 }
 
-export async function loadTrainer(sha1: string, id: number, rivalName: string, rate: (species: string) => number | undefined, diff: DifficultyInfo = difficultyInfo('normal')): Promise<TrainerSetup | null> {
+export async function loadTrainer(sha1: string, id: number, rivalName: string, rate: (species: string) => number | undefined, diff: DifficultyInfo = difficultyInfo('normal'), ctx: { badges?: number; league?: boolean } = {}): Promise<TrainerSetup | null> {
   let table: TrainerData[]
   try {
     table = JSON.parse(await readFile(join(cacheDirFor(sha1), 'trainers.json'), 'utf-8')) as TrainerData[]
@@ -65,8 +66,12 @@ export async function loadTrainer(sha1: string, id: number, rivalName: string, r
     if (!sid) continue
     // espèce changée : les attaques ROM ne vont plus, on prend celles de son niveau
     const known = num === m.species ? (m.moves ?? []).map(moveId).filter((x): x is string => x !== null) : []
-    const level = scaleLevel(m.level, diff)
-    const mon = known.length > 0 ? createMon(sid, level, { moves: known, growthRate: rate(sid) }) : await createWithMoves(sid, level, { growthRate: rate(sid) })
+    const level = scaleLevel(m.level, diff, ctx.badges, ctx.league)
+    const opts = { growthRate: rate(sid), perfectIvs: diff.perfectIvs }
+    // Hardcore : 4 attaques légales qui contrent ses faiblesses (à la place de celles de la ROM)
+    const cover = diff.coverageMoves ? await coverageMoveset(sid, level) : []
+    const moves = cover.length > 0 ? cover : known
+    const mon = moves.length > 0 ? createMon(sid, level, { ...opts, moves }) : await createWithMoves(sid, level, opts)
     if (mon) foes.push({ ...mon, uid: `foe-${foes.length}`, shiny: false })
   }
   if (foes.length === 0) return null

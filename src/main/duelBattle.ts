@@ -7,7 +7,7 @@ import type { BattleAction, BattleEvent, BattleMon, BattleView, PartyMember, Sta
 import type { StoredMon } from '@shared/mon'
 import { monToken, type DuelEndReason, type Side } from '@shared/coop/duel'
 import { fillText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
-import { statAnimArg, statusAnimFor } from '@shared/battleAnims'
+import { DS_FX, dsFxFor, statAnimArg, statusAnimFor } from '@shared/battleAnims'
 import { translateLine } from './battleText'
 import { AbilityTrail } from './battleAbility'
 import { orderParty, restoreSide, toSet } from './battleSetup'
@@ -300,6 +300,14 @@ export class PvpSession {
     if (sa) {
       if (!ev) ev = { fx: 'text', side }
       ev.statusAnim = sa
+    }
+    const ds = dsFxFor(kind, parts)
+    if (ds) {
+      if (!ev) ev = { fx: 'text', side }
+      ev.dsFx = ds
+      // Vampigraine : la graine va vers le lanceur ([of])
+      const of = /^p([12])([ab])/.exec(parts.find((p) => p.startsWith('[of] '))?.slice(5) ?? '')
+      if (ds === DS_FX.leechSeed && of) (ev.targetSide = of[1] === '1' ? 0 : 1), (ev.targetSlot = of[2] === 'b' ? 1 : 0)
     }
     if (!ev) return
     view.events.push({ ...ev, seq: ++this.seq[v] })

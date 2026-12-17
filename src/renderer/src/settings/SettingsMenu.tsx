@@ -83,8 +83,8 @@ function SpriteSection() {
     <Section
       title={tr('Images des {#Mon}', '{#Mon} pictures')}
       help={tr(
-        'Plus ancienne génération : images fixes de la GBA jusqu’au n° 386, de la DS ensuite. Blanc 2 : tous les monstres comme dans Blanc 2, animés, avec leur ombre. S’applique à la prochaine image affichée.',
-        'Oldest generation: still GBA pictures up to No. 386, DS pictures after that. White 2: every monster as in White 2, animated, with its shadow. Applies to the next picture shown.'
+        'Plus ancienne génération : images fixes de la GBA jusqu’au n° 386, de la DS ensuite. Blanc 2 : tous les monstres comme dans Blanc 2, animés, avec leur ombre, et toutes les animations d’attaque de Blanc 2. Dans les deux cas, les attaques des générations 4 et 5 gardent leur animation Blanc 2. S’applique à la prochaine image affichée.',
+        'Oldest generation: still GBA pictures up to No. 386, DS pictures after that. White 2: every monster as in White 2, animated, with its shadow, and every White 2 move animation. Either way, generation 4 and 5 moves keep their White 2 animation. Applies to the next picture shown.'
       )}
     >
       <div className="flex flex-wrap items-center gap-2">

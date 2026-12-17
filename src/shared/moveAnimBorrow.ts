@@ -216,3 +216,9 @@ export function borrowedAnim(moveNum: number): number {
 }
 
 export const BORROWED_MOVES = BORROWED
+
+/** Dernière attaque de Blanc 2. */
+export const LAST_DS_MOVE = 559
+/** Mode « plus ancienne génération » (choix du joueur, step 475) : les attaques 355-559 gardent leur animation
+ *  Blanc 2 (si la ROM DS est là) ; l'emprunt GBA ci-dessus ne sert qu'à défaut. */
+export const dsAnimInOldest = (moveNum: number): boolean => moveNum > LAST_ROM_MOVE && moveNum <= LAST_DS_MOVE

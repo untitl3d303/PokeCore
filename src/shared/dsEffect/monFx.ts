@@ -1,7 +1,9 @@
 // Animation DS -> effets sur l'image d'un monstre dans la scène 240x112 (logique pure) : décalage en pixels de la
 // scène, taille (perspective comprise), rotation, transparence. Même projection que le décor 3D (shared/dsStage).
+// Caméra mobile : le monstre est une image face à la caméra posée sur le terrain ; place et taille viennent de la
+// caméra du moment, comparées à la caméra au repos (celle où l'écran de combat pose les monstres).
 import type { MoveAnimData } from '../moveAnimTypes'
-import { dsScreen, dsSceneYScale, dsViewPoint } from '../dsStage'
+import { dsCamFrame, dsScreen, dsSceneYScale, dsViewPoint, type DsCamFrame } from '../dsStage'
 import type { DsMonState } from './vmMons'
 import { defaultPos } from './vmPlace'
 
@@ -16,17 +18,23 @@ export interface DsMonFx {
   hidden: boolean
 }
 
-/** Point du terrain (virgule fixe) -> pixel de la scène 240x112 et profondeur. */
-export function scenePoint(p: V3): { x: number; y: number; depth: number } {
+/** Caméra de la machine d'effets (œil et cible en virgule fixe) -> repère de projection. */
+export function vmCamFrame(v: { eye: V3; target: V3 }): DsCamFrame {
+  const f = (p: V3): V3 => [p[0] / 4096, p[1] / 4096, p[2] / 4096]
+  return dsCamFrame(f(v.eye), f(v.target))
+}
+
+/** Point du terrain (virgule fixe) -> pixel de la scène 240x112 et profondeur (caméra au repos ou `cam`). */
+export function scenePoint(p: V3, cam?: DsCamFrame): { x: number; y: number; depth: number } {
   const w: V3 = [p[0] / 4096, p[1] / 4096, p[2] / 4096]
-  const v = dsViewPoint(w)
+  const v = dsViewPoint(w, cam)
   const s = dsScreen(v)
   return { x: (s.x * 240) / 256, y: s.y * dsSceneYScale(w[2]), depth: v[2] }
 }
 
-export function dsMonFx(m: DsMonState, pos: number): DsMonFx {
+export function dsMonFx(m: DsMonState, pos: number, cam?: DsCamFrame): DsMonFx {
   const base = scenePoint(defaultPos(pos))
-  const now = scenePoint([m.pos[0] + m.offset[0], m.pos[1] + m.offset[1], m.pos[2] + m.offset[2]])
+  const now = scenePoint([m.pos[0] + m.offset[0], m.pos[1] + m.offset[1], m.pos[2] + m.offset[2]], cam)
   const persp = now.depth > 0.01 ? base.depth / now.depth : 1
   const k = (i: 0 | 1): number => (m.scaleOff[i] / 4096) * (m.scale[i] / 4096) * persp
   const turn = ((m.rot >> 12) & 0xffff) / 0x10000
@@ -36,7 +44,7 @@ export function dsMonFx(m: DsMonState, pos: number): DsMonFx {
     scale: [k(0), k(1)],
     rot: turn > 0.5 ? (1 - turn) * 360 : -turn * 360,
     alpha: Math.max(0, Math.min(31, m.alpha)) / 31,
-    hidden: m.hidden || m.removed
+    hidden: m.hidden || m.removed || now.depth <= 0.01 // derrière la caméra : rien à montrer
   }
 }
 

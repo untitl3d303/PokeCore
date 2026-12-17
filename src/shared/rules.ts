@@ -1,6 +1,6 @@
 // Règles d'une partie : le même menu en solo, dans le salon coop et dans Paramètres > Partie.
 import { tr } from './lang/tr'
-import { DEFAULT_DIFFICULTY, DIFFICULTIES, type Difficulty } from './difficulty'
+import { cleanDifficulty, DEFAULT_DIFFICULTY, type Difficulty } from './difficulty'
 import { MODES, type GameMode } from './game'
 import { cleanRandom, type RandomOptions } from './randomizer/options'
 import { cleanNuzlocke, DEFAULT_NUZLOCKE, type NuzlockeRules } from './nuzlocke'
@@ -40,7 +40,8 @@ export function cleanRulesPatch(v: unknown): Partial<GameRules> {
   const out: Partial<GameRules> = {}
   if (MODES.some((m) => m.id === r.mode)) out.mode = r.mode as GameMode
   else if (r.mode === 'soullink') out.mode = 'nuzlocke' // ancien mode Soul Link : option du Nuzlocke
-  if (DIFFICULTIES.some((d) => d.id === r.difficulty)) out.difficulty = r.difficulty as Difficulty
+  const diff = cleanDifficulty(r.difficulty)
+  if (diff) out.difficulty = diff
   if ('shinyOdds' in r) out.shinyOdds = cleanShinyOdds(r.shinyOdds)
   if (typeof r.levelCap === 'boolean') out.levelCap = r.levelCap
   if ('levelCaps' in r) out.levelCaps = cleanLevelCaps(r.levelCaps)

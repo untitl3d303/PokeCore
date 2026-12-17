@@ -125,7 +125,15 @@ function pickTarget(foe: SimMon, moves: ReqMove[], mine: Side, rng: () => number
 
 // Commande complète du dresseur adverse en double (« move 1 2, switch 3 », etc.).
 // `pick` choisit l'attaque (numéro dans la liste) de `foe` contre `target` : IA de la ROM ou IA de secours.
-export function foeDoublesCommand(req: FoeRequest, foeSide: Side, mine: Side, pick: (foe: SimMon, target: SimMon, moves: ReqMove[]) => number, rng: () => number = Math.random): string {
+// `chooseTarget` (Difficile / Hardcore) remplace le choix de cible habituel.
+export function foeDoublesCommand(
+  req: FoeRequest,
+  foeSide: Side,
+  mine: Side,
+  pick: (foe: SimMon, target: SimMon, moves: ReqMove[]) => number,
+  rng: () => number = Math.random,
+  chooseTarget?: (foe: SimMon, moves: ReqMove[], opts: SimMon[]) => SimMon | null
+): string {
   const cmds: string[] = []
   if (req.forceSwitch) {
     const team = req.side?.pokemon ?? []
@@ -143,7 +151,12 @@ export function foeDoublesCommand(req: FoeRequest, foeSide: Side, mine: Side, pi
       cmds.push('pass')
       continue
     }
-    const tgt = pickTarget(foe, moves, mine, rng)
+    let tgt = pickTarget(foe, moves, mine, rng)
+    if (chooseTarget && tgt) {
+      const opts = mine.active.filter((p) => alive(p))
+      const best = chooseTarget(foe, moves, opts)
+      if (best) tgt = { mon: best, slot: mine.active.indexOf(best) as Slot }
+    }
     let idx = tgt ? pick(foe, tgt.mon, moves) : 0
     if (idx < 0 || idx >= moves.length) idx = 0
     const m = moves[idx]

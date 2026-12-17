@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.5.0
+- ROM Blanc 2 demandée
+- Images Blanc 2 partout
+- Difficultés revues
+- XP à chaque K.O.
+- Nouveau cadre de PV
+
 ## 0.4.11
 - ROM Blanc 2 facultative
 - Animations Blanc 2 ajoutées

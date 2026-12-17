@@ -28,6 +28,7 @@ export interface ExtraAnim {
   id: number
   animArg?: number // changement de stats : type et stat (battleAnims.ts)
   status?: boolean // animation de statut : son du côté du monstre touché
+  ds?: number // effet général Blanc 2 (DS_FX) : joué à la place en mode « Blanc 2 uniquement » ; id 0 = rien sur GBA
 }
 
 export interface MoveHook {
@@ -105,10 +106,16 @@ export function useBattlePlayback(
       const slot = ev.slot ?? 0
       const side = posOf(team, slot)
       // animation de statut de la ROM (avec son) : statut infligé, endormi, dégâts de poison...
-      const statusPlayed = ev.statusAnim ? hookRef.current?.(ev, { id: STATUS_ANIM[ev.statusAnim], status: true }) ?? null : null
+      const general = ev.fx !== 'stat' && (ev.statusAnim || ev.dsFx)
+      const statusPlayed = general ? hookRef.current?.(ev, { id: ev.statusAnim ? STATUS_ANIM[ev.statusAnim] : 0, status: true, ds: ev.dsFx }) ?? null : null
       if (statusPlayed) {
         refresh()
         await statusPlayed
+      }
+      // expérience : le monstre affiché prend son niveau, ses PV et sa barre d'expérience au fil des messages
+      if (ev.fx === 'text' && ev.mon) {
+        const cur = st.current.shown[side].mon
+        if (cur) patch(side, { mon: { ...cur, ...ev.mon } })
       }
       switch (ev.fx) {
         case 'enter': {
@@ -193,7 +200,7 @@ export function useBattlePlayback(
         }
         case 'stat': {
           // animation « changement de stats » de la ROM (son 232 hausse / 238 baisse) ; sinon effet simple
-          const p = ev.animArg !== undefined ? hookRef.current?.(ev, { id: STATS_ANIM, animArg: ev.animArg }) ?? null : null
+          const p = ev.animArg !== undefined ? hookRef.current?.(ev, { id: STATS_ANIM, animArg: ev.animArg, ds: ev.dsFx }) ?? null : null
           if (p) {
             refresh()
             await p

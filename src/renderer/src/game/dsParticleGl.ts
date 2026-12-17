@@ -4,13 +4,14 @@
 import { drawParticles, type Mat43, type Quad } from '@shared/dsEffect/particleDraw'
 import type { Spa } from '@shared/dsEffect/spa'
 import type { VmParticles } from '@shared/dsEffect/vmEmitters'
-import { dsCamFrame, dsSceneGround, DS_SCENE_WARP } from '@shared/dsStage'
+import { dsCamFrame, dsSceneGround, DS_SCENE_WARP, type DsCamFrame } from '@shared/dsStage'
 import type { TerrainView } from './dsTerrainGl'
+import { NO_REMAP, type SceneRemap } from './monPlace'
 
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUv; in vec4 aCol;
 uniform vec3 uEye, uR, uU, uF; uniform vec2 uK;
-uniform vec4 uWarp; uniform vec4 uFlat; uniform vec3 uView; uniform float uOrtho;
+uniform vec4 uWarp; uniform vec4 uFlat; uniform vec3 uView; uniform float uOrtho; uniform vec4 uRemap;
 out vec2 vUv; out vec4 vCol;
 void main() {
   vUv = aUv; vCol = aCol;
@@ -18,15 +19,16 @@ void main() {
     float dx = 128.0 + aPos.x * 32.0;
     float dy = 96.0 - aPos.y * 32.0;
     float k = mix(uFlat.z, uFlat.w, clamp((dy - uFlat.x) / (uFlat.y - uFlat.x), 0.0, 1.0));
-    float px = dx * (240.0 / 256.0) + uView.z;
-    gl_Position = vec4(px / uView.x * 2.0 - 1.0, 1.0 - dy * k / uView.y * 2.0, 0.0, 1.0);
+    float px = uRemap.x * dx * (240.0 / 256.0) + uRemap.y + uView.z;
+    float py = uRemap.z * dy * k + uRemap.w;
+    gl_Position = vec4(px / uView.x * 2.0 - 1.0, 1.0 - py / uView.y * 2.0, 0.0, 1.0);
     return;
   }
   float vz = -aPos.z;
   float wz = uEye.z + uR.z * aPos.x + uU.z * aPos.y + uF.z * vz;
   float k = mix(uWarp.z, uWarp.w, clamp((wz - uWarp.x) / (uWarp.y - uWarp.x), 0.0, 1.0));
-  float px = (128.0 * vz + uK.x * aPos.x) * (240.0 / 256.0) + uView.z * vz;
-  float py = (96.0 * vz - uK.y * aPos.y) * k;
+  float px = uRemap.x * (128.0 * vz + uK.x * aPos.x) * (240.0 / 256.0) + (uRemap.y + uView.z) * vz;
+  float py = uRemap.z * (96.0 * vz - uK.y * aPos.y) * k + uRemap.w * vz;
   gl_Position = vec4(px / uView.x * 2.0 - vz, vz - py / uView.y * 2.0, 0.0, vz);
 }`
 
@@ -51,9 +53,8 @@ function shader(gl: WebGL2RenderingContext, type: number, src: string): WebGLSha
   return s
 }
 
-/** Caméra au repos -> matrice de vue des particules (repère caméra, -z devant). */
-function viewMatrix(): Mat43 {
-  const c = dsCamFrame()
+/** Caméra -> matrice de vue des particules (repère caméra, -z devant). */
+function viewMatrix(c: DsCamFrame): Mat43 {
   const d = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
   const { r: R, u: U, f: F, eye } = c
   return [[R[0], U[0], -F[0]], [R[1], U[1], -F[1]], [R[2], U[2], -F[2]], [-d(eye, R), -d(eye, U), d(eye, F)]]
@@ -67,7 +68,6 @@ export class ParticleRenderer {
   private readonly buf: WebGLBuffer
   private readonly loc: Record<string, WebGLUniformLocation | null> = {}
   private readonly textures = new Map<Spa, (WebGLTexture | null)[]>()
-  private readonly view = viewMatrix()
   private data = new Float32Array(FLOATS * 6 * 256)
 
   constructor(canvas: HTMLCanvasElement) {
@@ -80,7 +80,7 @@ export class ParticleRenderer {
     gl.linkProgram(p)
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'programme')
     this.prog = p
-    for (const n of ['uEye', 'uR', 'uU', 'uF', 'uK', 'uWarp', 'uFlat', 'uView', 'uOrtho', 'uTex']) this.loc[n] = gl.getUniformLocation(p, n)
+    for (const n of ['uEye', 'uR', 'uU', 'uF', 'uK', 'uWarp', 'uFlat', 'uView', 'uOrtho', 'uRemap', 'uTex']) this.loc[n] = gl.getUniformLocation(p, n)
     this.vao = gl.createVertexArray()!
     this.buf = gl.createBuffer()!
     gl.bindVertexArray(this.vao)
@@ -119,7 +119,8 @@ export class ParticleRenderer {
     return tex
   }
 
-  draw(parts: VmParticles, view: TerrainView, width: number, height: number): void {
+  /** `cam` : caméra du moment (caméra mobile), sinon caméra au repos. */
+  draw(parts: VmParticles, view: TerrainView, width: number, height: number, cam: DsCamFrame = dsCamFrame(), remap: SceneRemap = NO_REMAP): void {
     const gl = this.gl
     const L = this.loc
     gl.viewport(0, 0, width, height)
@@ -129,7 +130,8 @@ export class ParticleRenderer {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.disable(gl.DEPTH_TEST)
-    const c = dsCamFrame()
+    const c = cam
+    const vm = viewMatrix(c)
     gl.uniform3fv(L.uEye, c.eye)
     gl.uniform3fv(L.uR, c.r)
     gl.uniform3fv(L.uU, c.u)
@@ -141,6 +143,7 @@ export class ParticleRenderer {
     const playerY = (dsSceneGround(0, 0, false).y / DS_SCENE_WARP.player)
     gl.uniform4f(L.uFlat, foeY, playerY, DS_SCENE_WARP.foe, DS_SCENE_WARP.player)
     gl.uniform3f(L.uView, view.sceneW, view.sceneH, view.originX)
+    gl.uniform4f(L.uRemap, remap.ax, remap.bx, remap.ay, remap.by) // plus ancienne génération : places GBA
     gl.uniform1i(L.uTex, 0)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindVertexArray(this.vao)
@@ -148,7 +151,7 @@ export class ParticleRenderer {
     for (const sl of parts.slots) {
       if (!sl) continue
       gl.uniform1f(L.uOrtho, sl.ortho ? 1 : 0)
-      this.batch(drawParticles(sl.sys, sl.ortho ? IDENTITY : this.view), sl.sys.spa)
+      this.batch(drawParticles(sl.sys, sl.ortho ? IDENTITY : vm), sl.sys.spa)
     }
     gl.bindVertexArray(null)
   }

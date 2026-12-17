@@ -121,7 +121,14 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
           )}
         </Help>
       )}
-      {value.levelCap && <Help>{tr('Plafonne le niveau selon les badges : l’XP en trop est perdue, le Super Bonbon s’arrête aussi au maximum.', 'Caps the level according to Badges: extra EXP is lost, Rare Candies also stop at the cap.')}</Help>}
+      {value.levelCap && (
+        <Help>
+          {tr(
+            'Plafonne le niveau selon les badges : l’XP en trop est perdue, le Super Bonbon s’arrête aussi au maximum. En Difficile et Hardcore, le plafond monte du même bonus que les adversaires.',
+            'Caps the level according to Badges: extra EXP is lost, Rare Candies also stop at the cap. On Hard and Hardcore, the cap rises by the same bonus as opponents.'
+          )}
+        </Help>
+      )}
       {value.levelCap && (
         <div className="flex flex-col gap-2 pl-[7.5rem]">
           {capNow !== undefined && capNow !== null && (

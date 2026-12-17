@@ -32,6 +32,8 @@ export type FoeAction = { kind: 'item'; slot: number; id: number } | { kind: 'sw
 // Réglages venant de la difficulté (voir DifficultyInfo).
 export interface FoeAiTuning {
   switchChance: number // probabilité de changer quand une raison existe (0 à 1)
+  switchGap?: number // tours minimum entre deux changements (3 par défaut)
+  smart?: boolean // Difficile / Hardcore : change aussi quand son monstre va tomber et qu'un autre encaisse mieux
   healBelow: number // l'adversaire se soigne sous cette fraction de PV
   optimal: boolean // choix optimal : ne change que si le remplaçant est clairement meilleur, soigne au mieux
 }
@@ -47,6 +49,10 @@ export interface FoeContext {
   allowSwitch: boolean // le dresseur a une IA (drapeaux non nuls)
   effect: (moveType: string, defTypes: string[]) => number // 0, 0.25, 0.5, 1, 2, 4
   tuning: FoeAiTuning
+  // IA smart : le joueur met le monstre actif K.O. ce tour en frappant le premier ; part des PV qu'il retirerait à chaque
+  // monstre du banc (même ordre que `bench`, dégâts du simulateur)
+  threatened?: boolean
+  benchTaken?: number[]
 }
 
 // Objets que le dresseur sait utiliser : numéros vérifiés sur la ROM FR (noms de names.json).
@@ -95,7 +101,8 @@ export function bestReplacement(c: FoeContext): { mon: FoeMon; score: number } |
     if (m.hp <= 0) continue
     const off = offense(m, c.target.types, c.effect)
     const d = danger(m, c.target, c.effect)
-    const def = d === 0 ? 2 : d <= 0.5 ? 1.5 : d >= 2 ? 0.5 : 1
+    const taken = c.benchTaken?.[c.bench.indexOf(m)]
+    const def = taken !== undefined ? Math.max(0.05, 1 - taken) * 1.5 : d === 0 ? 2 : d <= 0.5 ? 1.5 : d >= 2 ? 0.5 : 1
     const health = 0.5 + 0.5 * (m.hp / Math.max(1, m.maxHp))
     const score = off * def * health
     if (!best || score > best.score) best = { mon: m, score }
@@ -144,15 +151,22 @@ function chooseItem(c: FoeContext): { slot: number; id: number } | null {
   return pick ? { slot: pick.slot, id: pick.id } : null
 }
 
+// Un monstre du banc en bonne santé encaisserait le coup du joueur (moins de 40 % de ses PV).
+export function safeSwitchIn(c: FoeContext): boolean {
+  return c.bench.some((m, i) => m.hp > m.maxHp / 2 && (c.benchTaken?.[i] ?? 1) * m.maxHp < m.hp * 0.4)
+}
+
 // Décision du tour : changer de monstre, utiliser un objet, ou null (= attaquer comme d'habitude).
 export function decideFoeAction(c: FoeContext, rng: () => number): FoeAction {
-  if (c.allowSwitch && c.bench.length > 0 && c.turn - c.lastSwitchTurn >= 3 && c.switchesDone < 3 && c.active.hp > 0) {
-    const reason = allMovesBad(c) || badStages(c)
+  if (c.allowSwitch && c.bench.length > 0 && c.turn - c.lastSwitchTurn >= (c.tuning.switchGap ?? 3) && c.switchesDone < 3 && c.active.hp > 0) {
+    const threat = !!c.tuning.smart && !!c.threatened && safeSwitchIn(c)
+    const reason = allMovesBad(c) || badStages(c) || threat
     if (reason && rng() < c.tuning.switchChance) {
       const rep = bestReplacement(c)
       const current = offense(c.active, c.target.types, c.effect)
       // le remplaçant doit être réellement mieux (mode optimal : nettement)
-      if (rep && rep.score > current * (c.tuning.optimal ? 1.5 : 1) && (!c.tuning.optimal || rep.mon.hp > rep.mon.maxHp / 4)) {
+      // menacé : un remplaçant qui encaisse (safeSwitchIn) suffit, même s'il frappe moins fort
+      if (rep && (threat || rep.score > current * (c.tuning.optimal ? 1.5 : 1)) && (!c.tuning.optimal || rep.mon.hp > rep.mon.maxHp / 4)) {
         return { kind: 'switch', slot: rep.mon.slot }
       }
     }

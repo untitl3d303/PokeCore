@@ -13,6 +13,15 @@ export interface DsAnimBundle {
   bgs: Record<number, DsEffectBg> // fonds plein écran (commande 36)
   palAnims: Record<number, Uint8Array> // rangées et durées des animations de palette (commande 39)
   palColors: Record<number, Uint16Array> // leurs couleurs (fichier suivant)
+  ses: Record<number, DsSe> // bruitages (commande 52), rendus en PCM côté main
+}
+
+/** Bruitage DS rendu : PCM stéréo 16 bits ; loop = séquence sans fin (rendu coupé, à arrêter). */
+export interface DsSe {
+  rate: number
+  left: Int16Array
+  right: Int16Array
+  loop: boolean
 }
 
 /** Fond plein écran : pixels = indice de couleur (0xff transparent), couleurs RGB555 posées dès la palette 8. */
@@ -27,6 +36,7 @@ export interface DsEffectBg {
 export interface BundleExtra {
   bg: (n: number) => DsEffectBg | null
   palColors: (n: number) => Uint16Array | null
+  se?: (id: number) => DsSe | null
 }
 
 /** Ce que la fenêtre demande pour jouer une attaque Blanc 2. */
@@ -76,6 +86,7 @@ export function collectBundle(files: VmFiles, move: number, battle: VmBattle, ex
   // fonds et palettes : relevés dans les scripts (toutes variantes), pas seulement le chemin joué
   const bgs: Record<number, DsEffectBg> = {}
   const palColors: Record<number, Uint16Array> = {}
+  const ses: Record<number, DsSe> = {}
   if (extra)
     for (const b of Object.values(scripts)) {
       const variants = Math.max(1, b[0] | (b[1] << 8))
@@ -91,6 +102,10 @@ export function collectBundle(files: VmFiles, move: number, battle: VmBattle, ex
             const bg = extra.bg(c.args[0])
             if (bg) bgs[c.args[0]] = bg
           }
+          if (c.op === 52 && extra.se && !(c.args[0] in ses)) {
+            const se = extra.se(c.args[0])
+            if (se) ses[c.args[0]] = se
+          }
           if (c.op === 39 && !(c.args[0] + 1 in palColors)) {
             const p = extra.palColors(c.args[0] + 1)
             if (p) palColors[c.args[0] + 1] = p
@@ -99,7 +114,7 @@ export function collectBundle(files: VmFiles, move: number, battle: VmBattle, ex
         }
       }
     }
-  return { move, battle, scripts, particles, frames, bgs, palAnims, palColors }
+  return { move, battle, scripts, particles, frames, bgs, palAnims, palColors, ses }
 }
 
 /** Fichiers d'un relevé, pour la machine qui joue l'animation dans la fenêtre. */

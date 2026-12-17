@@ -26,17 +26,18 @@ export function countBadges(hasFlag: (flag: number) => boolean, region?: Region)
   return n
 }
 
-// Plafond d'un joueur seul selon ses badges.
-export function playerLevelCap(badges: number, table: readonly number[] = LEVEL_CAPS_BY_BADGES): number {
+// Plafond d'un joueur seul selon ses badges. `bonus` = niveaux en plus des adversaires selon la difficulté (même indice) :
+// le prochain champion gagne ces niveaux, le plafond aussi (step 493). Un plafond à 100 (plus de plafond) ne bouge pas.
+export function playerLevelCap(badges: number, table: readonly number[] = LEVEL_CAPS_BY_BADGES, bonus: readonly number[] = []): number {
   const i = Math.max(0, Math.min(table.length - 1, Math.floor(badges)))
-  return table[i]
+  return table[i] >= 100 ? table[i] : Math.min(100, table[i] + (bonus[i] ?? 0))
 }
 
 // Plafond de l'équipe (option « le plus en retard décide ») : règle du DERNIER badge.
 // Le plafond n'est retiré (100) que quand tous les joueurs ont leurs 8 badges.
-export function teamLevelCap(badgesPerPlayer: number[], table: readonly number[] = LEVEL_CAPS_BY_BADGES): number {
-  if (badgesPerPlayer.length === 0) return playerLevelCap(0, table)
-  return playerLevelCap(Math.min(...badgesPerPlayer), table)
+export function teamLevelCap(badgesPerPlayer: number[], table: readonly number[] = LEVEL_CAPS_BY_BADGES, bonus: readonly number[] = []): number {
+  if (badgesPerPlayer.length === 0) return playerLevelCap(0, table, bonus)
+  return playerLevelCap(Math.min(...badgesPerPlayer), table, bonus)
 }
 
 // Gain d'XP après plafond : 0 si le niveau a déjà atteint le plafond ;
