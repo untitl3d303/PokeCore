@@ -29,6 +29,8 @@ import type { SaveLocation, SaveStatus, SlotSummary } from './mon'
 import type { GameRules } from './rules'
 import type { MultiSave } from './coop/multiSave'
 import type { DevAction, DevCatalog, DevResult } from './dev'
+import type { DsBattleScene } from './ds3d/battleScene'
+import type { DsAnimBundle, DsAnimRequest } from './dsEffect/bundle'
 import type { MoveAnimData } from './moveAnimTypes'
 import type { ShopAct, ShopView } from './shopTypes'
 
@@ -117,6 +119,7 @@ import type { ShinyHuntView } from './shinyHunt'
 import type { LinkTable } from './soulLink'
 import type { MapDataResult } from './maps'
 import type { RomEntry, RomImportResult, RomInfo } from './rom'
+import type { DsCry, DsRomView, SpriteSource } from './dsRom'
 import type { StoryStateIn } from './stateSpecials'
 import type { PokenavTutorial } from './pokenav'
 
@@ -128,6 +131,12 @@ export const IPC = {
   romList: 'rom:list',
   romEntries: 'rom:entries',
   romRemove: 'rom:remove',
+  dsGet: 'ds:get',
+  dsRemove: 'ds:remove',
+  dsSprites: 'ds:sprites',
+  dsCry: 'ds:cry',
+  dsTerrain: 'ds:terrain',
+  dsMoveAnim: 'ds:moveAnim',
   mapGet: 'map:get',
   battleStart: 'battle:start',
   battleAct: 'battle:act',
@@ -148,6 +157,7 @@ export const IPC = {
   saveStatus: 'save:status',
   trainerCard: 'save:trainer-card',
   openLogs: 'app:openlogs',
+  appVersion: 'app:version',
   updateCheck: 'update:check',
   romWords: 'rom:words',
   updateInstall: 'update:install',
@@ -189,6 +199,8 @@ export const IPC = {
   devCatalog: 'dev:catalog',
   devGet: 'dev:get',
   devAct: 'dev:act',
+  devRules: 'dev:rules',
+  devTaint: 'dev:taint',
   devOpen: 'dev:open',
   setPlaying: 'save:playing',
   pcGet: 'pc:get',
@@ -282,6 +294,12 @@ export interface PreloadApi {
   listRoms: () => Promise<RomList>
   romEntries: () => Promise<RomEntry[]> // toutes les ROM retenues, avec leur état (panneau ROM)
   removeRom: (region: Region) => Promise<RomEntry[]>
+  getDsRom: () => Promise<DsRomView> // ROM DS facultative (monstres 387 à 649) et choix des images
+  removeDsRom: () => Promise<DsRomView>
+  setSpriteSource: (v: SpriteSource) => Promise<DsRomView>
+  getDsCry: (num: number) => Promise<DsCry | null> // cri lu dans la ROM DS
+  getDsTerrain: (terrain: number) => Promise<DsBattleScene | null> // décor 3D Blanc 2 (null hors mode Blanc 2)
+  getDsMoveAnim: (req: DsAnimRequest) => Promise<DsAnimBundle | null> // anim d'attaque Blanc 2 (null hors mode Blanc 2)
   getMap: (region: Region, group: number, index: number) => Promise<MapDataResult>
   startTrainerBattle: (trainerId: number) => Promise<BattleStartResult>
   startWildBattle: (group: number, index: number, forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean; firstBattle?: boolean; wally?: boolean }) => Promise<BattleStartResult>
@@ -300,6 +318,7 @@ export interface PreloadApi {
   getSaveStatus: () => Promise<SaveStatus>
   getTrainerCard: () => Promise<TrainerCard>
   openLogs: () => Promise<void>
+  appVersion: () => Promise<string> // version installée ; vide en mode dev
   checkUpdate: () => Promise<import('./update').UpdateState>
   romWords: () => Promise<import('./lang/words').RomWords>
   installUpdate: () => Promise<string>
@@ -342,6 +361,8 @@ export interface PreloadApi {
   devCatalog: () => Promise<DevCatalog>
   devGet: (slotId: string) => Promise<DevResult>
   devAct: (slotId: string, action: DevAction) => Promise<DevResult>
+  devRules: (r: GameRules) => Promise<GameRules> // change les règles figées de la partie ouverte (mode, Mode K.O., Nuzlocke, Random)
+  devTaint: () => Promise<void> // aide de déplacement utilisée : partie non certifiable
   setPlaying: (on: boolean) => void
   getMoveAnim: () => Promise<{ data: MoveAnimData; gfx: MoveAnimGfx } | null>
   getPc: () => Promise<PcView>

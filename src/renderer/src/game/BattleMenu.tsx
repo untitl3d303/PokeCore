@@ -9,7 +9,7 @@ import { BALL_IDS } from '@shared/catch'
 import { UI_MSG } from '@shared/lang/uiMsg'
 import { getLang, subscribeLang } from '../settings/langStore'
 import { audio } from '../audio'
-import { isConfirmKey, menuDirection, moveCursor } from './menuNav'
+import { isConfirmKey, menuDirection, moveCursor, yesNoCursor } from './menuNav'
 import { createPortal } from 'react-dom'
 import type { BattleUi } from '@shared/battleUi'
 import GbaTextbox from './GbaTextbox'
@@ -194,7 +194,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
       if (dir) {
         e.preventDefault()
         audio.se('select')
-        setCursor((c) => moveCursor(c, dir, entries.length, 2))
+        setCursor((c) => (askOpen ? yesNoCursor(dir) : moveCursor(c, dir, entries.length, 2)))
         return
       }
       if (isConfirmKey(e.keyCode)) {

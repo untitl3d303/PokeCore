@@ -11,12 +11,12 @@ export interface SpeciesInfo {
 }
 
 export interface Pool {
-  list: SpeciesInfo[]
-  byNum: Map<number, SpeciesInfo>
+  list: SpeciesInfo[] // espèces qui peuvent être tirées (générations cochées)
+  byNum: Map<number, SpeciesInfo> // toutes les espèces connues, tirables ou non (celles de la ROM à remplacer)
 }
 
-export function makePool(list: SpeciesInfo[]): Pool {
-  return { list, byNum: new Map(list.map((s) => [s.num, s])) }
+export function makePool(all: SpeciesInfo[], allowed?: (num: number) => boolean): Pool {
+  return { list: allowed ? all.filter((s) => allowed(s.num)) : all, byNum: new Map(all.map((s) => [s.num, s])) }
 }
 
 export function bstOf(pool: Pool, num: number): number {

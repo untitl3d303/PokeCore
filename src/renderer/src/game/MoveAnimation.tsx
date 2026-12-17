@@ -27,6 +27,7 @@ interface Props {
   sceneH: number
   species: [number | null, number | null] // espèce de chaque côté (cris des attaques)
   monSrc?: [string | null, string | null] // image de chaque monstre (64x64, centrée) : forme des fonds « fenêtre OBJ »
+  monSize?: [number, number] // côté de ces images dans la scène (taille d'origine si absent)
   back?: React.RefObject<HTMLCanvasElement | null> // toile sous les monstres : fond d'attaque (fadetobg) et fondu du décor
   side?: React.RefObject<HTMLCanvasElement | null> // écran large : toile de toute la largeur derrière la scène (largeur = scène + 2 marges)
   onMons: (fx: [MonFx, MonFx]) => void
@@ -38,7 +39,8 @@ export interface MonFx extends Point {
   transform?: string
   hidden?: boolean
   alpha?: number
-  src?: string
+  src?: () => string // image recoloriée (fabriquée seulement si elle sert)
+  colors?: [number[], number[]] // palette d'origine et palette affichée par le jeu
 }
 
 // Numéros des sons utilisés par les scripts d'attaques (préparés une fois, en arrière-plan).
@@ -114,10 +116,10 @@ export function canPlayMove(assets: MoveAnimAssets | null, moveId: number): bool
 }
 
 // Joue l'animation d'une attaque lue dans la ROM, par-dessus la scène de combat.
-export default function MoveAnimation({ assets, moveId, attacker, target, animArg, statusAnim, center, species, monSrc, back, side, sceneW, sceneH, onMons, onDone }: Props) {
+export default function MoveAnimation({ assets, moveId, attacker, target, animArg, statusAnim, center, species, monSrc, monSize, back, side, sceneW, sceneH, onMons, onDone }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const cb = useRef({ onMons, onDone, center, species, monSrc })
-  cb.current = { onMons, onDone, center, species, monSrc }
+  const cb = useRef({ onMons, onDone, center, species, monSrc, monSize })
+  cb.current = { onMons, onDone, center, species, monSrc, monSize }
   warmSounds(assets.data)
 
   useEffect(() => {
@@ -196,7 +198,8 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
           const im = mons[side]
           const c = cb.current.center(side)
           lg.globalCompositeOperation = 'destination-in'
-          if (im?.complete) lg.drawImage(im, Math.round(pad + c.x + vm.mons[side].x - 32), Math.round(c.y + vm.mons[side].y - 32), 64, 64)
+          const s = cb.current.monSize?.[side] ?? im?.naturalWidth ?? 0
+          if (im?.complete) lg.drawImage(im, Math.round(pad + c.x + vm.mons[side].x - s / 2), Math.round(c.y + vm.mons[side].y - s / 2), s, s)
           else lg.clearRect(0, 0, W, sceneH)
         }
         wf.globalAlpha = l.alpha
@@ -244,7 +247,11 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
       if (st.matrix) fx.transform = cssMatrix(st.matrix)
       if (st.hidden) fx.hidden = true
       if (st.semi) fx.alpha = spriteAlpha(engine)
-      if (st.pal && im) fx.src = recolor(im, st.pal)
+      const pal = st.pal
+      if (pal && im) {
+        fx.src = () => recolor(im, pal)
+        fx.colors = [im.pic.pal, pal]
+      }
       return fx
     }
     const draw = (): void => {

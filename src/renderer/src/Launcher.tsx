@@ -14,6 +14,7 @@ import NetBadge from './NetBadge'
 import UpdateBanner from './UpdateBanner'
 import LauncherPc from './LauncherPc'
 import LauncherRoms, { pickRom } from './LauncherRoms'
+import DsWarning from './settings/DsWarning'
 import CharacterPanel from './CharacterPanel'
 import LauncherMulti from './LauncherMulti'
 import LauncherOnline from './LauncherOnline'
@@ -100,6 +101,10 @@ export default function Launcher(p: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [panel, setPanel] = useState<Panel | null>(null) // fenêtre pop-up ouverte
   const [tab, setTab] = useState<Tab>('solo')
+  const [version, setVersion] = useState<string | null>(null)
+  useEffect(() => {
+    void window.api.appVersion().then(setVersion)
+  }, [])
 
   // Une sauvegarde liée à une partie multi est réservée au multi : elle n'apparaît pas dans Solo
   // (bouton « Passer en solo » dans l'onglet Multi pour la récupérer).
@@ -255,6 +260,7 @@ export default function Launcher(p: Props) {
               </span>
             </span>
             {APP_NAME}
+            <span className="text-xs font-normal tracking-normal text-slate-400">{version === null ? '' : version ? `v${version}` : 'dev'}</span>
           </h1>
           <div className="hud-help text-xs text-slate-400">{tr('Flèches choisir · Entrée valider · Échap / X retour', 'Arrows select · Enter confirm · Esc / X back')}</div>
           <div className="flex gap-2">
@@ -367,6 +373,7 @@ export default function Launcher(p: Props) {
                 )}
                 {slotInfo?.random && <div className="text-sm text-slate-300">Random : <strong>{tr(`oui (graine ${slotInfo.random.seed})`, `yes (seed ${slotInfo.random.seed})`)}</strong></div>}
               </div>
+              <DsWarning random={isNew ? rules?.random : slotInfo?.random} />
               {!canPlay && (
                 <div className="flex flex-wrap items-center gap-3">
                   <p className="text-sm text-red-400">

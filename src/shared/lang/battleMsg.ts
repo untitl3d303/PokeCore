@@ -4,6 +4,7 @@ import { TYPE_FR } from '../battle'
 import type { AbilityMsgKey } from '../battleTexts'
 import type { Lang } from './index'
 import { wordsDeep } from './words'
+import { MODERN_EN, MODERN_FR } from './battleMsgModern'
 
 type S = 'brn' | 'par' | 'slp' | 'frz' | 'psn' | 'tox'
 type Stat = 'atk' | 'def' | 'spa' | 'spd' | 'spe' | 'accuracy' | 'evasion'
@@ -80,6 +81,7 @@ const fr = {
     loafing: "{HOLDER} paresse !",
     liquidOoze: "Il aspire le SUINTEMENT !"
   } as Record<AbilityMsgKey, string>,
+  modern: MODERN_FR, // attaques et talents des générations 4 et 5 (battleMsgModern)
   cantPar: (n: string) => `${n} est paralysé ! Il ne peut pas attaquer !`,
   cantSlp: (n: string) => `${n} dort profondément.`,
   cantFrz: (n: string) => `${n} est gelé !`,
@@ -242,6 +244,7 @@ const en: BattleMsg = {
     loafing: "{HOLDER} is loafing around!",
     liquidOoze: "It sucked up the LIQUID OOZE!"
   },
+  modern: MODERN_EN,
   cantPar: (n) => `${n} is paralyzed! It can't move!`,
   cantSlp: (n) => `${n} is fast asleep.`,
   cantFrz: (n) => `${n} is frozen solid!`,

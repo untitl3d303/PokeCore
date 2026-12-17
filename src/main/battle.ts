@@ -428,6 +428,9 @@ export class BattleSession {
       if (parts[2] === PLAYER_NAME) void this.victory()
       else void this.defeat()
       return
+    } else if (parts[1] === 'tie') {
+      void this.defeat() // derniers monstres des deux côtés K.O. ensemble : plus personne pour se battre, c'est perdu (comme le jeu)
+      return
     }
     this.track(parts)
     if (parts[1] === 'switch' && parts[2]?.startsWith('p1')) {

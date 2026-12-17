@@ -1,3 +1,6 @@
+import { addPaddedSheet } from './paddedSheet'
+import { beginMapTextures, mapTexture } from './mapTextures'
+import { dropHitch } from './fpsControl'
 import Phaser from 'phaser'
 import { BLOB_KEY, SurfBlob } from './surfBlob'
 import { CUT_TREE_ANIM, FIELD_POSE_ANIM, FIELD_POSE_GFX, ROCK_SMASH_ANIM, type BlobDir } from '@shared/fieldFx'
@@ -14,7 +17,7 @@ import { advance, closeDialog, getDialogState, isDialogOpen, openDialog, openDia
 import { runFishing } from './fishingRun'
 import { ARROW_WARP, SPIN_STOP, spinDir } from '@shared/spinTiles'
 import { FALL_WARP, STRENGTH_BUTTON, doorEnterable, isStepWarp } from '@shared/warpTiles'
-import { moveIntent, newTurnState, releaseTurn } from '@shared/turnInPlace'
+import { moveIntent, newTurnState, releaseTurn, TURN_HOLD_MS } from '@shared/turnInPlace'
 import { latestDirection, pushKey, removeKey } from '@shared/heldDirection'
 const SPIN_TURN = ['down', 'left', 'up', 'right'] as const
 import { WATERFALL_BEHAVIOR, type FishTexts, type Rod } from '@shared/fishing'
@@ -41,6 +44,7 @@ import { ACRO_BIKE_SHEET, type BikeKind } from '@shared/bike'
 import { canRun, gaitOf, GBA_FRAME_MS, poseFrame, stepMs, stepPose, type Gait } from '@shared/gait'
 import { bikeBump, bikeKind, isCycling, machCoasting, machStep, machStop, setCycling } from './bikeState'
 import { tr } from '@shared/lang/tr'
+import { DEV_FAST_RATE, getDevMove } from '../dev/devMove'
 import { afterStep, behaviorOf, frameFor, nextAction, nextDelayMs, oppositeOf, startRun, withinRange, type NpcBehavior, type NpcRun } from '@shared/npcMove'
 
 const TILE = 16
@@ -152,6 +156,7 @@ export interface NeighborView {
 let seamless = false
 let carryFacing: Direction | null = null
 let carryFlip = false
+let carryStep = 0 // temps en trop du pas qui a passé le bord, donné au premier pas sur la nouvelle carte
 // Défilement de la caméra au moment du passage (repère de la nouvelle carte) : la nouvelle scène part de la même vue
 // et glisse vers la sienne si ses bornes diffèrent (sinon l'image saute d'un coup au changement de scène).
 let carryScroll: { x: number; y: number } | null = null
@@ -273,6 +278,7 @@ export default class MapScene extends Phaser.Scene {
   private walk: { x0: number; y0: number; x1: number; y1: number; dur: number; t: number; jump: boolean; done: () => void } | null = null
   private stepCarry = 0 // temps en trop du pas fini à cette image, donné au pas suivant
   private stepCarryFrame = -1
+  private borderArrival = false // première image après un passage de bord : le pas s'enchaîne comme sur une même carte
   private repelActive = false // un Repousse est en cours (mis à jour à chaque pas)
   private locked = false
   private pan = { x: 0, y: 0 } // décalage de caméra demandé par une scène (camion qui secoue)
@@ -287,6 +293,7 @@ export default class MapScene extends Phaser.Scene {
   private poseKey = ''
   private down = heldKeys
   private turn = newTurnState() // touche tapée = tourner, maintenue = avancer
+  private turnStepAt = 0 // dernier demi-tour compté comme un pas
   private wantInteract = false
   private nextFrameHook = 0
   private npcs: Npc[] = []
@@ -296,7 +303,6 @@ export default class MapScene extends Phaser.Scene {
   private hiddenIds = new Set<number>()
   private doorFx: DoorFx | null = null
   private chains = new Map<number, Promise<void>>()
-  private nbSeq = 0
 
   constructor() {
     super('map')
@@ -312,6 +318,8 @@ export default class MapScene extends Phaser.Scene {
   }
 
   private wildState = newWildStepState()
+  private devRate = 1 // course x4 (développement) : 4 pendant un pas accéléré
+  private devMarked = false // partie déjà marquée non certifiable par une aide de déplacement
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (isPaused()) return
@@ -336,9 +344,10 @@ export default class MapScene extends Phaser.Scene {
 
   create(): void {
     const { image, width, height } = this.mapData
-    if (this.textures.exists('map')) this.textures.remove('map')
+    beginMapTextures(this.textures)
     const meta = this.mapData.meta
     if (meta) {
+      if (this.textures.exists('map')) this.textures.remove('map')
       // le décor devient un canvas : setmetatile y redessine les blocs
       this.mapCv = this.textures.createCanvas('map', width * TILE, height * TILE)
       this.mapCv?.context.drawImage(image, 0, 0)
@@ -350,37 +359,25 @@ export default class MapScene extends Phaser.Scene {
       this.add.image(0, 0, 'map').setOrigin(0, 0)
       this.add.image(0, 0, 'map-top').setOrigin(0, 0).setDepth(100)
     } else {
-      this.textures.addImage('map', image)
-      this.add.image(0, 0, 'map').setOrigin(0, 0)
+      this.add.image(0, 0, mapTexture(this.textures, image)).setOrigin(0, 0)
     }
     if (!meta && this.mapData.topImage) {
-      if (this.textures.exists('map-top')) this.textures.remove('map-top')
-      this.textures.addImage('map-top', this.mapData.topImage)
-      this.add.image(0, 0, 'map-top').setOrigin(0, 0).setDepth(100)
+      this.add.image(0, 0, mapTexture(this.textures, this.mapData.topImage)).setOrigin(0, 0).setDepth(100)
     }
     // cartes voisines (connexions) : dessinées autour de la nôtre, comme le vrai jeu
-    this.nbSeq = 0
     for (const nb of this.mapData.neighbors ?? []) {
-      const k = `nb-${this.nbSeq++}`
-      for (const [suffix, img, depth] of [['', nb.image, 0], ['-top', nb.topImage, 100]] as const) {
+      for (const [img, depth] of [[nb.image, 0], [nb.topImage, 100]] as const) {
         if (!img) continue
-        if (this.textures.exists(k + suffix)) this.textures.remove(k + suffix)
-        this.textures.addImage(k + suffix, img)
-        this.add.image(nb.ox * TILE, nb.oy * TILE, k + suffix).setOrigin(0, 0).setDepth(depth)
+        this.add.image(nb.ox * TILE, nb.oy * TILE, mapTexture(this.textures, img)).setOrigin(0, 0).setDepth(depth)
       }
       // PNJ de la voisine : visibles depuis notre carte (sinon ils « apparaissent » au passage du bord)
       const flags = new Set(this.mapData.flags ?? [])
-      const made = new Set<string>()
       for (const o of nb.objects) {
         if ((o.flag !== 0 && flags.has(o.flag)) || o.x < 0 || o.y < 0 || o.x >= nb.width || o.y >= nb.height) continue
         const sp = nb.sprites[o.graphicsId]
         if (!sp) continue
-        const key = `${k}-spr-${o.graphicsId}`
-        if (!made.has(key)) {
-          made.add(key)
-          if (this.textures.exists(key)) this.textures.remove(key) // clé reprise d'une scène précédente : autre image
-          this.textures.addSpriteSheet(key, sp.image, { frameWidth: sp.width, frameHeight: sp.height })
-        }
+        const key = `spr-${o.graphicsId}` // même numéro = même image dans toute la ROM : planche partagée avec nos PNJ
+        addPaddedSheet(this.textures, key, sp.image, sp.width, sp.height)
         const feetY = (nb.oy + o.y) * TILE + TILE
         this.add
           .sprite((nb.ox + o.x) * TILE + TILE / 2, feetY, key, frameFor(sp.still ? 1 : sp.frames, behaviorOf(o.movement).facing, null))
@@ -389,8 +386,7 @@ export default class MapScene extends Phaser.Scene {
       }
     }
     this.startTileAnim()
-    this.nbSeq = 0
-    for (const nb of this.mapData.neighbors ?? []) this.addAnimSprites(nb.anim, `nb-anim-${this.nbSeq++}`, nb.ox, nb.oy)
+    for (const nb of this.mapData.neighbors ?? []) this.addAnimSprites(nb.anim, nb.ox, nb.oy)
     const dr = this.mapData.doors
     this.doorFx = dr && dr.info.cells.length > 0 ? new DoorFx(this, dr.info, dr.image) : null
 
@@ -399,9 +395,7 @@ export default class MapScene extends Phaser.Scene {
     this.makeSquare('trainer', 0xf59e0b)
 
     for (const [id, s] of Object.entries(this.mapData.sprites)) {
-      const key = `spr-${id}`
-      if (this.textures.exists(key)) this.textures.remove(key)
-      this.textures.addSpriteSheet(key, s.image, { frameWidth: s.width, frameHeight: s.height })
+      addPaddedSheet(this.textures, `spr-${id}`, s.image, s.width, s.height)
     }
     console.log(`Sprites chargés sur cette carte : ${Object.keys(this.mapData.sprites).length}`)
     console.log(`PNJ chargés sur cette carte : ${this.mapData.objects.length}`)
@@ -444,7 +438,12 @@ export default class MapScene extends Phaser.Scene {
 
     const arrived = seamless // arrivée par un bord relié : ni fondu ni changement de direction
     if (arrived && carryFacing) this.facing = carryFacing
-    if (arrived) this.stepFlip = carryFlip // le pied suivant alterne comme si la carte n'avait pas changé
+    if (arrived) {
+      this.stepFlip = carryFlip // le pied suivant alterne comme si la carte n'avait pas changé
+      this.lastStepDir = this.facing // vélo Course : l'élan continue
+      this.borderArrival = true
+      dropHitch() // le temps de préparer la scène n'est pas rattrapé en accéléré
+    }
     seamless = false
     carryFacing = null
     borderStep = null
@@ -501,10 +500,10 @@ export default class MapScene extends Phaser.Scene {
       const PAD = 64 // cases autour : couvre la vue la plus large
       const sx = Math.floor((x0 - PAD) / bw) * bw
       const sy = Math.floor((y0 - PAD) / bh) * bh
-      if (this.textures.exists('map-border')) this.textures.remove('map-border')
-      this.textures.addImage('map-border', bImg)
+      // créée petite puis agrandie : Phaser relit un canvas de la taille de départ (2500 x 2700 = 20 à 45 ms figées)
       this.add
-        .tileSprite(sx * TILE, sy * TILE, (x1 + PAD - sx) * TILE, (y1 + PAD - sy) * TILE, 'map-border')
+        .tileSprite(sx * TILE, sy * TILE, bImg.width, bImg.height, mapTexture(this.textures, bImg))
+        .setSize((x1 + PAD - sx) * TILE, (y1 + PAD - sy) * TILE)
         .setOrigin(0, 0)
         .setDepth(-1000)
     }
@@ -701,14 +700,13 @@ export default class MapScene extends Phaser.Scene {
   // (temps depuis le lancement) : une carte qui devient la nôtre, ou qu'on retrouve après une porte, reste à la même image.
   private startTileAnim(): void {
     const a = this.mapData.anim
-    const sprites = this.addAnimSprites(a, 'tile-anim', 0, 0)
+    const sprites = this.addAnimSprites(a, 0, 0)
     if (a && sprites) a.cells.forEach((c, i) => this.animSprites.set(c.y * this.mapData.width + c.x, sprites[i]))
   }
 
-  private addAnimSprites(a: NeighborView['anim'], key: string, ox: number, oy: number): Phaser.GameObjects.Sprite[] | null {
+  private addAnimSprites(a: NeighborView['anim'], ox: number, oy: number): Phaser.GameObjects.Sprite[] | null {
     if (!a || a.cells.length === 0) return null
-    if (this.textures.exists(key)) this.textures.remove(key)
-    this.textures.addSpriteSheet(key, a.image, { frameWidth: 16, frameHeight: 16 })
+    const key = mapTexture(this.textures, a.image, TILE)
     const rows = Math.ceil((a.slot ? Math.max(...a.slot) + 1 : a.cells.length) / a.cols)
     const frameOf = (p: number, i: number): number => {
       const s = a.slot ? a.slot[i] : i
@@ -1621,7 +1619,7 @@ export default class MapScene extends Phaser.Scene {
   private nextGait(): Gait {
     const running = canRun({
       bHeld: isRunHeld(this.down), // B ou la touche « Courir »
-      shoes: this.mapData.runShoes?.() ?? false,
+      shoes: getDevMove().fast || (this.mapData.runShoes?.() ?? false),
       mapRunOk: true, // course permise partout (intérieurs compris), choix du joueur
       behavior: 0
     })
@@ -1636,7 +1634,7 @@ export default class MapScene extends Phaser.Scene {
     this.player.x = w.x0 + (w.x1 - w.x0) * p
     this.player.y = w.y0 + (w.y1 - w.y0) * p - (w.jump ? Math.sin(Math.PI * p) * 8 : 0)
     this.player.setDepth(this.player.y / 1000)
-    if (!this.spinning && !w.jump) this.stepAnim(w.t)
+    if (!this.spinning && !w.jump) this.stepAnim(w.t * this.devRate)
     if (this.spinning) {
       // glissade : le joueur tourne sur lui-même (bas, gauche, haut, droite ; un quart de tour toutes les 4 images)
       this.spinMs += delta
@@ -1650,6 +1648,11 @@ export default class MapScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.borderArrival) {
+      this.borderArrival = false
+      this.stepCarry = carryStep + delta
+      this.stepCarryFrame = this.game.loop.frame
+    }
     this.advanceWalk(delta)
     this.placeRematchMarks()
     if (this.follower) {
@@ -1723,6 +1726,11 @@ export default class MapScene extends Phaser.Scene {
     this.setPose(this.facing, null)
     if (intent === 'turn') {
       this.mapData.onMoved?.(this.tx, this.ty, this.facing) // coop : les amis voient le demi-tour
+      // tourner sur soi compte comme un pas ; au plus un par durée de demi-tour (touches martelées)
+      if (this.time.now - this.turnStepAt >= TURN_HOLD_MS) {
+        this.turnStepAt = this.time.now
+        this.rollWild(this.tickStep())
+      }
       return
     }
     this.turn.chain = true // la marche continue tant qu'une direction reste tenue
@@ -1739,6 +1747,11 @@ export default class MapScene extends Phaser.Scene {
     if (this.isOutside(nx, ny)) {
       // bord relié : on marche sur la carte voisine (dessinée, collisions comprises) et on y passe sans coupure
       const hit = this.neighborAt(nx, ny)
+      if (hit && getDevMove().noclip) {
+        this.devSurf(hit.nb.collision[hit.ly * hit.nb.width + hit.lx] === 2)
+        this.moveTo(nx, ny, false)
+        return
+      }
       if (hit) {
         const v = hit.nb.collision[hit.ly * hit.nb.width + hit.lx]
         const ledge = hit.nb.ledges?.[hit.ly * hit.nb.width + hit.lx] ?? 0
@@ -1768,6 +1781,13 @@ export default class MapScene extends Phaser.Scene {
       }
       const w = this.warpAt(this.tx, this.ty)
       if (w) void this.go(this.warpRequest(w))
+      return
+    }
+
+    // Développement (F7) : rien ne bloque ; les portes, sorties et scripts de la case marchent toujours.
+    if (getDevMove().noclip) {
+      this.devSurf(this.mapData.collision[ny * this.mapData.width + nx] === 2)
+      this.enterTile(nx, ny, this.doorAt(nx, ny))
       return
     }
 
@@ -1837,12 +1857,28 @@ export default class MapScene extends Phaser.Scene {
 
     // Une porte (0x69, en montant : TryDoorWarp) laisse entrer même si la case est marquée « bloquée » dans la carte.
     // Les autres sorties posées sur un mur (à côté des tapis du Parc Safari, de la Route Victoire...) restent des murs.
-    const door = !!this.warpAt(nx, ny) && !this.objectAt(nx, ny) && doorEnterable(this.mapData.wildAttr?.[ny * this.mapData.width + nx], this.facing)
+    const door = this.doorAt(nx, ny)
     if (!this.isFree(nx, ny) && !door) {
       this.bumpSound() // eau comprise : comme le jeu, SURF se propose seulement avec A face à l'eau (interact)
       return
     }
 
+    this.enterTile(nx, ny, door)
+  }
+
+  private doorAt(x: number, y: number): boolean {
+    return !!this.warpAt(x, y) && !this.objectAt(x, y) && doorEnterable(this.mapData.wildAttr?.[y * this.mapData.width + x], this.facing)
+  }
+
+  // Passe-muraille : sur l'eau le joueur est en Surf, ailleurs à pied (comme à l'arrivée sur une carte).
+  private devSurf(wet: boolean): void {
+    if (wet === surfing) return
+    surfing = wet
+    if (wet) setCycling(false)
+    this.applySurfLook()
+  }
+
+  private enterTile(nx: number, ny: number, door: boolean): void {
     // Porte animée (on entre en montant) : elle s'ouvre, le joueur y entre, puis elle se referme avant le changement de carte.
     if (door && this.facing === 'up' && this.doorFx?.has(nx, ny)) {
       this.locked = true
@@ -2014,6 +2050,13 @@ export default class MapScene extends Phaser.Scene {
     // vélo Course : 16, 8 puis 4 images par case tant qu'on enchaîne dans le même sens
     const mach = !jump && this.gait === 'bike' && bikeKind() === 'mach'
     this.stepDur = jump ? 2 * STEP_MS : mach ? machStep(!chained ? 'start' : this.coast || this.lastStepDir !== this.facing ? 'slow' : 'up') * GBA_FRAME_MS : stepMs(this.gait)
+    const dev = getDevMove()
+    this.devRate = dev.fast && isRunHeld(this.down) ? DEV_FAST_RATE : 1
+    this.stepDur /= this.devRate
+    if ((dev.noclip || this.devRate > 1) && !this.devMarked) {
+      this.devMarked = true
+      void window.api.devTaint()
+    }
     this.lastStepDir = this.facing
     this.coast = false
     this.follower?.step(px, py, nx, ny, this.stepDur, jump)
@@ -2031,6 +2074,7 @@ export default class MapScene extends Phaser.Scene {
         this.poseKey = ''
         this.setPose(this.facing, null)
         if (this.isOutside(this.tx, this.ty)) {
+          carryStep = this.stepCarry
           stepDone() // la nouvelle carte (déjà prête si possible) prend la place de celle-ci
           return
         }
@@ -2059,7 +2103,7 @@ export default class MapScene extends Phaser.Scene {
         // Case flèche (repère Rocket) : le joueur glisse d'office dans son sens jusqu'à une case d'arrêt ou un mur
         // (la glissade continue sur le sol normal ; une autre flèche change le sens)
         const beh = behaviorOfAttr(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx])
-        this.spinning = beh === SPIN_STOP ? null : (spinDir(beh) ?? this.spinning)
+        this.spinning = beh === SPIN_STOP || getDevMove().noclip ? null : (spinDir(beh) ?? this.spinning)
         const spin = this.spinning
         if (spin) {
           const [sx, sy] = spin === 'left' ? [-1, 0] : spin === 'right' ? [1, 0] : spin === 'up' ? [0, -1] : [0, 1]
@@ -2072,38 +2116,9 @@ export default class MapScene extends Phaser.Scene {
           }
           this.spinning = null
         }
-        const tick = this.mapData.repelTick
-        // la rencontre attend le décompte : le pas où le Repousse se dissipe affiche son message, pas un combat
-        const ticked = tick ? tick().then((active) => void (this.repelActive = active)) : Promise.resolve()
+        const ticked = this.tickStep()
         const encounter = (): void => {
-          if (this.trySpot()) return
-          // tirage au pas fidèle à la ROM FR (attente, bonus, changement de case, flûtes ; src/shared/wild.ts)
-          const rates = this.mapData.wildRates
-          const hit = wildStep(
-            this.wildState,
-            {
-              attr: this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx],
-              land: rates?.land,
-              water: rates?.water,
-              flute: fluteFromRate(this.mapData.encounterRate?.() ?? 1),
-              repel: this.repelActive
-            },
-            (n) => Math.floor(Math.random() * n)
-          )
-          if (!hit) return
-          const where = { kind: hit.kind, grass: this.mapData.collision[this.ty * this.mapData.width + this.tx] === 3 }
-          const enc = this.mapData.onEncounter
-          const allows = this.mapData.repelAllows
-          if (!allows) {
-            wildStarted(this.wildState)
-            enc?.(where)
-            return
-          }
-          void ticked.then(() => allows(hit.kind)).then((ok) => {
-            if (!ok || isDialogOpen()) return wildMissed(this.wildState, hit.rate, this.repelActive)
-            wildStarted(this.wildState)
-            enc?.(where)
-          })
+          if (!this.trySpot()) this.rollWild(ticked)
         }
         this.mapData.stepWeather?.(this.tx, this.ty)
         this.mapData.stepBehavior?.(behaviorOfAttr(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx]), this.tx, this.ty)
@@ -2116,5 +2131,42 @@ export default class MapScene extends Phaser.Scene {
       }
     }
     this.advanceWalk(carry) // le temps déjà écoulé dans cette image : aucun arrêt entre deux cases
+  }
+
+  // Décompte d'un pas (Repousse, pension, oeuf, Safari, Cherche VS). La rencontre l'attend : le pas où le Repousse
+  // se dissipe affiche son message, pas un combat.
+  private tickStep(): Promise<void> {
+    const tick = this.mapData.repelTick
+    return tick ? tick().then((active) => void (this.repelActive = active)) : Promise.resolve()
+  }
+
+  // Tirage d'une rencontre sur la case du joueur, fidèle à la ROM FR (attente, bonus, changement de case, flûtes ; src/shared/wild.ts).
+  private rollWild(ticked: Promise<void>): void {
+    const rates = this.mapData.wildRates
+    const hit = wildStep(
+      this.wildState,
+      {
+        attr: this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx],
+        land: rates?.land,
+        water: rates?.water,
+        flute: fluteFromRate(this.mapData.encounterRate?.() ?? 1),
+        repel: this.repelActive
+      },
+      (n) => Math.floor(Math.random() * n)
+    )
+    if (!hit) return
+    const where = { kind: hit.kind, grass: this.mapData.collision[this.ty * this.mapData.width + this.tx] === 3 }
+    const enc = this.mapData.onEncounter
+    const allows = this.mapData.repelAllows
+    if (!allows) {
+      wildStarted(this.wildState)
+      enc?.(where)
+      return
+    }
+    void ticked.then(() => allows(hit.kind)).then((ok) => {
+      if (!ok || isDialogOpen()) return wildMissed(this.wildState, hit.rate, this.repelActive)
+      wildStarted(this.wildState)
+      enc?.(where)
+    })
   }
 }

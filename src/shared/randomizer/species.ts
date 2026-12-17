@@ -12,11 +12,24 @@ export function globalWildMap(seed: number, pool: Pool, similar: boolean): Map<n
   if (!similar) {
     const to = shuffle(pool.list.map((s) => s.num), r)
     pool.list.forEach((s, i) => out.set(s.num, to[i]))
-    return out
+    return addOutsiders(pool, out, (_, used) => pickAny(pool, r, used))
   }
   const used = new Set<number>()
   for (const s of shuffle(pool.list, r)) {
     const n = pickSimilar(pool, s.bst, r, used)
+    used.add(n)
+    out.set(s.num, n)
+  }
+  return addOutsiders(pool, out, (bst, used) => pickSimilar(pool, bst, r, used))
+}
+
+// Espèces de la ROM hors des générations cochées : remplacées elles aussi, toutes différentes tant qu'il en reste.
+function addOutsiders(pool: Pool, out: Map<number, number>, pick: (bst: number, used: Set<number>) => number): Map<number, number> {
+  const used = new Set<number>()
+  for (const s of pool.byNum.values()) {
+    if (out.has(s.num)) continue
+    if (used.size >= pool.list.length) used.clear()
+    const n = pick(s.bst, used)
     used.add(n)
     out.set(s.num, n)
   }

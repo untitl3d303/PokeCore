@@ -1,3 +1,5 @@
+import type { DsShadow } from './dsStage'
+import type { Puppet } from './mcss'
 import type { StatusAnimKey } from './battleAnims'
 export type StatusId = 'brn' | 'par' | 'slp' | 'frz' | 'psn' | 'tox'
 
@@ -163,6 +165,19 @@ export interface BattleSprites {
   back: string | null
   frontY?: number // décalage vertical de la ROM (face)
   backY?: number // décalage vertical de la ROM (dos)
+  frontSize?: number // côté de l'image en pixels (64 si absent) ; plus grand pour certaines images de la ROM DS
+  backSize?: number
+  frontPuppet?: PuppetSprite // animé et placé comme sur DS (images de Blanc 2 pour tous)
+  backPuppet?: PuppetSprite
+}
+
+// Monstre animé : feuille de pièces (PNG) + mannequin ; (x, y) = place de son origine dans l'image fixe.
+export interface PuppetSprite {
+  parts: string
+  puppet: Puppet
+  x: number
+  y: number
+  shadow: DsShadow | null
 }
 
 // État d'un monstre du joueur à la fin du combat, à écrire dans la sauvegarde.

@@ -9,7 +9,7 @@ import { STAT_IDS } from '@shared/mon'
 import { computeStats } from './dex'
 import { BALLS } from './storyOps'
 import { expForLevel, MAX_LEVEL } from '@shared/exp'
-import { gameDex, GEN, movesLearnedAt } from './gameData'
+import { gameDex, learnsBy, movesLearnedAt } from './gameData'
 import { learnOrDefer } from './moveTutor'
 import type { PendingLearn } from '@shared/moveLearn'
 import { loadGrowth } from './growthStore'
@@ -51,10 +51,7 @@ async function tmMoveOf(n: number): Promise<ReturnType<typeof gameDex.moves.get>
   return num ? gameDex.moves.all().find((m) => m.num === num) : undefined
 }
 
-async function canLearnTm(species: string, moveId: string): Promise<boolean> {
-  const data = await gameDex.learnsets.get(species)
-  return (data.learnset?.[moveId] ?? []).some((s) => s.startsWith(`${GEN}M`))
-}
+const canLearnTm = (species: string, moveId: string): Promise<boolean> => learnsBy(species, moveId, 'M')
 
 // Sac complet : les CT/CS portent le nom de leur attaque (« CT01 Mitra-Poing ») et l'aptitude de chaque équipier.
 export async function buildBagFull(save: SaveData, names: GameNames | null): Promise<BagEntry[]> {

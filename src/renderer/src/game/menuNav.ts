@@ -1,8 +1,8 @@
 import type { Direction } from '@shared/maps'
 import { getBindings, type Bindings } from './controls'
 
-// Dans les menus, les flèches, WASD et Q marchent toujours, en plus des touches choisies dans les réglages.
-// Z n'est « haut » que s'il est choisi pour ça (ZQSD, réglage AZERTY) ; sinon Z valide, comme le bouton A des émulateurs.
+// Dans les menus, les flèches, WASD et ZQSD marchent toujours, en plus des touches choisies dans les réglages.
+// Seule exception : Z garde son rôle s'il est choisi pour Interagir ou Retour.
 const FIXED: Record<number, Direction> = {
   38: 'up', 40: 'down', 37: 'left', 39: 'right', // flèches
   87: 'up', 65: 'left', 83: 'down', 68: 'right', // W A S D
@@ -13,13 +13,18 @@ const Z = 90
 export function menuDirection(keyCode: number, bindings: Bindings = getBindings()): Direction | null {
   if (FIXED[keyCode]) return FIXED[keyCode]
   for (const d of ['up', 'down', 'left', 'right'] as const) if (bindings[d].code === keyCode) return d
+  if (keyCode === Z && bindings.interact.code !== Z && bindings.back.code !== Z) return 'up'
   return null
 }
 
-// Valider : Entrée, Espace, la touche « Interagir » choisie, ou Z quand Z n'est pas une direction.
+// Valider : Entrée, Espace ou la touche « Interagir » choisie.
 export function isConfirmKey(keyCode: number, bindings: Bindings = getBindings()): boolean {
-  if (keyCode === 13 || keyCode === 32 || keyCode === bindings.interact.code) return true
-  return keyCode === Z && menuDirection(Z, bindings) === null && bindings.back.code !== Z
+  return keyCode === 13 || keyCode === 32 || keyCode === bindings.interact.code
+}
+
+// Fenêtre OUI / NON (l'un sous l'autre) : haut ou gauche = OUI (0), bas ou droite = NON (1), sans faire le tour.
+export function yesNoCursor(dir: Direction): 0 | 1 {
+  return dir === 'up' || dir === 'left' ? 0 : 1
 }
 
 // Déplace le curseur dans une grille de `cols` colonnes contenant `count` cases ; s'arrête sur les bords.

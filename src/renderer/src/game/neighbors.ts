@@ -16,6 +16,10 @@ let lastRegion: Region | null = null
 export function onRomRegionChange(fn: () => void): void {
   regionListeners.add(fn)
 }
+// Vide ces mémoires tout de suite (autre ROM DS ou autre choix d'images).
+export function clearRomCaches(): void {
+  for (const fn of regionListeners) fn()
+}
 export function setMapRegion(r: Region): void {
   mapRegion = r
   if (lastRegion !== r) for (const fn of regionListeners) fn()
@@ -88,12 +92,13 @@ function mapImages(m: MapData): string[] {
   return out
 }
 
-const pause = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+const pause = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 // Prépare en fond ce que demandera le prochain passage de bord : pour chaque voisine, toutes ses images,
 // et les cartes reliées à cette voisine (elles seront ses voisines à elle). Un morceau à la fois : le jeu reste fluide.
 let prefetchSeq = 0
-export async function prefetchAround(cur: MapData): Promise<void> {
+// `warm` : envoie à la carte graphique une image de décor (cell = taille des images d'une planche animée, 0 = image entière).
+export async function prefetchAround(cur: MapData, warm?: (img: HTMLImageElement, cell: number) => void): Promise<void> {
   const seq = ++prefetchSeq
   const alive = (): boolean => seq === prefetchSeq // une nouvelle carte annule l'ancien préchargement
   for (const c of cur.connections) {
@@ -106,13 +111,19 @@ export async function prefetchAround(cur: MapData): Promise<void> {
         await decodeCached(b64).catch(() => null)
         await pause()
       }
+      const border = r.map.borderPngBase64 ? await decodeCached(r.map.borderPngBase64).catch(() => null) : null
+      if (!alive()) return
+      if (border) warm?.(border, 0)
       for (const c2 of r.map.connections) {
         if (!alive()) return
         const r2 = await getMapCached(c2.group, c2.index)
         if (r2.status !== 'ok') continue
-        await decodeCached(r2.map.pngBase64).catch(() => null)
-        if (r2.map.topPngBase64) await decodeCached(r2.map.topPngBase64).catch(() => null)
-        await pause()
+        for (const [b64, cell] of [[r2.map.pngBase64, 0], [r2.map.topPngBase64, 0], [r2.map.anim?.pngBase64, 16]] as const) {
+          const img = b64 ? await decodeCached(b64).catch(() => null) : null
+          if (!alive()) return
+          if (img) warm?.(img, cell)
+          await pause(warm ? 20 : 0) // une image envoyée par image affichée
+        }
       }
     } catch {
       // carte illisible : on la chargera (ou pas) au moment du passage

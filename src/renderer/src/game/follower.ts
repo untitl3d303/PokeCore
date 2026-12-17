@@ -1,3 +1,4 @@
+import { addPaddedSheet } from './paddedSheet'
 import Phaser from 'phaser'
 import { onRomRegionChange } from './neighbors'
 import type { Direction } from '@shared/maps'
@@ -105,7 +106,7 @@ async function loadIcon(scene: Phaser.Scene, id: number): Promise<number | null>
   }
   if (!scene.sys?.isActive()) return null
   if (!scene.textures.exists(key)) {
-    const tex = scene.textures.addSpriteSheet(key, icon.img, { frameWidth: ICON, frameHeight: ICON })
+    const tex = addPaddedSheet(scene.textures, key, icon.img, ICON, ICON)
     if (!tex) return null
   }
   return icon.gap

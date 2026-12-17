@@ -3,6 +3,7 @@ import type { DevAction, DevCatalog, DevMon, DevOption, DevPatch, DevView } from
 import type { SlotSummary } from '@shared/mon'
 import { useMenuNav } from './ui/useMenuNav'
 import TextOverridesPanel from './dev/TextOverridesPanel'
+import DevMovePanel from './dev/DevMovePanel'
 import { tr } from '@shared/lang/tr'
 import { word } from '@shared/lang/words'
 
@@ -120,6 +121,7 @@ export default function DevMenu({ slots, initialSlot, onClose, onRefresh }: { sl
           <span className="text-xs text-amber-300">{msg}</span>
         </div>
 
+        <DevMovePanel />
         <TextOverridesPanel />
 
         {view && cat && (

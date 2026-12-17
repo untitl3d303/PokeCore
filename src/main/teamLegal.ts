@@ -2,7 +2,7 @@
 // Vérifié par l'hôte (l'autorité) avant le combat : stats possibles, talent, nature, objet, attaques apprenables.
 import { toID } from '@pkmn/dex'
 import type { StoredMon } from '@shared/mon'
-import { GEN, gameDex } from './gameData'
+import { GEN, gameDex, LAST_GEN, modernRules } from './gameData'
 
 const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'] as const
 const EV_TOTAL = 510
@@ -12,8 +12,11 @@ export interface TeamProblem {
   why: string // raison courte (français simple : affichée telle quelle)
 }
 
+// Espèces et attaques récentes : seulement si la partie de l'hôte a les générations 4 ou 5.
+const maxGen = (): number => (modernRules() ? LAST_GEN : GEN)
+
 // Une source de learnset (« 3L5 », « 3M », « 2E »...) compte si elle vient d'une génération <= celle du jeu.
-const fromOldGen = (src: string): boolean => Number(src[0]) <= GEN
+const fromOldGen = (src: string): boolean => Number(src[0]) <= maxGen()
 
 // Toutes les attaques que l'espèce ou ses pré-évolutions peuvent connaître (niveau, CT, tuteur, oeuf, événement).
 async function learnable(speciesName: string): Promise<Set<string> | 'any'> {
@@ -39,7 +42,7 @@ const validItem = (key: string): boolean => {
 export async function monProblems(m: StoredMon): Promise<string[]> {
   const why: string[] = []
   const sp = gameDex.species.get(m.species)
-  if (!sp.exists || sp.gen > GEN) return ['espèce inconnue']
+  if (!sp.exists || sp.gen > maxGen()) return ['espèce inconnue']
   if (!Number.isInteger(m.level) || m.level < 1 || m.level > 100) why.push(`niveau ${m.level}`)
   if (STAT_KEYS.some((k) => !Number.isInteger(m.ivs[k]) || m.ivs[k] < 0 || m.ivs[k] > 31)) why.push('IV impossibles')
   if (STAT_KEYS.some((k) => !Number.isInteger(m.evs[k]) || m.evs[k] < 0 || m.evs[k] > 255)) why.push('EV impossibles')
@@ -53,7 +56,7 @@ export async function monProblems(m: StoredMon): Promise<string[]> {
   const can = await learnable(m.species)
   for (const mv of m.moves) {
     const move = gameDex.moves.get(mv)
-    if (!move.exists || move.gen > GEN) why.push(`attaque ${mv}`)
+    if (!move.exists || move.gen > maxGen()) why.push(`attaque ${mv}`)
     else if (can !== 'any' && !can.has(move.id)) why.push(`attaque ${move.name}`)
   }
   return why

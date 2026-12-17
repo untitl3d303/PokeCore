@@ -4,6 +4,7 @@ import type { AiData } from '@shared/battleAiData'
 import { aiScores, chooseMove, type AiBattler, type AiContext } from '@shared/battleAiVm'
 import { gameDex } from './gameData'
 import { TYPE_ID } from './aiShowdown'
+import { withModernMoves } from './battleAiModern'
 
 // Pont entre l'état d'un combat Showdown et l'interpréteur d'IA de la ROM (shared/battleAiVm.ts).
 // Les valeurs de type / talent / attaque sont celles du jeu (les numéros de Showdown sont les mêmes en 3e génération).
@@ -69,11 +70,17 @@ function effectivenessOf(ai: AiData, moveType: number, target: AiBattler): numbe
   return Math.round(mult)
 }
 
+let byNum: Map<number, { category: string }> | null = null
+function moveByNum(n: number): { category: string } | undefined {
+  byNum ??= new Map(gameDex.moves.all().map((m) => [m.num, m]))
+  return byNum.get(n)
+}
+
 // Dégâts estimés (formule de la 3e génération, hasard simulé 93 à 100 %). Reconstitution : sans talents ni objets.
 function estimateDamage(ai: AiData, user: SimMon, target: SimMon, moveNum: number, eff: number, rng: number): number {
   const mv = ai.moves[moveNum]
   if (!mv || mv.power < 2) return 0
-  const dm = [...gameDex.moves.all()].find((m) => m.num === moveNum)
+  const dm = moveByNum(moveNum)
   const special = dm?.category === 'Special'
   const atk = user.getStat(special ? 'spa' : 'atk')
   const def = Math.max(1, target.getStat(special ? 'spd' : 'def'))
@@ -92,11 +99,12 @@ export interface AiSetup {
 
 // Choisit l'attaque du monstre `user` (index dans ses cases d'attaque) ; -1 si l'IA ne trouve rien (on joue alors au hasard).
 export function chooseAiMove(setup: AiSetup, user: SimMon, userSide: Side, target: SimMon, targetSide: Side, usable: boolean[], turn: number, random: () => number = Math.random): number {
+  const data = withModernMoves(setup.data) // attaques 355 et plus : case fabriquée (battleAiModern)
   const u = battler(user, userSide)
   const t = battler(target, targetSide)
   const rngs = u.moves.map(() => 93 + Math.floor(random() * 8))
   const idx = (m: number): number => u.moves.indexOf(m)
-  const effOf = (m: number): number => (setup.data.moves[m]?.power === 0 ? 40 : effectivenessOf(setup.data, setup.data.moves[m]?.type ?? 0, t))
+  const effOf = (m: number): number => (data.moves[m]?.power === 0 ? 40 : effectivenessOf(data, data.moves[m]?.type ?? 0, t))
   const ctx: AiContext = {
     user: u,
     target: t,
@@ -106,9 +114,9 @@ export function chooseAiMove(setup: AiSetup, user: SimMon, userSide: Side, targe
     weather: ({ sunnyday: 0, raindance: 1, sandstorm: 2, hail: 3 } as Record<string, number>)[user.battle.field.weather] ?? null,
     double: false,
     random: () => Math.floor(random() * 256),
-    damage: (m) => estimateDamage(setup.data, user, target, m, effOf(m), rngs[Math.max(0, idx(m))] ?? 100),
+    damage: (m) => estimateDamage(data, user, target, m, effOf(m), rngs[Math.max(0, idx(m))] ?? 100),
     effectiveness: effOf,
     usable
   }
-  return chooseMove(aiScores(setup.data, setup.flags, ctx), random)
+  return chooseMove(aiScores(data, setup.flags, ctx), random)
 }

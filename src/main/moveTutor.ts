@@ -1,5 +1,5 @@
 import { tr } from '@shared/lang/tr'
-import { gameDex, GEN } from './gameData'
+import { gameDex, levelMoves } from './gameData'
 import { findMon } from './evolve'
 import { msg } from './gameLang'
 import type { GameNames } from '@shared/names'
@@ -16,18 +16,10 @@ function label(id: string, names: GameNames | null): string {
 
 // Attaques par niveau <= niveau actuel (+ celles déjà apprises par CT/CS), de l'espèce et de ses pré-évolutions, non connues ; triées par niveau.
 export async function relearnableMoves(mon: StoredMon): Promise<{ id: string; level: number }[]> {
-  const prefix = `${GEN}L`
   const best = new Map<string, number>()
   let sp: ReturnType<typeof gameDex.species.get> | undefined = gameDex.species.get(mon.species)
   for (let guard = 0; sp?.exists && guard < 4; guard++) {
-    const data = await gameDex.learnsets.get(sp.id)
-    for (const [move, sources] of Object.entries(data.learnset ?? {})) {
-      for (const s of sources) {
-        if (!s.startsWith(prefix)) continue
-        const l = Number(s.slice(prefix.length))
-        if (Number.isFinite(l) && l <= mon.level && (best.get(move) ?? 999) > l) best.set(move, l)
-      }
-    }
+    for (const { move, levels } of await levelMoves(sp.id)) for (const l of levels) if (l <= mon.level && (best.get(move) ?? 999) > l) best.set(move, l)
     sp = sp.prevo ? gameDex.species.get(sp.prevo) : undefined
   }
   for (const id of mon.tmMoves ?? []) best.set(id, 0) // attaques déjà apprises par CT/CS (niveau 0 = « CT »)

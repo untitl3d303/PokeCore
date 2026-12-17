@@ -1,9 +1,10 @@
+import { toID } from '@pkmn/dex'
 import type { SaveData, StoredMon } from '@shared/mon'
 import { msg } from './gameLang'
 import type { GameNames } from '@shared/names'
 import type { EvoInfo, EvoResult } from '@shared/evolution'
 import { logEvent } from '@shared/trust'
-import { gameDex, movesLearnedAt } from './gameData'
+import { evolutionAllowed, gameDex, modernRules, movesLearnedAt } from './gameData'
 import { computeStats } from './dex'
 import { speciesName } from './frNames'
 import { learnOrDefer } from './moveTutor'
@@ -17,7 +18,23 @@ const STONES: Record<string, number> = {
   'Fire Stone': 95,
   'Thunder Stone': 96,
   'Water Stone': 97,
-  'Leaf Stone': 98
+  'Leaf Stone': 98,
+  // Pierres qui n'existent pas sur GBA : remplacées
+  'Shiny Stone': 93,
+  'Dawn Stone': 93,
+  'Dusk Stone': 94
+}
+
+// Évolutions dont le lieu ou l'objet n'existe pas sur GBA (champ magnétique, roche, Griffe Rasoir...) : remplacées.
+const ADAPTED: Record<string, Pick<EvoOption, 'kind' | 'level' | 'item' | 'when'>> = {
+  magnezone: { kind: 'stone', item: STONES['Thunder Stone'] },
+  probopass: { kind: 'stone', item: STONES['Thunder Stone'] },
+  leafeon: { kind: 'stone', item: STONES['Leaf Stone'] },
+  glaceon: { kind: 'stone', item: STONES['Moon Stone'] },
+  weavile: { kind: 'level', level: 30, when: 'night' },
+  gliscor: { kind: 'level', level: 30, when: 'night' },
+  chansey: { kind: 'level', level: 20, when: 'day' },
+  mantine: { kind: 'level', level: 30 }
 }
 
 export interface EvoOption {
@@ -26,7 +43,8 @@ export interface EvoOption {
   level?: number
   item?: number // numéro d'objet de la pierre
   held?: number // échange : numéro de l'objet que le monstre doit tenir
-  when?: 'day' | 'night' // bonheur : moment de la journée exigé
+  move?: string // niveau : attaque que le monstre doit connaître
+  when?: 'day' | 'night' // moment de la journée exigé
 }
 
 function hash(s: string): number {
@@ -46,15 +64,19 @@ export function gainFriendship(mon: StoredMon): void {
   mon.friendship = Math.min(255, f + (f < 100 ? 5 : f < 200 ? 3 : 2))
 }
 
-// Évolutions possibles de ce monstre (3e génération), y compris bonheur et échange.
+// Évolutions possibles de ce monstre y compris bonheur et échange.
 export function evolutionOptions(mon: StoredMon): EvoOption[] {
   const sp = gameDex.species.get(mon.species)
   const out: EvoOption[] = []
   if (currentRules().nz?.noEvolution) return out // Nuzlocke : pas d'évolution
   for (const id of sp.evos ?? []) {
     const evo = gameDex.species.get(id)
-    if (!evo.exists || evo.gen > 3) continue
-    if (evo.evoType === 'useItem') {
+    if (!evo.exists || !evolutionAllowed(sp, evo)) continue
+    if ((evo.gender === 'M' || evo.gender === 'F') && mon.gender !== evo.gender) continue
+    if (evo.id in ADAPTED) out.push({ to: evo.id, ...ADAPTED[evo.id] })
+    else if (evo.id === 'milotic' && modernRules()) out.push({ to: evo.id, kind: 'trade' })
+    else if (evo.evoType === 'levelMove') out.push({ to: evo.id, kind: 'level', level: 1, move: toID(evo.evoMove) })
+    else if (evo.evoType === 'useItem') {
       const item = STONES[evo.evoItem ?? '']
       if (item) out.push({ to: evo.id, kind: 'stone', item })
     } else if (evo.evoType === 'levelFriendship') {
@@ -62,7 +84,8 @@ export function evolutionOptions(mon: StoredMon): EvoOption[] {
       out.push({ to: evo.id, kind: 'friend', when: /day/.test(cond) ? 'day' : /night/.test(cond) ? 'night' : undefined })
     } else if (evo.evoType === 'trade') {
       const held = evo.evoItem ? TRADE_ITEMS[evo.evoItem] : undefined
-      if (!evo.evoItem || held) out.push({ to: evo.id, kind: 'trade', held })
+      // Objets d'échange récents (Protecteur, Électiriseur...) : absents de la ROM, l'échange seul suffit
+      if (!evo.evoItem || held || evo.gen > 3) out.push({ to: evo.id, kind: 'trade', held })
     } else if (!evo.evoType && evo.evoLevel) {
       out.push({ to: evo.id, kind: 'level', level: evo.evoLevel })
     }
@@ -89,15 +112,16 @@ function info(mon: StoredMon, to: string, names: GameNames | null, item?: string
 export function levelEvolution(mon: StoredMon, names: GameNames | null, now: Date = new Date()): EvoInfo | null {
   const opts = evolutionOptions(mon).filter((o) => o.kind === 'level' && mon.level >= (o.level ?? 999))
   const stats = computeStats(mon)
+  const hour = now.getHours()
+  const day = hour >= 4 && hour < 20
   const ok = opts.filter((o) => {
     const cond = gameDex.species.get(o.to).evoCondition ?? ''
     if (/Attack higher than Defense/i.test(cond)) return !!stats && stats.atk > stats.def
     if (/Defense higher than Attack/i.test(cond)) return !!stats && stats.def > stats.atk
     if (/Attack and Defense are equal/i.test(cond)) return !!stats && stats.atk === stats.def
-    return true
+    if (o.move && !mon.moves.includes(o.move)) return false
+    return !o.when || (o.when === 'day') === day
   })
-  const hour = now.getHours()
-  const day = hour >= 4 && hour < 20
   for (const o of evolutionOptions(mon)) {
     if (o.kind !== 'friend' || (mon.friendship ?? START_FRIENDSHIP) < FRIENDSHIP_EVO) continue
     if (o.when === 'day' && !day) continue

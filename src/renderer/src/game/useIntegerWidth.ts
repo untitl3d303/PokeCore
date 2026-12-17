@@ -27,3 +27,17 @@ export function useIntegerWidth(el: HTMLElement | null, sceneW: number, sceneH: 
   return w
 }
 
+
+// Largeur d'un élément (px CSS), tenue à jour ; 0 tant qu'il n'est pas affiché.
+export function useWidth(el: HTMLElement | null): number {
+  const [w, setW] = useState(0)
+  useEffect(() => {
+    if (!el) return
+    const apply = (): void => setW(el.clientWidth)
+    apply()
+    const ro = new ResizeObserver(apply)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [el])
+  return w
+}

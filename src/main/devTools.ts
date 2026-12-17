@@ -5,10 +5,13 @@ import { PARTY_MAX, addToPc } from '@shared/pcStorage'
 import { STAT_IDS, type SaveData, type StoredMon } from '@shared/mon'
 import { stampNew, taint } from '@shared/trust'
 import { loadGameNames } from './frNames'
-import { gameDex, levelUpMoves } from './gameData'
+import { gameDex, LAST_GEN, levelUpMoves } from './gameData'
+import { MAX_SPECIES } from '@shared/randomizer/options'
 import { loadGrowth } from './growthStore'
 import { computeStats, createMon } from './dex'
-import { devLoad, devStore } from './saveStore'
+import { devForceRules, devLoad, devStore } from './saveStore'
+import { getRun, setRun } from './runStore'
+import { cleanRules, type GameRules } from '@shared/rules'
 import { BALLS } from './storyOps'
 
 // Menu développeur (outil de test). Toute modification « salit » la partie : plus rien n'y est certifiable.
@@ -17,12 +20,12 @@ export async function devCatalog(): Promise<DevCatalog> {
   const names = await loadGameNames()
   const species: DevOption[] = []
   for (const s of gameDex.species.all()) {
-    if (!s.exists || s.num < 1 || s.num > 386 || s.forme) continue
+    if (!s.exists || s.num < 1 || s.num > MAX_SPECIES || s.forme) continue
     species.push({ id: s.id, num: s.num, name: names?.species[s.num] || s.name })
   }
   const moves: DevOption[] = []
   for (const m of gameDex.moves.all()) {
-    if (!m.exists || m.num < 1 || m.isNonstandard) continue
+    if (!m.exists || m.num < 1 || (m.isNonstandard && m.isNonstandard !== 'Future') || m.gen > LAST_GEN) continue
     moves.push({ id: m.id, num: m.num, name: names?.moves[m.num] || m.name })
   }
   moves.sort((a, b) => a.name.localeCompare(b.name, 'fr'))
@@ -48,6 +51,14 @@ async function buildView(slotId: string, save: SaveData, active: boolean): Promi
 export async function devGet(slotId: string): Promise<DevResult> {
   const r = await devLoad(slotId)
   return r ? { ok: true, view: await buildView(slotId, r.data, r.active) } : { ok: false, message: tr('Sauvegarde introuvable.', 'Save not found.') }
+}
+
+// Règles de la partie ouverte, même celles figées au début (mode, Mode K.O., Nuzlocke, Random). Avant la fin du discours
+// du Prof., rien n'est figé : run.json suffit. Après, le Random ne va que dans la sauvegarde (run.json = prochaine partie).
+export async function devRules(raw: unknown): Promise<GameRules> {
+  const r = cleanRules(raw, getRun())
+  const { random, ...rest } = r
+  return setRun((await devForceRules(r)) ? rest : { ...rest, random })
 }
 
 const clampInt = (v: unknown, min: number, max: number): number => Math.min(max, Math.max(min, Math.floor(Number(v) || 0)))

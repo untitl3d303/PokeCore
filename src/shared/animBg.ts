@@ -44,6 +44,17 @@ export function scanlineReg(e: AnimEngine, H: number): { reg: number; values: Ui
   return { reg: dest & 0x3ff, values }
 }
 
+// Carte de 2 écrans : 1er écran rempli sur 32 x 20 tuiles, 2e vide.
+function halfFilled(vram: Uint8Array, screen: number): boolean {
+  const ent = (c: number, r: number): number => {
+    const at = screen + (c >> 5) * 0x800 + (r * 32 + (c & 31)) * 2
+    return at + 1 < vram.length ? vram[at] | (vram[at + 1] << 8) : 0
+  }
+  for (let r = 0; r < 20; r++) for (let c = 0; c < 32; c++) if (!ent(c, r)) return false
+  for (let r = 0; r < 20; r++) for (let c = 32; c < 64; c++) if (ent(c, r)) return false
+  return true
+}
+
 // Fond plein écran (30 x 20 tuiles remplies, colonnes suivantes vides, ex. Psyko) : période horizontale
 // en tuiles pour le prolonger en écran large sans couture (30 = l'image entière répétée) ; 0 = carte normale.
 function screenPeriod(vram: Uint8Array, screen: number, cols: number): number {
@@ -69,7 +80,7 @@ export function renderBg(e: AnimEngine, n: number, W: number, H: number, lineX?:
   const chars = ((cnt >> 2) & 3) * 0x4000
   const screen = ((cnt >> 8) & 31) * 0x800
   const size = (cnt >> 14) & 3
-  const wide = size === 1 || size === 3
+  const size512 = size === 1 || size === 3
   const tall = size === 2 || size === 3
   const scroll = e.g.bg?.scroll ?? 0
   const sx = scroll ? s16(m.r16(scroll + n * 4)) : 0
@@ -77,7 +88,11 @@ export function renderBg(e: AnimEngine, n: number, W: number, H: number, lineX?:
   const pal = e.palFaded
   const out = new Uint8ClampedArray(W * H * 4)
   const vram = m.vram
-  const period = x0 !== 0 || W > 240 ? screenPeriod(vram, screen, wide ? 64 : 32) : 0
+  const large = x0 !== 0 || W > 240
+  const period = large ? screenPeriod(vram, screen, size512 ? 64 : 32) : 0
+  // carte de 64 colonnes dont seule la 1re moitié est remplie (ex. Onde Boréale) : en écran large, on la répète
+  // tous les 256 pixels au lieu de montrer la moitié vide sur les côtés
+  const wide = size512 && !(size === 1 && large && !period && halfFilled(vram, screen))
   let any = false
   for (let y = 0; y < H; y++) {
     const py = (y + (lineY ? s16(lineY[y]) : sy)) & (tall ? 511 : 255)

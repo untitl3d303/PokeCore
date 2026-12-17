@@ -48,7 +48,7 @@ export default function KeysTab(_props: Props) {
         return
       }
       if (MODIFIERS.has(e.key)) return
-      if ((import.meta.env.DEV && e.key === 'F3') || e.key === 'Enter') {
+      if ((import.meta.env.DEV && ['F3', 'F6', 'F7', 'F8', 'F9'].includes(e.key)) || e.key === 'Enter') {
         setHint(tr('Cette touche est réservée (Entrée = interagir).', 'This key is reserved (Enter = interact).'))
         return
       }

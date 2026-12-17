@@ -1,7 +1,7 @@
 import type Phaser from 'phaser'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
 import { FPS_MAX } from '@shared/perf'
-import { createFramePacer } from '@shared/framePacer'
+import { createFramePacer, vsyncDivisor } from '@shared/framePacer'
 
 // Limite d'images par seconde du jeu Phaser, changée en direct (Phaser ne le prévoit qu'au démarrage :
 // on met la boucle en pause, on change la limite, on la relance).
@@ -9,6 +9,8 @@ let active: Phaser.Game | null = null
 export const activeGame = (): Phaser.Game | null => active
 
 type Loop = {
+  lastTime: number
+  skipHitch: boolean // prochaine image : ne compter qu'une image normale (notre ajout)
   fpsLimit: number
   hasFpsLimit: boolean
   _limitRate: number
@@ -27,6 +29,12 @@ type Loop = {
   }
 }
 
+// Une préparation (nouvelle carte) vient de retarder l'image : Phaser étalerait ce retard sur les 10 images suivantes
+// et le joueur marcherait deux fois trop vite. On l'oublie : la marche reprend à vitesse normale.
+export function dropHitch(): void {
+  if (active) (active.loop as unknown as Loop).skipHitch = true
+}
+
 // Limiteur de Phaser : il remet son compteur à zéro à chaque image, donc une limite proche de la fréquence de
 // l'écran (60 sur un écran 60 Hz) saute une image sur deux au hasard. Le nôtre vise des échéances régulières
 // avec une marge, et chaque image dessinée reçoit le vrai temps écoulé (mouvements fluides).
@@ -36,15 +44,24 @@ type Loop = {
 // avec l'heure du rafraîchissement (régulière) pour que chaque pas avance d'autant que l'image reste affichée.
 function patchLimiter(loop: Loop): void {
   const pacer = createFramePacer()
+  const forget = (time: number, frameMs: number): void => {
+    if (!loop.skipHitch) return
+    loop.skipHitch = false
+    if (frameMs > 0) loop.lastTime = Math.max(loop.lastTime, time - frameMs)
+  }
   loop.stepLimitFPS = function (rafTime: number): void {
     if (loop.vsync) {
-      if (pacer.tick(rafTime, this._limitRate)) this.step(rafTime)
+      if (!pacer.tick(rafTime, this._limitRate)) return
+      const refresh = pacer.refreshMs()
+      forget(rafTime, refresh * vsyncDivisor(this._limitRate, refresh))
+      this.step(rafTime)
       return
     }
     const time = performance.now()
     const rate = this._limitRate
     if (time < loop.due - Math.min(2, rate * 0.25)) return
     loop.due = time - loop.due > rate ? time + rate : loop.due + rate // trop en retard : on repart d'ici
+    forget(time, rate)
     this.step(time)
   }
 }
@@ -101,6 +118,7 @@ function applyLimit(game: Phaser.Game, wanted: number): void {
   if (!patched.has(loop)) {
     patched.add(loop)
     loop.due = 0
+    loop.skipHitch = false
     loop.vsync = false
     patchLimiter(loop)
   }

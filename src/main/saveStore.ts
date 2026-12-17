@@ -6,10 +6,11 @@ import { readdir, rename, unlink } from 'fs/promises'
 import { join } from 'path'
 import { newSave, STARTER_ITEMS, type SaveData, type SaveLocation, type SaveStatus, type SlotSummary, type StoredMon } from '@shared/mon'
 import { normalizePc } from '@shared/pcStorage'
+import { saveKey } from '@shared/saveKey'
 import { emptyScriptState } from '@shared/scriptVm'
 import { START_MONEY } from '@shared/shop'
 import { cleanName, getProfile } from './profileStore'
-import { gameDex } from './gameData'
+import { gameDex, setPlayGens } from './gameData'
 import type { GameNames } from '@shared/names'
 import type { VaultMonView } from '@shared/vault'
 import { vaultSyncSlot, vaultView } from './vaultStore'
@@ -22,6 +23,7 @@ import type { RandomOptions } from '@shared/randomizer/options'
 import type { TrainerCard } from '@shared/api'
 import { isPermadeath, nuzlockeOf, type GameRules } from '@shared/rules'
 import { newNuzlockeState } from '@shared/nuzlocke'
+import { taint } from '@shared/trust'
 import { RARE_CANDY_ITEM } from '@shared/itemUse'
 import { countBadges } from '@shared/coop/levelCap'
 
@@ -103,12 +105,20 @@ let mem: SaveData | null = null
 export function activeRandom(): RandomOptions | null {
   return mem?.random ?? null
 }
+setPlayGens(() => mem?.random?.gens ?? null)
 
 // Mode K.O. + Nuzlocke figés dans la partie active (undefined = pas encore figés : on lit run.json).
 export function activeLockedRules(): SaveData['lockedRules'] {
   return mem?.lockedRules
 }
-let dirty = false
+let dirty = false // écrit depuis la dernière sauvegarde (peut-être à l'identique : voir unsaved)
+let savedKey: string | null = null // empreinte de la dernière sauvegarde (null = jamais sauvegardée)
+
+// Vrai seulement si le contenu a changé : un script de carte réécrit souvent la même chose.
+function unsaved(): boolean {
+  if (dirty && mem && savedKey !== null && saveKey(mem) === savedKey) dirty = false
+  return dirty
+}
 let playing = false
 let playStart = 0
 let pending = 0 // secondes de jeu écoulées pas encore ajoutées à la sauvegarde
@@ -122,7 +132,9 @@ function flushPlayTime(): void {
 
 // Un pas sur la carte (compteur de la carte Dresseur) : en mémoire, enregistré à la prochaine sauvegarde.
 export function countStep(): void {
-  if (mem) mem.steps = (mem.steps ?? 0) + 1
+  if (!mem) return
+  mem.steps = (mem.steps ?? 0) + 1
+  dirty = true
 }
 
 // Carte Dresseur : temps de jeu (y compris la séance en cours), argent, badges, captures, pas.
@@ -156,6 +168,7 @@ async function ensureLoaded(trainerName = getProfile().trainerName): Promise<Sav
     activeId = best?.id ?? String(Date.now())
   }
   mem = (await readSlot(activeId)) ?? newSave(trainerName)
+  savedKey = saveKey(mem)
   setActiveRegion(mem.region)
   return initNewGame(mem)
 }
@@ -180,8 +193,10 @@ export async function commitSave(location: SaveLocation | null): Promise<SaveSta
   pending = 0
   m.savedAt = new Date().toISOString()
   await mkdir(slotsDir(), { recursive: true })
+  const key = saveKey(m) // pris avant l'écriture : un pas fait pendant ce temps reste « non sauvegardé »
   await writeFile(slotFile(activeId!), JSON.stringify(m, null, 2), 'utf-8')
-  dirty = false
+  savedKey = key
+  dirty = true // unsaved() compare
   return saveStatus()
 }
 
@@ -189,6 +204,7 @@ export async function commitSave(location: SaveLocation | null): Promise<SaveSta
 export async function reloadSave(): Promise<SaveStatus> {
   const cur = await ensureLoaded()
   mem = (await readSlot(activeId!)) ?? newSave(getProfile().trainerName, cur.region)
+  savedKey = saveKey(mem)
   dirty = false
   pending = 0
   return saveStatus()
@@ -198,6 +214,7 @@ export async function reloadSave(): Promise<SaveStatus> {
 export async function newSlot(region: Region = 'kanto'): Promise<SaveStatus> {
   activeId = String(Date.now())
   mem = newSave(getProfile().trainerName, region)
+  savedKey = null
   dirty = true
   pending = 0
   return saveStatus()
@@ -210,6 +227,7 @@ export async function selectSlot(id: string): Promise<SaveStatus> {
   if (!d) return saveStatus()
   activeId = id
   mem = d
+  savedKey = saveKey(d)
   dirty = false
   pending = 0
   return saveStatus()
@@ -242,6 +260,7 @@ export async function deleteSlot(id: string): Promise<void> {
   if (activeId === id) {
     activeId = null
     mem = null
+    savedKey = null
     dirty = false
   }
 }
@@ -260,7 +279,10 @@ export async function devStore(id: string, data: SaveData): Promise<void> {
   if (mem && activeId === id) mem = structuredClone(data)
   await mkdir(slotsDir(), { recursive: true })
   await writeFile(slotFile(id), JSON.stringify(data, null, 2), 'utf-8')
-  if (mem && activeId === id) dirty = false
+  if (mem && activeId === id) {
+    savedKey = saveKey(data)
+    dirty = true // unsaved() compare
+  }
 }
 
 export async function listSlots(names: GameNames | null): Promise<SlotSummary[]> {
@@ -285,7 +307,7 @@ export async function saveStatus(): Promise<SaveStatus> {
   const m = await ensureLoaded()
   return {
     exists: existsSync(slotFile(activeId!)),
-    dirty,
+    dirty: unsaved(),
     savedAt: m.savedAt ?? null,
     location: m.location ?? null,
     party: m.party.length,
@@ -316,6 +338,29 @@ export async function forceGroupRules(r: GameRules): Promise<boolean> {
   if (nz && !mem.nuzlocke) mem.nuzlocke = newNuzlockeState(nz)
   dirty = true
   return true
+}
+
+// Menu développeur : change les règles figées de la partie ouverte (faux = discours du Prof. pas fini, rien de figé).
+export async function devForceRules(r: GameRules): Promise<boolean> {
+  const mem = await ensureLoaded()
+  if (mem.intro === undefined) return false
+  const revives = mem.lockedRules?.nuzlocke?.revives
+  await forceGroupRules(r)
+  const nz = nuzlockeOf(r)
+  if (mem.nuzlocke) {
+    delete mem.nuzlocke.gameOver // une run perdue repart avec les nouvelles règles
+    if (nz && nz.revives !== revives) mem.nuzlocke.revivesLeft = nz.revives
+  }
+  await devTaint()
+  return true
+}
+
+// Outil de test utilisé sur la partie ouverte : plus rien n'y est certifiable.
+export async function devTaint(): Promise<void> {
+  const mem = await ensureLoaded()
+  if (mem.tainted) return
+  taint(mem)
+  dirty = true
 }
 
 // Fin du discours d'ouverture : on retient le genre et le nom du rival, et on commence dans la chambre du joueur

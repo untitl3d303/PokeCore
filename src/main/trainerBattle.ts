@@ -1,4 +1,4 @@
-import { NATIONAL_COUNT } from '@shared/dexOrder'
+import { MAX_SPECIES } from '@shared/randomizer/options'
 import { difficultyInfo, scaleLevel, type DifficultyInfo } from '@shared/difficulty'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
@@ -32,7 +32,7 @@ export interface TrainerSetup {
 
 // Numéro national -> espèce Showdown.
 export function speciesId(num: number): string | null {
-  if (num < 1 || num > NATIONAL_COUNT) return null
+  if (num < 1 || num > MAX_SPECIES) return null
   const s = Dex.species.all().find((x) => x.num === num && !x.forme)
   return s ? s.id : null
 }

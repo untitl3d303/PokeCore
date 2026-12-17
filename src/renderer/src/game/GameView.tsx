@@ -21,11 +21,12 @@ import type { StageOp } from '@shared/scriptVm'
 import { audio } from '../audio'
 import MapScene, { animateFlashLevel, enterMapFlash, isFlashOn, isSeamlessPending, isSurfing, setFlash, setFlashLevel, waitBorderStep, type SpriteImage } from './MapScene'
 import { coordWeather, enterMapWeather, loadWeatherData, resetWeatherData, scriptWeather, showSavedWeather } from './weatherFx'
+import { mapTexture } from './mapTextures'
 import { decodeCached, getMapCached, loadNeighbors, prefetchAround, setMapRegion } from './neighbors'
 import SettingsMenu from '../settings/SettingsMenu'
 import type { RestartFn } from '../settings/RestartPanel'
 import DialogBox from './DialogBox'
-import { currentLocation, setLocationProvider } from './saveLocation'
+import { currentLocation, isUpToDate, setLocationProvider } from './saveLocation'
 import { closeDialog, fillText, isDialogOpen, setNameVars, openDialog, openDialogAuto, waitDialogButton } from './dialogBus'
 import type { NurseTexts } from '@shared/nurse'
 import type { Direction, ObjectEvent } from '@shared/maps'
@@ -67,10 +68,11 @@ import { specialFromEmerald } from '@shared/specialMap'
 import { EASY_CHAT_SCREEN, EM_CHOOSE_STARTER, EM_STARTER_IN_PARTY, EM_WALLY_TUTORIAL, GENDER_STRING_SPECIALS, hostKnows, MOVE_TUTOR } from '@shared/specialCoverage'
 import { DEWFORD_SPECIALS } from '@shared/dewfordTrend'
 import { EM_NAME_RATER_SHOW, PARTY_SPECIALS } from '@shared/partySpecials'
-import { isConfirmKey, menuDirection } from './menuNav'
+import { isConfirmKey, menuDirection, yesNoCursor } from './menuNav'
 import BadgeScreen, { BADGES } from './BadgeScreen'
 import { tr } from '@shared/lang/tr'
 import ChoiceMenu from './ChoiceMenu'
+import DialogChoice from './DialogChoice'
 import CoopSessionLayer from './CoopSessionLayer'
 import { useGameRoom } from '../net/gameRoomService'
 import { getBindings, isBackKey, isPaused, menuActionOf, setControlsPaused } from './controls'
@@ -96,7 +98,9 @@ import { ASH_MAX, stepChange } from '@shared/stepFx'
 import { FALL_WARP } from '@shared/warpTiles'
 import { STARTER_SPECIAL, starterOf, swapStarterNames, swapStarterSpecies, type StarterSwap } from '@shared/ending'
 import { setRomWords, word } from '@shared/lang/words'
-import { NATIONAL_COUNT, nationalOf } from '@shared/dexOrder'
+import { nationalOf } from '@shared/dexOrder'
+import { MAX_SPECIES } from '@shared/randomizer/options'
+import { DevMoveHint } from '../dev/DevMovePanel'
 
 // Sortie d'ascenseur retenue (gardée après un rechargement : on peut sauvegarder dans l'ascenseur).
 const WALLCLOCK_START = specialFromEmerald(WALLCLOCK_EM.start)
@@ -293,7 +297,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       window.api.partySlot(slot).catch(() => null),
       d ? window.api.getFieldFx(d.group, d.index).catch(() => null) : Promise.resolve(null)
     ])
-    const mon = info && info.num >= 1 && info.num <= NATIONAL_COUNT ? (await window.api.getBattleSprites(info.num, false).catch(() => null))?.front ?? null : null
+    const mon = info && info.num >= 1 && info.num <= MAX_SPECIES ? (await window.api.getBattleSprites(info.num, false).catch(() => null))?.front ?? null : null
     const restore = (await sceneRef.current?.fieldMovePose()) ?? (() => {})
     await new Promise<void>((done) => setFieldMove({ band: fx?.band ?? null, mon, num: info?.num ?? 0, done }))
     restore()
@@ -447,7 +451,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         const call = ++monPicCall.current
         if (!species) return setMonPic(null)
         const shownSpecies = swapStarterSpecies(species, starterSwaps.current)
-        void window.api.getBattleSprites(shownSpecies <= NATIONAL_COUNT ? shownSpecies : 0, false).then((sp) => {
+        void window.api.getBattleSprites(shownSpecies <= MAX_SPECIES ? shownSpecies : 0, false).then((sp) => {
           if (call === monPicCall.current) setMonPic(sp.front)
         })
       },
@@ -950,19 +954,24 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   })
 
   const askYesNo =(): Promise<boolean> => new Promise((resolve) => setChoice(() => resolve))
+  // Question puis OUI / NON : le texte reste affiché pendant le choix, comme la console.
+  const askQuestion = async (text: string): Promise<boolean> => {
+    await openDialogAuto(text)
+    const yes = await askYesNo()
+    closeDialog()
+    return yes
+  }
 
   // Repousse dissipé : le message bloque la carte ; s'il en reste un dans le sac, on propose de l'utiliser.
   const repelEnded = (again?: { id: string; name: string }): void => {
     openDialog(tr('Les effets du REPOUSSE se sont dissipés.', 'The effects of REPEL have worn off.'), () => {
       if (!again) return
-      openDialog(tr(`Utiliser un autre ${again.name} ?`, `Use another ${again.name}?`), () => {
-        void askYesNo().then(async (yes) => {
-          if (!yes) return
-          const res = await window.api.useBagItem(again.id, 0)
-          if (res.ok) void window.api.repelStatus().then((s) => setRepel(s.steps > 0 ? s : null))
-          refreshHotbar()
-          openDialog(res.message)
-        })
+      void askQuestion(tr(`Utiliser un autre ${again.name} ?`, `Use another ${again.name}?`)).then(async (yes) => {
+        if (!yes) return
+        const res = await window.api.useBagItem(again.id, 0)
+        if (res.ok) void window.api.repelStatus().then((s) => setRepel(s.steps > 0 ? s : null))
+        refreshHotbar()
+        openDialog(res.message)
       })
     })
   }
@@ -1021,11 +1030,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     if (!choice) return
     setChoiceNo(false)
     const onKey = (e: KeyboardEvent): void => {
-      // Mêmes touches que les autres menus (menuNav) : Z valide en QWERTY, reste « haut » en ZQSD.
+      // Mêmes touches que les autres menus (menuNav) : flèches, WASD, ZQSD.
       const d = menuDirection(e.keyCode)
-      if (d === "up" || d === "down") {
+      if (d) {
         e.preventDefault()
-        setChoiceNo((n) => !n)
+        setChoiceNo(yesNoCursor(d) === 1)
       } else if (isConfirmKey(e.keyCode) && !e.repeat) {
         e.preventDefault()
         e.stopPropagation()
@@ -1112,6 +1121,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   }, [settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, dexOpen, mapHere, shop])
   useEffect(() => {
     void window.api.getSaveStatus().then((st) => setNameVars({ PLAYER: st.trainerName }))
+  }, [])
+  // bouton de sauvegarde : vert tant que rien n'a changé depuis la dernière sauvegarde (pas, objet, combat...)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      void window.api.getSaveStatus().then((st) => setSaved((s) => (s === 'busy' ? s : isUpToDate(st) ? 'ok' : 'idle')))
+    }, 500)
+    return () => window.clearInterval(id)
   }, [])
   // le temps de jeu ne compte que pendant que la partie est affichée
   useEffect(() => {
@@ -1388,30 +1404,28 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           onNurse: () => {
             void window.api.getNurse().then((t) => {
               const texts = t ?? fallbackNurse()
-              openDialog(texts.greeting, () => {
-                void askYesNo().then((yes) => {
-                  if (!yes) return openDialog(texts.bye)
-                  if (nzNoCenters.current) return openDialog(tr('Les Centres {#Mon} sont interdits par le Nuzlocke.', '{#Mon} Centers are banned by the Nuzlocke rules.'))
-                  // « je prends vos monstres » -> machine de soin animée -> soin -> « merci d'avoir attendu » -> révérence
-                  openDialog(texts.taking, () => {
-                    void (async () => {
-                      const n = await window.api.storyOp('getpartysize', [])
-                      let img: HTMLImageElement | null = null
-                      if (texts.fxPngBase64) {
-                        try {
-                          img = new Image()
-                          img.src = `data:image/png;base64,${texts.fxPngBase64}`
-                          await img.decode()
-                        } catch {
-                          img = null
-                        }
+              void askQuestion(texts.greeting).then((yes) => {
+                if (!yes) return openDialog(texts.bye)
+                if (nzNoCenters.current) return openDialog(tr('Les Centres {#Mon} sont interdits par le Nuzlocke.', '{#Mon} Centers are banned by the Nuzlocke rules.'))
+                // « je prends vos monstres » -> machine de soin animée -> soin -> « merci d'avoir attendu » -> révérence
+                openDialog(texts.taking, () => {
+                  void (async () => {
+                    const n = await window.api.storyOp('getpartysize', [])
+                    let img: HTMLImageElement | null = null
+                    if (texts.fxPngBase64) {
+                      try {
+                        img = new Image()
+                        img.src = `data:image/png;base64,${texts.fxPngBase64}`
+                        await img.decode()
+                      } catch {
+                        img = null
                       }
-                      const sc = sceneRef.current
-                      if (sc) await sc.healEffect(n, img)
-                      await window.api.healParty()
-                      openDialog(texts.done, () => void sceneRef.current?.nurseBow())
-                    })()
-                  })
+                    }
+                    const sc = sceneRef.current
+                    if (sc) await sc.healEffect(n, img)
+                    await window.api.healParty()
+                    openDialog(texts.done, () => void sceneRef.current?.nurseBow())
+                  })()
                 })
               })
             })
@@ -1445,11 +1459,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               await new Promise<void>((done) => openDialog(tr("L'eau est profonde.", 'The water is deep.'), done))
               return false
             }
-            return new Promise<boolean>((resolve) => {
-              openDialog(tr("L'eau est profonde.\nVoulez-vous utiliser SURF ?", 'The water is deep.\nWould you like to use SURF?'), () => {
-                void askYesNo().then(resolve)
-              })
-            })
+            return askQuestion(tr("L'eau est profonde.\nVoulez-vous utiliser SURF ?", 'The water is deep.\nWould you like to use SURF?'))
           },
           sprites,
           surfBlobDirs: m.surfBlobDirs,
@@ -1502,7 +1512,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         console.info(`[carte] ${here.group}-${here.index} prête en ${Math.round(performance.now() - t0)} ms`)
         // pendant qu'on marche : prépare les cartes voisines du prochain passage de bord
         window.setTimeout(() => {
-          if (!cancelled) void prefetchAround(m)
+          if (!cancelled) void prefetchAround(m, (img, cell) => void (gameRef.current && mapTexture(gameRef.current.textures, img, cell, false)))
         }, 400)
       } catch (e) {
         console.error("Carte impossible à afficher", e)
@@ -1547,45 +1557,47 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       {intro?.kind === 'birch' && <BirchIntro data={intro} onDone={(r) => void finishIntro(r)} />}
       {!intro && !error && !(audioOk && sceneOk) && <LoadingScreen pct={audioOk ? 1 : audioPct} />}
       <div ref={host} className="h-full w-full" />
-      <div className={`absolute left-3 top-3 flex gap-2 ${spectating ? 'hidden' : ''}`}>
+      <div className={`absolute left-3 top-3 hud-bar flex gap-2 [&>.px-3>svg]:h-5 [&>.px-3>svg]:w-5 ${spectating ? 'hidden' : ''}`}>
         <button
           type="button"
           tabIndex={-1}
+          title="Menu"
           onClick={(e) => {
             e.currentTarget.blur()
             setQuitAsk(true)
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+          className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
         >
-          <HudIcon name="back" />Menu
+          <HudIcon name="back" />
         </button>
         <button
           type="button"
           tabIndex={-1}
           disabled={saved === 'busy' || !dest}
-          title={tr('Sauvegarder la partie', 'Save the game')}
+          title={saved === 'ok' ? tr('Sauvegardé', 'Saved') : tr('Sauvegarder la partie', 'Save the game')}
           onClick={(e) => {
             e.currentTarget.blur()
             setSaved('busy')
-            void window.api.saveGame(currentLocation()).then(() => {
-              setSaved('ok')
-              window.setTimeout(() => setSaved('idle'), 1800)
-            })
+            void window.api.saveGame(currentLocation()).then(
+              () => setSaved('ok'),
+              () => setSaved('idle')
+            )
           }}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-semibold disabled:opacity-60 ${saved === 'ok' ? 'bg-emerald-500 text-slate-900' : 'bg-[var(--accent)] text-slate-950 hover:brightness-110'}`}
+          className={`hud-key inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-semibold disabled:opacity-60 ${saved === 'ok' ? 'hud-key-ok bg-emerald-500 text-slate-900' : 'hud-key-on bg-[var(--accent)] text-slate-950 hover:brightness-110'}`}
         >
-          {saved === 'ok' ? <><HudIcon name="check" plain />{tr('Sauvegardé', 'Saved')}</> : <HudIcon name="save" plain />}
+          {saved === 'ok' ? <HudIcon name="check" plain /> : <HudIcon name="save" plain />}
         </button>
         <button
           type="button"
           tabIndex={-1}
+          title={tr('Paramètres', 'Settings')}
           onClick={(e) => {
             e.currentTarget.blur()
             setSettingsOpen(true)
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+          className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
         >
-          <HudIcon name="settings" />{tr('Paramètres', 'Settings')}
+          <HudIcon name="settings" />
         </button>
         {onInvite && (
           <button
@@ -1596,36 +1608,38 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               e.currentTarget.blur()
               setInviteOpen(true)
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+            className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
           >
-            <HudIcon name="invite" />{tr('Inviter', 'Invite')}
+            <HudIcon name="invite" />
           </button>
         )}
         <button
           type="button"
           tabIndex={-1}
+          title={tr('Équipe', 'Team')}
           onClick={(e) => {
             e.currentTarget.blur()
             setTeamOpen(true)
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+          className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
         >
-          <HudIcon name="team" />{tr('Équipe', 'Team')}
+          <HudIcon name="team" />
         </button>
         <button
           type="button"
           tabIndex={-1}
+          title={tr('Sac', 'Bag')}
           onClick={(e) => {
             e.currentTarget.blur()
             setBagOpen(true)
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+          className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
         >
-          <HudIcon name="bag" />{tr('Sac', 'Bag')}
+          <HudIcon name="bag" />
         </button>
         {safari && (
           <>
-            <span className="rounded-lg bg-emerald-900/80 px-3 py-1 text-sm text-emerald-100" title={tr('Parc Safari', 'Safari Zone')}>
+            <span className="hud-key hud-key-ok rounded-lg bg-emerald-900/80 px-3 py-1 text-sm text-emerald-100" title={tr('Parc Safari', 'Safari Zone')}>
               {tr(`Safari : ${safari.balls} balls · ${safari.steps} pas`, `Safari: ${safari.balls} balls · ${safari.steps} steps`)}
             </span>
             <button
@@ -1635,7 +1649,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
                 e.currentTarget.blur()
                 void runSafari('retire') // « Voulez-vous quitter le PARC SAFARI tout de suite? »
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+              className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
             >
               {tr('Quitter le Safari', 'Leave the Safari')}
             </button>
@@ -1644,13 +1658,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         <button
           type="button"
           tabIndex={-1}
+          title={tr('Dresseur', 'Trainer')}
           onClick={(e) => {
             e.currentTarget.blur()
             openBadges()
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+          className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
         >
-          <HudIcon name="badges" />{tr('Dresseur', 'Trainer')}
+          <HudIcon name="badges" />
         </button>
         {quick && (
           <button
@@ -1660,40 +1675,42 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               e.currentTarget.blur()
               openQuick()
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1 text-sm font-semibold text-slate-950 hover:brightness-110"
-            title={tr('Touche E', 'E key')}
+            className="hud-key hud-key-on inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1 text-sm font-semibold text-slate-950 hover:brightness-110"
+            title={`${quick.name} ×${quick.count} (${tr('touche E', 'E key')})`}
           >
-            <HudIcon name="star" plain />{quick.name} ×{quick.count}
+            <HudIcon name="star" plain />
           </button>
         )}
         {hasDex && (
           <button
             type="button"
             tabIndex={-1}
+            title={word('Dex')}
             onClick={(e) => {
               e.currentTarget.blur()
               setDexOpen(true)
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+            className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
           >
-            <HudIcon name="dex" />{word('Dex')}
+            <HudIcon name="dex" />
           </button>
         )}
         {hasDex && (
           <button
             type="button"
             tabIndex={-1}
+            title={tr('Carte', 'Map')}
             onClick={(e) => {
               e.currentTarget.blur()
               openMap()
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
+            className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
           >
-            <HudIcon name="map" />{tr('Carte', 'Map')}
+            <HudIcon name="map" />
           </button>
         )}
         {hotbar.some((h) => h) && (
-          <div className="flex gap-1 rounded-lg bg-slate-900/70 p-1" title={tr('Raccourcis : touches 1 à 0 (assigner depuis le Sac)', 'Shortcuts: keys 1 to 0 (assign from the Bag)')}>
+          <div className="hud-key flex gap-1 rounded-lg bg-slate-900/70 p-1" title={tr('Raccourcis : touches 1 à 0 (assigner depuis le Sac)', 'Shortcuts: keys 1 to 0 (assign from the Bag)')}>
             {hotbar.map((h, i) => (
               <button
                 key={i}
@@ -1705,7 +1722,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
                   fireHotbar(i)
                 }}
                 title={h ? `${h.name} ×${h.count}` : tr('Vide', 'Empty')}
-                className={`relative h-9 w-9 rounded bg-slate-800/80 ${h && h.count > 0 ? 'hover:bg-slate-700' : 'opacity-40'}`}
+                className={`hud-slot ${h ? '' : 'hud-slot-empty'} relative h-9 w-9 rounded bg-slate-800/80 ${h && h.count > 0 ? 'hover:bg-slate-700' : 'opacity-40'}`}
               >
                 {h && <ItemIcon n={h.num} size={32} />}
                 <span className="absolute left-0.5 top-0 text-[9px] font-bold text-slate-300">{(i + 1) % 10}</span>
@@ -1715,8 +1732,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           </div>
         )}
         {repel && (
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100" title={tr("Pas restants de l'effet Repousse", 'Steps left on the Repel effect')}>
-            <HudIcon name="repel" />{tr(`Repousse : ${repel.steps} pas`, `Repel: ${repel.steps} steps`)}
+          <span className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100" title={tr("Pas restants de l'effet Repousse", 'Steps left on the Repel effect')}>
+            <HudIcon name="repel" />{repel.steps}
           </span>
         )}
       </div>
@@ -1753,7 +1770,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       </div>
       <ShinyHuntPanel hidden={battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />
       <p className="absolute bottom-3 left-3 text-xs text-slate-400">
-        {tr('Espace : parler · Échap : paramètres', 'Space: talk · Esc: settings')}{import.meta.env.DEV ? tr(' · F3 : collisions', ' · F3: collisions') : ''}{coopRt.active ? tr(' · T : chat', ' · T: chat') : ''}
+        {tr('Espace : parler · Échap : paramètres', 'Space: talk · Esc: settings')}{import.meta.env.DEV ? <>{tr(' · F3 : collisions', ' · F3: collisions')}<DevMoveHint /></> : null}{coopRt.active ? tr(' · T : chat', ' · T: chat') : ''}
       </p>
       {coopRt.active && <ChatBox hidden={battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />}
       {error && <p className="absolute inset-x-0 top-1/2 text-center text-red-400">{error}</p>}
@@ -1813,29 +1830,17 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         />
       )}
       {settingsOpen && <SettingsMenu onClose={() => setSettingsOpen(false)} onRestart={onRestart} onInvite={onInvite} />}
-            {choice && (
-        <div className="absolute bottom-40 right-6 z-10 flex flex-col gap-1 rounded-xl border-2 border-slate-600 bg-slate-100 p-2 text-slate-900">
-          {[
-            { label: tr('OUI', 'YES'), yes: true },
-            { label: tr('NON', 'NO'), yes: false }
-          ].map((c) => (
-            <button
-              key={c.label}
-              type="button"
-              tabIndex={-1}
-              autoFocus={c.yes}
-              onMouseEnter={() => setChoiceNo(!c.yes)}
-              className={`rounded px-6 py-1 text-left font-semibold ${choiceNo === !c.yes ? "bg-[var(--accent)] text-white" : "hover:bg-slate-200"}`}
-              onClick={() => {
-                const answer = choice
-                setChoice(null)
-                answer(c.yes)
-              }}
-            >
-              ▶ {c.label}
-            </button>
-          ))}
-        </div>
+      {choice && (
+        <DialogChoice
+          options={[tr('OUI', 'YES'), tr('NON', 'NO')]}
+          cursor={choiceNo ? 1 : 0}
+          onHover={(i) => setChoiceNo(i === 1)}
+          onPick={(i) => {
+            const answer = choice
+            setChoice(null)
+            answer(i === 0)
+          }}
+        />
       )}
       {hatching && (
         <HatchScreen

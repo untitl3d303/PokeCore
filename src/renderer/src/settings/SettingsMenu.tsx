@@ -1,5 +1,8 @@
+import type { SpriteSource } from '@shared/dsRom'
+import { clearRomCaches } from '../game/neighbors'
+import { AddDsButton, useDsRom } from './DsWarning'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { RESOLUTIONS, VIEW_ZOOMS, type WindowSettings } from '@shared/settings'
+import { HUD_SCALE_MAX, HUD_SCALE_MIN, RESOLUTIONS, VIEW_ZOOMS, type WindowSettings } from '@shared/settings'
 import MenuFrame from '../game/MenuFrame'
 import logoUrl from '../assets/logo.jpg'
 import ModernHealthBox from '../game/ModernHealthBox'
@@ -29,7 +32,7 @@ const groups = (): { name: string; tabs: { id: Tab; label: string; help: string 
   {
     name: tr('Apparence', 'Appearance'),
     tabs: [
-      { id: 'theme', label: tr('Style et couleurs', 'Style and colors'), help: tr('Couleur du HUD, cadres de combat', 'HUD color, battle boxes') },
+      { id: 'theme', label: tr('Style et couleurs', 'Style and colors'), help: tr('Couleur du HUD, cadres de combat, images des {#Mon}', 'HUD color, battle boxes, {#Mon} pictures') },
       { id: 'display', label: tr('Écran', 'Screen'), help: tr('Fenêtre, image du jeu, zoom, performances', 'Window, game image, zoom, performance') },
       { id: 'text', label: tr('Texte et langue', 'Text and language'), help: tr('Dialogues et langue', 'Dialogues and language') }
     ]
@@ -63,6 +66,46 @@ function Section({ title, help, children }: { title: string; help?: string; chil
       {!help && <div className="mb-2" />}
       {children}
     </section>
+  )
+}
+
+// Images des monstres : GBA quand elles existent, ou tout en DS.
+function SpriteSection() {
+  const { ds, refresh } = useDsRom()
+  const pick = (v: SpriteSource): void => {
+    void window.api.setSpriteSource(v).then(() => {
+      clearRomCaches()
+      refresh()
+    })
+  }
+  const ok = ds?.status === 'ok'
+  return (
+    <Section
+      title={tr('Images des {#Mon}', '{#Mon} pictures')}
+      help={tr(
+        'Plus ancienne génération : images fixes de la GBA jusqu’au n° 386, de la DS ensuite. Blanc 2 : tous les monstres comme dans Blanc 2, animés, avec leur ombre. S’applique à la prochaine image affichée.',
+        'Oldest generation: still GBA pictures up to No. 386, DS pictures after that. White 2: every monster as in White 2, animated, with its shadow. Applies to the next picture shown.'
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        {([['oldest', tr('Plus ancienne génération', 'Oldest generation')], ['ds', tr('Blanc 2 uniquement', 'White 2 only')]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            tabIndex={-1}
+            disabled={!ok && id === 'ds'}
+            className={`${chip((ok ? ds.sprites : 'oldest') === id)} disabled:opacity-40`}
+            onClick={(e) => {
+              e.currentTarget.blur()
+              pick(id)
+            }}
+          >
+            {label}
+          </button>
+        ))}
+        {ds && !ok && <AddDsButton onDone={refresh} />}
+      </div>
+    </Section>
   )
 }
 
@@ -220,8 +263,8 @@ function ThemeTab() {
               {tr('Taille des cadres :', 'Box size:')} {Math.round(display.hudScale * 100)} %
               <input
                 type="range"
-                min={60}
-                max={160}
+                min={HUD_SCALE_MIN * 100}
+                max={HUD_SCALE_MAX * 100}
                 step={5}
                 value={Math.round(display.hudScale * 100)}
                 onChange={(e) => setHud({ hudScale: Number(e.target.value) / 100 })}
@@ -234,6 +277,8 @@ function ThemeTab() {
           </div>
         )}
       </Section>
+
+      <SpriteSection />
     </div>
   )
 }

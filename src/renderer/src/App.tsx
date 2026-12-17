@@ -21,6 +21,7 @@ import RomWelcome from './RomWelcome'
 import FirstRunWizard, { isSetupDone } from './FirstRunWizard'
 import FpsCounter from './game/FpsCounter'
 import type { RomEntry } from '@shared/rom'
+import { DEV_MOVE_KEYS, toggleDevMove } from './dev/devMove'
 import { tr } from '@shared/lang/tr'
 
 export default function App() {
@@ -72,6 +73,8 @@ export default function App() {
   useEffect(() => {
     if (!import.meta.env.DEV) return
     const onKey = (e: KeyboardEvent): void => {
+      const move = DEV_MOVE_KEYS[e.key] // F6 : course x4, F7 : traverser tout
+      if (move && !e.repeat) toggleDevMove(move)
       if (e.key !== 'F9') return
       e.preventDefault()
       window.api.openDevWindow()

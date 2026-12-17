@@ -1,3 +1,4 @@
+import { NATIONAL_COUNT } from '@shared/dexOrder'
 import { cryIndex, type AudioIndex } from '@shared/m4a/index'
 import { TRAY_SE, TRAY_SE_EMERALD } from '@shared/battleIntro'
 import { BALL_SE, BALL_SE_EMERALD, ballSeOf, type BallSe } from '@shared/ballAnim'
@@ -528,14 +529,17 @@ class GameAudio {
   /** Cri d'un monstre (numéro national). mode = mode de cri du jeu (CRY_MODES), pan de -1 à 1. */
   async playCry(species: number, opts: { mode?: number; pan?: number } = {}): Promise<void> {
     if (!(await this.init()) || !this.rom || !this.index || this.index.cryTable < 0) return
-    const i = cryIndex(species, this.index.dexOrder)
-    if (i < 0 || i >= this.index.cryCount) return
-    const key = 'c' + i
+    const ds = species > NATIONAL_COUNT // monstre récent : cri de la ROM DS
+    const i = ds ? species : cryIndex(species, this.index.dexOrder)
+    if (!ds && (i < 0 || i >= this.index.cryCount)) return
+    const key = (ds ? 'd' : 'c') + i
     let buf = this.cache.get(key)
     if (!buf) {
-      const cry = readCry(this.rom, this.index.cryTable, i)
-      if (!cry) return
-      const pcm = renderSample(cry.sample, RATE)
+      const raw = ds ? await window.api.getDsCry(species).catch(() => null) : null
+      const cry = ds ? null : readCry(this.rom, this.index.cryTable, i)
+      if (!raw && !cry) return
+      const rate = raw ? raw.rate : RATE
+      const pcm = raw ? Float32Array.from(raw.pcm, (v) => v / 32768) : renderSample(cry!.sample, RATE)
       // les cris sont enregistrés à pleine puissance (crête 1.0) : on les ramène au niveau de la musique, avec un fondu aux deux bouts contre les claquements
       let pk = 0
       for (const v of pcm) pk = Math.max(pk, Math.abs(v))
@@ -547,7 +551,7 @@ class GameAudio {
         else if (i >= pcm.length - fade) a *= (pcm.length - 1 - i) / fade
         pcm[i] *= a
       }
-      buf = this.context().createBuffer(1, pcm.length, RATE)
+      buf = this.context().createBuffer(1, pcm.length, rate)
       buf.copyToChannel(new Float32Array(pcm), 0)
       this.cache.set(key, buf)
     }
@@ -557,7 +561,7 @@ class GameAudio {
       let rb = this.cache.get(rk)
       if (!rb) {
         const d = buf.getChannelData(0)
-        rb = this.context().createBuffer(1, d.length, RATE)
+        rb = this.context().createBuffer(1, d.length, buf.sampleRate)
         const r = new Float32Array(d.length)
         for (let i = 0; i < d.length; i++) r[i] = d[d.length - 1 - i]
         rb.copyToChannel(r, 0)

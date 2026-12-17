@@ -12,7 +12,7 @@ import { isPermadeath, nuzlockeOf } from '@shared/rules'
 import { ITEM_EFFECTS, itemNumber, RARE_CANDY_ITEM, REPEL_STEPS, SACRED_ASH } from '@shared/itemUse'
 import { getRun } from './runStore'
 import { activeLockedRules } from './saveStore'
-import { gameDex, GEN } from './gameData'
+import { gameDex, GEN, LAST_GEN, learnsBy, modernRules } from './gameData'
 import { activeRom } from './romStore'
 import { cacheDirFor } from './mapCache'
 import { getMapLabels } from './mapLabels'
@@ -64,7 +64,7 @@ export function familyOf(species: string): string {
   let sp = gameDex.species.get(species)
   for (let i = 0; i < 4 && sp.prevo; i++) {
     const p = gameDex.species.get(sp.prevo)
-    if (!p.exists || p.gen > GEN) break
+    if (!p.exists || p.gen > (modernRules() ? LAST_GEN : GEN)) break
     sp = p
   }
   return sp.id || species
@@ -93,8 +93,7 @@ const hasBalls = (save: SaveData): boolean => Object.keys(save.items).some((k) =
 
 const HMS = ['cut', 'fly', 'surf', 'strength', 'flash', 'rocksmash', 'waterfall', 'dive']
 async function learnsHm(species: string): Promise<boolean> {
-  const ls = (await gameDex.learnsets.get(species)).learnset ?? {}
-  return HMS.some((m) => ls[m]?.some((s) => s.startsWith(`${GEN}M`)))
+  return (await Promise.all(HMS.map((m) => learnsBy(species, m, 'M')))).includes(true)
 }
 
 // Peut-il combattre ? (ni oeuf, ni mort, ni capturé par l'exception CS, ni légendaire interdit)

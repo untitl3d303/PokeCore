@@ -12,6 +12,7 @@ export type PickupMode = 'unchanged' | 'random'
 
 export interface RandomOptions {
   seed: number // 1..2^31-1
+  gens: number[] // générations qui peuvent apparaître (1 à 5, triées, jamais vide) ; 4 et 5 demandent la ROM DS
   perPlayer: boolean // coop : chaque joueur a son propre tirage (graine mélangée avec son nom)
   starters: { mode: StarterMode; custom: [number, number, number] } // numéros nationaux
   statics: { mode: StaticMode }
@@ -24,7 +25,26 @@ export interface RandomOptions {
 }
 
 export const MAX_SEED = 0x7fffffff
-export const MAX_SPECIES = 251 // limite actuelle du jeu (Kanto + Johto)
+// Dernier numéro national de chaque génération (indice 0 = 1re génération).
+export const GEN_ENDS = [151, 251, 386, 493, 649]
+export const MAX_SPECIES = GEN_ENDS[GEN_ENDS.length - 1]
+export const DEFAULT_GENS = [1, 2] // aussi pour les parties créées avant le choix des générations
+export const DS_FIRST_GEN = 4 // à partir d'ici, noms et images viennent de la ROM DS
+
+export function genOf(num: number): number {
+  const i = GEN_ENDS.findIndex((end) => num <= end)
+  return i < 0 ? GEN_ENDS.length + 1 : i + 1
+}
+
+export function cleanGens(v: unknown): number[] {
+  const list = Array.isArray(v) ? GEN_ENDS.map((_, i) => i + 1).filter((g) => v.includes(g)) : []
+  return list.length > 0 ? list : [...DEFAULT_GENS]
+}
+
+// Le tirage a-t-il besoin de la ROM DS ?
+export function needsDsRom(r: { gens: number[] } | null | undefined): boolean {
+  return !!r && r.gens.some((g) => g >= DS_FIRST_GEN)
+}
 
 export function newSeed(): number {
   return 1 + Math.floor(Math.random() * (MAX_SEED - 1))
@@ -33,6 +53,7 @@ export function newSeed(): number {
 export function defaultRandom(seed = newSeed()): RandomOptions {
   return {
     seed,
+    gens: [...DEFAULT_GENS],
     perPlayer: false,
     starters: { mode: 'unchanged', custom: [1, 4, 7] },
     statics: { mode: 'unchanged' },
@@ -71,6 +92,7 @@ export function cleanRandom(v: unknown): RandomOptions | null {
   const sh = obj(r.shops)
   return {
     seed,
+    gens: cleanGens(r.gens),
     perPlayer: bool(r.perPlayer),
     starters: { mode: oneOf(STARTER_MODES, st.mode, 'unchanged'), custom: [species(custom[0], 1), species(custom[1], 4), species(custom[2], 7)] },
     statics: { mode: oneOf(STATIC_MODES, obj(r.statics).mode, 'unchanged') },

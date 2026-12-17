@@ -1,4 +1,4 @@
-import { NATIONAL_COUNT } from '@shared/dexOrder'
+import { MAX_SPECIES } from '@shared/randomizer/options'
 import { tr } from '@shared/lang/tr'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
@@ -15,7 +15,7 @@ import { itemNumberOf } from './bagUse'
 import { buildEggMoves } from './eggMoves'
 import { stepEggCycle } from './eggHatch'
 import { loadGameNames } from './frNames'
-import { gameDex, GEN, levelUpMoves, movesLearnedAt } from './gameData'
+import { evolutionAllowed, gameDex, GEN, levelUpMoves, movesLearnedAt } from './gameData'
 import { loadGrowth } from './growthStore'
 import { cacheDirFor } from './mapCache'
 import { createMon, createWithMoves, computeStats } from './dex'
@@ -61,7 +61,7 @@ const numOf = (m: StoredMon): number => gameDex.species.get(m.species).num
 
 // Espèce (numéro national) -> identifiant du simulateur.
 function speciesIdOf(num: number): string | null {
-  if (num < 1 || num > NATIONAL_COUNT) return null
+  if (num < 1 || num > MAX_SPECIES) return null
   return Dex.species.all().find((x) => x.num === num && !x.forme)?.id ?? null
 }
 
@@ -129,7 +129,7 @@ async function makeEgg(save: SaveData, d: DaycareData): Promise<StoredMon | null
   let sp = gameDex.species.get(mother.species)
   for (let i = 0; i < 5 && sp.prevo; i++) {
     const p = gameDex.species.get(sp.prevo)
-    if (!p.exists || p.gen > GEN) break
+    if (!p.exists || (p.gen > GEN && !evolutionAllowed({ gen: 0 }, p))) break // bébé d'une génération non cochée : pas pondu
     sp = p
   }
   const incense = (n: number): boolean => [mother, father].some((m) => m.heldItem && itemNumberOf(m.heldItem) === n)

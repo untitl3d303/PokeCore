@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useEffect, useRef, useState } from 'react'
 import { tr } from '@shared/lang/tr'
 import { isBackKey } from './controls'
 import { menuDirection } from './menuNav'
@@ -17,7 +17,13 @@ export default function DexScreen({ onClose }: Props) {
   const [seen, setSeen] = useState<number[]>([])
   const [caught, setCaught] = useState<number[]>([])
   const [names, setNames] = useState<string[]>([])
-  const [dexList, setDexList] = useState<number[]>(KANTO_DEX)
+  const [regional, setRegional] = useState<number[]>(KANTO_DEX)
+  // à la suite du dex régional : les autres monstres déjà vus (Random, échanges), par numéro national
+  const dexList = useMemo(() => {
+    const own = new Set(regional)
+    return [...regional, ...[...new Set(seen)].filter((n) => n > 0 && !own.has(n)).sort((a, b) => a - b)]
+  }, [regional, seen])
+  const noOf = (p: number): string => String(p <= regional.length ? p : dexList[p - 1]).padStart(3, '0')
   const [pos, setPos] = useState(1)
   const sel = dexList[pos - 1] ?? 1
   const [info, setInfo] = useState<{ category: string; height: number; weight: number; text: string }[] | null>(null)
@@ -30,7 +36,7 @@ export default function DexScreen({ onClose }: Props) {
       setCaught(d.caught)
     })
     void window.api.getDexInfo().then(setInfo)
-    void window.api.getRegionalDex().then((l) => l.length > 0 && setDexList(l))
+    void window.api.getRegionalDex().then((l) => l.length > 0 && setRegional(l))
     void window.api.getNames().then((n) => setNames(n?.species ?? []))
   }, [])
 
@@ -94,7 +100,7 @@ export default function DexScreen({ onClose }: Props) {
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden rounded-2xl border border-slate-800 bg-slate-900 p-3">
             <div className="flex items-baseline justify-between">
               <span className="text-lg font-semibold">
-                {tr('n°', 'No.')}{String(pos).padStart(3, '0')} {nameOf(sel)}
+                {tr('n°', 'No.')}{noOf(pos)} {nameOf(sel)}
               </span>
               <span className={`text-xs ${caught.includes(sel) ? 'text-[var(--accent)]' : 'text-slate-500'}`}>{state}</span>
             </div>
@@ -126,7 +132,7 @@ export default function DexScreen({ onClose }: Props) {
                   : 'border-transparent bg-slate-800/50 text-slate-300 hover:bg-slate-800'
               }`}
             >
-              <span className="w-10 text-slate-500">{String(i + 1).padStart(3, '0')}</span>
+              <span className="w-10 text-slate-500">{noOf(i + 1)}</span>
               <span className="min-w-0 flex-1 truncate">{nameOf(n)}</span>
               <span className="w-4 text-[var(--accent)]">{caught.includes(n) ? '●' : ''}</span>
             </button>

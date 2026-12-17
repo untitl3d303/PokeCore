@@ -1,3 +1,4 @@
+import { addPaddedSheet } from './paddedSheet'
 import Phaser from 'phaser'
 import { audio } from '../audio'
 import { TICK_MS, type DoorInfo, type DoorStep } from '@shared/doorAnim'
@@ -15,8 +16,7 @@ export class DoorFx {
     private info: DoorInfo,
     image: HTMLImageElement
   ) {
-    if (scene.textures.exists(KEY)) scene.textures.remove(KEY)
-    scene.textures.addSpriteSheet(KEY, image, { frameWidth: 16, frameHeight: 32 })
+    addPaddedSheet(scene.textures, KEY, image, 16, 32)
     this.sprites = info.cells.map((c) => scene.add.sprite(c.x * TILE, c.y * TILE - TILE, KEY, 0).setOrigin(0, 0).setDepth(0.00002).setVisible(false))
   }
 

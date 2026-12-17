@@ -8,17 +8,22 @@ import { STD_FIND_ITEM } from '@shared/scriptVm'
 import { balancedPrice, isRegularShop, mapFieldItems, mapPickup, mapShops, shopKey, type PickupEntry } from '@shared/randomizer/itemsRandom'
 import { gameDex } from './gameData'
 import { activeRandom } from './saveStore'
-import { MAX_SPECIES, type RandomOptions } from '@shared/randomizer/options'
+import { DEFAULT_GENS, genOf, MAX_SPECIES, type RandomOptions } from '@shared/randomizer/options'
 import { makePool, type Pool, type SpeciesInfo } from '@shared/randomizer/pool'
 import { chooseStarters, globalWildMap, mapStatic, mapWild, ORIGINAL_STARTERS, replaceStarters, starterLineMap } from '@shared/randomizer/species'
 import { trainerTeams } from '@shared/randomizer/trainers'
 import { mapTrade, type TradeLike } from '@shared/randomizer/trades'
 
-let pool: Pool | null = null
+const pools = new Map<string, Pool>()
 
-// Espèces 1..251 (limite actuelle du jeu) avec force, types, statut légendaire et évolutions (Showdown, gen 3).
+// Espèces des générations cochées dans la partie active, avec force, types, statut légendaire et évolutions (Showdown).
+// Les évolutions hors de ces générations n'existent pas pour le tirage.
 export function speciesPool(): Pool {
-  if (pool) return pool
+  const gens = activeRandom()?.gens ?? DEFAULT_GENS
+  const key = gens.join()
+  const known = pools.get(key)
+  if (known) return known
+  const allowed = (num: number): boolean => gens.includes(genOf(num))
   const byName = new Map<string, number>()
   const base = gameDex.species.all().filter((s) => s.num >= 1 && s.num <= MAX_SPECIES && !s.forme)
   for (const s of base) byName.set(s.name, s.num)
@@ -27,10 +32,11 @@ export function speciesPool(): Pool {
     bst: Object.values(s.baseStats).reduce((a, b) => a + b, 0),
     types: [...s.types],
     legendary: s.tags.some((t) => /Legendary|Mythical/.test(t)),
-    evos: (s.evos ?? []).map((e) => byName.get(e) ?? 0).filter((n) => n > 0),
-    prevo: (s.prevo && byName.get(s.prevo)) || 0
+    evos: (s.evos ?? []).map((e) => byName.get(e) ?? 0).filter((n) => n > 0 && allowed(n)),
+    prevo: [s.prevo ? byName.get(s.prevo) ?? 0 : 0].filter(allowed)[0] ?? 0
   }))
-  pool = makePool(list.sort((a, b) => a.num - b.num))
+  const pool = makePool(list.sort((a, b) => a.num - b.num), allowed)
+  pools.set(key, pool)
   return pool
 }
 
@@ -43,7 +49,7 @@ export function speciesIdOf(num: number): string | null {
 let globalKey = ''
 let globalMap: Map<number, number> | undefined
 function globalFor(o: RandomOptions): Map<number, number> {
-  const key = `${o.seed}:${o.wild.similar}`
+  const key = `${o.seed}:${o.wild.similar}:${o.gens}`
   if (key !== globalKey || !globalMap) {
     globalKey = key
     globalMap = globalWildMap(o.seed, speciesPool(), o.wild.similar)
@@ -104,7 +110,7 @@ let teams = new Map<number, number[]>()
 export function randomTrainerTeam(table: { cls: number; party: { species: number }[] }[], classNames: string[], id: number): number[] | null {
   const o = activeRandom()
   if (!o || o.trainers.mode === 'unchanged') return null
-  const key = `${o.seed}:${o.trainers.mode}:${table.length}`
+  const key = `${o.seed}:${o.trainers.mode}:${o.gens}:${table.length}`
   if (key !== teamsKey) {
     teamsKey = key
     const list = table.flatMap((t, i) => (t && t.party.length > 0 ? [{ id: i, boss: isBossClass(classNames[t.cls]), party: t.party.map((m) => m.species) }] : []))

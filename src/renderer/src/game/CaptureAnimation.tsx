@@ -9,6 +9,7 @@ interface Props {
   caught: boolean
   ui: BattleUi
   foeSrc: string | null
+  foeSize?: number // côté de cette image dans la scène
   geometry: BallGeometry
   sceneW: number
   sceneH: number
@@ -27,7 +28,7 @@ function load(src: string): Promise<HTMLImageElement> {
 }
 
 // Dessine l'animation de capture par-dessus le décor : balle, étincelles et monstre sauvage qui rétrécit.
-export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, geometry, sceneW, sceneH, onDone }: Props) {
+export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, foeSize = 64, geometry, sceneW, sceneH, onDone }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -49,8 +50,9 @@ export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, geo
       if (!alive || !canvas || !ctx) return
       ctx.imageSmoothingEnabled = false
       const white = document.createElement('canvas')
-      white.width = 64
-      white.height = 64
+      const px = foe?.naturalWidth || 64
+      white.width = px
+      white.height = px
       const wctx = white.getContext('2d')
       const start = performance.now()
       const tick = (): void => {
@@ -60,15 +62,15 @@ export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, geo
         ctx.clearRect(0, 0, sceneW * S, sceneH * S)
         // monstre sauvage : il blanchit puis rétrécit dans la balle (et revient si elle s'ouvre)
         if (foe && wctx && f.foe.visible && f.foe.scale > 0) {
-          wctx.clearRect(0, 0, 64, 64)
+          wctx.clearRect(0, 0, px, px)
           wctx.globalCompositeOperation = 'source-over'
-          wctx.drawImage(foe, 0, 0, 64, 64)
+          wctx.drawImage(foe, 0, 0, px, px)
           if (f.foe.white > 0) {
             wctx.globalCompositeOperation = 'source-atop'
             wctx.fillStyle = `rgba(255,255,255,${f.foe.white})`
-            wctx.fillRect(0, 0, 64, 64)
+            wctx.fillRect(0, 0, px, px)
           }
-          const size = 64 * f.foe.scale
+          const size = foeSize * f.foe.scale
           ctx.drawImage(white, (f.foe.x - size / 2) * S, (f.foe.y - size / 2) * S, size * S, size * S)
         }
         if (balls && f.ball.visible) {

@@ -5,19 +5,20 @@ import type { BattleView } from '@shared/battle'
 import type { GameNames } from '@shared/names'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
+import { dsKey, dsNames } from './nds/dsStore'
+import { withDsNames } from './nds/dsMerge'
 import { setRomWords } from '@shared/lang/words'
 
-let loaded: { sha1: string; names: GameNames } | null = null
+let loaded: { key: string; names: GameNames } | null = null
 
 export async function loadGameNames(): Promise<GameNames | null> {
   const rom = await activeRom()
   if (!rom) return null
-  if (loaded && loaded.sha1 === rom.sha1) return loaded.names
+  const key = `${rom.sha1}:${await dsKey()}`
+  if (loaded?.key === key) return loaded.names
   try {
-    const names = JSON.parse(
-      await readFile(join(cacheDirFor(rom.sha1), 'names.json'), 'utf-8')
-    ) as GameNames
-    loaded = { sha1: rom.sha1, names }
+    const names = withDsNames(JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'names.json'), 'utf-8')) as GameNames, await dsNames())
+    loaded = { key, names }
     setRomWords({ ...names.words, ball: names.items?.[4] }) // objet 4 = première Ball du jeu
     return names
   } catch {

@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import { tr } from '@shared/lang/tr'
-import { MAX_SPECIES, newSeed, type RandomOptions } from '@shared/randomizer/options'
+import { DS_FIRST_GEN, GEN_ENDS, genOf, MAX_SPECIES, newSeed, type RandomOptions } from '@shared/randomizer/options'
+
+import DsWarning, { AddDsButton, useDsRom } from './DsWarning'
+
+const genRegion = (g: number): string => ['Kanto', 'Johto', 'Hoenn', 'Sinnoh', tr('Unys', 'Unova')][g - 1]
 
 // Sous-menu du Random (comme un randomizer) : chaque bloc change une partie du jeu, tiré à partir d'une graine.
 interface Props {
@@ -14,9 +18,15 @@ type Opt<T extends string> = { id: T; label: string; help?: string }
 
 export default function RandomPanel({ value: r, onChange, coop, readOnly }: Props) {
   const [species, setSpecies] = useState<string[]>([])
+  const { ds, refresh } = useDsRom()
   useEffect(() => {
     void window.api.getNames().then((n) => setSpecies(n?.species ?? []))
-  }, [])
+  }, [ds?.status])
+  const dsOk = ds?.status === 'ok'
+  const toggleGen = (g: number, on: boolean): void => {
+    const gens = on ? [...r.gens, g].sort((a, b) => a - b) : r.gens.filter((x) => x !== g)
+    if (gens.length > 0) onChange({ ...r, gens }) // toujours au moins une génération
+  }
   const put = <K extends keyof RandomOptions>(k: K, v: Partial<RandomOptions[K]>): void => {
     const cur = r[k]
     onChange({ ...r, [k]: typeof cur === 'object' ? { ...cur, ...v } : v })
@@ -49,6 +59,24 @@ export default function RandomPanel({ value: r, onChange, coop, readOnly }: Prop
         </Box>
       )}
 
+      <Box title={tr('Générations qui peuvent apparaître', 'Generations that can appear')} wide>
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
+          {GEN_ENDS.map((end, i) => {
+            const g = i + 1
+            const locked = g >= DS_FIRST_GEN && !dsOk && !r.gens.includes(g)
+            return <Check key={g} on={r.gens.includes(g)} off={readOnly || locked} label={`${g} · ${genRegion(g)} (${(GEN_ENDS[i - 1] ?? 0) + 1}-${end})`} onToggle={(v) => toggleGen(g, v)} />
+          })}
+          {!readOnly && ds && !dsOk && <AddDsButton onDone={refresh} />}
+        </div>
+        <p className="text-xs text-slate-400">
+          {tr(
+            'S’applique à tout ce qui est tiré au hasard ci-dessous. Une évolution d’une génération non cochée est bloquée. Avec la 4 ou la 5, tous les {#Mon} apprennent leurs attaques de la 5e génération. La 4 et la 5 demandent la ROM DS Blanc 2 ou Noir 2, pour chaque joueur.',
+            'Applies to everything drawn at random below. An evolution from an unchecked generation is blocked. With 4 or 5, all {#Mon} learn their generation 5 moves. 4 and 5 need the White 2 or Black 2 DS ROM, for each player.'
+          )}
+        </p>
+        <DsWarning random={r} />
+      </Box>
+
       <Box title={tr('{#Mon} de départ', 'Starter {#Mon}')}>
         <Radio
           value={r.starters.mode}
@@ -76,7 +104,7 @@ export default function RandomPanel({ value: r, onChange, coop, readOnly }: Prop
                 }}
                 className="rounded-lg bg-slate-800 px-2 py-1 text-sm"
               >
-                {Array.from({ length: MAX_SPECIES }, (_, k) => k + 1).map((s) => (
+                {Array.from({ length: MAX_SPECIES }, (_, k) => k + 1).filter((s) => s === n || r.gens.includes(genOf(s))).map((s) => (
                   <option key={s} value={s}>{nameOf(s)}</option>
                 ))}
               </select>

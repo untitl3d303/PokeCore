@@ -5,10 +5,14 @@ import { cleanVotePatch, votesNeeded } from '@shared/coop/rulesVote'
 import RulesPanel from './RulesPanel'
 import RestartPanel, { type RestartFn } from './RestartPanel'
 import { getGameRoom, useGameRoom } from '../net/gameRoomService'
+import { refreshShiny } from '../net/shinyHuntService'
 import { tr } from '@shared/lang/tr'
 
 // Paramètres > Partie : le même menu de règles que le lanceur et le salon.
 // Mode et Random sont figés (partie commencée) ; le Random affiché est celui de la sauvegarde.
+// En développement et en solo, tout est modifiable (la partie devient non certifiable).
+const FROZEN: (keyof GameRules)[] = ['mode', 'permadeath', 'nuzlocke', 'random']
+
 // Règles réellement appliquées : celles figées dans la sauvegarde l'emportent sur le choix du lanceur.
 function applied(run: GameRules, st: SaveStatus): GameRules {
   const lk = st.lockedRules
@@ -16,7 +20,7 @@ function applied(run: GameRules, st: SaveStatus): GameRules {
     ...run,
     // Random figé à la fin du discours du Prof. ; avant, c'est celui choisi au lancement qui va s'appliquer.
     random: st.introDone ? st.random : run.random,
-    mode: st.gameMode ?? run.mode,
+    mode: st.introDone ? (st.gameMode ?? run.mode) : run.mode,
     ...(lk ? { permadeath: lk.koMode ?? lk.permadeath, nuzlocke: lk.nuzlocke ?? run.nuzlocke } : {})
   }
 }
@@ -91,7 +95,20 @@ export default function RunTab({ onRestart }: { onRestart?: RestartFn }) {
     )
   }
 
+  const dev = import.meta.env.DEV && !!onRestart // en jeu seulement : dans le lanceur, la partie ouverte n'est pas forcément celle qu'on prépare
   const change = (patch: Partial<GameRules>): void => {
+    if (dev && FROZEN.some((k) => k in patch)) {
+      const next = { ...rules, ...patch }
+      setRules(next)
+      void window.api
+        .devRules(next)
+        .then((r) => Promise.all([r, window.api.getSaveStatus()]))
+        .then(([r, st]) => {
+          setRules(applied(r, st))
+          void refreshShiny() // l'onglet Shiny apparaît ou disparaît tout de suite
+        })
+      return
+    }
     const { random: _ignored, mode: _mode, ...rest } = patch
     setRules({ ...rules, ...rest })
     void Promise.all([window.api.setRun(rest), window.api.getSaveStatus()]).then(([r, st]) => setRules(applied(r, st)))
@@ -99,7 +116,8 @@ export default function RunTab({ onRestart }: { onRestart?: RestartFn }) {
   return (
     <div>
       <p className="mb-3 text-xs text-slate-400">{tr('S’appliquent aux prochains combats et rencontres.', 'They apply to the next battles and encounters.')}</p>
-      <RulesPanel value={rules} onChange={change} modeLocked randomLocked capNow={capNow} />
+      {dev && <p className="mb-3 text-xs text-amber-300">{tr('Mode développement : mode, Mode K.O., Nuzlocke et Random modifiables en cours de partie (la partie devient non certifiable).', 'Development mode: mode, Faint mode, Nuzlocke and Random can be changed mid-game (the game becomes not certifiable).')}</p>}
+      <RulesPanel value={rules} onChange={change} modeLocked={!dev} randomLocked={!dev} capNow={capNow} />
       {onRestart && <RestartPanel onRestart={onRestart} />}
     </div>
   )

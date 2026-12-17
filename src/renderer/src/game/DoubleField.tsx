@@ -6,23 +6,16 @@ import type { MonFx } from './MoveAnimation'
 import type { ShownSide } from './useBattlePlayback'
 import { tr } from '@shared/lang/tr'
 import HealthBox from './HealthBox'
+import MonPicture from './MonPicture'
+import { monCenter, picSize } from './monPlace'
 import ModernHealthBox from './ModernHealthBox'
 
 // Combat double : positions des 4 monstres, second monstre de chaque côté, 4 cadres de PV, choix de la cible.
-// Positions des sprites (centre, avant le décalage vertical de l'espèce) : RECONSTITUTION d'après le jeu d'origine
-// (table des positions de combat double non retrouvée dans la ROM FR : à vérifier à l'œil).
-export const DOUBLE_POS = {
-  player: [{ x: 32, y: 80 }, { x: 90, y: 88 }],
-  foe: [{ x: 200, y: 40 }, { x: 152, y: 32 }]
-} as const
 // Cadres de PV en double (coin haut-gauche, en pixels de la console) : place 0 en haut, place 1 en dessous.
 const BOX_W = 96 // cadre du jeu réduit aux 3/4 pour en caser deux de chaque côté
 const FOE_BOXES = [{ x: 4, y: 2 }, { x: 4, y: 27 }]
 const PLAYER_BOXES = [{ x: 140, y: 47 }, { x: 140, y: 78 }]
-const MODERN_W = 80
-const DEFAULT_FRONT_Y = 8
-const DEFAULT_BACK_Y = 10
-const SPRITE = 64
+const MODERN_W = 100
 
 // Images de combat d'un monstre (face / dos), rechargées quand il change.
 export function useMonSprites(mon: BattleMon | null | undefined): BattleSprites {
@@ -47,8 +40,7 @@ export function useMonSprites(mon: BattleMon | null | undefined): BattleSprites 
 
 // Centre du sprite (décalage vertical de l'espèce compris) d'un monstre en double.
 export function doubleCenter(side: 0 | 1, slot: 0 | 1, sprites: BattleSprites): { x: number; y: number } {
-  const p = side === 0 ? DOUBLE_POS.player[slot] : DOUBLE_POS.foe[slot]
-  return { x: p.x, y: p.y + (side === 0 ? sprites.backY ?? DEFAULT_BACK_Y : sprites.frontY ?? DEFAULT_FRONT_Y) }
+  return monCenter(sprites, side, slot, true)
 }
 
 interface MonProps {
@@ -63,7 +55,7 @@ interface MonProps {
 
 // Second monstre d'un côté (place 1) : sprite et effets simples (entrée, coup, K.O.).
 export function SecondMon({ side, mon, shown, sprites, off, sceneW, sceneH }: MonProps) {
-  const img = useRef<HTMLImageElement>(null)
+  const img = useRef<HTMLDivElement>(null)
   const played = useRef(0)
   useEffect(() => {
     const def = shown.fx ? BATTLE_FX[shown.fx] : undefined
@@ -75,18 +67,23 @@ export function SecondMon({ side, mon, shown, sprites, off, sceneW, sceneH }: Mo
   const src = side === 0 ? sprites.back : sprites.front
   if (!mon || !src || shown.hidden) return null
   const c = doubleCenter(side, 1, sprites)
+  const size = picSize(sprites, side, 1, true)
   const x = c.x + (off?.x ?? 0)
   const y = c.y + (off?.y ?? 0)
   return (
-    <img
+    <MonPicture
       ref={img}
-      src={off?.src ?? src}
-      alt={mon.name}
-      className="absolute"
+      sprites={sprites}
+      side={side}
+      slot={1}
+      doubles
+      mon={mon}
+      override={off?.src}
+      colors={off?.colors}
       style={{
-        left: `${((x - SPRITE / 2) / sceneW) * 100}%`,
-        top: `${((y - SPRITE / 2) / sceneH) * 100}%`,
-        width: `${(SPRITE / sceneW) * 100}%`,
+        left: `${((x - size / 2) / sceneW) * 100}%`,
+        top: `${((y - size / 2) / sceneH) * 100}%`,
+        width: `${(size / sceneW) * 100}%`,
         imageRendering: 'pixelated',
         transform: off?.transform,
         visibility: off?.hidden ? 'hidden' : undefined,
@@ -103,12 +100,13 @@ interface HudProps {
   ui: BattleUi
   modernHud: boolean
   hudScale: number
+  edge: number // marge de chaque côté de la scène (écran large) : les cadres vont jusqu'au bord
   sceneW: number
   sceneH: number
 }
 
 // Les 4 cadres de PV du combat double.
-export function DoubleHud({ mons, shown, hold, ui, modernHud, hudScale, sceneW, sceneH }: HudProps) {
+export function DoubleHud({ mons, shown, hold, ui, modernHud, hudScale, edge, sceneW, sceneH }: HudProps) {
   return (
     <>
       {mons.map((mon, pos) => {
@@ -119,8 +117,8 @@ export function DoubleHud({ mons, shown, hold, ui, modernHud, hudScale, sceneW, 
         const w = modernHud ? MODERN_W * hudScale : BOX_W
         const style: React.CSSProperties =
           side === 0 && modernHud
-            ? { right: `${((sceneW - 236) / sceneW) * 100}%`, top: `${(at.y / sceneH) * 100}%`, width: `${(w / sceneW) * 100}%` }
-            : { left: `${(at.x / sceneW) * 100}%`, top: `${(at.y / sceneH) * 100}%`, width: `${(w / sceneW) * 100}%` }
+            ? { right: `${((sceneW - 236 - edge) / sceneW) * 100}%`, top: `${(at.y / sceneH) * 100}%`, width: `${(w / sceneW) * 100}%` }
+            : { left: `${((at.x + (side === 0 ? edge : -edge)) / sceneW) * 100}%`, top: `${(at.y / sceneH) * 100}%`, width: `${(w / sceneW) * 100}%` }
         const kind = side === 0 ? 'player' : 'foe'
         return (
           <div key={pos} className="absolute" style={style}>

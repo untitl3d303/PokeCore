@@ -1,3 +1,4 @@
+import { addPaddedSheet } from './paddedSheet'
 import type Phaser from 'phaser'
 import { lookKey, type Look, type PieceLists } from '@shared/avatar'
 import { composeSheet, FRAME_H, FRAME_W, pieceChoices, type PartSheet } from '@shared/avatarRom'
@@ -61,8 +62,7 @@ export function ensureAvatarTexture(scene: Phaser.Scene, look: Look): string | n
   if (!scene.textures.exists(key)) {
     const canvas = lookCanvas(look)
     if (!canvas) return null
-    const tex = scene.textures.addCanvas(key, canvas)
-    if (tex) for (let i = 0; i < canvas.width / FRAME_W; i++) tex.add(i, 0, i * FRAME_W, 0, FRAME_W, FRAME_H) // 9 images, 18 avec la course
+    addPaddedSheet(scene.textures, key, canvas, FRAME_W, FRAME_H) // 9 images, 18 avec la course
   }
   return key
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { SaveStatus } from '@shared/mon'
-import { currentLocation } from '../game/saveLocation'
+import { currentLocation, isUpToDate } from '../game/saveLocation'
 import { tr } from '@shared/lang/tr'
 import { word } from '@shared/lang/words'
 
@@ -55,7 +55,7 @@ export default function SaveTab() {
             </li>
             <li>
               {tr('Changements non sauvegardés :', 'Unsaved changes:')}{' '}
-              <b className={st.dirty ? 'text-amber-300' : 'text-emerald-300'}>{st.dirty ? tr('oui', 'yes') : tr('non', 'no')}</b>
+              <b className={isUpToDate(st) ? 'text-emerald-300' : 'text-amber-300'}>{isUpToDate(st) ? tr('non', 'no') : tr('oui', 'yes')}</b>
             </li>
             <li>
               {tr('Équipe :', 'Team:')} <b>{st.party}</b> {word('Mon')} · {word('Dex')}: <b>{st.dexCaught}</b> {tr('capturés', 'caught')}

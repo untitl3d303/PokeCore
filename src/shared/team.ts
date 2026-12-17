@@ -2,7 +2,7 @@ import { trRecord } from './trLazy'
 import type { Stats } from './mon'
 
 // Numéro d'espèce de l'oeuf dans la ROM : sert à demander son image à getBattleSprites.
-export const EGG_DEX = 412
+export const EGG_DEX = 1000
 
 export interface TeamMoveView {
   id: string // identifiant Showdown (flash, fly, ...)

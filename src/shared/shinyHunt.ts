@@ -22,7 +22,7 @@ export function cleanShinyHunt(v: unknown): ShinyHuntRules {
 }
 
 export const SHINY_DEX_SIZE = 151 // dex de Kanto pour l'instant
-export const MAX_DEX_NUM = 386
+export const MAX_DEX_NUM = 649
 export const LOG_SIZE = 20
 
 // ---------------------------------------------------------------------------

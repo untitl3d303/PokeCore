@@ -1,4 +1,4 @@
-import { NATIONAL_COUNT } from '@shared/dexOrder'
+import { MAX_SPECIES } from '@shared/randomizer/options'
 import { Dex } from '@pkmn/dex'
 import { addCaptured } from './captureSave'
 import { loadGameNames } from './frNames'
@@ -20,7 +20,7 @@ export function itemKey(id: number): string {
 
 // Numéro national (les scripts sont convertis par la machine à scripts) -> espèce Showdown.
 function speciesOf(num: number): string | null {
-  if (num < 1 || num > NATIONAL_COUNT) return null
+  if (num < 1 || num > MAX_SPECIES) return null
   const s = Dex.species.all().find((x) => x.num === num && !x.forme)
   return s ? s.id : null
 }

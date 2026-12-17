@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.4.11
+- ROM Blanc 2 facultative
+- Animations Blanc 2 ajoutées
+- Décor 3D Blanc 2
+- Changement de carte fluide
+- Barre du haut discrète
+- Sauvegarde mieux signalée
+
 ## 0.4.10
 - Lutte sans PP corrigée
 - Une seule fenêtre ouverte

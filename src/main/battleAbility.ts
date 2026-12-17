@@ -3,6 +3,7 @@
 import { fillAbilityText, type AbilityMsgKey, type BattleTexts } from '@shared/battleTexts'
 import type { BattleMsg } from '@shared/lang/battleMsg'
 import { gameDex } from './gameData'
+import { ModernTrail } from './battleModern'
 
 type Who = (tag: string) => string
 
@@ -30,7 +31,12 @@ const IMMUNE: Record<string, AbilityMsgKey> = {
   Sturdy: 'protectedBy',
   'Volt Absorb': 'useless',
   'Water Absorb': 'useless',
-  'Flash Fire': 'useless'
+  'Flash Fire': 'useless',
+  'Sap Sipper': 'useless',
+  'Dry Skin': 'useless',
+  'Storm Drain': 'useless',
+  'Motor Drive': 'useless',
+  'Lightning Rod': 'useless'
 }
 const ACTIVATE: Record<string, AbilityMsgKey> = { 'Suction Cups': 'anchors', 'Sticky Hold': 'stickyHold', 'Lightning Rod': 'tookAttack', Sturdy: 'protectedBy' }
 const WEATHER: Record<string, AbilityMsgKey> = { RainDance: 'rain', Sandstorm: 'sand', SunnyDay: 'sun' }
@@ -39,6 +45,7 @@ const WEATHER: Record<string, AbilityMsgKey> = { RainDance: 'rain', Sandstorm: '
 export class AbilityTrail {
   lastMove = '' // dernière attaque lancée (nom Showdown)
   private pending: { ability: string; holder: string } | null = null // « -ability X Intimidate|boost » : la stat suit
+  private modern = new ModernTrail() // phrases des générations 4 et 5 (battleModern)
   private flash = '' // Torche vient de s'activer sur ce monstre : la ligne « -immune » qui suit est muette
 
   // string = message du talent ; null = ligne de talent sans message ; undefined = pas une ligne de talent
@@ -54,6 +61,8 @@ export class AbilityTrail {
       fillAbilityText(rom?.abilityMsg?.[key] || m.abilityMsg[key], { ability: abilityName(ability, rom), holder: holder ? who(holder) : '', target: target ? who(target) : '', ...more })
     const move = (): string => (this.lastMove ? `[[${this.lastMove}]]` : '')
     const from = fromOf(parts)
+    const mod = this.modern.line(parts, who, m, (a) => abilityName(a, rom))
+    if (mod !== undefined) return mod
     switch (kind) {
       case '-ability': {
         const ab = parts[3] ?? ''

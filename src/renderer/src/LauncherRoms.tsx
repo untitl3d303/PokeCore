@@ -4,6 +4,8 @@ import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { ROM_STATUS_LABEL, romLanguage, romTitle, type RomEntry, type RomInfo } from '@shared/rom'
 import { reloadLang } from './settings/langStore'
 import { tr } from '@shared/lang/tr'
+import type { DsRomView } from '@shared/dsRom'
+import { clearRomCaches } from './game/neighbors'
 
 export type Notice = { kind: 'ok' | 'error'; text: string } | null
 
@@ -14,6 +16,10 @@ export async function pickRom(): Promise<{ rom?: RomInfo; notice: Notice }> {
     reloadLang() // langue auto : suit la nouvelle ROM
     if (result.status === 'ok') {
       return { rom: result.rom, notice: { kind: 'ok', text: tr('ROM valide : ', 'Valid ROM: ') + `${romTitle(result.rom)}${result.extra ? ' · ' + result.extra : ''}` } }
+    }
+    if (result.status === 'ds') {
+      clearRomCaches()
+      return { notice: { kind: 'ok', text: tr(`ROM DS valide : ${result.title}. Les générations 4 et 5 sont disponibles dans le Random.`, `Valid DS ROM: ${result.title}. Generations 4 and 5 are available in Random.`) } }
     }
     if (result.status === 'error') return { notice: { kind: 'error', text: result.message } }
     return { notice: null }
@@ -55,12 +61,32 @@ export function RomRow({ e, onRemove }: { e: RomEntry; onRemove?: () => void }) 
   )
 }
 
+// La ROM DS facultative.
+function DsRow({ ds, onRemove }: { ds: DsRomView; onRemove: () => void }) {
+  const ok = ds.status === 'ok'
+  return (
+    <div className={`flex flex-col gap-1 rounded-xl border-2 px-3 py-2 text-sm ${ok ? 'border-transparent bg-slate-800/60' : 'border-rose-500/70 bg-rose-950/30'}`}>
+      <div className="flex items-center gap-2">
+        <span className="font-semibold">{ds.title}</span>
+        <span className="text-xs text-slate-400">(DS)</span>
+        <span className={`rounded px-2 py-0.5 text-xs ${ok ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>{ROM_STATUS_LABEL[ok ? 'ok' : 'missing']}</span>
+        <button type="button" tabIndex={-1} onClick={onRemove} className="ml-auto rounded-full bg-slate-800 px-3 py-1 text-xs hover:bg-slate-700">
+          {tr('Retirer', 'Remove')}
+        </button>
+      </div>
+      <div className="break-all text-xs text-slate-500">{ds.path}</div>
+    </div>
+  )
+}
+
 // Panneau « ROM » du lanceur : ROM chargées, retirer, ajouter.
 export default function LauncherRoms({ onChange }: { onChange: () => void }) {
   const [entries, setEntries] = useState<RomEntry[] | null>(null)
+  const [ds, setDs] = useState<DsRomView | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>(null)
   const refresh = (): void => {
+    void window.api.getDsRom().then(setDs).catch(() => setDs(null))
     void window.api.romEntries().then(setEntries).catch(() => setEntries([]))
   }
   useEffect(refresh, [])
@@ -108,6 +134,16 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
       {entries === null && <p className="text-sm text-slate-400">{tr('Chargement…', 'Loading…')}</p>}
       {entries?.length === 0 && <p className="text-sm text-slate-400">{tr('Aucune ROM chargée.', 'No ROM loaded.')}</p>}
       {entries?.map((e) => <RomRow key={e.region} e={e} onRemove={() => void remove(e)} />)}
+      {ds && ds.status !== 'none' && <DsRow ds={ds} onRemove={() => void window.api.removeDsRom().then((v) => {
+        clearRomCaches()
+        setDs(v)
+      })} />}
+      <p className="text-xs text-slate-400">
+        {tr(
+          'Facultatif : une ROM DS Blanc 2 ou Noir 2 (.nds) ajoute les {#Mon} des générations 4 et 5 au Random, et ses images animées.',
+          'Optional: a White 2 or Black 2 DS ROM (.nds) adds the generation 4 and 5 {#Mon} to Random, with their animated pictures.'
+        )}
+      </p>
       <NoticeLine notice={notice} />
     </div>
   )

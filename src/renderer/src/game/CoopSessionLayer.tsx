@@ -1,10 +1,11 @@
 // Fenêtres de la partie en cours : sauvegarder avant de quitter, joueur parti (hôte), pause commune, inviter en jeu.
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { tr } from '@shared/lang/tr'
 import { useMenuNav } from '../ui/useMenuNav'
 import Modal from '../ui/Modal'
 import { getGameRoom, useGameRoom } from '../net/gameRoomService'
 import { getFriends, useNet } from '../net/session'
+import { isUpToDate } from './saveLocation'
 
 interface Choice {
   label: string
@@ -38,15 +39,47 @@ function ChoiceDialog({ title, text, choices, onBack }: { title: string; text: s
   )
 }
 
-// « ← Menu » : proposer de sauvegarder (raison = « pour rejoindre X » quand on part rejoindre un ami).
+// « ← Menu » : proposer de sauvegarder, sauf si rien n'a changé depuis la dernière sauvegarde (raison = « pour rejoindre X » quand on part rejoindre un ami).
 function QuitDialog({ reason, save, onQuit, onCancel }: { reason?: string; save: () => Promise<unknown>; onQuit: () => void; onCancel: () => void }) {
   const [busy, setBusy] = useState(false)
+  const [upToDate, setUpToDate] = useState<boolean | null>(null) // null = on regarde
   const room = useGameRoom()
   const others = (room.state?.players.length ?? 1) - 1
+  useEffect(() => {
+    let live = true
+    void window.api.getSaveStatus().then(
+      (st) => {
+        if (!live) return
+        const ok = isUpToDate(st)
+        if (ok && others <= 0) onQuit() // seul et déjà sauvegardé : rien à demander
+        else setUpToDate(ok)
+      },
+      () => live && setUpToDate(false)
+    )
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const extra = others > 0 ? (room.role === 'host' ? tr(' Un autre joueur deviendra l’hôte.', ' Another player will become the host.') : tr(' Les autres joueurs continuent sans toi.', ' The other players keep playing without you.')) : ''
+  if (upToDate === null) return null
+  const title = reason ? tr(`Quitter ${reason} ?`, `Leave ${reason}?`) : tr('Quitter la partie ?', 'Leave the game?')
+  if (upToDate) {
+    return (
+      <ChoiceDialog
+        title={title}
+        text={tr(`Ta partie est déjà sauvegardée.${extra}`, `Your game is already saved.${extra}`)}
+        onBack={onCancel}
+        choices={[
+          { label: tr('Annuler', 'Cancel'), onClick: onCancel },
+          { label: tr('Quitter', 'Leave'), main: true, onClick: onQuit }
+        ]}
+      />
+    )
+  }
   return (
     <ChoiceDialog
-      title={reason ? tr(`Quitter ${reason} ?`, `Leave ${reason}?`) : tr('Quitter la partie ?', 'Leave the game?')}
+      title={title}
       text={tr(`Sauvegarder avant de quitter ? Ce qui n’est pas sauvegardé sera perdu.${extra}`, `Save before leaving? Anything not saved will be lost.${extra}`)}
       onBack={onCancel}
       choices={[

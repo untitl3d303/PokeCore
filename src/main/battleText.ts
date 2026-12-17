@@ -11,6 +11,9 @@ function fromAbility(parts: string[]): { ability: string; holder: string } | nul
   return { ability: from.slice('[from] ability: '.length), holder: of.slice('[of] '.length) }
 }
 
+// Talents qui blessent l'autre monstre (même phrase que Peau Dure)
+const HURTS = new Set(['Rough Skin', 'Iron Barbs', 'Aftermath', 'Bad Dreams'])
+
 // Message d'un talent de contact (Statik, Point Poison, Corps Ardent, Pose Spore, Synchro, Peau Dure, Joli Sourire) :
 // texte de la ROM si le cache l'a, sinon le texte de l'appli.
 function abilityLine(kind: string, parts: string[], who: (tag: string) => string, m: BattleMsg, rom?: BattleTexts | null): string | null {
@@ -23,7 +26,7 @@ function abilityLine(kind: string, parts: string[], who: (tag: string) => string
     const tpl = rom?.abilityStatus?.[s]
     return tpl ? fillAbilityText(tpl, v) : m.abilityStatus[s](v.ability, v.holder, v.target)
   }
-  if (kind === '-damage' && src.ability === 'Rough Skin') return rom?.abilityHurt ? fillAbilityText(rom.abilityHurt, v) : m.abilityHurt(v.ability, v.holder, v.target)
+  if (kind === '-damage' && HURTS.has(src.ability)) return rom?.abilityHurt ? fillAbilityText(rom.abilityHurt, v) : m.abilityHurt(v.ability, v.holder, v.target)
   if (kind === '-start' && parts[3] === 'Attract') return rom?.abilityLove ? fillAbilityText(rom.abilityLove, v) : m.abilityLove(v.ability, v.holder, v.target)
   return null
 }

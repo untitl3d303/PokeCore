@@ -18,6 +18,14 @@ import type { Region } from '@shared/game'
 import type { SaveData, SaveLocation, StoredMon } from '@shared/mon'
 import { logEvent, stampNew } from '@shared/trust'
 import type { RomImportResult } from '@shared/rom'
+import { NATIONAL_COUNT } from '@shared/dexOrder'
+import { MAX_SPECIES } from '@shared/randomizer/options'
+import { dsBattleScene } from './nds/dsTerrain'
+import { dsMoveAnim } from './nds/dsMoveScript'
+import { dsCry, dsNames, dsRom, dsSpecies, dsView, importDs, removeDs, setSpriteSource, spriteSource } from './nds/dsStore'
+import { dsBattleSprites, dsMonIcon } from './nds/dsSprites'
+import { withDsDex } from './nds/dsMerge'
+import type { NdsRom } from './nds/ndsRom'
 import { BattleSession } from './battle'
 import { frenchView, loadGameNames, speciesName } from './frNames'
 import { getRomWords } from '@shared/lang/words'
@@ -54,7 +62,7 @@ import type { GameNames } from '@shared/names'
 import { daycareSpecial, daycareTick } from './daycare'
 import { vsSeekerCheck, vsSeekerData, vsSeekerDrain, vsSeekerStep } from './vsSeeker'
 import { EGG_DEX } from '@shared/team'
-import { devAct, devCatalog, devGet } from './devTools'
+import { devAct, devCatalog, devGet, devRules } from './devTools'
 import { openDevWindow } from './devWindow'
 import { openLogFolder } from './logFile'
 import { checkForUpdate, installUpdate } from './updater'
@@ -62,7 +70,7 @@ import type { DevAction } from '@shared/dev'
 import { loadTrainer,speciesId as romSpeciesId } from './trainerBattle'
 import { loadWallyBattle } from './wallyStart'
 import { WALLY_ATTACK_TURNS } from '@shared/wallyBattle'
-import { setClockStart, finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
+import { devTaint, setClockStart, finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
 import { gameDex } from './gameData'
 import { loadFishTexts, pickEncounter, rockRate } from './wildStore'
 import { rateTest, type FluteState } from '@shared/wild'
@@ -102,6 +110,7 @@ import { countBadges } from '@shared/coop/levelCap'
 import { registerSoulLinkIpc } from './soulLink'
 import { applyChainIvs, registerShinyHuntIpc, settleShiny, wildShinyOdds } from './shinyHunt'
 import { engineOfCode } from '@shared/gameProfile'
+import type { DsAnimRequest } from '@shared/dsEffect/bundle'
 
 let current: BattleSession | null = null
 let fieldWeather = 0 // météo affichée sur le terrain (envoyée par le jeu : en-tête, scripts, cases météo)
@@ -211,6 +220,12 @@ async function readPngDataUrl(path: string): Promise<string | null> {
   }
 }
 
+// ROM DS à utiliser pour les images de ce monstre (null = images de la GBA).
+async function dsFor(num: number): Promise<NdsRom | null> {
+  if (num < 1 || num > MAX_SPECIES) return null
+  return num > NATIONAL_COUNT || (await spriteSource()) === 'ds' ? dsRom() : null
+}
+
 export function registerIpc(): void {
   void refreshLang()
   registerNuzlockeIpc()
@@ -219,14 +234,18 @@ export function registerIpc(): void {
   registerSoulLinkIpc()
   ipcMain.handle(IPC.romImport, async (event): Promise<RomImportResult> => {
     const options: OpenDialogOptions = {
-      title: tr('Choisir une ROM GBA', 'Choose a GBA ROM'),
+      title: tr('Choisir une ROM GBA ou DS', 'Choose a GBA or DS ROM'),
       properties: ['openFile'],
-      filters: [{ name: 'ROM GBA', extensions: ['gba'] }]
+      filters: [{ name: 'ROM GBA, DS', extensions: ['gba', 'nds'] }]
     }
     const win = BrowserWindow.fromWebContents(event.sender)
     const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     if (res.canceled || res.filePaths.length === 0) return { status: 'canceled' }
     const filePath = res.filePaths[0]
+    if (/\.nds$/i.test(filePath)) {
+      const ds = await importDs(filePath)
+      return ds.ok ? { status: 'ds', title: ds.title } : { status: 'error', message: ds.message }
+    }
     const result = await readRomInfo(filePath)
     if (result.status === 'ok') {
       await saveRom(result.rom.region, filePath, result.rom)
@@ -260,6 +279,32 @@ export function registerIpc(): void {
     if (region === 'kanto' || region === 'hoenn') await removeRom(region)
     await refreshLang()
     return listRomEntries()
+  })
+
+  ipcMain.handle(IPC.dsGet, () => dsView())
+  ipcMain.handle(IPC.dsRemove, () => removeDs())
+  ipcMain.handle(IPC.dsSprites, (_e, v: unknown) => setSpriteSource(v))
+  ipcMain.handle(IPC.dsCry, (_e, num: unknown) => (typeof num === 'number' ? dsCry(num) : null))
+  ipcMain.handle(IPC.dsTerrain, async (_e, terrain: unknown) => {
+    const rom = (await spriteSource()) === 'ds' ? await dsRom() : null
+    if (!rom || !Number.isInteger(terrain)) return null
+    try {
+      return dsBattleScene(rom, terrain as number)
+    } catch (e) {
+      console.error('ROM DS, décor 3D :', e)
+      return null
+    }
+  })
+
+  ipcMain.handle(IPC.dsMoveAnim, async (_e, req: DsAnimRequest) => {
+    const rom = (await spriteSource()) === 'ds' ? await dsRom() : null
+    if (!rom || !req || !Array.isArray(req.present)) return null
+    try {
+      return dsMoveAnim(rom, req)
+    } catch (e) {
+      console.error('ROM DS, anim d attaque :', e)
+      return null
+    }
   })
 
   ipcMain.handle(IPC.mapGet, (_event, region: Region, group: number, index: number) =>
@@ -462,6 +507,8 @@ export function registerIpc(): void {
       const egg = await readPngDataUrl(join(dir, 'egg-front.png')) // l'oeuf : même image de face et de dos
       return { front: egg, back: egg }
     }
+    const ds = await dsFor(dexNum)
+    if (ds) return dsBattleSprites(ds, dexNum, Boolean(shiny), (await spriteSource()) === 'ds')
     const frontShiny = await readPngDataUrl(join(dir, `mon-f-s-${dexNum}.png`))
     const backShiny = await readPngDataUrl(join(dir, `mon-b-s-${dexNum}.png`))
     const frontNormal = await readPngDataUrl(join(dir, `mon-f-${dexNum}.png`))
@@ -678,7 +725,7 @@ export function registerIpc(): void {
     const rom = await activeRom()
     if (!rom) return null
     try {
-      return JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'dex.json'), 'utf-8'))
+      return withDsDex(JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'dex.json'), 'utf-8')), await dsNames(), await dsSpecies())
     } catch {
       return null
     }
@@ -1104,6 +1151,8 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.saveStatus, () => saveStatus())
   ipcMain.handle(IPC.trainerCard, () => trainerCard())
   ipcMain.handle(IPC.openLogs, () => openLogFolder())
+  // En dev, package.json n'a pas de version (ajoutée par tools/prepare-build.mjs) : getVersion donnerait celle d'Electron.
+  ipcMain.handle(IPC.appVersion, () => (app.isPackaged ? app.getVersion() : ''))
   ipcMain.handle(IPC.updateCheck, () => checkForUpdate())
   ipcMain.handle(IPC.romWords, async () => (await loadGameNames(), getRomWords())) // mots du jeu lus dans la ROM
   ipcMain.handle(IPC.updateInstall, () => installUpdate())
@@ -1125,6 +1174,8 @@ export function registerIpc(): void {
     ipcMain.handle(IPC.devCatalog, () => devCatalog())
     ipcMain.handle(IPC.devGet, (_e, id: string) => devGet(String(id)))
     ipcMain.handle(IPC.devAct, (_e, id: string, action: DevAction) => devAct(String(id), action))
+    ipcMain.handle(IPC.devRules, (_e, r: unknown) => devRules(r))
+    ipcMain.handle(IPC.devTaint, () => devTaint())
   }
   ipcMain.on(IPC.setPlaying, (_e, on: boolean) => setPlaying(Boolean(on)))
 
@@ -1150,6 +1201,8 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.monIcon, async (_e, id: number): Promise<string | null> => {
     const rom = await activeRom()
     if (!rom || !Number.isInteger(id) || id < 1 || id > 999) return null
+    const ds = await dsFor(id)
+    if (ds) return dsMonIcon(ds, id)
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `mon-icon-${id}.png`))
   })
 

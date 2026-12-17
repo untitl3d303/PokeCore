@@ -4,7 +4,7 @@ import { tr } from '@shared/lang/tr'
 import type { TutorView } from '@shared/moveLearn'
 import type { StoredMon } from '@shared/mon'
 import type { GameNames } from '@shared/names'
-import { gameDex, GEN } from './gameData'
+import { gameDex, learnsBy } from './gameData'
 import { msg } from './gameLang'
 import { loadGameNames, speciesName } from './frNames'
 import { loadSave, writeSave } from './saveStore'
@@ -21,8 +21,7 @@ function moveLabel(id: string, names: GameNames | null): string {
 }
 
 async function canLearn(mon: StoredMon, moveId: string): Promise<boolean> {
-  const data = await gameDex.learnsets.get(gameDex.species.get(mon.species).id)
-  return (data.learnset?.[moveId] ?? []).some((s) => s.startsWith(`${GEN}T`))
+  return learnsBy(gameDex.species.get(mon.species).id, moveId, 'T')
 }
 
 export async function tutorView(index: number): Promise<TutorView | null> {
