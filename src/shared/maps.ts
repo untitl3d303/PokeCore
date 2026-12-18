@@ -2,7 +2,7 @@ import type { DoorInfo } from './doorAnim'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 132
+export const CACHE_VERSION = 140
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -45,6 +45,7 @@ export interface ObjectEvent {
   movement: number // type de mouvement (voir npcMove.ts)
   range: number // portée de promenade : bas = horizontale, haut = verticale
   flag: number // si ce drapeau est posé, le PNJ n'est pas là (0 = toujours là)
+  berryTree?: number // arbre à baies (Émeraude) : numéro d'arbre ; l'image et le stade viennent de l'état de la partie
   pushable?: boolean // rocher que FORCE peut pousser (son script teste l'attaque FORCE)
   reveal?: number // rocher : drapeau à effacer quand il tombe dans un trou (son double apparaît à l'étage du dessous)
   text?: string
@@ -83,6 +84,15 @@ export interface SpriteSheet extends SpriteMeta {
 }
 
 // collision : 0 = libre, 1 = mur, 2 = eau (bloquée pour l'instant), 3 = herbe haute (libre)
+// Case d'une autre mise en page de la carte (setmaplayoutindex) : bloc, collision, comportement (+ rencontres) de la case.
+export interface LayoutCell {
+  x: number
+  y: number
+  id: number
+  coll: number
+  attr: number
+}
+
 export interface MapData {
   dark?: boolean // grotte sombre : on n'y voit qu'autour du joueur, Flash agrandit le cercle
   bikeOk?: boolean // vélo permis (octet 0x18 de l'en-tête de carte) ; absent = permis
@@ -104,12 +114,14 @@ export interface MapData {
   borderPngBase64?: string | null // blocs de bordure (répétés hors de la carte, alignés sur la case 0,0)
   events: MapEvents // panneaux, cases déclencheurs, scripts de carte
   scriptIr: ScriptIR | null // scripts décodés des PNJ de la carte
+  feeders?: { x: number; y: number }[] // Hoenn : mangeoires à blocs du Parc Safari
   pcs: { x: number; y: number; id?: number }[] // id = bloc de l'écran éteint ; ordinateurs (PC des Centres de soins, des maisons)
   warps: WarpEvent[]
   connections: MapConnection[]
   objects: ObjectEvent[]
   sprites: Record<number, SpriteSheet>
   surfBlobDirs?: import('./fieldFx').BlobDir[] // monture de Surf : image par direction (bas, haut, gauche, droite)
+  layouts?: Record<number, LayoutCell[]> // setmaplayoutindex : cases qui changent par numéro de mise en page (Tour Mirage)
   blocks?: number[] // numéros de blocs de la carte (seulement là où un special de la ROM lit la grille : arène de Voltère ; cendres, sols fendus)
   stepFx?: import('./stepFx').StepCallbacks // fonctions « à chaque pas » de la carte (Émeraude)
   truck?: import('./truckScene').TruckInfo // camion de départ d'Émeraude : scène d'arrivée (ROM)

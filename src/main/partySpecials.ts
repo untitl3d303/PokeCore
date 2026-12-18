@@ -6,6 +6,7 @@ import {
   EM_LEAD_EVS_MAXED,
   EM_LEAD_FRIENDSHIP,
   EM_LEAD_NICKNAMED,
+  EM_GRASS_IN_PARTY,
   EM_OT_NAME_NOT_PLAYER,
   EM_PARTY_MON_SPECIES,
   GIVE_LEAD_EFFORT_RIBBON,
@@ -56,6 +57,10 @@ export async function partySpecial(id: number, v8004: number): Promise<SpecialRe
   if (id === EM_LEAD_NICKNAMED) return { result: lead?.nickname && lead.nickname !== speciesName(names, lead.species) ? 1 : 0 }
   if (id === EM_LEAD_EVS_MAXED || id === EM_LEAD_FRIENDSHIP || EM_LEAD_CONTEST.includes(id)) {
     return { result: lead ? ((await leadMonSpecial(id, leadValue(id, lead))) ?? 0) : 0 }
+  }
+  if (id === EM_GRASS_IN_PARTY) {
+    const grass = save.party.some((m) => m.egg === undefined && gameDex.species.get(m.species).types.includes('Grass')) ? 1 : 0
+    return { result: grass, vars: { [VAR_RESULT]: grass } } // special (pas specialvar) : la ROM écrit VAR_RESULT elle-même
   }
   if (!slot) return { result: 0 }
   switch (id) {

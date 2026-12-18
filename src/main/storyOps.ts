@@ -50,6 +50,24 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       await writeSave(save)
       return inParty ? 0 : 1
     }
+    case 'giveegg': { // oeuf offert (Vermilava : Qulbutoké) : niveau 5, cycles d'éclosion de la ROM
+      const num = randomStatic(a[0])
+      const id = speciesOf(num)
+      if (!id) return 2
+      const growth = await loadGrowth()
+      const mon = await createWithMoves(id, 5, {
+        originTrainer: save.trainerName,
+        shinyOdds: shinyOddsFor(save.shinyOdds),
+        growthRate: growth?.growthRate[gameDex.species.get(id).num]
+      })
+      if (!mon) return 2
+      perfectShiny(mon, getRun().shinyPerfectIvs)
+      mon.egg = growth?.eggCycles?.[gameDex.species.get(id).num] || 20
+      const inParty = save.party.length < 6
+      addCaptured(save, mon, 'gift')
+      await writeSave(save)
+      return inParty ? 0 : 1
+    }
     case 'finditem': // Random : objet d'une Ball au sol (a = [script, objet d'origine])
       return randomFieldItem(a[0], a[1])
     case 'additem': {

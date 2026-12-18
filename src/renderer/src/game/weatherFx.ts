@@ -8,6 +8,7 @@
 import Phaser from 'phaser'
 import {
   WEATHER,
+  cycleStage,
   doWeather,
   fogDrift,
   gammaFactor,
@@ -15,6 +16,7 @@ import {
   setWeather,
   stepBlend,
   stepGamma,
+  translateWeather,
   weatherOnMap,
   type BlendAnim,
   type GammaAnim,
@@ -22,6 +24,10 @@ import {
   type WeatherState
 } from '@shared/weather'
 import { SandFx } from './sandFx'
+import { AshFx } from './ashFx'
+import { RainFx } from './rainFx'
+import { newThunder, stepThunder, type ThunderState } from '@shared/thunder'
+import { audio } from '../audio'
 
 const FRAME_MS = 1000 / 60
 
@@ -51,7 +57,11 @@ export function resetWeatherData(): void {
 
 // Entrée sur une carte : météo de l'en-tête (avant les scripts de chargement, comme le jeu).
 export function enterMapWeather(n: number): void {
-  state = weatherOnMap(n)
+  state = weatherOnMap(realWeather(n))
+}
+// Cycles (Routes 119 et 123) : la météo du jour, table de la ROM (TranslateWeatherNum).
+function realWeather(n: number): number {
+  return translateWeather(n, payload?.data.cycles, cycleStage(Date.now(), new Date().getTimezoneOffset()))
 }
 // Après les scripts d'arrivée : la météo choisie s'affiche (DoCurrentWeather au fondu d'entrée).
 export function showSavedWeather(): void {
@@ -63,7 +73,7 @@ export function currentWeather(): number {
 }
 // Commandes de script : setweather / resetweather choisissent, doweather affiche (en fondu si la carte est déjà là).
 export function scriptWeather(op: 'set' | 'do' | 'reset', n: number): void {
-  if (op === 'set') state = setWeather(state, n)
+  if (op === 'set') state = setWeather(state, realWeather(n))
   else if (op === 'reset') state = resetWeather(state)
   else {
     state = doWeather(state)
@@ -102,6 +112,11 @@ export class WeatherFx {
   private acc = 0
   private tinted = new Set<Tintable>()
   private sand: SandFx | null = null
+  private ash: AshFx | null = null
+  private rain: RainFx | null = null
+  private thunder: ThunderState | null = null
+  private thunderReady = false
+  private flashFx: Phaser.FX.ColorMatrix | null = null
   private listener = (animate: boolean): void => this.apply(animate)
 
   // isPlayer : sprites des joueurs (le joueur et les autres joueurs en coop) : jamais assombris.
@@ -121,6 +136,23 @@ export class WeatherFx {
     this.tinted.clear()
     this.sand?.destroy()
     this.sand = null
+    this.ash?.destroy()
+    this.ash = null
+    this.rain?.destroy()
+    this.rain = null
+    this.setFlash(1)
+  }
+
+  // Éclair : l'écran entier passe par la table de teinte « éclair » de la ROM (clair = blanc) ; approchée par un gain sur la caméra.
+  private setFlash(gain: number): void {
+    const cam = this.scene.cameras.main
+    if (gain <= 1) {
+      if (this.flashFx) cam.postFX?.clear()
+      this.flashFx = null
+      return
+    }
+    this.flashFx ??= cam.postFX?.addColorMatrix() ?? null
+    this.flashFx?.set([gain, 0, 0, 0, 0, 0, gain, 0, 0, 0, 0, 0, gain, 0, 0, 0, 0, 0, 1, 0])
   }
 
   // Met en place la météo en cours ; animate : changement sur place (fondu), sinon tout de suite (entrée sur la carte).
@@ -149,6 +181,20 @@ export class WeatherFx {
       if (this.sand && !this.sand.dead) this.sand.resume()
       else this.sand = new SandFx(this.scene, payload.sand, sand, !animate)
     } else this.sand?.stop(animate)
+    // cendres volcaniques (Route 113) : sprites de la ROM qui descendent, fondu à l'arrivée et au départ
+    const ash = eff?.ash
+    if (ash && payload?.ash) {
+      if (this.ash && !this.ash.dead) this.ash.resume()
+      else this.ash = new AshFx(this.scene, payload.ash, ash, !animate)
+    } else this.ash?.stop(animate)
+    // pluie, orage, averse : gouttes de la ROM ; l'orage et l'averse ajoutent les éclairs
+    const rainEff = eff?.rain
+    if (rainEff && payload?.rain && d?.rain) {
+      if (this.rain && !this.rain.dead) this.rain.resume(rainEff)
+      else this.rain = new RainFx(this.scene, payload.rain, d.rain, rainEff, !animate)
+    } else this.rain?.stop(animate)
+    this.thunder = rainEff?.thunder && d?.thunder ? (this.thunder ?? newThunder()) : null
+    this.thunderReady = false
     this.refreshTint()
     this.refreshLight()
   }
@@ -219,6 +265,9 @@ export class WeatherFx {
     const d = payload?.data
     const lut = d && this.gamma.index > 0 ? d.gamma[this.gamma.index - 1] : null
     const f = lut ? gammaFactor(lut) : 1
+    // éclair : table qui blanchit les couleurs claires (valeurs saturées dès un certain niveau) ; le reste des sprites n'est pas teinté
+    const sat = lut && f > 1 ? lut.findIndex((v) => v >= 31) : -1
+    this.setFlash(sat > 0 ? 31 / sat : 1)
     const g = Math.max(0, Math.min(255, Math.round(f * 255)))
     const color = (g << 16) | (g << 8) | g
     for (const o of this.scene.children.list) {
@@ -255,9 +304,25 @@ export class WeatherFx {
       this.acc -= FRAME_MS
       this.frames++
       this.sand?.frame()
+      this.ash?.frame()
+      this.rain?.frame(Math.floor(this.scene.cameras.main.worldView.x), Math.floor(this.scene.cameras.main.worldView.y))
       const g = stepGamma(this.gamma)
       if (g.index !== this.gamma.index) changed = true
       this.gamma = g
+      // éclairs : la machine démarre quand la teinte de la pluie est installée
+      const th = payload?.data.thunder
+      if (this.thunder && th) {
+        const idle = this.gamma.index === this.gamma.target
+        if (idle) this.thunderReady = true
+        if (this.thunderReady) {
+          const o = stepThunder(this.thunder, th, (n) => Math.floor(Math.random() * n), idle)
+          if (o.gamma) {
+            this.gamma = { ...o.gamma, counter: 0 }
+            changed = true
+          }
+          if (o.sound !== undefined) void audio.playSe(o.sound)
+        }
+      }
       if (this.blend) {
         this.blend = stepBlend(this.blend)
         if (this.blend.eva === 0 && this.blend.evb === 16 && this.blend.targetEva === 0) {
@@ -271,5 +336,7 @@ export class WeatherFx {
     if (this.lightK > 0) this.refreshLight()
     this.updateFog()
     this.sand?.place()
+    this.ash?.place()
+    this.rain?.place(Math.floor(this.scene.cameras.main.worldView.x), Math.floor(this.scene.cameras.main.worldView.y))
   }
 }

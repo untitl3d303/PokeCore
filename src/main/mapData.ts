@@ -57,11 +57,13 @@ export async function getMapData(
       anim?: { cells: { x: number; y: number }[]; phases: number; cols: number; tickMs?: number; slot?: number[] } | null
       doors?: { cells: DoorCell[]; open: DoorStep[]; close: DoorStep[] }
       pcs?: { x: number; y: number; id?: number }[]
+      feeders?: { x: number; y: number }[]
       warps?: WarpEvent[]
       connections?: MapConnection[]
       objects?: ObjectEvent[]
       truck?: TruckInfo
       blocks?: number[]
+      layouts?: Record<number, import('@shared/maps').LayoutCell[]>
       stepFx?: import('@shared/stepFx').StepCallbacks
     }
     const objects = meta.objects ?? []
@@ -189,6 +191,7 @@ export async function getMapData(
         events: meta.events ?? EMPTY_EVENTS,
         scriptIr: meta.script ?? null,
         pcs: meta.pcs ?? [],
+        feeders: meta.feeders,
         warps: meta.warps ?? [],
         connections: meta.connections ?? [],
         objects,
@@ -196,6 +199,7 @@ export async function getMapData(
         surfBlobDirs,
         truck: meta.truck,
         blocks: meta.blocks,
+        layouts: meta.layouts,
         stepFx: meta.stepFx,
         pngBase64: png.toString('base64')
       }

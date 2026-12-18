@@ -3,6 +3,8 @@
 // objet en récompense. Données lues dans la ROM (src/main/gbaBattleTent.ts -> battle-tent.json) ; logique pure ici,
 // specials traités par le processus principal (src/main/battleTent.ts) et l'hôte (GameView : écrans, combat).
 import { EM_SPECIAL_ONLY } from './specialMap'
+import type { StoredMon } from './mon'
+import type { PalaceData } from './palace'
 
 const em = (n: number): number => EM_SPECIAL_ONLY + n
 
@@ -11,11 +13,18 @@ export const EM_FRONTIER_UTIL = em(234) // CallFrontierUtilFunc
 export const EM_SPECIAL_TRAINER_BATTLE = em(239) // DoSpecialTrainerBattle (VAR_0x8004 = type de combat spécial)
 export const EM_BATTLE_FACTORY = em(241) // CallBattleFactoryFunction
 export const EM_VERDANTURF_TENT = em(245) // CallVerdanturfTentFunction (sert aussi à battletent_getopponentintro)
+export const EM_FALLARBOR_TENT = em(246) // CallFallarborTentFunction (Autéquia : Arène de combat)
 export const EM_SLATEPORT_TENT = em(247) // CallSlateportTentFunction
+export const EM_BATTLE_TOWER = em(235) // CallBattleTowerFunc (tower_setopponent : dresseur suivant, aussi pour les tentes)
+export const EM_CHOOSE_PARTY = em(248) // ChoosePartyForBattleFrontier : écran « choisir N monstres »
 export const EM_SAVE_GAME = em(96) // SaveGame (Common_EventScript_SaveGame) : VAR_RESULT = 1 si sauvé
-export const TENT_SPECIALS = [EM_FRONTIER_UTIL, EM_SPECIAL_TRAINER_BATTLE, EM_BATTLE_FACTORY, EM_VERDANTURF_TENT, EM_SLATEPORT_TENT]
+export const TENT_SPECIALS = [EM_FRONTIER_UTIL, EM_SPECIAL_TRAINER_BATTLE, EM_BATTLE_FACTORY, EM_VERDANTURF_TENT, EM_FALLARBOR_TENT, EM_SLATEPORT_TENT, EM_BATTLE_TOWER, EM_CHOOSE_PARTY]
 
 export const SPECIAL_BATTLE_FACTORY = 6 // DoSpecialTrainerBattle : combat de l'Usine (et de la Tente de Poivressel)
+export const SPECIAL_BATTLE_PALACE = 4 // DoSpecialTrainerBattle : combat du Palais (et de la Tente de Vergazon)
+export const SPECIAL_BATTLE_ARENA = 5 // DoSpecialTrainerBattle : combat de l'Arène (et de la Tente d'Autéquia)
+export const TOWER_SET_OPPONENT = 3 // CallBattleTowerFunc : dresseur suivant (tower_setopponent)
+export const FRONTIER_CHECK_INELIGIBLE = 15 // CallFrontierUtilFunc : pas assez de monstres admis ?
 export const FRONTIER_SOFT_RESET = 4 // CallFrontierUtilFunc : DoSoftReset (« sauvegarder et quitter » pendant le défi)
 export const TENT_SELECT = 6 // CallSlateportTentFunction : écran de location (3 parmi 6)
 export const TENT_SWAP = 7 // CallSlateportTentFunction : écran d'échange
@@ -31,11 +40,13 @@ export const TENT_TRAINER = 0x10000 // numéro de dresseur réservé au combat d
 // ou les autres tentes (B5). La sonde (romEmerald.test.ts) lit VAR_0x8004 posé juste avant chaque appel.
 const ZONE = 'Zone de Combat (B10)'
 export const TENT_SUBFUNCS: Record<number, { ok: number[]; later: string }> = {
-  [EM_FRONTIER_UTIL]: { ok: [0, 1, 2, FRONTIER_SOFT_RESET], later: ZONE },
+  [EM_FRONTIER_UTIL]: { ok: [0, 1, 2, 3, FRONTIER_SOFT_RESET, FRONTIER_CHECK_INELIGIBLE, 18, 21], later: ZONE },
   [EM_SLATEPORT_TENT]: { ok: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], later: ZONE },
   [EM_BATTLE_FACTORY]: { ok: [9, 10, FACTORY_OPPONENT_GFX, 16], later: `Usine de combat, ${ZONE}` },
-  [EM_VERDANTURF_TENT]: { ok: [4], later: 'Tente de combat de Vergazon (B5)' },
-  [EM_SPECIAL_TRAINER_BATTLE]: { ok: [SPECIAL_BATTLE_FACTORY], later: ZONE }
+  [EM_VERDANTURF_TENT]: { ok: [0, 1, 2, 4, 5, 6, 7], later: 'Tente de combat de Vergazon (fonction jamais appelée)' },
+  [EM_FALLARBOR_TENT]: { ok: [0, 1, 2, 3, 4, 5, 6], later: 'Tente de combat d\'Autéquia (fonction jamais appelée)' },
+  [EM_BATTLE_TOWER]: { ok: [TOWER_SET_OPPONENT], later: 'Tour de combat (B10)' },
+  [EM_SPECIAL_TRAINER_BATTLE]: { ok: [SPECIAL_BATTLE_FACTORY, SPECIAL_BATTLE_PALACE, SPECIAL_BATTLE_ARENA], later: ZONE }
 }
 
 // 'ok' / 'later' pour un special de la tente selon VAR_0x8004 ; null si ce n'en est pas un.
@@ -51,7 +62,7 @@ export function setsOpponentGfx(code: [string, ...number[]][]): boolean {
   let v4 = -1
   for (const [op, a, b] of code) {
     if (op === 'setvar' && a === 0x8004) v4 = b
-    else if (op === 'special' && a === EM_BATTLE_FACTORY && v4 === FACTORY_OPPONENT_GFX) return true
+    else if (op === 'special' && ((a === EM_BATTLE_FACTORY && v4 === FACTORY_OPPONENT_GFX) || (a === EM_BATTLE_TOWER && v4 === TOWER_SET_OPPONENT))) return true
   }
   return false
 }
@@ -84,6 +95,15 @@ export interface TentData {
   trainerPic: number[] // classe Zone -> image de dresseur (tp-N.png)
   objGfx: Record<number, number> // classe Zone -> image de personnage (VAR_OBJ_GFX_ID_0)
   texts?: TentTexts // textes de l'écran de location / d'échange (absents : textes de secours du jeu)
+  palace?: PalaceData // tente de Vergazon (style Palais de combat)
+  arena?: TentSet // tente d'Autéquia (style Arène de combat)
+}
+
+// Fiches propres à une tente : monstres, dresseurs, récompense (lue dans la ROM).
+export interface TentSet {
+  mons: TentMon[]
+  trainers: TentTrainer[]
+  prize: number
 }
 
 // Écran de location / d'échange de l'Usine de combat (src/main/gbaFactoryTexts.ts).
@@ -121,6 +141,10 @@ export interface TentState {
   opponent: number // dresseur adverse (indice de la table)
   trainerIds: number[] // dresseurs déjà rencontrés dans ce défi
   prize: number // récompense en attente (0 = aucune)
+  facility?: 'factory' | 'palace' | 'arena' // tente en cours (Poivressel : monstres loués ; Vergazon, Autéquia : monstres du joueur)
+  palacePrize?: number // récompense en attente à Vergazon
+  arenaPrize?: number // récompense en attente à Autéquia
+  own?: StoredMon[] // Vergazon : copies des 3 monstres choisis (l'équipe du joueur ne change jamais)
   lobby?: { group: number; index: number; x: number; y: number } // retour à l'accueil (SetDynamicWarp de l'init)
 }
 

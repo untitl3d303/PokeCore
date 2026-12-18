@@ -9,6 +9,7 @@ import { computeStats } from './dex'
 import { speciesName } from './frNames'
 import { learnOrDefer } from './moveTutor'
 import { currentRules } from './nuzlocke'
+import { BEAUTY_EVO } from '@shared/pokeblock'
 import { noteShinyEvolution } from './shinyHunt'
 
 // Pierres d'évolution de la 3e génération (numéros d'objet vérifiés dans la ROM FR : 93 à 98).
@@ -45,6 +46,7 @@ export interface EvoOption {
   held?: number // échange : numéro de l'objet que le monstre doit tenir
   move?: string // niveau : attaque que le monstre doit connaître
   when?: 'day' | 'night' // moment de la journée exigé
+  beauty?: number // niveau : Beauté de concours exigée (Barpau), donnée par les blocs du Coffret
 }
 
 function hash(s: string): number {
@@ -75,6 +77,7 @@ export function evolutionOptions(mon: StoredMon): EvoOption[] {
     if ((evo.gender === 'M' || evo.gender === 'F') && mon.gender !== evo.gender) continue
     if (evo.id in ADAPTED) out.push({ to: evo.id, ...ADAPTED[evo.id] })
     else if (evo.id === 'milotic' && modernRules()) out.push({ to: evo.id, kind: 'trade' })
+    else if (evo.id === 'milotic') out.push({ to: evo.id, kind: 'level', level: 1, beauty: BEAUTY_EVO }) // Émeraude : à la montée de niveau avec assez de Beauté
     else if (evo.evoType === 'levelMove') out.push({ to: evo.id, kind: 'level', level: 1, move: toID(evo.evoMove) })
     else if (evo.evoType === 'useItem') {
       const item = STONES[evo.evoItem ?? '']
@@ -115,6 +118,7 @@ export function levelEvolution(mon: StoredMon, names: GameNames | null, now: Dat
   const hour = now.getHours()
   const day = hour >= 4 && hour < 20
   const ok = opts.filter((o) => {
+    if (o.beauty !== undefined) return (mon.cond?.beauty ?? 0) >= o.beauty
     const cond = gameDex.species.get(o.to).evoCondition ?? ''
     if (/Attack higher than Defense/i.test(cond)) return !!stats && stats.atk > stats.def
     if (/Defense higher than Attack/i.test(cond)) return !!stats && stats.def > stats.atk
@@ -176,7 +180,7 @@ export async function applyEvolution(save: SaveData, uid: string, to: string, it
   if (!mon) return { ok: false, message: msg().impossible }
   const valid = evolutionOptions(mon).some((o) => {
     if (o.to !== to) return false
-    if (o.kind === 'level') return mon.level >= (o.level ?? 999)
+    if (o.kind === 'level') return mon.level >= (o.level ?? 999) && (o.beauty === undefined || (mon.cond?.beauty ?? 0) >= o.beauty)
     if (o.kind === 'friend') return (mon.friendship ?? START_FRIENDSHIP) >= FRIENDSHIP_EVO
     if (o.kind === 'trade') return trade && tradeEvolution(mon, names)?.to === to
     return !!itemKey

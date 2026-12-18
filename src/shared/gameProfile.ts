@@ -52,10 +52,11 @@ export interface SysIds {
   // vélo : chanson jouée en montant (RF 282, EM 403 = savebgm du script d'arrivée de la Route 110), lieux sans cette musique,
   // drapeau « Piste Cyclable » (pas de descente ; setflag des entrées : RF 0x830, EM 0x88B, vérifiés dans la ROM)
   bike: { song: number; quiet: number[]; roadFlag: number }
+  safariFlag: number // drapeau « mode Safari » (RF 0x800, EM 0x860 + 0x2C)
 }
 const SYS: Record<Engine, SysIds> = {
-  firered: { monGet: 0x828, dexGet: 0x829, badgeBase: 0x820, runShoes: 0x82f, gameClear: [0x82c, 0x83b], nationalDex: 0x840, starterMon: 0x4031, bike: { song: 282, quiet: [97, 123, 132], roadFlag: 0x830 } },
-  emerald: { monGet: 0x860, dexGet: 0x861, badgeBase: 0x867, runShoes: 0x8c0, gameClear: [0x864], nationalDex: 0x896, starterMon: 0x4023, crackedFloor: { callback: 7, var: 0x4022 }, bike: { song: 403, quiet: [], roadFlag: 0x88b } }
+  firered: { monGet: 0x828, dexGet: 0x829, badgeBase: 0x820, runShoes: 0x82f, gameClear: [0x82c, 0x83b], nationalDex: 0x840, starterMon: 0x4031, bike: { song: 282, quiet: [97, 123, 132], roadFlag: 0x830 }, safariFlag: 0x800 },
+  emerald: { monGet: 0x860, dexGet: 0x861, badgeBase: 0x867, runShoes: 0x8c0, gameClear: [0x864], nationalDex: 0x896, starterMon: 0x4023, crackedFloor: { callback: 7, var: 0x4022 }, bike: { song: 403, quiet: [], roadFlag: 0x88b }, safariFlag: 0x88c }
 }
 export function sysIds(region: Region | Engine | undefined): SysIds {
   return SYS[region === 'firered' || region === 'emerald' ? region : engineOfRegion(region)]

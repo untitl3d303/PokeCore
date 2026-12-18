@@ -115,9 +115,12 @@ function onLinkChange(up: boolean): void {
   if (snap.status !== 'online') return
   friends?.allOffline()
   set({ status: 'reconnecting' })
-  giveUp = setTimeout(() => {
-    if (snap.status === 'reconnecting') disconnectNetwork()
-  }, 60000)
+  const stop = (): void => {
+    if (snap.status !== 'reconnecting') return
+    if (transport?.linked?.()) giveUp = setTimeout(stop, 60000) // le lien direct tient : on ne coupe pas une partie en cours
+    else disconnectNetwork()
+  }
+  giveUp = setTimeout(stop, 60000)
 }
 
 export function dismissArenaInvite(host: string): void {

@@ -1,4 +1,5 @@
 import { WEATHER, type WeatherData, type WeatherPayload } from '@shared/weather'
+import type { RotGateData } from '@shared/rotatingGate'
 import type { WallClockMeta, WallClockPayload } from '@shared/wallClock'
 import type { StarterChooseMeta, StarterChooseView } from '@shared/starterChoose'
 import { tr } from '@shared/lang/tr'
@@ -37,6 +38,7 @@ import type { PcItemsAction } from '@shared/pcItems'
 import { getMapData } from './mapData'
 import { getTownMap, markVisited } from './townMapData'
 import { ferryDest } from './gbaFerry'
+import { cableCarDest } from './gbaCableCar'
 import { getMapLabels } from './mapLabels'
 import { computeStats, createWithMoves, perfectShiny } from './dex'
 import { readRomInfo } from './rom'
@@ -61,6 +63,10 @@ import { scaleLevel, type Difficulty } from '@shared/difficulty'
 import { itemKey, storyOp } from './storyOps'
 import type { GameNames } from '@shared/names'
 import { daycareSpecial, daycareTick } from './daycare'
+import { berryView, waterFromBag } from './berries'
+import { blockCaseView, blockGive, tossBlock } from './pokeblockCase'
+import { extractPokeblock } from './gbaPokeblock'
+import { activeReader } from './romSpecials'
 import { vsSeekerCheck, vsSeekerData, vsSeekerDrain, vsSeekerStep } from './vsSeeker'
 import { EGG_DEX } from '@shared/team'
 import { devAct, devCatalog, devGet, devRules } from './devTools'
@@ -90,6 +96,7 @@ import { buildBagFull, itemLabel, useBagItem } from './bagUse'
 import { itemNumber, REPEL_STEPS } from '@shared/itemUse'
 import { learnMove, moveLearnView } from './moveTutor'
 import { tutorTeach, tutorView } from './tutorSpecial'
+import { relearnInfo, relearnTeach } from './moveRelearner'
 import { applyEvolution, declineEvolution, gainFriendship, manualEvolution, pendingEvolutions } from './evolve'
 import { consumeTradeEvo, journalView, tradeOp, tradeOffers } from './playerTrade'
 import type { TradeOpRequest } from '@shared/coop/tradeProtocol'
@@ -100,8 +107,9 @@ import { DEFAULT_WINDOW, type WindowSettings } from '@shared/settings'
 import { healParty } from './heal'
 import { endingData } from './gbaEnding'
 import { cleanHofEntry } from '@shared/coop/hallOfFame'
-import { loadSafariData, loadSafariTexts, safariStep } from './safari'
-import { SafariBattle } from './safariBattle'
+import { feederInFront, feederPlace, feederWildNature, loadSafariData, loadSafariTexts, safariBlocks, safariStep } from './safari'
+import { NATURE_ORDER } from '@shared/safariEm'
+import { SafariBattle, type SafariSetup } from './safariBattle'
 import { perfStatus, relaunchApp, setPerf } from './perfSettings'
 import { refreshLang, setLangSetting } from './gameLang'
 import { moneyLost, type HealInfo } from './gbaHeal'
@@ -111,6 +119,8 @@ import { canFight, healRevived, nzSafariRule, nzSession, nzSettle, nzStatus, nzW
 import { registerNuzlockeIpc } from './nuzlockeIpc'
 import { registerSlotIpc } from './slotIpc'
 import { registerRouletteIpc } from './rouletteIpc'
+import { registerBlenderIpc } from './blenderIpc'
+import { registerContestIpc } from './contestIpc'
 import { loadHudFont } from './winFont'
 import { countBadges } from '@shared/coop/levelCap'
 import { registerSoulLinkIpc } from './soulLink'
@@ -123,6 +133,17 @@ const saveBadges = (save: { story: { flags: number[] }; region?: Parameters<type
 
 let current: BattleSession | null = null
 let fieldWeather = 0 // météo affichée sur le terrain (envoyée par le jeu : en-tête, scripts, cases météo)
+let safariPos: { map: number; x: number; y: number } | null = null // dernier pas du joueur (Hoenn : mangeoires à portée)
+const safariNature = (save: SaveData, forced: boolean): string | undefined => {
+  const n = safariPos && !forced && save.safari ? feederWildNature(save, safariPos.map, safariPos.x, safariPos.y) : null
+  return n === null ? undefined : NATURE_ORDER[n]
+}
+// Hoenn : données du combat Safari (menu, textes, nature du monstre, blocs du Coffret) ; absent en Kanto
+async function safariEmSetup(foe: StoredMon, save: SaveData): Promise<SafariSetup['em']> {
+  const data = (await loadSafariData())?.em
+  const r = await activeReader()
+  return data ? { data, nature: Math.max(0, NATURE_ORDER.indexOf(foe.nature)), blocks: save.pokeblocks ?? [], colors: (r && extractPokeblock(r)?.colors) || undefined } : undefined
+}
 let safariCur: SafariBattle | null = null // combat du Parc Safari en cours (à la place de `current`)
 let pendingEnc: { group: number; index: number; enc: { species: string; level: number } } | null = null // tirée par le contrôle du Repousse
 let lastWildStart: { group: number; index: number; enc: { species: string; level: number }; at: number } | null = null // dernier combat lancé
@@ -241,6 +262,8 @@ export function registerIpc(): void {
   registerArenaBattleIpc()
   registerSlotIpc()
   registerRouletteIpc()
+  registerBlenderIpc()
+  registerContestIpc()
   ipcMain.handle(IPC.hudFont, () => loadHudFont())
   registerShinyHuntIpc()
   registerSoulLinkIpc()
@@ -371,7 +394,7 @@ export function registerIpc(): void {
         return fr ? { ...mon, nickname: fr } : mon
       }
       const diff = currentDifficulty()
-      const foe = await createWithMoves(enc.species, wally ? enc.level : scaleLevel(enc.level, diff, saveBadges(save)), { growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
+      const foe = await createWithMoves(enc.species, wally ? enc.level : scaleLevel(enc.level, diff, saveBadges(save)), { nature: safariNature(save, !!forced), growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
       if (foe) perfectShiny(foe, getRun().shinyPerfectIvs)
       if (save.party.length === 0 || !foe) return { status: 'error', message: tr('Impossible de créer le combat.', 'Could not create the battle.') }
       if (!wally && !save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
@@ -390,7 +413,8 @@ export function registerIpc(): void {
             fleeRate: growth?.fleeRate?.[num] ?? 0,
             balls: save.safari.balls,
             player: save.trainerName,
-            texts: await loadSafariTexts()
+            texts: await loadSafariTexts(),
+            em: await safariEmSetup(foe, save)
           },
           (view) => {
             if (safariCur === safari && !sender.isDestroyed()) sender.send(IPC.battleUpdate, view)
@@ -400,7 +424,12 @@ export function registerIpc(): void {
             if (s.safari) s.safari.balls = balls
             await writeSave(s)
           },
-          (result, captured) => void saveBattleResult(result, [], captured)
+          (result, captured) => void saveBattleResult(result, [], captured),
+          async (i) => {
+            const s = await loadSave()
+            s.pokeblocks?.splice(i, 1) // le bloc lancé quitte le Coffret
+            await writeSave(s)
+          }
         )
         safari.rule = nzSafariRule(save) // Nuzlocke : 1re rencontre du Parc (une zone, ou une par carte en sous-zones)
         markSeen(save, foe.species)
@@ -488,6 +517,8 @@ export function registerIpc(): void {
     session.setBalls(save.items)
     if (tent) {
       session.noExp = true // combat de la Tente : ni expérience, ni objets du sac
+      session.palace = tent.palace ?? null // Vergazon : style Palais, les monstres choisissent seuls leur attaque
+      session.arena = !!tent.arena // Autéquia : style Arène (3 tours, jugement)
       session.rule = () => tr('Les objets du Sac ne peuvent pas servir ici.', "Items from the Bag can't be used here.")
     } else nzSession(session, save, false)
     for (const f of setup.foes) markSeen(save, f.species)
@@ -503,12 +534,12 @@ export function registerIpc(): void {
   })
   ipcMain.handle(IPC.tentView, () => tentView())
   ipcMain.handle(IPC.tentPick, (_e, mode: unknown, picks: unknown) =>
-    (mode === 'rent' || mode === 'swap') && Array.isArray(picks) ? tentPick(mode, picks.map(Number)) : false
+    (mode === 'rent' || mode === 'swap' || mode === 'own') && Array.isArray(picks) ? tentPick(mode, picks.map(Number)) : false
   )
 
   ipcMain.handle(IPC.battleAct, (_event, action: BattleAction) => {
     if (!action || typeof action !== 'object') return
-    if (action.type === 'safari') return ['ball', 'bait', 'rock', 'run'].includes(action.act) ? safariCur?.act(action.act) : undefined
+    if (action.type === 'safari') return ['ball', 'bait', 'rock', 'run', 'block', 'near'].includes(action.act) ? safariCur?.act(action.act, action.slot) : undefined
     if ((action.type === 'move' || action.type === 'switch') && !(Number.isInteger(action.index) && action.index >= 0 && action.index < 6)) return
     if (action.type === 'ball') return throwFromBag(action.ball)
     if (action.type === 'item') return useItemFromBag(action.key, Number.isInteger(action.target) && action.target! >= 0 && action.target! < 6 ? action.target : undefined)
@@ -768,6 +799,7 @@ export function registerIpc(): void {
     return getTownMap(ok ? (h as { group: number; index: number; x: number; y: number }) : null)
   })
   ipcMain.handle(IPC.ferryDest, (_e, port: unknown) => ferryDest(typeof port === 'number' ? port : 0))
+  ipcMain.handle(IPC.cableCarDest, (_e, up: unknown) => cableCarDest(up === true))
   ipcMain.handle(IPC.mapLabels, () => getMapLabels())
   ipcMain.handle(IPC.trainerPic, (_e, id: number) => getTrainerPic(id))
   ipcMain.handle(IPC.trainerMusic, (_e, id: number) => getTrainerMusic(id))
@@ -826,7 +858,8 @@ export function registerIpc(): void {
 
   // Repousse : un pas décompte ; une rencontre est refusée si le monstre sauvage est plus faible que celui de tête.
   // Un pas : décompte du Repousse, expérience des monstres de la pension, oeuf, éclosion.
-  ipcMain.handle(IPC.repelTick, async () => {
+  ipcMain.handle(IPC.repelTick, async (_e, pos?: { map: number; x: number; y: number }) => {
+    if (pos) safariPos = pos
     countStep()
     const save = await loadSave()
     const left = save.repelSteps ?? 0
@@ -878,6 +911,9 @@ export function registerIpc(): void {
     save.hotbar = bar
     await writeSave(save)
   })
+  ipcMain.handle(IPC.safariFeederFront, (_e, map: number, x: number, y: number) => feederInFront(map, x, y))
+  ipcMain.handle(IPC.safariFeederPlace, (_e, map: number, x: number, y: number, slot: number) => feederPlace(map, x, y, slot))
+  ipcMain.handle(IPC.safariBlocks, () => safariBlocks())
   ipcMain.handle(IPC.safariGet, async () => ({ status: (await loadSave()).safari, data: await loadSafariData() }))
   ipcMain.handle(IPC.daycareSpecial, (_e, id: number, v8004: number, v8005: number) =>
     Number.isInteger(id) ? daycareSpecial(id, Number(v8004) || 0, Number(v8005) || 0) : null
@@ -918,6 +954,12 @@ export function registerIpc(): void {
     pendingEnc = { group, index, enc }
     return true
   })
+  // arbres à baies (Émeraude) : états mis à l'heure du PC, images de la ROM
+  ipcMain.handle(IPC.berryView, () => berryView().catch(() => null))
+  ipcMain.handle(IPC.berryWater, (_e, tree: number | null) => waterFromBag(tree).catch(() => ({ ok: false, message: '' })))
+  ipcMain.handle(IPC.blockCaseView, () => blockCaseView().catch(() => null))
+  ipcMain.handle(IPC.blockGive, (_e, slot: number, uid: string) => blockGive(slot, uid).catch(() => ({ ok: false, message: '' })))
+  ipcMain.handle(IPC.blockToss, (_e, slot: number) => tossBlock(slot).catch(() => null))
   // tutoriel du PokéNav (Émeraude) : faux menu Start et M. Rochard, textes de la ROM
   ipcMain.handle(IPC.pokenavTutorial, async () => {
     const rom = await activeRom()
@@ -992,6 +1034,8 @@ export function registerIpc(): void {
 
   ipcMain.handle(IPC.tutorView, async (_e, index: number) => tutorView(index))
   ipcMain.handle(IPC.tutorTeach, async (_e, index: number, slot: number, forget?: number) => tutorTeach(index, slot, forget))
+  ipcMain.handle(IPC.relearnInfo, async (_e, slot: number) => (Number.isInteger(slot) ? relearnInfo(slot) : null))
+  ipcMain.handle(IPC.relearnTeach, async (_e, slot: number, moveId: string, forget?: number) => (Number.isInteger(slot) && typeof moveId === 'string' ? relearnTeach(slot, moveId, forget) : { ok: false, message: '' }))
 
   ipcMain.handle(IPC.evoPending, async () => pendingEvolutions(await loadSave(), await loadGameNames()))
   ipcMain.handle(IPC.evoCheck, async (_e, uid: string) => manualEvolution(await loadSave(), uid, await loadGameNames()))
@@ -1148,7 +1192,22 @@ export function registerIpc(): void {
       const data = JSON.parse(await readFile(join(dir, 'weather.json'), 'utf-8')) as WeatherData
       const png = data.effects[WEATHER.fogHorizontal]?.fog?.png
       const sand = data.effects[WEATHER.sandstorm]?.sand?.png
-      return { data, fog: png ? await readPngDataUrl(join(dir, png)) : null, sand: sand ? await readPngDataUrl(join(dir, sand)) : null }
+      const ash = data.effects[WEATHER.volcanicAsh]?.ash?.png
+      const rain = data.rain?.png
+      return { data, fog: png ? await readPngDataUrl(join(dir, png)) : null, sand: sand ? await readPngDataUrl(join(dir, sand)) : null, ash: ash ? await readPngDataUrl(join(dir, ash)) : null, rain: rain ? await readPngDataUrl(join(dir, rain)) : null }
+    } catch {
+      return null
+    }
+  })
+  // Portes tournantes (Cimetronelle) : tables lues dans la ROM (cache rotgate.json) et feuille de tuiles
+  ipcMain.handle(IPC.rotGate, async () => {
+    const rom = await activeRom()
+    if (!rom) return null
+    const dir = cacheDirFor(rom.sha1)
+    try {
+      const data = JSON.parse(await readFile(join(dir, 'rotgate.json'), 'utf-8')) as RotGateData
+      const image = await readPngDataUrl(join(dir, data.png))
+      return image ? { data, image } : null
     } catch {
       return null
     }

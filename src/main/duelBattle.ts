@@ -324,6 +324,14 @@ export class PvpSession {
 
   stop(): void {
     this.finished = true
+    this.closeSim()
+  }
+
+  // Une seule fois : un combat fini est aussi arrêté ensuite, et fermer deux fois le simulateur est une erreur.
+  private simClosed = false
+  private closeSim(): void {
+    if (this.simClosed) return
+    this.simClosed = true
     void this.streams.omniscient.writeEnd()
   }
 
@@ -341,7 +349,7 @@ export class PvpSession {
       this.emit(v)
     }
     this.onEnd(winner, reason)
-    void this.streams.omniscient.writeEnd()
+    this.closeSim()
   }
 
   // Clé de meta d'un monstre depuis une ligne vue par `viewer` (équipe du lecteur = p1) : joueur réel + uid.

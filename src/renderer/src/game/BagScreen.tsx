@@ -12,6 +12,8 @@ import type { EvoInfo } from '@shared/evolution'
 import { bikeOfKey } from '@shared/bike'
 import { rodOfItem, type Rod } from '@shared/fishing'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
+import { POKEBLOCK_CASE_ITEM, WAILMER_PAIL_ITEM } from '@shared/pokeblockCase'
+import BlockCaseScreen from './BlockCaseScreen'
 
 interface Props {
   onClose: () => void
@@ -19,6 +21,7 @@ interface Props {
   onBike?: (key: string) => void // vélo (Bicyclette, Course, Cross) : le Sac se ferme et le joueur monte / descend
   onFish?: (rod: Rod) => void // Cannes : le Sac se ferme et le joueur pêche (ou le refus s'affiche sur la carte)
   onVsSeeker?: () => void // Cherche VS : le Sac se ferme et l'objet s'utilise sur la carte
+  onPail?: () => void // Arrosoir (Émeraude) : le Sac se ferme et l'objet s'utilise devant l'arbre à baies
   initialKey?: string // objet assigné : ouvre le sac directement sur lui, prêt à choisir le monstre
 }
 
@@ -51,7 +54,7 @@ const POCKETS: { id: number; readonly label: string }[] = [
 ]
 
 // Sac du joueur : on choisit un objet de soin, puis le monstre à soigner.
-export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSeeker, initialKey }: Props) {
+export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSeeker, onPail, initialKey }: Props) {
   const [all, setAll] = useState<BagItem[] | null>(null)
   const [pocket, setPocket] = useState(0) // indice dans POCKETS
   const [team, setTeam] = useState<TeamMonView[]>([])
@@ -67,6 +70,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
   const [evo, setEvo] = useState<EvoInfo | null>(null)
   const [learn, setLearn] = useState<PendingLearn | null>(null) // Super Bonbon : attaques de niveau à proposer
   const [giving, setGiving] = useState(false) // on choisit un monstre pour lui faire tenir l'objet
+  const [caseOpen, setCaseOpen] = useState(false) // Coffret à blocs ouvert par-dessus le Sac
 
   useEffect(() => {
     if (target === null) setGiving(false)
@@ -128,6 +132,14 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
         onBike(it.id)
         return
       }
+      if (it.num === POKEBLOCK_CASE_ITEM && it.usable) {
+        setCaseOpen(true)
+        return
+      }
+      if (it.num === WAILMER_PAIL_ITEM && it.usable && onPail) {
+        onPail()
+        return
+      }
       if (it.num === VS_SEEKER_ITEM && onVsSeeker) {
         onVsSeeker()
         return
@@ -157,7 +169,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
         await refresh()
       }
     },
-    [items, sel, refresh, onTeleport, onBike, onFish, onVsSeeker, giving]
+    [items, sel, refresh, onTeleport, onBike, onFish, onVsSeeker, onPail, giving]
   )
 
   const forgetPick = useCallback(
@@ -227,6 +239,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
 
   return (
     <MenuFrame>
+      {caseOpen && <BlockCaseScreen onClose={() => setCaseOpen(false)} />}
       {learn && (
         <MoveLearnPanel
           uid={learn.uid}

@@ -1,4 +1,5 @@
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
+import { POKEBLOCK_CASE_ITEM, WAILMER_PAIL_ITEM } from '@shared/pokeblockCase'
 import { logEvent } from '@shared/trust'
 import { msg } from './gameLang'
 import type { SaveData } from '@shared/mon'
@@ -81,7 +82,11 @@ export function itemLabel(key: string, names: GameNames | null): string {
   return (n > 0 ? names?.items?.[n] : undefined) ?? withWords(BALL_FR[key] ?? key) // nom de la ROM d'abord (Faiblo Ball, Luxe Ball...)
 }
 
+// Émeraude : le Coffret à blocs (écran propre) et l'Arrosoir (devant un arbre) s'utilisent depuis le Sac sans choisir de monstre
+const isHoennTool = (n: number | null): boolean => n === POKEBLOCK_CASE_ITEM || n === WAILMER_PAIL_ITEM
+
 export function buildBag(save: SaveData, names: GameNames | null): BagEntry[] {
+  const hoenn = save.region === 'hoenn'
   return Object.entries(save.items)
     .filter(([, n]) => n > 0)
     .sort(([a], [b]) => itemNumberOf(a) - itemNumberOf(b))
@@ -92,7 +97,8 @@ export function buildBag(save: SaveData, names: GameNames | null): BagEntry[] {
       if (pocket === 1 && n !== null && (n in ITEM_EFFECTS || n === RARE_CANDY)) pocket = 6 // poche « Soins » (ajoutée par nous)
       if (pocket === 1 && n !== null && (n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX)) pocket = 6
       const desc = names?.itemDescs?.[num] || undefined
-      return { id, num, name: itemLabel(id, names), count, usable: isUsable(n), pocket, field: n !== null && NO_TARGET(n), desc }
+      const tool = hoenn && isHoennTool(n)
+      return { id, num, name: itemLabel(id, names), count, usable: tool || isUsable(n), pocket, field: tool || (n !== null && NO_TARGET(n)), desc }
     })
 }
 

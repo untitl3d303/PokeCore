@@ -2,9 +2,10 @@
 // les autres envoient leurs actions à l'hôte. Une seule arène à la fois, gardée ici (survit au changement d'onglet).
 import { useSyncExternalStore } from 'react'
 import { normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
-import { createArena, reduce, type ArenaMsg, type ArenaState } from '@shared/arena/room'
+import { createArena, cupRunning, reduce, type ArenaMsg, type ArenaState } from '@shared/arena/room'
 import type { Transport } from './transport'
-import { attachArenaBattle } from './arenaBattle'
+import { attachArenaBattle, setArenaLost } from './arenaBattle'
+import { ArenaLink } from './arenaLink'
 
 export type ArenaEnd = 'host-offline' | 'not-invited' | 'full' | 'closed' | 'kicked' | 'timeout'
 
@@ -28,9 +29,20 @@ export interface Room {
 let snap: ArenaSnap = { state: null, role: null, host: null, ended: null, version: 0 }
 let room: Room | null = null
 let detachBattle: (() => void) | null = null // combat de l'Arène (net/arenaBattle.ts)
+let link: ArenaLink | null = null // lien renforcé pendant les combats
 function unbindBattle(): void {
   detachBattle?.()
   detachBattle = null
+}
+function dropLink(): void {
+  link?.disconnect()
+  link = null
+}
+// Pendant un combat ou un tournoi : messages perdus renvoyés, petites coupures attendues.
+function solid(t: Transport, me: string, host: string): ArenaLink {
+  const busy = (): boolean => !!snap.state?.battle || (!!snap.state && cupRunning(snap.state))
+  const needed = (): string[] => (me === host ? (snap.state?.players ?? []).map((p) => p.id).filter((p) => p !== me) : [host])
+  return (link = new ArenaLink(t, busy, needed, setArenaLost))
 }
 const subs = new Set<() => void>()
 
@@ -158,6 +170,7 @@ export class ArenaGuest implements Room {
     if (room === this) {
       room = null
       unbindBattle()
+      dropLink()
     }
     this.emit({ state: null, role: null, host: null, ended: why })
   }
@@ -170,13 +183,15 @@ export class ArenaGuest implements Room {
 
 export function createArenaRoom(t: Transport, me: string, look: number[] | null): void {
   leaveArena()
-  room = new ArenaHost(t, me, look)
-  detachBattle = attachArenaBattle(t, me, me)
+  const l = solid(t, me, me)
+  room = new ArenaHost(l, me, look)
+  detachBattle = attachArenaBattle(l, me, me)
 }
 export function joinArenaRoom(t: Transport, me: string, host: string, look: number[] | null): void {
   leaveArena()
-  room = new ArenaGuest(t, me, host, look)
-  detachBattle = attachArenaBattle(t, me, host)
+  const l = solid(t, me, host)
+  room = new ArenaGuest(l, me, host, look)
+  detachBattle = attachArenaBattle(l, me, host)
   void (room as ArenaGuest).join()
 }
 // Action sans id (Omit réparti sur chaque sorte de message).
@@ -190,6 +205,9 @@ export function leaveArena(): void {
   unbindBattle()
   room?.close()
   room = null
+  dropLink()
   set({ state: null, role: null, host: null, ended: null })
 }
+// Jeu fermé pendant une arène : on prévient les autres tout de suite, sans les faire attendre.
+if (typeof window !== 'undefined') window.addEventListener?.('beforeunload', () => leaveArena())
 export const dismissArenaEnd = (): void => set({ ended: null })

@@ -20,6 +20,7 @@ import { extractBirchIntro } from './gbaBirchIntro'
 import { extractMoney, extractTrainers } from './gbaTrainers'
 import { extractBattleMusic } from './gbaBattleMusic'
 import { extractWeather } from './gbaWeather'
+import { extractRotGate } from './gbaRotGate'
 import { findFlashRadii } from './gbaFlash'
 import { extractEasyChat } from './gbaEasyChat'
 import { extractListMenus, extractMultichoice } from './gbaMultichoice'
@@ -71,14 +72,19 @@ import { findTruck } from './gbaTruck'
 import { extractWallClock } from './gbaWallClock'
 import { extractSlotMachine } from './gbaSlotMachineGfx'
 import { extractRoulette } from './gbaRouletteGfx'
+import { extractBlender } from './gbaBlender'
+import { extractContest } from './gbaContest'
+import { extractContestGfx } from './gbaContestGfx'
 import { extractStarterChoose } from './gbaStarterChoose'
 import { extractWallyBattle } from './gbaWallyBattle'
 import { extractPokenavTutorial } from './gbaPokenav'
 import { extractBattleTent } from './gbaBattleTent'
 import { gridSpecialIds, layoutBlocks } from './romMauville'
-import { MAUVILLE_GYM_SPECIALS } from '@shared/mauville'
+import { GRID_SPECIALS } from '@shared/mauville'
 import { extractStepCallbacks } from './gbaStepCallbacks'
 import { stepBlocks } from '@shared/stepFx'
+import { layoutCells } from './gbaLayouts'
+import type { LayoutCell } from '@shared/maps'
 import type { BattleBgMapInfo, BattleBgMeta } from '@shared/battleBg'
 
 export function cacheDirFor(sha1: string): string {
@@ -156,7 +162,7 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
           if (Object.values(script.scripts).some((c) => c.some((ins) => ins[0] === 'special' && PC_ON_SPECIALS.includes(ins[1] as number))))
             for (const p of pcFx?.places ?? []) metaIds.add(p.off).add(p.on)
           // arène de Voltère : specials qui posent des blocs (exécutés dans la ROM) -> grille de départ et blocs possibles
-          const gridMap = Object.values(script.scripts).some((c) => c.some((ins) => ins[0] === 'special' && MAUVILLE_GYM_SPECIALS.includes(ins[1] as number)))
+          const gridMap = Object.values(script.scripts).some((c) => c.some((ins) => ins[0] === 'special' && GRID_SPECIALS.includes(ins[1] as number)))
           if (gridMap) {
             const scripted = Object.values(script.scripts).flat().filter((ins) => ins[0] === 'setmetatile').map((ins) => ({ x: ins[1] as number, y: ins[2] as number, id: (ins[3] as number) & 0x3ff, imp: ins[4] !== 0 }))
             for (const b of gridSpecialIds(reader, table.groups[g][i], scripted)) metaIds.add(b)
@@ -167,6 +173,15 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
           if (stepHere) for (const b of stepBlocks(stepHere, stepIds)) metaIds.add(b)
           const truckHere = truck && truck.group === g && truck.index === i ? truck.info : undefined
           for (const d of truckHere?.door ?? []) metaIds.add(d.closed) // porte du camion fermée pendant la scène
+          // autres mises en page de la carte (setmaplayoutindex) : cases qui changent, blocs à dessiner à part
+          const layouts: Record<number, LayoutCell[]> = {}
+          for (const code of Object.values(script.scripts))
+            for (const ins of code)
+              if (ins[0] === 'setmaplayoutindex' && !layouts[ins[1] as number]) {
+                const cells = layoutCells(reader, table.groups[g][i], ins[1] as number)
+                if (cells && cells.length > 0) layouts[ins[1] as number] = cells
+              }
+          for (const cells of Object.values(layouts)) for (const c of cells) metaIds.add(c.id)
           if (metaIds.size > 0) m = renderMap(reader, table.groups[g][i], [...metaIds].sort((a, b) => a - b)) ?? m
           if (m.meta) await writeFile(join(dir, `${g}-${i}-meta.png`), encodePngRgba(m.meta.width, m.meta.height, m.meta.pixels))
           await writeFile(join(dir, `${g}-${i}.png`), encodePng(m.width * 16, m.height * 16, m.pixels))
@@ -199,11 +214,13 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
               weather: m.weather || undefined,
               truck: truckHere,
               stepFx: stepHere,
+              layouts: Object.keys(layouts).length > 0 ? layouts : undefined,
               blocks: gridMap || stepHere ? layoutBlocks(reader, table.groups[g][i]).blocks : undefined,
               bike: m.bike,
               flags19: m.flags19,
               mapsec: m.mapsec,
               pcs: m.pcs,
+              feeders: m.feeders.length > 0 ? m.feeders : undefined,
               warps: m.warps,
               connections: m.connections,
               objects
@@ -329,6 +346,15 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       // météo illisible : terrain toujours sans effet
     }
     try {
+      const gates = prof.engine === 'emerald' ? extractRotGate(reader) : null // portes tournantes (Cimetronelle, Maison des Pièges)
+      if (gates) {
+        await writeFile(join(dir, gates.data.png), gates.png)
+        await writeFile(join(dir, 'rotgate.json'), JSON.stringify(gates.data))
+      }
+    } catch {
+      // portes illisibles : l'arène de Cimetronelle sera sans puzzle
+    }
+    try {
       const mug = extractMugshots(reader)
       if (mug) {
         for (const f of mug.files) await writeFile(join(dir, f.name), f.data)
@@ -448,6 +474,19 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       }
     } catch {
       // roulette illisible (Émeraude) : la table de la salle de jeux ne s'ouvre pas
+    }
+    try {
+      const blender = prof.engine === 'emerald' ? extractBlender(reader) : null
+      if (blender) await writeFile(join(dir, 'blender.json'), JSON.stringify(blender))
+    } catch {
+      // mixeur à baies illisible (Émeraude) : la machine du hall des concours ne s'allume pas
+    }
+    try {
+      const data = prof.engine === 'emerald' ? extractContest(reader) : null
+      const gfx = data ? extractContestGfx(reader) : null
+      if (data && gfx) await writeFile(join(dir, 'contest.json'), JSON.stringify({ data, gfx, moveNames: extractNames(reader)?.moves ?? [] }))
+    } catch {
+      // concours illisibles (Émeraude) : l'écran de concours ne s'ouvre pas
     }
     try {
       const anims = extractMoveAnims(reader)

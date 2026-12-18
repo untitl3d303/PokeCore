@@ -13,7 +13,7 @@ function encode(s: string): number[] {
 }
 
 // `map` : code de substitution du jeu -> balise. Dans ces phrases : {20} {22} = dresseur, {23} = joueur, {0}/{6} = monstre ou somme.
-function template(r: Reader, start: number, map: Record<number, string> = { 0x20: '{TRAINER}', 0x06: '{MON}' }): string {
+export function template(r: Reader, start: number, map: Record<number, string> = { 0x20: '{TRAINER}', 0x06: '{MON}' }): string {
   let out = ''
   for (let i = 0; i < 200; i++) {
     const b = r.u8(start + i)
@@ -107,7 +107,7 @@ function extractEnd(r: Reader): Partial<BattleTexts> {
 // Émeraude : 369 textes (mêmes places pour ceux utilisés ici).
 const STR_COUNT = 374
 const STR_MIN = 369
-function stringTable(r: Reader): number | null {
+export function stringTable(r: Reader): number | null {
   const lose = Buffer.from([0xfd, 0x24, 0xff])
   for (let j = r.rom.indexOf(lose); j >= 0; j = r.rom.indexOf(lose, j + 1)) {
     const ptr = Buffer.alloc(4)

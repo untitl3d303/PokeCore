@@ -8,7 +8,7 @@
 //   Les numéros des 3 variables du record sont ceux que la ROM demande (ordre des appels : images bas, haut, chocs).
 import { Cpu, Memory } from '@shared/thumb'
 import { EM_SPECIAL_ONLY } from '@shared/specialMap'
-import { MAUVILLE_GYM_SPECIALS } from '@shared/mauville'
+import { GRID_SPECIALS, MAUVILLE_GYM_SPECIALS, PETALBURG_GYM_SPECIALS } from '@shared/mauville'
 import type { Reader } from './gbaMaps'
 import { chr } from './gbaText'
 import { activeReader, firstBl, specialFunc } from './romSpecials'
@@ -45,8 +45,8 @@ function specialVarAddr(r: Reader, mem: Memory, v: number): number | null {
 
 // Exécute un special de l'arène de Voltère sur la grille ; renvoie les blocs posés, dans l'ordre.
 export function runGridSpecial(r: Reader, id: number, grid: Grid, v8004: number): MetaSet[] | null {
-  if (!MAUVILLE_GYM_SPECIALS.includes(id)) return null
-  const f = specialFunc(r, id)
+  if (!GRID_SPECIALS.includes(id)) return null
+  const f = specialFunc(r, id === PETALBURG_GYM_SPECIALS[0] ? PETALBURG_GYM_SPECIALS[1] : id) // EM148 = une tâche d'animation : on rejoue l'état final (EM149)
   const gf = specialFunc(r, GET_PROBE)
   const sf = specialFunc(r, SET_PROBE)
   const get = gf === null ? null : firstBl(r, gf)
@@ -117,8 +117,8 @@ export function gridSpecialIds(r: Reader, header: number, scripted: MetaSet[]): 
     }
     for (const b of states) {
       const g = { ...start, blocks: b }
-      for (const id of MAUVILLE_GYM_SPECIALS)
-        for (let v = 0; v < 4; v++) {
+      for (const id of GRID_SPECIALS.filter((s) => s !== PETALBURG_GYM_SPECIALS[0]))
+        for (let v = 0; v < 9; v++) {
           const sets = runGridSpecial(r, id, g, v) ?? []
           const nb = b.slice()
           for (const s of sets) {

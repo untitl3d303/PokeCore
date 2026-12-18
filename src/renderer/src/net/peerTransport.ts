@@ -1,6 +1,7 @@
 import Peer, { type DataConnection } from 'peerjs'
 import { DEFAULT_BROKER, normalizeUsername, parseNetMessage, peerIdFor, turnUrls, usernameOf, type BrokerConfig, type NetMessage } from '@shared/coop/netProtocol'
 import { TransportError, type Transport } from './transport'
+import { asPart, PartJoiner, splitRelay } from '@shared/coop/relayParts'
 import { tr } from '@shared/lang/tr'
 
 // 2 réseaux différents : la négociation WebRTC (STUN, puis relais TURN) peut prendre plus de temps.
@@ -13,7 +14,7 @@ const ICE_SERVERS: RTCIceServer[] = [
 // Nouvel essai de lien direct au plus toutes les 30 s par joueur (en attendant : relais par le serveur).
 const DIRECT_RETRY_MS = 30000
 // Relais testé sur 0.peerjs.com le 2026-12-02 : 15 Ko passent, 20 Ko ferment la prise (code 1009).
-const RELAY_MAX = 14000
+const RELAY_MAX = 13500 // message seul, sans son enveloppe ; plus gros : en morceaux (relayParts)
 const RELAY_ID = 'pokecoop-relay'
 
 interface RelayFrame {
@@ -43,6 +44,8 @@ export class PeerTransport implements Transport {
   private retry: ReturnType<typeof setInterval> | null = null
   private up = true
   private lastDirect = new Map<string, number>() // dernier essai de lien direct (ms)
+  private joiner = new PartJoiner()
+  private partSeq = 0
 
   constructor(private broker: BrokerConfig = DEFAULT_BROKER) {}
 
@@ -70,7 +73,8 @@ export class PeerTransport implements Transport {
         if (data?.type !== 'CANDIDATE' || !data.payload || !('pokecoop' in data.payload)) return
         const name = usernameOf(String(data.src ?? ''))
         ;(peer as unknown as { _lostMessages?: Map<string, unknown> })._lostMessages?.delete(RELAY_ID) // PeerJS l'a rangé : on le retire
-        const msg = parseNetMessage(data.payload.pokecoop)
+        const part = asPart(data.payload.pokecoop) // gros message reçu en morceaux
+        const msg = parseNetMessage(part ? (name ? this.joiner.take(name, part) : null) : data.payload.pokecoop)
         if (name && msg) for (const cb of [...this.msgCbs]) cb(name, msg)
       })
       // Coupure du courtier (Wi-Fi qui saute) : on le signale, puis on se réinscrit tant qu'il le faut.
@@ -79,7 +83,10 @@ export class PeerTransport implements Transport {
       this.retry = setInterval(() => {
         if (peer.destroyed) return
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false
-        if (offline) this.setUp(false)
+        if (offline) {
+          this.setUp(false)
+          this.dropLinks()
+        }
         if (peer.disconnected && !offline) {
           try {
             peer.reconnect()
@@ -111,9 +118,17 @@ export class PeerTransport implements Transport {
   private setUp(up: boolean): void {
     if (up === this.up) return
     this.up = up
-    // Hors ligne : les liens directs sont morts aussi (Internet coupé) -> on les ferme pour prévenir le jeu.
-    if (!up) for (const s of [...this.all.values()]) for (const c of [...s]) c.close()
+    // Serveur perdu : les liens directs marchent souvent encore (micro-coupure du serveur) -> on les garde.
+    // Vraiment coupés, WebRTC les ferme lui-même ; Internet signalé coupé par Windows : dropLinks.
     for (const cb of [...this.statusCbs]) cb(up)
+  }
+
+  private dropLinks(): void {
+    for (const s of [...this.all.values()]) for (const c of [...s]) c.close()
+  }
+
+  linked(): boolean {
+    return [...this.all.values()].some((s) => [...s].some((c) => c.open))
   }
 
   onStatus(cb: (up: boolean) => void): () => void {
@@ -199,9 +214,14 @@ export class PeerTransport implements Transport {
     if (!peer || !sock || !peer.open || peer.disconnected) return false
     try {
       // Le serveur exige la forme d'un vrai candidat WebRTC ; notre message voyage à côté (champ pokecoop).
-      const payload = { candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, type: 'data', connectionId: RELAY_ID, pokecoop: msg }
-      if (JSON.stringify(payload).length > RELAY_MAX) return false // le serveur coupe au-delà de ~16 Ko
-      sock.send({ type: 'CANDIDATE', dst: peerIdFor(name), payload })
+      const post = (pokecoop: unknown): void =>
+        sock.send({ type: 'CANDIDATE', dst: peerIdFor(name), payload: { candidate: { candidate: '', sdpMid: '0', sdpMLineIndex: 0 }, type: 'data', connectionId: RELAY_ID, pokecoop } })
+      if (new TextEncoder().encode(JSON.stringify(msg)).length <= RELAY_MAX) post(msg)
+      else {
+        const parts = splitRelay(msg, `${Date.now().toString(36)}-${++this.partSeq}`)
+        if (!parts) return false
+        parts.forEach(post)
+      }
       return true
     } catch {
       return false

@@ -3,6 +3,7 @@ import type { Region } from '@shared/game'
 import { neighborOrigin } from '@shared/transition'
 import type { NeighborView } from './MapScene'
 import { LruCache, cached } from './lruCache'
+import { loadBerryField, markBerryObjects } from './berryField'
 
 // Cartes déjà demandées (un passage de bord relié la réutilise : pas d'attente).
 // Assez grand pour la carte actuelle, ses voisines et les voisines de ses voisines (préchargées).
@@ -71,7 +72,11 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
             if (img) sprites[Number(id)] = { image: img, width: s.width, height: s.height, frames: s.frames, still: s.still }
           })
         )
-        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, wildAttr: m.wildAttr, blocked, objects: m.objects ?? [], sprites, image, topImage, anim }
+        // arbres à baies de la voisine (Émeraude) : leur image selon la baie et le stade, pas celle d'un PNJ ; sol vide = rien de dessiné
+        const berryField = await loadBerryField(m.objects ?? [], m.scriptIr?.scripts).catch(() => null)
+        if (berryField) Object.assign(sprites, berryField.sprites)
+        const objects = markBerryObjects(m.objects ?? [], m.scriptIr?.scripts, berryField)
+        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, wildAttr: m.wildAttr, blocked, objects, sprites, image, topImage, anim, berry: berryField?.trees }
       } catch (e) {
         console.error('Carte voisine illisible', c, e)
         return null

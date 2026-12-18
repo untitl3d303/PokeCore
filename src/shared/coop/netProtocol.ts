@@ -101,7 +101,7 @@ export type NetMessage =
   | { type: 'arena-refused'; error: 'not-invited' | 'full' }
   | { type: 'arena-closed' }
   | { type: 'arena-kicked' }
-  | { type: 'arena-b'; m: unknown } // combat de l'Arène (shared/arena/battle.ts : parseArenaBattle)
+  | { type: 'arena-b'; m?: unknown } // combat de l'Arène (shared/arena/battle.ts : parseArenaBattle)
 
 const TYPES = new Set([
   'friend-request', 'friend-accept', 'friend-decline', 'friend-remove', 'presence',

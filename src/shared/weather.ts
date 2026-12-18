@@ -19,6 +19,23 @@ export const WEATHER = {
   bubbles: 14
 } as const
 
+// Cycles du jeu : la météo de la Route 119 (20) et de la Route 123 (21) change chaque jour (4 jours, table de la ROM).
+export const WEATHER_ROUTE119_CYCLE = 20
+export const WEATHER_ROUTE123_CYCLE = 21
+export const WEATHER_CYCLE_LENGTH = 4
+
+// Jour du cycle : le jeu avance d'un cran par jour réel écoulé ; ici le jour du calendrier, modulo la longueur du cycle.
+export function cycleStage(nowMs: number, tzOffsetMin = 0): number {
+  return ((Math.floor((nowMs - tzOffsetMin * 60000) / 86400000) % WEATHER_CYCLE_LENGTH) + WEATHER_CYCLE_LENGTH) % WEATHER_CYCLE_LENGTH
+}
+
+// Météo réelle d'un numéro de l'en-tête ou de setweather : les cycles (20, 21) donnent la météo du jour ; inconnu = aucune.
+export function translateWeather(n: number, cycles: number[][] | undefined, stage: number): number {
+  if (n < WEATHER_ROUTE119_CYCLE) return n
+  const c = cycles?.[n - WEATHER_ROUTE119_CYCLE]
+  return c ? (c[stage % WEATHER_CYCLE_LENGTH] ?? 0) : 0
+}
+
 export interface WeatherEffect {
   gammaTarget: number // cran de teinte visé (0 = aucune ; table gamma[cran - 1])
   stepDelay: number // images entre deux crans quand la météo change sur place
@@ -34,6 +51,40 @@ export interface WeatherEffect {
     tintCoef: number // force sur 16
   }
   sand?: WeatherSand // tempête de sable (météo 8)
+  ash?: WeatherAsh // nuage de cendres (météo 7)
+  rain?: WeatherRain // pluie (3), orage (5), averse (13)
+}
+
+// Pluie : nombre de gouttes visibles (une de plus toutes les delay + 1 images), averse = gouttes plus rapides ; orage et averse
+// ont des éclairs (WeatherData.thunder).
+export interface WeatherRain {
+  drops: number
+  delay: number
+  downpour: boolean
+  thunder: boolean
+}
+
+// Feuille de la pluie (main/gbaRain.ts) : 6 images 16×32 empilées, animations (image, durée), vitesses en 1/16 de pixel par
+// image [normal, averse], durée de chute et attente de départ [normal, averse], générateur des positions de gouttes.
+export interface WeatherRainSheet {
+  png: string
+  frames: number
+  move: number[][]
+  fall: number[][]
+  anims: { frames: { frame: number; wait: number }[]; loop: boolean }[] // chute (boucle), éclaboussure, grosse éclaboussure
+  seed: number
+  mul: number
+  add: number
+}
+
+// Éclairs de l'orage : cran de teinte de l'éclair, cran de repos, fondu de retour (cran d'arrivée, délai), attentes du tonnerre
+// (court, long), bruitages du tonnerre (main/gbaRain.ts, lus dans le code de l'orage).
+export interface WeatherThunder {
+  flash: number
+  base: number
+  fadeDelay: number
+  waits: number[]
+  sounds: number[]
 }
 
 // Tempête de sable : feuille (grand sprite 64×64 puis tourbillon 32×32 dessous), nombre de chacun (main/gbaSandstorm.ts).
@@ -43,12 +94,23 @@ export interface WeatherSand {
   swirls: number // tourbillons qui montent en spirale
 }
 
+// Cendres volcaniques : feuille de N images 64×64 empilées, motif de 5 × 4 sprites identiques qui descend d'1 px toutes les
+// 6 images ; frames = durée (images) de chaque image de l'animation.
+export interface WeatherAsh {
+  png: string
+  sprites: number
+  frames: number[]
+}
+
 export interface WeatherData {
   palTypes: number[] // 32 : 0 aucun effet, 1 normal, 2 alt (16 décors puis 16 sprites)
   gamma: number[][] // 19 × 32 : canal 5 bits -> canal teinté
   altGamma: number[][]
   effects: Record<number, WeatherEffect>
+  cycles?: number[][] // [Route 119, Route 123] x 4 jours : météo de chaque jour (main/gbaWeather, table de la ROM)
   coordWeather: Record<number, number> // case météo (Émeraude) : déclencheur -> météo
+  rain?: WeatherRainSheet
+  thunder?: WeatherThunder
   flash?: number[] // rayons du cercle visible des grottes sombres par niveau (main/gbaFlash.ts, shared/flash.ts)
 }
 
@@ -57,6 +119,8 @@ export interface WeatherPayload {
   data: WeatherData
   fog: string | null
   sand?: string | null // feuille de la tempête de sable (data URL)
+  ash?: string | null // feuille des cendres (data URL)
+  rain?: string | null // feuille de la pluie (data URL)
 }
 
 // Météo de la sauvegarde : setweather la change, doweather l'applique, resetweather reprend celle de la carte.
@@ -201,4 +265,17 @@ export function stepSwirl(s: SwirlState): SwirlState {
 }
 export function swirlOffset(s: SwirlState): { dx: number; dy: number } {
   return { dx: (s.radius * sine(s.wave)) >> 8, dy: (s.radius * sine(s.wave + 0x40)) >> 8 }
+}
+
+// Cendres : le motif descend d'1 px toutes les 6 images (compteur > 5) ; les images de la feuille alternent selon leur durée.
+export const ashOffsetY = (frames: number): number => Math.floor(frames / 6)
+export function ashFrame(durations: number[], frames: number): number {
+  const total = durations.reduce((a, b) => a + b, 0)
+  if (total <= 0) return 0
+  let t = frames % total
+  for (let i = 0; i < durations.length; i++) {
+    if (t < durations[i]) return i
+    t -= durations[i]
+  }
+  return 0
 }

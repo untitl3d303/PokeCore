@@ -36,6 +36,14 @@ export interface ArenaBattleSnap {
   watching: boolean // je regarde le combat des autres
 }
 
+// Joueurs dont la connexion est coupée en ce moment (net/arenaLink les attend ~50 s).
+let lost: string[] = []
+export function setArenaLost(names: string[]): void {
+  lost = names
+  subs.forEach((f) => f())
+}
+export const useArenaLost = (): string[] => useSyncExternalStore((cb) => (subs.add(cb), () => subs.delete(cb)), () => lost)
+
 const IDLE: ArenaBattleSnap = { id: null, side: null, opponent: '', view: null, result: null, preview: null, watching: false }
 let snap: ArenaBattleSnap = IDLE
 const subs = new Set<() => void>()
@@ -98,6 +106,14 @@ export function fightersOf(state: ArenaState): string[] | null {
 
 const localize = (view: BattleView): Promise<BattleView> =>
   window.api.duelCall({ op: 'localize', view }).then((v) => (v as BattleView) ?? view).catch(() => view)
+
+// Affiche une vue traduite. La traduction lit des fichiers : deux vues reçues coup sur coup peuvent finir dans le
+// désordre, et « en attente » remplaçait alors « à toi de choisir » (combat bloqué). Seule la dernière reçue compte.
+let viewSeq = 0
+function showView(view: BattleView, ok: () => boolean): void {
+  const n = ++viewSeq
+  void localize(view).then((v) => n === viewSeq && ok() && set({ view: v }))
+}
 
 function sendB(to: string, m: ArenaBattleMsg): void {
   void link?.t.send(to, { type: 'arena-b', m } as NetMessage)
@@ -193,7 +209,7 @@ function watchLocal(id: string, fighters: string[], view: BattleView): void {
     if (snap.id && !snap.watching && !snap.result) return // je suis dans mon propre combat
     enter({ id, watching: true, opponent: versus(fighters) })
   }
-  void localize(view).then((v) => snap.id === id && snap.watching && !snap.result && set({ view: v }))
+  showView(view, () => snap.id === id && snap.watching && !snap.result)
 }
 
 // Lance un combat entre `fighters` (ordre du simulateur) ; renvoie son id (null : pas l'hôte).
@@ -206,7 +222,7 @@ export function startMatch(fighters: string[], rules: ArenaRules, opts: { watch:
     if (!cur || u.id !== id) return
     if (u.kind === 'end') return finish(cur, { winner: teamNames(cur.fighters, u.winner), reason: u.reason }, { team: u.winner })
     const to = cur.fighters[u.side]
-    if (to === me) void localize(u.view).then((view) => snap.id === id && set({ view })) // la dernière vue (victoire) peut arriver après la fin
+    if (to === me) showView(u.view, () => snap.id === id) // la dernière vue (victoire) peut arriver après la fin
     else sendB(to, { k: 'view', id, view: u.view })
     if (cur.watch && u.side === 0) relayWatch(cur, u.view)
   })
@@ -280,9 +296,8 @@ async function guestHandle(m: ArenaBattleMsg): Promise<void> {
     const [mine, foe] = await Promise.all([localNames(m.mine), m.foe ? localNames(m.foe) : null])
     if (snap.id === m.id && !snap.view) set({ preview: { mine, foe, pick: m.pick, sent: false } })
   } else if (m.k === 'view') {
-    if (snap.id !== m.id || snap.result) return
-    const view = await localize(m.view)
-    if (snap.id === m.id) set({ view })
+    if (snap.id !== m.id || (snap.result && !m.view.result)) return // la dernière vue (victoire) peut arriver après la fin
+    showView(m.view, () => snap.id === m.id)
   } else if (m.k === 'watch') {
     watchLocal(m.id, m.fighters, m.view)
   } else if (m.k === 'end') {
@@ -300,8 +315,13 @@ export function arenaBattleOrder(order: number[]): void {
 }
 
 // Mon choix dans le combat.
+let actedOn: BattleView | null = null // vue où j'ai déjà choisi : un double clic ne joue pas le tour suivant
 export function arenaBattleAct(a: BattleAction): void {
   if (!link || snap.side === null || !snap.id || snap.result) return
+  if (a.type === 'move' && snap.view) {
+    if (actedOn === snap.view) return
+    actedOn = snap.view
+  }
   if (runs.has(snap.id)) void window.api.arenaAct(snap.id, snap.side, a)
   else sendB(link.host, { k: 'act', id: snap.id, action: a })
 }
@@ -315,6 +335,8 @@ export function attachArenaBattle(t: Transport, me: string, host: string): () =>
   link = { t, me, host }
   const offs = [
     t.onMessage((from, msg) => {
+      // un combattant quitte l'arène, ou revient après avoir relancé le jeu (son combat est perdu) : forfait tout de suite
+      if (me === host && (msg.type === 'arena-join' || (msg.type === 'arena-msg' && msg.msg?.type === 'leave'))) return hostPeerClosed(from)
       if (msg.type !== 'arena-b') return
       const m = parseArenaBattle(msg.m)
       if (!m) return

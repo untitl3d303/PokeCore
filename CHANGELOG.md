@@ -1,5 +1,11 @@
 # Notes de version
 
+## 0.6.3
+- Blocage en Arène corrigé
+- Petites coupures réseau supportées
+- Messages perdus renvoyés
+- Gros messages découpés
+
 ## 0.6.2
 - Décor 3D en WebGL1
 - Invitations Arène en bandeau

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { onRomRegionChange } from './neighbors'
 import { tr } from '@shared/lang/tr'
 import { isBackKey } from './controls'
-import { TYPE_COLOR, type BattleAction, type BattleView } from '@shared/battle'
+import { TYPE_COLOR, type BattleAction, type BattleView, type SafariAct } from '@shared/battle'
 import { useSyncExternalStore } from 'react'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
 import { BALL_IDS } from '@shared/catch'
@@ -48,7 +48,7 @@ interface Props {
   ui?: BattleUi | null
 }
 
-type Screen = 'main' | 'moves' | 'party' | 'bag' | 'target'
+type Screen = 'main' | 'moves' | 'party' | 'bag' | 'target' | 'blocks'
 
 // Cases au style de l'écran Équipe : carte arrondie, bordure de 2 px, fond teinté par le type s'il y en a un.
 const card = 'rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold text-slate-100 disabled:opacity-40'
@@ -106,14 +106,17 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
   } else if (learn) {
     entries = learn.known.map((m, i) => ({ key: `${m}-${i}`, label: `${i + 1}. ${m}`, run: () => onAct({ type: 'learn', forget: i }) }))
   } else if (view.safari && current === 'main') {
-    // Parc Safari : BALL×n / APPAT / PIERRE / FUITE (libellés de la ROM)
-    const [ball, bait, rock, run] = view.safari.menu
-    entries = [
-      { key: 'ball', label: `1. ${ball}×${view.safari.balls}`, short: `${ball}×${view.safari.balls}`, disabled: view.safari.balls <= 0, run: () => act({ type: 'safari', act: 'ball' }) },
-      { key: 'bait', label: `2. ${bait}`, short: bait, run: () => act({ type: 'safari', act: 'bait' }) },
-      { key: 'rock', label: `3. ${rock}`, short: rock, run: () => act({ type: 'safari', act: 'rock' }) },
-      { key: 'run', label: `4. ${run}`, short: run, run: () => act({ type: 'safari', act: 'run' }) }
-    ]
+    // Parc Safari : BALL×n puis les libellés de la ROM (Kanto : APPAT / PIERRE / FUITE ; Hoenn : bloc / APPROCHER / FUITE)
+    const sf = view.safari
+    const acts: SafariAct[] = sf.acts ?? ['ball', 'bait', 'rock', 'run']
+    entries = acts.map((a, i) => {
+      const w = sf.menu[i] ?? ''
+      const text = a === 'ball' ? `${w}×${sf.balls}` : w
+      return { key: a, label: `${i + 1}. ${text}`, short: text, disabled: (a === 'ball' && sf.balls <= 0) || (a === 'block' && !sf.blocks), run: () => (a === 'block' && sf.blockLabels?.length ? go('blocks') : act({ type: 'safari', act: a })) }
+    })
+  } else if (view.safari && current === 'blocks') {
+    // Hoenn : bloc du Coffret à lancer (nom de la ROM et niveau)
+    entries = (view.safari.blockLabels ?? []).map((l, i) => ({ key: `block-${i}`, label: `${i + 1}. ${l}`, run: () => act({ type: 'safari', act: 'block', slot: i }) }))
   } else if (current === 'main') {
     entries = [
       { key: 'moves', label: `1. ${t.fight}`, color: MAIN_COLORS[0], run: () => (view.struggle ? act({ type: 'move', index: 0 }) : go('moves')) }, // plus de PP : Lutte tout de suite, comme le jeu

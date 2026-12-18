@@ -1,4 +1,5 @@
 import { addPaddedSheet } from './paddedSheet'
+import { berryFrame, berrySpriteId, type TreesView, type TreeView } from '@shared/berryTree'
 import { beginMapTextures, mapTexture } from './mapTextures'
 import { dropHitch } from './fpsControl'
 import Phaser from 'phaser'
@@ -33,6 +34,8 @@ import { wallBlocks } from '@shared/tileWalls'
 import { audio } from '../audio'
 import { GhostLayer } from './ghosts'
 import { WeatherFx, flashRadii } from './weatherFx'
+import { RotGateFx, type RotGatePayload } from './rotGateFx'
+import type { RotGatePuzzle } from '@shared/rotatingGate'
 import { FALLBACK_RADII, clampLevel, defaultFlashLevel, flashSpeed, flashUsedLevel, radiusOf, stepRadius } from '@shared/flash'
 import { Follower } from './follower'
 import { centeredBounds, getRenderScale, setupMapCamera } from './gameScale'
@@ -113,6 +116,7 @@ interface Npc {
   home: { x: number; y: number }
   facing: Direction
   frames: number
+  berry?: TreeView // arbre à baies : baie et stade courants
   moving: boolean
   stepFlip?: boolean
   pendingFace?: boolean // faceplayer reçu pendant un pas
@@ -148,6 +152,7 @@ export interface NeighborView {
   wildAttr?: number[]
   blocked: Set<number> // cases occupées par un PNJ fixe (y * largeur + x)
   objects: ObjectEvent[] // PNJ de la voisine (dessinés immobiles, à leur case de départ)
+  berry?: TreesView // arbres à baies de la voisine (Émeraude) : baie et stade par arbre
   sprites: Record<number, SpriteImage>
   image: HTMLImageElement
   topImage: HTMLImageElement | null
@@ -218,6 +223,7 @@ export interface MapSceneData {
   connections: MapConnection[]
   objects: ObjectEvent[]
   sprites: Record<number, SpriteImage>
+  berryTrees?: TreesView // arbres à baies (Émeraude) : états au chargement de la carte
   surfBlobDirs?: BlobDir[] // monture de Surf (image par direction)
   spawn?: Spawn
   onPc?: () => void
@@ -243,6 +249,7 @@ export interface MapSceneData {
   stepWeather?: (x: number, y: number) => void // case météo (Émeraude) : change la météo sans arrêter le joueur
   stepBehavior?: (behavior: number, x: number, y: number) => void // comportement de la case atteinte (sols fendus d'Émeraude)
   hasFrameScript?: () => boolean
+  gates?: { pay: RotGatePayload; puzzle: RotGatePuzzle } | null // portes tournantes (arène de Cimetronelle, Émeraude)
   canSpot?: (o: ObjectEvent) => Promise<boolean> // un dresseur qui te voit : vrai s'il n'a pas encore été battu
   onTalk?: (o: ObjectEvent, facePlayer: () => void) => Promise<boolean> // lance le vrai script du PNJ ; faux = rien à jouer
   onTransition: (req: TransitionRequest) => Promise<(() => void) | null>
@@ -382,13 +389,15 @@ export default class MapScene extends Phaser.Scene {
       const flags = new Set(this.mapData.flags ?? [])
       for (const o of nb.objects) {
         if ((o.flag !== 0 && flags.has(o.flag)) || o.x < 0 || o.y < 0 || o.x >= nb.width || o.y >= nb.height) continue
+        const bt = o.berryTree !== undefined ? nb.berry?.[o.berryTree] : undefined
+        if (o.berryTree !== undefined && !bt) continue // sol vide : rien à dessiner
         const sp = nb.sprites[o.graphicsId]
         if (!sp) continue
         const key = `spr-${o.graphicsId}` // même numéro = même image dans toute la ROM : planche partagée avec nos PNJ
         addPaddedSheet(this.textures, key, sp.image, sp.width, sp.height)
         const feetY = (nb.oy + o.y) * TILE + TILE
         this.add
-          .sprite((nb.ox + o.x) * TILE + TILE / 2, feetY, key, frameFor(sp.still ? 1 : sp.frames, behaviorOf(o.movement).facing, null))
+          .sprite((nb.ox + o.x) * TILE + TILE / 2, feetY, key, bt ? berryFrame(bt.stage, 0) : frameFor(sp.still ? 1 : sp.frames, behaviorOf(o.movement).facing, null))
           .setOrigin(0.5, 1)
           .setDepth(feetY / 1000)
       }
@@ -424,13 +433,14 @@ export default class MapScene extends Phaser.Scene {
       }
     }
 
+    this.setBerryTrees(this.mapData.berryTrees ?? {})
     // scripts de chargement : positions et apparitions des objets (ex. le Prof. posté près de la porte du labo)
     for (const op of this.mapData.stageOps ?? []) {
       if (op.k === 'pos') this.setObjectPos(op.id, op.x, op.y)
       else if (op.k === 'show') this.showObject(op.id, op.on, op.gfx)
       else if (op.k === 'turn') this.turnObject(op.target, op.dir)
       else if (op.k === 'flag') this.flagChanged(op.flag, op.on)
-      else if (op.k === 'meta') this.setMetatile(op.x, op.y, op.id, op.imp)
+      else if (op.k === 'meta') this.setMetatile(op.x, op.y, op.id, op.imp, op.attr, op.coll)
       else this.setObjectMovement(op.id, op.type)
     }
 
@@ -566,6 +576,7 @@ export default class MapScene extends Phaser.Scene {
 
     // météo du terrain (ombre, brouillard) ; les sprites des joueurs ne sont pas assombris (palette « alt » du jeu)
     this.weatherFx = new WeatherFx(this, (o) => o === this.player || o.getData?.('player') === true)
+    if (this.mapData.gates) this.gateFx = new RotGateFx(this, this.mapData.gates.pay, this.mapData.gates.puzzle, TILE)
     trackKeys()
     window.addEventListener('keydown', this.onKeyDown)
     const cleanup = (): void => {
@@ -738,6 +749,10 @@ export default class MapScene extends Phaser.Scene {
   }
 
   private poseNpc(n: Npc, walk: 0 | 1 | null): void {
+    if (n.o.berryTree !== undefined) {
+      if (n.berry) n.sprite.setFrame(berryFrame(n.berry.stage, this.berryPhase)) // arbre : image selon le stade, 2 images en alternance
+      return
+    }
     n.sprite.setFlipX(n.facing === 'right')
     n.sprite.setFrame(frameFor(n.frames, n.facing, walk))
   }
@@ -755,10 +770,35 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // Fait vivre les PNJ : regards autour de soi et promenades dans leur zone.
+  // Arbres à baies : états (arbre -> baie, stade) ; un sol vide n'est pas dessiné mais reste un obstacle qui répond au joueur
+  setBerryTrees(trees: TreesView): void {
+    for (const n of this.npcs) {
+      const id = n.o.berryTree
+      if (id === undefined) continue
+      const t = trees[id]
+      n.berry = t
+      const key = t ? `spr-${berrySpriteId(t.berry)}` : ''
+      if (t && this.textures.exists(key)) {
+        n.o.graphicsId = berrySpriteId(t.berry)
+        n.sprite.setTexture(key)
+      }
+      n.sprite.setVisible(!!t && this.textures.exists(key) && !this.hiddenIds.has(n.o.localId))
+      this.poseNpc(n, null)
+    }
+  }
+
+  private berryPhase = 0
+  private berryNext = 0
+
   private updateNpcs(): void {
     const now = this.time.now
+    if (now >= this.berryNext) {
+      this.berryNext = now + 600
+      this.berryPhase++
+      for (const n of this.npcs) if (n.berry) this.poseNpc(n, null)
+    }
     for (const n of this.npcs) {
-      if (n.moving || now < n.nextAt || n.behavior.mode === 'still' || this.hiddenIds.has(n.o.localId)) continue
+      if (n.o.berryTree !== undefined || n.moving || now < n.nextAt || n.behavior.mode === 'still' || this.hiddenIds.has(n.o.localId)) continue
       n.nextAt = now + nextDelayMs(n.behavior, Math.random)
       const a = nextAction(n.behavior, Math.random, n.run)
       if (!a) continue
@@ -809,6 +849,13 @@ export default class MapScene extends Phaser.Scene {
 
   getTile(): { x: number; y: number } {
     return { x: this.tx, y: this.ty }
+  }
+
+  // Arrosoir : numéro de l'arbre à baies sur la case devant le joueur (même vide : on peut l'arroser une fois planté), null = aucun
+  berryTreeInFront(): number | null {
+    const [dx, dy] = { down: [0, 1], up: [0, -1], left: [-1, 0], right: [1, 0] }[this.facing]
+    const n = this.npcs.find((x) => x.o.berryTree !== undefined && x.o.x === this.tx + dx && x.o.y === this.ty + dy && !this.hiddenIds.has(x.o.localId))
+    return n?.o.berryTree ?? null
   }
 
   // Cherche VS : dresseurs présents (pas cachés) et leur case actuelle ; verrou du joueur pendant l'utilisation.
@@ -1108,7 +1155,8 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // setmetatile : remplace le bloc (x, y) par le bloc `id` (dessin + collision). Sans effet si le bloc n'a pas été extrait.
-  setMetatile(x: number, y: number, id: number, impassable: boolean): void {
+  // attr / coll : comportement et collision de la case quand c'est une autre mise en page (setmaplayoutindex)
+  setMetatile(x: number, y: number, id: number, impassable: boolean, attr?: number, coll?: number): void {
     const meta = this.mapData.meta
     const k = meta ? meta.ids.indexOf(id & 0x3ff) : -1
     if (!meta || k < 0 || this.isOutside(x, y) || !this.mapCv || !this.topCv) return
@@ -1119,7 +1167,8 @@ export default class MapScene extends Phaser.Scene {
     this.topCv.context.drawImage(meta.image, k * 16, 16, 16, 16, px, py, 16, 16)
     this.mapCv.refresh()
     this.topCv.refresh()
-    this.mapData.collision[y * this.mapData.width + x] = impassable ? 1 : meta.coll[k]
+    this.mapData.collision[y * this.mapData.width + x] = coll ?? (impassable ? 1 : meta.coll[k])
+    if (attr !== undefined && this.mapData.wildAttr) this.mapData.wildAttr[y * this.mapData.width + x] = attr
     const a = this.animSprites.get(y * this.mapData.width + x)
     if (a) a.setVisible(false) // l'ancien bloc animé laisse la place au nouveau
   }
@@ -1188,6 +1237,14 @@ export default class MapScene extends Phaser.Scene {
     })
   }
 
+  // ShakeCamera : secousse de l'écran (ms, intensité = fraction de l'écran).
+  shakeScreen(ms: number, intensity: number): Promise<void> {
+    return new Promise((resolve) => {
+      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.SHAKE_COMPLETE, () => resolve())
+      this.cameras.main.shake(ms, intensity, true)
+    })
+  }
+
   // Rend l'écran visible (fin de script) : annule un fondu sortant resté en place.
   ensureVisible(): void {
     if (this.warping) return // un changement de carte est en cours : son fondu doit aller au bout
@@ -1202,6 +1259,7 @@ export default class MapScene extends Phaser.Scene {
   // Autres joueurs (coop en ligne) présents sur cette carte.
   private ghosts?: GhostLayer
   private weatherFx?: WeatherFx
+  private gateFx?: RotGateFx
   private playerHidden = false // hideobjectat LOCALID_PLAYER : joueur caché jusqu'au changement de carte
   private spectating: string | null = null // mode spectateur : joueur suivi par la caméra
   private followed: Phaser.GameObjects.GameObject | null = null
@@ -1891,6 +1949,11 @@ export default class MapScene extends Phaser.Scene {
       return
     }
 
+    // portes tournantes : un bras qui ne peut pas tourner arrête le joueur, sinon il tourne et on passe (CheckForRotatingGatePuzzleCollision)
+    if (this.gateFx?.step(this.facing, nx, ny, (x, y) => this.mapData.collision[y * this.mapData.width + x] === 1, this.nextGait() !== 'walk')) {
+      this.bumpSound()
+      return
+    }
     this.enterTile(nx, ny, door)
   }
 

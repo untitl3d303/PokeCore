@@ -1,6 +1,8 @@
 import { levelForExp, MAX_LEVEL } from './exp'
 import type { StoredMon } from './mon'
 import { EM_SPECIAL_ONLY } from './specialMap'
+import { EM_BOX_ROOM } from './safari'
+import { DELETER_SPECIALS } from './moveDeleter'
 
 // Pension (règles de la 3e génération) : 1 point d'expérience par pas, retrait à 100 + 100 par niveau gagné,
 // oeuf possible tous les 256 pas si les deux monstres sont compatibles (groupes d'oeufs lus dans la ROM).
@@ -38,7 +40,8 @@ export const BIRCH_RATING_SPECIAL = EM_SPECIAL_ONLY + 216 // ShowDexRatingMessag
 export const PC_BOX_TO_SEND = 394 // GetPCBoxToSendMon : VAR_RESULT = boîte où est parti le dernier monstre
 export const BOX_MON_NICKNAME = 358 // ChangeBoxMonNickname : surnom du dernier monstre envoyé au PC (écran de l'hôte)
 export const TMHM_MOVE_NAME = 406 // BufferTMHMMoveName : 0x8004 = objet ; CT/CS -> {STR_VAR_2} = attaque, VAR_RESULT = 1
-export const MAIN_SPECIALS = [0, 131, 132, 133, 212, 213, BIRCH_DEX_INFO, BIRCH_RATING_SPECIAL, PC_BOX_TO_SEND, TMHM_MOVE_NAME, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 197, 198, 374, 375, 376, 377, 378, 205, 206, 304, 159, 252, 253, 254, 255]
+export const COUNT_ALIVE_NON_EGG = EM_SPECIAL_ONLY + 522 // CountPartyAliveNonEggMons (Émeraude) : monstres en forme, oeufs exclus (pension, Tente)
+export const MAIN_SPECIALS = [...DELETER_SPECIALS, 0, 131, 132, 133, COUNT_ALIVE_NON_EGG, 212, 213, BIRCH_DEX_INFO, BIRCH_RATING_SPECIAL, PC_BOX_TO_SEND, TMHM_MOVE_NAME, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 197, 198, 374, 375, 376, 377, 378, 205, 206, 304, EM_BOX_ROOM, 159, 252, 253, 254, 255]
 // Specials sans écran exécutés tels quels dans la ROM (émulateur Thumb, src/main/romSpecials.ts) ; tournent aussi en silence.
 // 347 = SetVermilionTrashCans (poubelles de l'Arène de Carmin).
 // ROM_VAR_SPECIALS : écrivent une variable par GetVarPointer (EM214 InitBirchState : VAR_BIRCH_STATE = 0).

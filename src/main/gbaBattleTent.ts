@@ -18,14 +18,16 @@ import { decode } from './gbaText'
 import { easyChatWord, findEasyChatTable } from './gbaEasyChat'
 import { extractTrainers } from './gbaTrainers'
 import { extractFactoryTexts } from './gbaFactoryTexts'
+import { extractPalace } from './gbaPalaceTent'
+import { extractArena } from './gbaArenaTent'
 
 const BASE = 0x08000000
-const MON_SIZE = 16
-const TRAINER_SIZE = 52
+export const MON_SIZE = 16
+export const TRAINER_SIZE = 52
 const FACILITY_CLASSES = 82
 
 // Constantes d'une fonction Thumb (ldr rX, [pc, #n]) jusqu'à son retour.
-function literals(r: Reader, f: number): number[] {
+export function literals(r: Reader, f: number): number[] {
   const out: number[] = []
   for (let o = f; o < f + 0x400; o += 2) {
     const h = r.u16(o)
@@ -49,7 +51,7 @@ class LogMem extends Memory {
 }
 
 // Exécute une fonction : 1re fonction appelée = Random (0, 1, 2...), les suivantes = modulo (diviseurs gardés).
-function run(r: Reader, f: number, buffer = false): { mem: LogMem; divisors: number[] } {
+export function run(r: Reader, f: number, buffer = false): { mem: LogMem; divisors: number[] } {
   const mem = new LogMem(new Uint8Array(r.rom))
   if (buffer) for (const x of literals(r, f)) if (x >>> 24 === 2 || x >>> 24 === 3) mem.w32(x, 0x02010000) // gSaveBlock2Ptr...
   mem.halves = []
@@ -71,18 +73,18 @@ function run(r: Reader, f: number, buffer = false): { mem: LogMem; divisors: num
   return { mem, divisors }
 }
 
-function tentFuncs(r: Reader): number[] | null {
-  const f = specialFunc(r, EM_SLATEPORT_TENT)
+export function tentFuncs(r: Reader, special = EM_SLATEPORT_TENT, count = 10): number[] | null {
+  const f = specialFunc(r, special)
   if (f === null) return null
   for (const p of literals(r, f)) {
     if (!r.isPtr(p)) continue
-    const funcs = Array.from({ length: 10 }, (_, i) => r.u32(r.off(p) + i * 4))
+    const funcs = Array.from({ length: count }, (_, i) => r.u32(r.off(p) + i * 4))
     if (funcs.every((x) => r.isPtr(x) && x & 1)) return funcs.map((x) => (x & ~1) - BASE)
   }
   return null
 }
 
-function readMon(r: Reader, o: number, held: number[], order: number[] | null): TentMon | null {
+export function readMon(r: Reader, o: number, held: number[], order: number[] | null): TentMon | null {
   const species = nationalOf(order, r.u16(o))
   const moves = [0, 1, 2, 3].map((k) => r.u16(o + 2 + k * 2)).filter((m) => m > 0)
   const nature = r.u8(o + 12)
@@ -90,7 +92,7 @@ function readMon(r: Reader, o: number, held: number[], order: number[] | null): 
   return { species, moves, item: held[r.u8(o + 10)], evSpread: r.u8(o + 11) & 0x3f, nature }
 }
 
-function readTrainer(r: Reader, o: number, ec: number | null, order: number[] | null, count: number): TentTrainer | null {
+export function readTrainer(r: Reader, o: number, ec: number | null, order: number[] | null, count: number): TentTrainer | null {
   const cls = r.u8(o)
   const name = decode(r, o + 4, true)
   const set = r.u32(o + 48)
@@ -187,6 +189,7 @@ export function extractBattleTent(r: Reader): TentData | null {
   const prizeRun = run(r, funcs[4], true)
   const prize = prizeRun.mem.halves.filter((h) => h.at >>> 24 === 2).pop()?.v ?? 0
   if (prize < 1 || prize > 376) return null
+  const palace = extractPalace(r, { from: monsAt + monCount * MON_SIZE, held, order, ec, trainerCount })
   const classes = [...new Set(trainers.map((t) => t.cls))]
   const tables = findClassTables(r, classes)
   return {
@@ -196,6 +199,8 @@ export function extractBattleTent(r: Reader): TentData | null {
     trainerClass: tables?.cls ?? [],
     trainerPic: tables?.pic ?? [],
     objGfx: findObjGfx(r, classes) ?? {},
-    texts: extractFactoryTexts(r) ?? undefined
+    texts: extractFactoryTexts(r) ?? undefined,
+    palace: palace?.data,
+    arena: palace ? (extractArena(r, { from: palace.end, held, order, ec, trainerCount }) ?? undefined) : undefined
   }
 }

@@ -194,3 +194,28 @@ export function spritePalette(r: Reader, id: number): number[] | null {
 export function extractSprites(r: Reader): SpriteOut[] {
   return extractIndexedSprites(r).map(toPng)
 }
+
+// Palette (RGB 24 bits, 16 couleurs) d'une étiquette de palette d'objet (0x1103 = PNJ 1...) ; null = absente.
+export function paletteByTag(r: Reader, tag: number): number[] | null {
+  const table = findInfoTable(r)
+  if (!table) return null
+  const palOff = findPalettes(r, r.u16(r.off(r.u32(table.start)) + 2))?.get(tag)
+  if (palOff === undefined) return null
+  const ch = (v: number): number => Math.round(((v & 31) * 255) / 31)
+  return [...Array(16).keys()].map((i) => {
+    const c = r.u16(palOff + i * 2) & 0x7fff
+    return (ch(c) << 16) | (ch(c >> 5) << 8) | ch(c >> 10)
+  })
+}
+
+// Objets d'événement dont la table d'images est l'une de `tables` (adresses de fichier) : { numéro, étiquette de palette }.
+export function infosWithImages(r: Reader, tables: Set<number>): { id: number; paletteTag: number }[] {
+  const table = findInfoTable(r)
+  if (!table) return []
+  const out: { id: number; paletteTag: number }[] = []
+  for (let id = 0; id < table.count; id++) {
+    const info = r.off(r.u32(table.start + id * 4))
+    if (tables.has(r.off(r.u32(info + 28)))) out.push({ id, paletteTag: r.u16(info + 2) })
+  }
+  return out
+}

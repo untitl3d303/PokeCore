@@ -18,6 +18,9 @@ import { pickFoeMove, type AiMove, type DifficultyInfo } from '@shared/difficult
 import { applyItem, BATTLE_ITEMS, ITEM_EFFECTS, itemNumber } from '@shared/itemUse'
 import { FOE_ITEMS,bestReplacement, decideFoeAction, itemCures } from '@shared/trainerAi'
 import { buildFoeContext } from './battleFoe'
+import { PalaceFlags, palaceMove } from './battlePalace'
+import { installArena } from './battleArena'
+import type { PalaceTable } from '@shared/palace'
 import { chooseAiMove, type AiSetup } from './battleAi'
 import { smartChoice, switchThreat } from './battleAiSmart'
 import { fillText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
@@ -195,6 +198,11 @@ export class BattleSession {
   private foeSwitches = 0
   private beforeFoeAction: (() => void) | null = null
   private suppressRecharge = false
+  // Tente de Vergazon (style Palais) : table des chances par nature ; les deux camps choisissent seuls leur attaque
+  palace: PalaceTable | null = null
+  private palaceFlags = new PalaceFlags()
+  // Tente d'Autéquia (style Arène de combat) : 3 tours par paire, jugement de l'arbitre, ni changement ni objet (battleArena.ts)
+  arena = false
   private voluntarySwitch: { recalled: BattleMon | null; text: string } | null = null
   // Combat double (battleDoubles.ts) : demandé par le dresseur, confirmé au départ (2 monstres valides de chaque côté).
   doubles = false
@@ -422,6 +430,13 @@ export class BattleSession {
       this.suppressRecharge = false
       return
     }
+    if (parts[1] === 'arena') {
+      // jugement de l'arbitre (battleArena.ts) : texte à sa place dans la lecture
+      const text = parts.slice(2).join('|')
+      this.pushLog(text)
+      this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 1, text })
+      return
+    }
     if (parts[1] === 'turn') {
       this.suppressRecharge = false
       this.beforeFoeAction = null
@@ -619,6 +634,7 @@ export class BattleSession {
         this.wallyAct()
         continue
       }
+      if (this.palace && !mustSwitch && !struggle && this.palaceAct(req.active?.[0]?.moves ?? [], 0)) continue
       this.view.struggle = struggle || undefined
       this.view.moves = this.moveViews(mustSwitch || struggle ? [] : (req.active?.[0]?.moves ?? []))
       this.view.mustSwitch = mustSwitch
@@ -718,6 +734,7 @@ export class BattleSession {
 
   // Le dresseur change de monstre ou utilise un objet à la place d'attaquer. Vrai si une commande a été envoyée.
   private foeTurnAction(trapped: boolean): boolean {
+    if (this.palace || this.arena) return false // Palais, Arène : le monstre ne change jamais de lui-même
     if (this.foeItems.length === 0 && !this.allowFoeSwitch()) return false
     const ctx = this.foeContext(this.view.turn)
     const foe = this.core.battle?.sides[1].active[0]
@@ -816,9 +833,28 @@ export class BattleSession {
         this.end('flee')
         continue
       }
+      if (this.palace && this.palaceAct(moves, 1)) continue
       const pick = foe && me ? this.pickFoeMove(foe, me, moves) : validPick(moves, 0)
       void this.streams.p2.write(pick < 0 ? 'default' : `move ${pick + 1}`)
     }
+  }
+
+  // Palais : le monstre en jeu du camp `side` choisit seul son attaque selon sa nature (une fois sur deux hors de son groupe, il n'y arrive pas).
+  private palaceAct(moves: RequestMove[], side: 0 | 1): boolean {
+    const sides = this.core.battle?.sides
+    const mon = sides?.[side].active[0]
+    const other = sides?.[1 - side].active[0]
+    if (!this.palace || !mon || !other) return false
+    const low = this.palaceFlags.isLow(mon, sides?.flatMap((s) => s.active) ?? [])
+    const c = palaceMove(this.palace, mon, other, moves, moves.map(moveUsable), low, this.rng, 1)
+    if (!c) return false
+    const write = (cmd: string): void => (side === 0 ? this.send(cmd) : void this.streams.p2.write(cmd))
+    if (c.unable) {
+      if (side === 1) this.suppressRecharge = true
+      mon.addVolatile('mustrecharge')
+      write('move 1')
+    } else write(`move ${c.index + 1}`)
+    return true
   }
 
   // Attaque de `foe` contre `me` : IA d'origine (scripts de la ROM), sinon IA de secours.
@@ -909,6 +945,7 @@ export class BattleSession {
     if (this.core.battle) restoreSide(this.core.battle, 0, ordered)
     // 1er combat d'Émeraude : jamais de coup critique (CriticalHit refusé pour ce combat seulement)
     if ((this.firstBattle || this.wally) && this.core.battle) this.core.battle.onEvent('CriticalHit', this.core.battle.format, () => false)
+    if (this.arena && this.core.battle) installArena(this.core.battle) // avant la 1re demande d'attaque (arrivée du 2e joueur)
     await this.streams.omniscient.write(`>player p2 ${JSON.stringify({ name: FOE_NAME, team: t2 })}`)
     this.startFieldWeather()
   }
@@ -1138,7 +1175,7 @@ export class BattleSession {
   private chooseSwitch(index: number): void {
     const m = this.view.party[index]
     if (!m || m.active || m.fainted || this.queue.switched.has(index)) return
-    if (this.view.trapped && !this.view.mustSwitch) {
+    if ((this.view.trapped || this.arena) && !this.view.mustSwitch) {
       const who = this.view.doubles && this.curSlot === 1 ? this.view.player2 : this.view.player
       this.pushLog(msg().cantRecall(who?.name ?? msg().yourMon))
       this.emit()

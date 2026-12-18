@@ -12,6 +12,7 @@ import { buildTable, findStdTable } from './gbaScripts'
 import { buildScriptIr } from './scriptIr'
 import { extractMultichoice } from './gbaMultichoice'
 import { extractPocketNames } from './gbaStdStrings'
+import { extractSafariEm } from './gbaSafariEm'
 
 const BASE = 0x08000000
 const LOCKALL = 0x69
@@ -22,7 +23,7 @@ export function findSafariScripts(r: Reader): number[] | null {
   const exit = specialFunc(r, SAFARI_EXIT)
   if (exit === null) return null
   const found: number[] = []
-  for (let o = (exit + 3) & ~3; o < exit + 0x100 && found.length < 4; o += 4) {
+  for (let o = (exit + 3) & ~3; o < exit + 0x140 && found.length < 4; o += 4) {
     const w = r.u32(o)
     // un script peut être à une adresse impaire (0x81BE61D) ; une fonction Thumb (impaire) commence par 0xB5 (push), jamais 0x69/0x16
     if (w < BASE || w >= BASE + r.rom.length || found.includes(w)) continue
@@ -116,8 +117,10 @@ export function extractSafariTexts(r: Reader): Partial<SafariTexts> {
 export function extractSafari(r: Reader): SafariData | null {
   const scripts = findSafariScripts(r)
   if (!scripts) return null
+  const em = engineOf(r) === 'emerald' ? extractSafariEm(r) : null // Hoenn : combat avec blocs, mangeoires
   const table = buildTable(engineOf(r))
-  const ir = buildScriptIr(r, table, findStdTable(r, table) ?? [], scripts, extractMultichoice(r), extractPocketNames(r))
+  const roots = em?.feeder !== undefined ? [...scripts, em.feeder + BASE] : scripts
+  const ir = buildScriptIr(r, table, findStdTable(r, table) ?? [], roots, extractMultichoice(r), extractPocketNames(r))
   const [timeUp, retire, outInBattle, outAfterCatch] = scripts.map((s) => s - BASE)
-  return { scripts: { timeUp, retire, outInBattle, outAfterCatch }, ir, texts: extractSafariTexts(r) }
+  return { scripts: { timeUp, retire, outInBattle, outAfterCatch }, ir, texts: extractSafariTexts(r), ...(em ? { em } : {}) }
 }

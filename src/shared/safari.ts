@@ -1,6 +1,7 @@
 // Parc Safari (logique pure, vérifiée dans le code de la ROM FR ; le hasard est injecté pour les tests).
 // Entrée (special 205, 0x80A1070) : 30 Safari Balls et 600 pas. Combat : BALL / APPÂT / PIERRE / FUITE.
 import type { Rng } from './catch'
+import { EM_SPECIAL_ONLY } from './specialMap'
 
 export const SAFARI_BALLS = 30 // EnterSafariMode : strb #30 -> nombre de balles
 export const SAFARI_STEPS = 600 // EnterSafariMode : 150 << 2 -> pas restants
@@ -8,6 +9,10 @@ export const SAFARI_FLAG = 0x800 // drapeau « mode Safari » (FlagSet 0x800 dan
 export const SAFARI_ENTER = 205
 export const SAFARI_EXIT = 206
 export const BOX_ROOM = 304 // vrai s'il reste une place dans les boîtes du PC
+export const EM_BOX_ROOM = EM_SPECIAL_ONLY + 306 // Émeraude : place libre au PC (même rôle que Rouge Feu)
+export const EM_FEEDER_FRONT = EM_SPECIAL_ONLY + 210 // GetPokeblockFeederInFront : mangeoire devant le joueur (VAR_RESULT = rang, 0xFFFF = aucune)
+export const EM_FEEDER_PLACE = EM_SPECIAL_ONLY + 211 // OpenPokeblockCaseOnFeeder : bloc choisi et posé (0xFFFF = annulé)
+export const SAFARI_FLAG_EM = 0x88c // FLAG_SYS_SAFARI_MODE d Émeraude (0x860 + 0x2C)
 
 export interface SafariState {
   catchFactor: number // facteur de capture (0x7C de gBattleStruct)

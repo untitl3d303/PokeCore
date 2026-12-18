@@ -16,6 +16,8 @@ import { encodePngRgba } from './png'
 import { colors, drawSprite, readTemplate } from './gbaSpriteKit'
 import type { Reader } from './gbaMaps'
 import { readSandstorm } from './gbaSandstorm'
+import { readAsh } from './gbaAsh'
+import { rainEffects, readRain, readThunder } from './gbaRain'
 
 const BASE = 0x08000000
 const COUNT = 15
@@ -238,6 +240,21 @@ function weatherPalette(r: Reader, t: Table): number[] | null {
   return null
 }
 
+// Cycles de la Route 119 et de la Route 123 (Émeraude) : 2 tables de 4 octets l'une derrière l'autre, jour 0 à 3 =
+// beau, pluie, orage, pluie (Route 119) puis beau, beau, pluie, beau (Route 123). Motif d'octets unique dans la ROM,
+// confirmé par un pointeur du code (TranslateWeatherNum) vers la 1re table. Rouge Feu : absentes.
+export function weatherCycles(r: Reader): number[][] | undefined {
+  const W = WEATHER
+  const pat = [W.sunny, W.rain, W.thunderstorm, W.rain, W.sunny, W.sunny, W.rain, W.sunny]
+  const hits: number[] = []
+  for (let i = 0; i + 8 <= r.rom.length; i++) if (pat.every((v, k) => r.rom[i + k] === v)) hits.push(i)
+  if (hits.length !== 1) return undefined
+  const at = hits[0]
+  let pointed = false
+  for (let o = 0; o + 4 <= r.rom.length && !pointed; o += 4) pointed = r.u32(o) === BASE + at
+  return pointed ? [pat.slice(0, 4), pat.slice(4)] : undefined
+}
+
 // Cases météo (Émeraude) : 13 × {météo u8, 3 octets nuls, fonction} ; fonction = SetWeather(n) (Rouge Feu : vide).
 function coordWeather(r: Reader, t: Table): Record<number, number> {
   const [lo, hi] = codeRange(t)
@@ -298,5 +315,20 @@ export function extractWeather(r: Reader): { data: WeatherData; files: { name: s
     files.push({ name: meta.png, data: encodePngRgba(64, 96, data) })
     effects[WEATHER.sandstorm] = { ...(effects[WEATHER.sandstorm] ?? { gammaTarget: 0, stepDelay: 0 }), sand: meta }
   }
-  return { data: { palTypes: Array.from(r.rom.subarray(t.palTypes, t.palTypes + 32)), gamma: g.gamma, altGamma: g.alt, effects, coordWeather: coordWeather(r, t) }, files }
+  // cendres (Route 113) : feuille et nombre de sprites lus en exécutant sa fonction main, palette des sprites météo
+  const ash = readAsh(r, t.funcs[WEATHER.volcanicAsh][1], codeRange(t), raw)
+  if (ash) {
+    const { data, ...meta } = ash
+    files.push({ name: meta.png, data: encodePngRgba(64, 64 * meta.frames.length, data) })
+    effects[WEATHER.volcanicAsh] = { ...(effects[WEATHER.volcanicAsh] ?? { gammaTarget: 0, stepDelay: 0 }), ash: meta }
+  }
+  // pluie (3), orage (5), averse (13) : gouttes de la ROM, vitesses, nombre de gouttes ; éclairs de l'orage et de l'averse
+  const rain = readRain(r, t.funcs[WEATHER.rain][1], raw)
+  const rainFx = rain ? rainEffects(writes, WEATHER.rain, WEATHER.thunderstorm, WEATHER.downpour) : null
+  const thunder = rainFx ? readThunder(r, t.funcs[WEATHER.thunderstorm][1]) : null
+  if (rain && rainFx && thunder) {
+    files.push({ name: rain.sheet.png, data: encodePngRgba(rain.png.w, rain.png.h, rain.png.data) })
+    for (const [k, v] of Object.entries(rainFx)) effects[Number(k)] = { ...(effects[Number(k)] ?? { gammaTarget: 0, stepDelay: 0 }), rain: v }
+  }
+  return { data: { palTypes: Array.from(r.rom.subarray(t.palTypes, t.palTypes + 32)), gamma: g.gamma, altGamma: g.alt, effects, coordWeather: coordWeather(r, t), cycles: weatherCycles(r), ...(rain && rainFx && thunder ? { rain: rain.sheet, thunder } : {}) }, files }
 }

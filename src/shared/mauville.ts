@@ -6,6 +6,10 @@ const em = (n: number): number => EM_SPECIAL_ONLY + n
 
 // Arène de Voltère : barrières électriques (exécutés dans la ROM sur la grille de la carte, src/main/romMauville.ts)
 export const MAUVILLE_GYM_SPECIALS = [em(142), em(143), em(147)] // SetDefaultBarriers, PressSwitch, DeactivatePuzzle
+// Arène de Clémenti : portes coulissantes des salles (blocs posés par la ROM comme à Lavandia). EM148 lance l'animation
+// (une tâche du jeu) : ici la porte s'ouvre d'un coup, comme EM149.
+export const PETALBURG_GYM_SPECIALS = [em(148), em(149)] // SlideOpenRoomDoors, UnlockRoomDoors (VAR_0x8004 = numéro de la salle)
+export const GRID_SPECIALS = [...MAUVILLE_GYM_SPECIALS, ...PETALBURG_GYM_SPECIALS]
 
 // Vélos et Piste Cyclable
 export const GET_PLAYER_AVATAR_BIKE = 227 // GetPlayerAvatarBike (Émeraude 230) : 0 à pied, 1 Cross, 2 Course

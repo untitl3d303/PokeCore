@@ -1,4 +1,5 @@
 import { emptyPc, type PcData } from './pcStorage'
+import type { Feeder, Pokeblock } from './safariEm'
 import type { DaycareData } from './daycare'
 import { emptyScriptState, type ScriptState } from './scriptVm'
 import { START_MONEY } from './shop'
@@ -50,6 +51,7 @@ export interface StoredMon {
   tradedIn?: true // reçu par échange : ne compte pas pour le dex Shiny (sauf évolution par échange)
   shinyOdds?: number // Shiny : taux réel de son tirage (1 sur N) ; absent = Shiny d'avant le step 501
   candyMode?: true // né ou monté dans une partie en mode Super Bonbon : pas légitime en Arène
+  cond?: Partial<import('./pokeblock').Conditions> // conditions de concours (sang-froid, beauté, grâce, intelligence, robustesse, lustre) données par les blocs ; absent = 0
 }
 
 export interface SaveData {
@@ -62,7 +64,8 @@ export interface SaveData {
   repelItem?: string // dernier Repousse utilisé (clé du sac) : proposé de nouveau à la fin de l'effet
   repelMax?: number // pas du dernier Repousse utilisé (compteur affiché)
   hotbar?: (string | null)[] // 10 raccourcis d'objets (touches 1 à 0), clés du sac
-  safari?: { balls: number; steps: number } // au Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
+  safari?: { balls: number; steps: number; feeders?: Feeder[] } // Hoenn : feeders = mangeoires posées ; au Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
+  pokeblocks?: Pokeblock[] // blocs du Coffret (Hoenn ; remplis par le mixeur et les concours, B7)
   respawn?: number // lieu de soin (setrespawn) : 1 = Bourg Palette
   version: 1
   region?: Region // région jouée (absent = Kanto, anciennes sauvegardes)
@@ -90,9 +93,11 @@ export interface SaveData {
   playSeconds?: number // temps de jeu cumulé (secondes), mis à jour à chaque sauvegarde
   steps?: number // nombre de pas faits sur la carte (carte Dresseur)
   intro?: { gender: 0 | 1; rivalName: string } // présent = le discours d'ouverture du Prof. a été fait
+  trainerId?: number // numéro de dresseur (0-65535), tiré à la 1re lecture par un special de Hoenn (baie de la Route 120)
   dewfordTrend?: import('./dewfordTrend').DewfordTrend // phrase à la mode de Myokara (Émeraude), tirée à la 1re lecture
   tent?: import('./battleTent').TentState // Tente de combat de Poivressel : défi en cours, monstres loués, récompense
   daycare?: DaycareData // monstre gardés à la pension et oeuf en attente
+  berries?: import('./berryTree').BerrySave // arbres à baies (Émeraude) : états et heure de la dernière mise à jour ; absent = pas encore lus
   duelPending?: import('./coop/duel').DuelEscrow // mise bloquée pendant un combat entre joueurs (rendue si on gagne)
   duelsDone?: string[] // combats entre joueurs déjà réglés (jamais deux fois)
   duelOutbox?: import('./coop/reconcile').DuelResultOut[] // résultats décidés par moi (autorité), en attente de l'accusé de l'invité

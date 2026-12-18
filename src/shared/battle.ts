@@ -123,10 +123,10 @@ export interface BattleView {
   foe2?: BattleMon | null
   choosing?: 0 | 1 // place du monstre du joueur qui choisit son action
   targetPrompt?: TargetPrompt // l'attaque choisie demande une cible
-  safari?: { balls: number; menu: string[]; player: string } // Parc Safari : pas de monstre du joueur, menu BALL / APPAT / PIERRE / FUITE (ROM)
+  safari?: { balls: number; menu: string[]; player: string; acts?: SafariAct[]; blocks?: number; blockLabels?: string[] } // Parc Safari : pas de monstre du joueur, menu des libellés de la ROM ; acts = actions dans l ordre du menu (Hoenn : BALL / bloc / APPROCHER / FUITE ; absent = Kanto BALL / APPAT / PIERRE / FUITE), blocks = blocs en réserve, blockLabels = leur nom et niveau (choix du bloc à lancer)
 }
 
-export type SafariAct = 'ball' | 'bait' | 'rock' | 'run'
+export type SafariAct = 'ball' | 'bait' | 'rock' | 'run' | 'block' | 'near'
 
 // Choix de la cible d'une attaque en combat double.
 export interface TargetPrompt {
@@ -159,7 +159,7 @@ export type BattleAction =
   | { type: 'item'; key: string; target?: number } // objet du sac (clé « item:75 ») ; target : index dans view.party
   | { type: 'ball'; ball: string } // lancer une Ball (identifiant Showdown : Ball, greatball...)
   | { type: 'target'; index: number } // combat double : cible choisie dans targetPrompt.options (-1 = retour)
-  | { type: 'safari'; act: SafariAct } // Parc Safari
+  | { type: 'safari'; act: SafariAct; slot?: number } // Parc Safari ; slot = rang du bloc lancé dans le Coffret (Hoenn)
 
 export interface BattleSprites {
   front: string | null

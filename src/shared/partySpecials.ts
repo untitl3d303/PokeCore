@@ -15,6 +15,7 @@ export const EM_LEAD_CONTEST = [em(268), em(269), em(270), em(271), em(272)] // 
 export const EM_LEAD_EVS_MAXED = em(296) // Special_AreLeadMonEVsMaxedOut (ruban d'effort)
 export const EM_PARTY_MON_SPECIES = em(329) // ScriptGetPartyMonSpecies : espèce (numéro interne) ou oeuf
 export const EM_OT_NAME_NOT_PLAYER = em(338) // MonOTNameNotPlayer
+export const EM_GRASS_IN_PARTY = em(301) // IsGrassTypeInParty : un monstre Plante (hors oeuf) dans l'équipe ? (Route 123 : CT Giga-Sangsue)
 
 // Exécutés dans la ROM (src/main/romLeadMon.ts) avec la valeur du monstre de tête.
 export const ROM_LEAD_SPECIALS = [EM_LEAD_FRIENDSHIP, ...EM_LEAD_CONTEST, EM_LEAD_EVS_MAXED]
@@ -27,6 +28,7 @@ export const PARTY_SPECIALS = [
   EM_LEAD_NICKNAMED,
   EM_PARTY_MON_SPECIES,
   EM_OT_NAME_NOT_PLAYER,
+  EM_GRASS_IN_PARTY,
   ...ROM_LEAD_SPECIALS
 ]
 

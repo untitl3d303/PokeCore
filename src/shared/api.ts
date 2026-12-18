@@ -1,5 +1,7 @@
 import type { VsSeekerData } from './vsSeeker'
 import type { SafariData } from './safariData'
+import type { Pokeblock } from './safariEm'
+import type { BlockCaseView, BlockGiveResult } from './pokeblockCase'
 import type { FieldFxMeta } from './fieldFx'
 import type { EndingView } from './ending'
 import type { FishTexts } from './fishing'
@@ -124,7 +126,8 @@ import type { LinkTable } from './soulLink'
 import type { MapDataResult } from './maps'
 import type { RomEntry, RomImportResult, RomInfo } from './rom'
 import type { DsCry, DsRomView, SpriteSource } from './dsRom'
-import type { StoryStateIn } from './stateSpecials'
+import type { StateSpecialReply, StoryStateIn } from './stateSpecials'
+import type { RelearnInfo } from './relearner'
 import type { PokenavTutorial } from './pokenav'
 
 // Parc Safari : Safari Balls et pas restants
@@ -180,10 +183,15 @@ export const IPC = {
   slotLuck: 'slot:luck',
   slotCoins: 'slot:coins',
   rouletteGet: 'roulette:get',
+  blenderGet: 'blender:get',
+  blenderFinish: 'blender:finish',
+  contestGet: 'contest:get',
+  contestDev: 'contest:dev',
   starterChoose: 'starterchoose:get',
   clockSet: 'wallclock:set',
   weather: 'weather:get',
   weatherSet: 'weather:set',
+  rotGate: 'rotgate:get',
   profileGet: 'profile:get',
   profileSet: 'profile:set',
   friendsGet: 'friends:get',
@@ -249,6 +257,7 @@ export const IPC = {
   dexGet: 'dex:get',
   townMap: 'town:map',
   ferryDest: 'ferry:dest',
+  cableCarDest: 'cablecar:dest',
   mapLabels: 'map:labels',
   townVisit: 'town:visit',
   trainerPic: 'trainer:pic',
@@ -262,7 +271,12 @@ export const IPC = {
   moveLearnDo: 'move:learn-do',
   tutorView: 'move:tutor-view',
   tutorTeach: 'move:tutor-teach',
+  relearnInfo: 'move:relearn-info',
+  relearnTeach: 'move:relearn-teach',
   repelTick: 'repel:tick',
+  safariFeederFront: 'safari:feederFront',
+  safariFeederPlace: 'safari:feederPlace',
+  safariBlocks: 'safari:blocks',
   vsSeekerGet: 'vsseeker:get',
   vsSeekerCheck: 'vsseeker:check',
   vsSeekerDrain: 'vsseeker:drain',
@@ -277,6 +291,11 @@ export const IPC = {
   cyclingResults: 'special:cycling',
   cyclingRoadState: 'special:cycling-state',
   pokenavTutorial: 'pokenav:tutorial',
+  berryView: 'berry:view',
+  berryWater: 'berry:water',
+  blockCaseView: 'blocks:view',
+  blockGive: 'blocks:give',
+  blockToss: 'blocks:toss',
   rockSmash: 'wild:rockSmash',
   repelAllows: 'repel:allows',
   fish: 'fish:cast',
@@ -359,7 +378,13 @@ export interface PreloadApi {
   slotLuck: (machine: number) => Promise<number> // GetSlotMachineId : chance 0..5
   setSlotCoins: (coins: number) => Promise<void> // jetons à la fin de la partie
   getRoulette: () => Promise<import('./rouletteTypes').RoulettePayload | null> // roulette (Émeraude)
+  blenderGet: () => Promise<import('./blenderTypes').BlenderPayload | null> // mixeur à baies : images, textes, baies du Sac (null = pas Émeraude)
+  blenderFinish: (items: number[], rpm: number, block: import('./blenderTypes').BlenderBlock) => Promise<import('./blenderTypes').BlenderFinish> // fin du mélange : baie retirée, bloc rangé
+  contestGet: (slot: number) => Promise<import('./contestGfxTypes').ContestPayload | null> // concours (Émeraude) : données de la ROM + le monstre de la case `slot` (null = pas Émeraude ou case vide)
+  contestDev: (req: { category: number; rank: number }) => void // menu développeur : ouvre un concours d'essai dans la fenêtre du jeu
+  onContestDev: (cb: (req: { category: number; rank: number }) => void) => () => void
   setClock: () => Promise<void> // horloge réglée : début du temps du jeu (SaveData.clockStart)
+  getRotGate: () => Promise<{ data: import('./rotatingGate').RotGateData; image: string } | null> // portes tournantes (Émeraude) : tables et feuille de la ROM
   getWeather: () => Promise<import('./weather').WeatherPayload | null> // météo du terrain (tables de teinte, brouillard)
   setFieldWeather: (n: number) => Promise<void> // météo affichée (combat : pluie, sable, sécheresse)
   getStarterChoose: () => Promise<import('./starterChoose').StarterChooseView | null> // sac du Prof. Seko (Émeraude)
@@ -421,6 +446,7 @@ export interface PreloadApi {
   getDex: () => Promise<{ seen: number[]; caught: number[] }>
   getTownMap: (here: { group: number; index: number; x: number; y: number } | null) => Promise<TownMapData | null>
   getFerryDest: (port: number) => Promise<{ group: number; map: number; x: number; y: number } | null>
+  getCableCarDest: (towardRoute: boolean) => Promise<{ group: number; map: number; x: number; y: number } | null>
   getMapLabels: () => Promise<Record<string, string>>
   visitMap: (group: number, index: number) => Promise<void>
   getTrainerPic: (trainerId: number) => Promise<string | null>
@@ -445,22 +471,30 @@ export interface PreloadApi {
   setHotbar: (slot: number, key: string | null) => Promise<void>
   // un pas : décompte du Repousse, pension, oeufs, pas du Parc Safari (safariEnd : le dernier pas vient d'être fait)
   // steps/max : compteur du Repousse ; again : un Repousse du sac à proposer quand l'effet vient de se dissiper
-  repelTick: () => Promise<{ active: boolean; ended: boolean; steps: number; max: number; again?: { id: string; name: string }; rate: number; daycare?: DaycareTick; safari?: SafariStatus; safariEnd?: boolean }>
+  repelTick: (pos?: { map: number; x: number; y: number }) => Promise<{ active: boolean; ended: boolean; steps: number; max: number; again?: { id: string; name: string }; rate: number; daycare?: DaycareTick; safari?: SafariStatus; safariEnd?: boolean }>
   repelStatus: () => Promise<{ steps: number; max: number }>
   // Cherche VS : table des revanches et messages de la ROM (null = pas dans ce jeu) ; état de la batterie ; batterie vidée
   vsSeekerGet: () => Promise<VsSeekerData | null>
   vsSeekerCheck: (group: number, index: number) => Promise<{ status: 'notHere' | 'battery' | 'ready'; left: number }>
   vsSeekerDrain: () => Promise<void>
+  safariFeederFront: (map: number, x: number, y: number) => Promise<{ index: number; name: string }> // Hoenn : mangeoire devant le joueur
+  safariFeederPlace: (map: number, x: number, y: number, slot: number) => Promise<{ index: number; name: string }> // pose le bloc `slot` du Coffret
+  safariBlocks: () => Promise<Pokeblock[]> // blocs du Coffret
   safariGet: () => Promise<{ status?: SafariStatus; data: SafariData | null }> // Parc Safari : balles/pas restants, scripts et textes de la ROM
   daycareSpecial: (id: number, v8004: number, v8005: number) => Promise<SpecialResult | null> // specials de la pension (MAIN_SPECIALS)
   tentSpecial: (id: number, v: [number, number, number], here: SaveLocation | null) => Promise<SpecialResult | null> // Tente de Poivressel (VAR_0x8004-0x8006)
   tentView: () => Promise<TentView | null> // écran de location / d'échange
-  tentPick: (mode: 'rent' | 'swap', picks: number[]) => Promise<boolean>
-  stateSpecial: (id: number, st: StoryStateIn) => Promise<{ result: number; vars: Record<number, number> } | null> // specials Émeraude qui lisent drapeaux / variables / carte (STATE_SPECIALS)
+  tentPick: (mode: 'rent' | 'swap' | 'own', picks: number[]) => Promise<boolean>
+  stateSpecial: (id: number, st: StoryStateIn) => Promise<StateSpecialReply | null> // specials Émeraude qui lisent drapeaux / variables / carte (STATE_SPECIALS)
   gridSpecial: (id: number, grid: { width: number; height: number; blocks: number[] }, v8004: number) => Promise<{ x: number; y: number; id: number; imp: boolean }[] | null> // arène de Voltère : blocs posés par la ROM
   cyclingResults: (frames: number, collisions: number) => Promise<{ result: number; str1: string; str2: string; vars: [number, number, number] } | null> // Piste Cyclable : note et textes de la ROM
   cyclingRoadState: (from: { group: number; index: number }, vars: Record<number, number>) => Promise<Record<number, number> | null> // EM232 : variables changées
   pokenavTutorial: () => Promise<PokenavTutorial | null> // Émeraude : faux menu Start et M. Rochard (pokenav.json)
+  berryView: () => Promise<{ sheets: Record<number, string>; trees: Record<number, { berry: number; stage: number }> } | null> // Émeraude : arbres à baies à l'heure du PC + images (null = autre jeu)
+  berryWater: (tree: number | null) => Promise<{ ok: boolean; message: string }> // Arrosoir depuis le Sac, devant l'arbre n° `tree` (null = pas d'arbre)
+  blockCaseView: () => Promise<BlockCaseView | null> // Coffret : blocs, noms de la ROM, équipe et conditions (null = pas Émeraude)
+  blockGive: (slot: number, uid: string) => Promise<BlockGiveResult> // donne le bloc au monstre
+  blockToss: (slot: number) => Promise<BlockCaseView | null> // jette le bloc
   rockSmash: (group: number, index: number, buff: number, flute: number) => Promise<boolean> // rocher cassé : rencontre tirée dans la table Éclate-Roc (après le test du taux), Repousse compris
   repelAllows: (group: number, index: number, kind?: 'land' | 'water') => Promise<boolean> // tire la rencontre (terre/eau) ; false = Repousse ou table vide
   fish: (group: number, index: number, rod: number, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts }> // pêche : ok = l'eau de la carte a des monstres ; roll : tire celui qui mord
@@ -472,6 +506,8 @@ export interface PreloadApi {
   moveLearnDo: (uid: string, moveId: string, forget?: number) => Promise<{ ok: boolean; message: string }>
   tutorView: (index: number) => Promise<TutorView | null> // donneur de capacités : attaque n° index de la table de la ROM, équipe
   tutorTeach: (index: number, slot: number, forget?: number) => Promise<{ ok: boolean; message: string }>
+  relearnInfo: (slot: number) => Promise<RelearnInfo | null> // maître des attaques : attaques de niveau à réapprendre
+  relearnTeach: (slot: number, moveId: string, forget?: number) => Promise<{ ok: boolean; message: string }>
   getWindow: () => Promise<WindowSettings>
   setWindow: (s: WindowSettings) => Promise<WindowSettings>
   setWindowMode: (mode: 'launcher' | 'game') => Promise<void>

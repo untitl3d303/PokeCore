@@ -6,12 +6,13 @@ import { tr } from '@shared/lang/tr'
 import type { BattleAction } from '@shared/battle'
 import BattleScreen from '../game/BattleScreen'
 import { battleKind } from '@shared/arena/rules'
-import { arenaBattleAct, closeArenaBattle, useArenaBattle } from '../net/arenaBattle'
+import { arenaBattleAct, closeArenaBattle, useArenaBattle, useArenaLost } from '../net/arenaBattle'
 import { getArena } from '../net/arenaService'
 import ArenaPreview from './ArenaPreview'
 
 export default function ArenaBattle({ me }: { me: string }) {
   const b = useArenaBattle()
+  const lost = useArenaLost()
   const [confirmRun, setConfirmRun] = useState(false)
   // musique de combat de dresseur de la ROM pendant le combat (joueur ou spectateur), coupée à la sortie
   const fighting = !!b.id && (!!b.view || b.watching)
@@ -37,6 +38,11 @@ export default function ArenaBattle({ me }: { me: string }) {
         <div className="fixed inset-0 z-[61] flex flex-col items-center justify-center gap-2 text-white">
           <div className="text-2xl font-bold italic">{tr(`${me} contre ${b.opponent}`, `${me} vs ${b.opponent}`)}</div>
           <div className="text-sm text-slate-400">{tr('Envoi des équipes et vérification par l’hôte…', 'Sending teams, the host checks them…')}</div>
+        </div>
+      )}
+      {lost.length > 0 && !b.result && (
+        <div className="pointer-events-none fixed left-1/2 top-12 z-[61] -translate-x-1/2 rounded bg-amber-900/90 px-3 py-1 text-sm text-white">
+          {tr(`Connexion perdue avec ${lost.join(', ')} : on l’attend…`, `Connection lost with ${lost.join(', ')}: waiting…`)}
         </div>
       )}
       {b.view?.waiting && !b.view.result && !b.result && (

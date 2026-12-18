@@ -8,10 +8,13 @@ import type { SpecialResult } from '@shared/daycare'
 import type { SaveLocation, StoredMon } from '@shared/mon'
 import { expForLevel } from '@shared/exp'
 import {
-  EM_BATTLE_FACTORY, EM_FRONTIER_UTIL, EM_SLATEPORT_TENT, EM_VERDANTURF_TENT, FACTORY_OPPONENT_GFX, PARTY, TENT_LEVEL, VAR_OBJ_GFX_ID_0,
+  EM_BATTLE_FACTORY, EM_BATTLE_TOWER, EM_FALLARBOR_TENT, EM_FRONTIER_UTIL, EM_SLATEPORT_TENT, EM_VERDANTURF_TENT, FACTORY_OPPONENT_GFX,
+  FRONTIER_CHECK_INELIGIBLE, PARTY, TENT_LEVEL, TOWER_SET_OPPONENT, VAR_OBJ_GFX_ID_0,
   VAR_TEMP_CHALLENGE_STATUS, frontierGet, frontierSet, generateOffer, generateOpponent, newTentState, pickTeam, speechText, spreadEvs,
-  swapMon, type RentalMon, type SpeechWord, type TentData, type TentMonView, type TentState, type TentView
+  swapMon, type RentalMon, type SpeechWord, type TentData, type TentMon, type TentMonView, type TentState, type TentView
 } from '@shared/battleTent'
+import type { PalaceTable } from '@shared/palace'
+import { checkIneligible, foeLevel, healedCopy, nextPalaceOpponent, pickOwn } from './palaceTent'
 import { gameDex } from './gameData'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
@@ -43,7 +46,7 @@ let moveIds: Map<number, string> | null = null
 const moveId = (n: number): string | undefined => (moveIds ??= new Map(gameDex.moves.all().map((m) => [m.num, m.id]))).get(n)
 
 // Monstre loué -> monstre du simulateur : niveau 30, IV 0, PE de la fiche, nature de la fiche, bonheur 0, objet tenu.
-export function rentalMon(d: TentData, r: RentalMon, uid: string): StoredMon | null {
+export function rentalMon(d: { mons: TentMon[] }, r: RentalMon, uid: string, level = TENT_LEVEL): StoredMon | null {
   const m = d.mons[r.id]
   const sid = m ? speciesId(m.species) : null
   if (!m || !sid) return null
@@ -53,8 +56,8 @@ export function rentalMon(d: TentData, r: RentalMon, uid: string): StoredMon | n
   const mon: StoredMon = {
     uid,
     species: sp.id,
-    level: TENT_LEVEL,
-    exp: expForLevel(0, TENT_LEVEL),
+    level,
+    exp: expForLevel(0, level),
     nature: GEN3_NATURES[m.nature] ?? 'hardy',
     ability: sp.abilities[r.ability] ?? sp.abilities[0],
     ivs: { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 },
@@ -74,6 +77,10 @@ export function rentalMon(d: TentData, r: RentalMon, uid: string): StoredMon | n
   mon.currentHp = computeStats(mon)?.hp ?? 1
   return mon
 }
+
+// Dresseur adverse du défi en cours (Vergazon : table du Palais ; Poivressel : table de la tente).
+const trainerOf = (d: TentData, s: TentState): TentData['trainers'][number] | undefined =>
+  (s.facility === 'palace' ? d.palace?.trainers ?? [] : s.facility === 'arena' ? d.arena?.trainers ?? [] : d.trainers)[s.opponent]
 
 async function state(): Promise<TentState> {
   const save = await loadSave()
@@ -100,38 +107,86 @@ export async function tentSpecial(id: number, v: [number, number, number], here:
     out.vars![k] = val
     out.result = val
   }
+  const prizeOf = (): number => (s.facility === 'palace' ? (s.palacePrize ?? 0) : s.facility === 'arena' ? (s.arenaPrize ?? 0) : s.prize)
+  // SaveXTentChallenge : statut, VAR_TEMP_CHALLENGE_STATUS = 0, pause, sauvegarde (en pause : à l'accueil)
+  const saveChallenge = async (): Promise<SpecialResult> => {
+    s.status = v[1]
+    s.paused = 1
+    out.vars![VAR_TEMP_CHALLENGE_STATUS] = 0
+    await store(s)
+    await commitSave(v[1] === 2 && s.lobby ? s.lobby : here)
+    return out
+  }
+  // GiveXTentPrize : le sac du jeu n'est jamais plein chez nous
+  const givePrize = async (): Promise<SpecialResult> => {
+    const names = await loadGameNames()
+    const save = await loadSave()
+    const prize = prizeOf()
+    const k = itemKey(prize)
+    if (prize > 0) save.items[k] = (save.items[k] ?? 0) + 1
+    out.str = { 0: names?.items?.[prize] ?? '' }
+    if (s.facility === 'palace') s.palacePrize = 0
+    else if (s.facility === 'arena') s.arenaPrize = 0
+    else s.prize = 0
+    save.tent = s
+    await writeSave(save)
+    set(VAR_RESULT, 1)
+    return out
+  }
   if (id === EM_FRONTIER_UTIL) {
     if (v[0] === 0) set(VAR_TEMP_CHALLENGE_STATUS, s.status >= 1 && s.status <= 4 ? s.status : 0xff) // GetChallengeStatus
     else if (v[0] === 1) set(VAR_RESULT, frontierGet(s, v[1]))
     else if (v[0] === 2) frontierSet(s, v[1], v[2])
+    else if (v[0] === FRONTIER_CHECK_INELIGIBLE) {
+      // pas assez de monstres admis : VAR_0x8004 = 1, noms des légendaires déjà capturés dans {STR1}
+      const c = await checkIneligible(await loadSave())
+      out.vars![0x8004] = c.bad ? 1 : 0
+      out.result = c.bad ? 1 : 0
+      out.str = { 0: c.names }
+    }
+    // 3 SetSelectedPartyOrder, 18 objets tenus remis, 21 attaques copiées remises : l'équipe du joueur n'a pas bougé
+  } else if (id === EM_BATTLE_TOWER && v[0] === TOWER_SET_OPPONENT) {
+    // tower_setopponent : dresseur suivant de la tente de Vergazon / d'Autéquia et son image (VAR_OBJ_GFX_ID_0)
+    const gfx = d && (s.facility === 'palace' || s.facility === 'arena') ? nextPalaceOpponent(d, s, Math.random) : null
+    if (gfx !== null) set(VAR_OBJ_GFX_ID_0, gfx)
+  } else if (id === EM_VERDANTURF_TENT && v[0] !== 4) {
+    const p = d?.palace
+    if (!p) return null
+    switch (v[0]) {
+      case 0: // init : défi remis à zéro, retour à l'accueil = ici
+        Object.assign(s, { status: 0, battleNum: 0, paused: 0, trainerIds: [], lastFoes: [], lobby: here ?? undefined, facility: 'palace' })
+        break
+      case 1: set(VAR_RESULT, s.palacePrize ?? 0); break
+      case 2: s.palacePrize = v[2]; break
+      case 5: return saveChallenge()
+      case 6: s.palacePrize = p.prize; break
+      case 7: return givePrize()
+    }
+  } else if (id === EM_FALLARBOR_TENT) {
+    const a = d?.arena
+    if (!d || !a) return null
+    switch (v[0]) {
+      case 0: // init : défi remis à zéro, retour à l'accueil = ici
+        Object.assign(s, { status: 0, battleNum: 0, paused: 0, trainerIds: [], lastFoes: [], lobby: here ?? undefined, facility: 'arena' })
+        break
+      case 1: set(VAR_RESULT, s.arenaPrize ?? 0); break
+      case 2: s.arenaPrize = v[2]; break
+      case 3: return saveChallenge()
+      case 4: s.arenaPrize = a.prize; break
+      case 5: return givePrize()
+      case 6: out.str = { 0: trainerOf(d, s)?.name ?? '' }; break // BufferFallarborTentTrainerName : {STR1}
+    }
   } else if (id === EM_SLATEPORT_TENT) {
     if (!d) return null
     switch (v[0]) {
       case 0: // init : défi remis à zéro, retour à l'accueil = ici
-        Object.assign(s, { status: 0, battleNum: 0, paused: 0, trainerIds: [], lastFoes: [], lobby: here ?? undefined })
+        Object.assign(s, { status: 0, battleNum: 0, paused: 0, trainerIds: [], lastFoes: [], lobby: here ?? undefined, facility: 'factory' })
         break
       case 1: set(VAR_RESULT, s.prize); break
       case 2: s.prize = v[2]; break
-      case 3: // SaveSlateportTentChallenge : statut, VAR_TEMP_CHALLENGE_STATUS = 0, pause, sauvegarde (en pause : à l'accueil)
-        s.status = v[1]
-        s.paused = 1
-        out.vars![VAR_TEMP_CHALLENGE_STATUS] = 0
-        await store(s)
-        await commitSave(v[1] === 2 && s.lobby ? s.lobby : here)
-        return out
+      case 3: return saveChallenge()
       case 4: s.prize = d.prize; break
-      case 5: { // GiveSlateportTentPrize : le sac du jeu n'est jamais plein chez nous
-        const names = await loadGameNames()
-        const save = await loadSave()
-        const k = itemKey(s.prize)
-        if (s.prize > 0) save.items[k] = (save.items[k] ?? 0) + 1
-        out.str = { 0: names?.items?.[s.prize] ?? '' }
-        s.prize = 0
-        save.tent = s
-        await writeSave(save)
-        set(VAR_RESULT, 1)
-        return out
-      }
+      case 5: return givePrize()
       case 8: generateOpponent(d, s, Math.random); break
       case 9: s.offer = generateOffer(d, Math.random); s.team = []; break
     }
@@ -139,8 +194,9 @@ export async function tentSpecial(id: number, v: [number, number, number], here:
     if (v[0] === 9) s.lastFoes = s.foes // SetRentalsToOpponentParty : l'équipe battue sert à l'échange
     else if (v[0] === FACTORY_OPPONENT_GFX && d) set(VAR_OBJ_GFX_ID_0, d.objGfx[d.trainers[s.opponent]?.cls] ?? 0)
     // 10 SetPlayerAndOpponentParties (reprise) et 16 objets tenus remis : les monstres loués sont refaits à chaque combat
-  } else if (id === EM_VERDANTURF_TENT && v[0] === 4) {
-    const t = d?.trainers[s.opponent]
+  } else if (id === EM_VERDANTURF_TENT) {
+    // battletent_getopponentintro (sert aux trois tentes) : phrase d'avant combat du dresseur tiré
+    const t = d ? trainerOf(d, s) : undefined
     out.str = { 3: t ? await speech(t.before) : '' } // gStringVar4, affiché par « msgbox gStringVar4 »
   } else return null
   await store(s)
@@ -164,14 +220,14 @@ export async function tentView(): Promise<TentView | null> {
     }
   }
   const swapping = s.team.length === PARTY && s.lastFoes.length > 0
-  const t = d.trainers[s.opponent]
+  const t = trainerOf(d, s)
   return { offer: (swapping ? s.team : s.offer).map(view), foes: swapping ? s.lastFoes.map(view) : [], lose: t ? await speech(t.lose) : '', texts: d.texts }
 }
 
 // Location (3 indices de l'offre) ou échange ([mon monstre, le sien]).
-export async function tentPick(mode: 'rent' | 'swap', picks: number[]): Promise<boolean> {
+export async function tentPick(mode: 'rent' | 'swap' | 'own', picks: number[]): Promise<boolean> {
   const s = await state()
-  const ok = mode === 'rent' ? pickTeam(s, picks) : swapMon(s, picks[0], picks[1])
+  const ok = mode === 'own' ? pickOwn(s, await loadSave(), picks) : mode === 'rent' ? pickTeam(s, picks) : swapMon(s, picks[0], picks[1])
   if (ok) await store(s)
   return ok
 }
@@ -179,7 +235,7 @@ export async function tentPick(mode: 'rent' | 'swap', picks: number[]): Promise<
 // Dresseur adverse en cours : image et classe (image en combat, musique).
 export async function tentOpponent(): Promise<{ pic: number; cls: number } | null> {
   const d = await loadTentData()
-  const t = d?.trainers[(await state()).opponent]
+  const t = d ? trainerOf(d, await state()) : undefined
   return d && t ? { pic: d.trainerPic[t.cls] ?? 0, cls: d.trainerClass[t.cls] ?? 0 } : null
 }
 
@@ -189,13 +245,27 @@ export interface TentBattle {
   pic: number // image de dresseur
   team: StoredMon[]
   foes: StoredMon[]
+  palace?: PalaceTable // Vergazon : les monstres choisissent seuls leur attaque (chances par nature lues dans la ROM)
+  arena?: boolean // Autéquia : règles de l'Arène (3 tours, jugement de l'arbitre)
 }
 
 export async function tentBattle(): Promise<TentBattle | null> {
   const d = await loadTentData()
   if (!d) return null
   const s = await state()
-  const t = d.trainers[s.opponent]
+  const t = trainerOf(d, s)
+  if (d.palace && s.facility === 'palace') {
+    if (!t || !s.own?.length || s.foes.length === 0) return null
+    const level = foeLevel(s.own, TENT_LEVEL)
+    const foes = s.foes.map((r, i) => rentalMon(d.palace!, r, `foe-${i}`, level)).filter((m): m is StoredMon => m !== null)
+    return { name: t.name, cls: d.trainerClass[t.cls] ?? 0, pic: d.trainerPic[t.cls] ?? 0, team: s.own.map((m, i) => healedCopy(m, `tent-${i}`)), foes, palace: d.palace.table }
+  }
+  if (d.arena && s.facility === 'arena') {
+    if (!t || !s.own?.length || s.foes.length === 0) return null
+    const level = foeLevel(s.own, TENT_LEVEL)
+    const foes = s.foes.map((r, i) => rentalMon(d.arena!, r, `foe-${i}`, level)).filter((m): m is StoredMon => m !== null)
+    return { name: t.name, cls: d.trainerClass[t.cls] ?? 0, pic: d.trainerPic[t.cls] ?? 0, team: s.own.map((m, i) => healedCopy(m, `tent-${i}`)), foes, arena: true }
+  }
   if (!t || s.team.length === 0 || s.foes.length === 0) return null
   const team = s.team.map((r, i) => rentalMon(d, r, `tent-${i}`)).filter((m): m is StoredMon => m !== null)
   const foes = s.foes.map((r, i) => rentalMon(d, r, `foe-${i}`)).filter((m): m is StoredMon => m !== null)

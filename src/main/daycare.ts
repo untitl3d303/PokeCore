@@ -6,7 +6,7 @@ import { join } from 'path'
 import {
   compatIndex, compatibility, daycareStep, emptyDaycare, EGG_GROUP_DITTO, FLAG_PENDING_EGG, inheritIvs, levelAfter, levelsGained,
   NO_CHOICE, pushMove, ROM_SPECIALS, withdrawCost, type DaycareData, type DaycareSlot, type DaycareTexts, type DaycareTick, type ParentInfo, type SpecialResult,
-  dexCount, HEAL_PARTY_SPECIAL, OAK_RATING_SPECIAL, BIRCH_DEX_INFO, BIRCH_RATING_SPECIAL, PC_BOX_TO_SEND, TMHM_MOVE_NAME,
+  COUNT_ALIVE_NON_EGG, dexCount, HEAL_PARTY_SPECIAL, OAK_RATING_SPECIAL, BIRCH_DEX_INFO, BIRCH_RATING_SPECIAL, PC_BOX_TO_SEND, TMHM_MOVE_NAME,
 } from '@shared/daycare'
 import { sysIds } from '@shared/gameProfile'
 import { expForLevel, MAX_LEVEL } from '@shared/exp'
@@ -30,6 +30,7 @@ import { TM_FIRST_ITEM } from './gbaTms'
 import { healParty } from './heal'
 import { safariSpecial } from './safari'
 import { hoennSpecial } from './hoennSpecials'
+import { berrySpecial } from './berries'
 import { activeRom } from './romStore'
 import { loadSave, writeSave } from './saveStore'
 import { noteShinyGift } from './shinyHunt'
@@ -163,8 +164,10 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
     const vars = await romSpecial(id)
     return vars ? { result: 0, vars } : null
   }
-  const hoenn = await hoennSpecial(id, v8004) // Hoenn : starter dans l'équipe...
+  const hoenn = await hoennSpecial(id, v8004, v8005) // Hoenn : starter dans l'équipe...
   if (hoenn) return hoenn
+  const berry = await berrySpecial(id, v8004, v8005) // arbres à baies (Émeraude) : v8004 = numéro d'arbre, v8005 = baie à planter
+  if (berry) return berry
   const safari = await safariSpecial(id) // Parc Safari : entrée, sortie, place dans le PC
   if (safari) return safari
   const save = await loadSave()
@@ -202,6 +205,7 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
     }
     case 131: return { result: save.party.length } // CalculatePlayerPartyCount
     case 132: return { result: save.party.filter((p) => p.egg === undefined).length } // CountPartyNonEggMons
+    case COUNT_ALIVE_NON_EGG: return { result: save.party.filter((p) => p.egg === undefined && p.currentHp > 0).length }
     case 133: return { result: save.party.filter((p, i) => i !== v8004 && p.egg === undefined && p.currentHp > 0).length }
     case 212: { // GetDexCount ; renvoie « dex national actif » : pas encore géré -> 0
       const n = dexCount(save.dex, v8004 !== 0, await loadRegionalDex())

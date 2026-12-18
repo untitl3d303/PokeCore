@@ -4,7 +4,7 @@ import { extractDoors, type DoorGfx } from './gbaDoors'
 import type { DoorCell, DoorStep } from '@shared/doorAnim'
 import { wallCodeOf } from '@shared/tileWalls'
 import type { Direction, MapConnection, ObjectEvent, WarpEvent } from '@shared/maps'
-import { commonBehavior, engineOfCode, profileOf, type Engine, type GameProfile } from '@shared/gameProfile'
+import { commonBehavior, EM_ONLY, engineOfCode, profileOf, type Engine, type GameProfile } from '@shared/gameProfile'
 import { tileFlagsOf } from './gbaTileFlags'
 
 
@@ -21,6 +21,7 @@ const GRASS_BEHAVIOR = 0x02
 // Corniches (comportements des cases) : 0x38 saut vers l'est, 0x39 ouest, 0x3A nord, 0x3B sud.
 const DOOR_BEHAVIOR = 0x69
 const LEDGE_FIRST = 0x38
+const FEEDER_BEHAVIOR = EM_ONLY | 0x87 // MB_POKEBLOCK_FEEDER d'Émeraude (numéro commun)
 const PC_BEHAVIOR = 0x83 // à vérifier sur la ROM (voir le test de diagnostic)
 const CONN_DIRS: Record<number, Direction> = { 1: 'down', 2: 'up', 3: 'left', 4: 'right' }
 
@@ -212,12 +213,13 @@ export interface RenderedMap {
   wildAttr: number[] // par case : comportement | type de rencontre << 9 (1 terre : herbe, sol de grotte ; 2 eau) | terrain << 12 (2 eau)
   blocked: number
   pcs: { x: number; y: number; id: number }[] // cases « ordinateur » (comportement PC)
+  feeders: { x: number; y: number }[] // Émeraude : mangeoires à blocs du Parc Safari (comportement 0x87)
   warps: WarpEvent[]
   connections: MapConnection[]
   objects: ObjectEvent[]
 }
 
-export function renderMap(r: Reader, headerOffset: number, extraIds: number[] = []): RenderedMap | null {
+export function renderMap(r: Reader, headerOffset: number, extraIds: number[] = [], layoutPtr?: number): RenderedMap | null {
 function s16(r: Reader, o: number): number {
   const v = r.u16(o)
   return v & 0x8000 ? v - 0x10000 : v
@@ -298,7 +300,7 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
   // Émeraude : pas de champ « rencontre / terrain » dans les attributs ; le jeu lit une table d'indicateurs par comportement
   // (bit 0 rencontres, bit 1 eau surfable), retrouvée dans la ROM.
   const tileFlags = prof.engine === 'emerald' ? tileFlagsOf(r) : null
-  const layout = r.off(r.u32(headerOffset))
+  const layout = r.off(layoutPtr ?? r.u32(headerOffset)) // layoutPtr : autre mise en page (setmaplayoutindex)
   const width = r.u32(layout)
   const height = r.u32(layout + 4)
   if (width * height > MAX_RENDER_BLOCKS) return null
@@ -677,6 +679,7 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
   const behaviors: number[] = []
   const counters: number[] = []
   const pcs: { x: number; y: number; id: number }[] = []
+  const feeders: { x: number; y: number }[] = []
   let blocked = 0
   for (let by = 0; by < height; by++) {
     for (let bx = 0; bx < width; bx++) {
@@ -689,6 +692,7 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
       }
       const beh = behaviorOf(v & 0x3ff)
       if (beh === PC_BEHAVIOR) pcs.push({ x: bx, y: by, id: v & 0x3ff })
+      if (beh === FEEDER_BEHAVIOR) feeders.push({ x: bx, y: by })
       behaviors.push(beh)
       if (beh === 0x80) counters.push(by * width + bx)
       ledges.push(beh >= LEDGE_FIRST && beh < LEDGE_FIRST + 4 ? beh - LEDGE_FIRST + 1 : 0)
@@ -729,6 +733,7 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
     wildAttr,
     blocked,
     pcs,
+    feeders,
     warps,
     connections: readConnections(r, headerOffset),
     objects: readObjects(r, headerOffset)

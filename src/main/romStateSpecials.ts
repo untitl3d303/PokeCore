@@ -5,7 +5,8 @@
 // (Tunnel Mérazon : rocher cassé -> état de la scène des amoureux).
 import { Cpu, Memory } from '@shared/thumb'
 import { EM_SPECIAL_ONLY } from '@shared/specialMap'
-import { STATE_SPECIALS, type StoryStateIn } from '@shared/stateSpecials'
+import { EM_MIRAGE_VISIBILITY, STATE_SPECIALS, type StateSpecialReply, type StoryStateIn } from '@shared/stateSpecials'
+import { runFlagSpecial } from './romFlagSpecials'
 import type { Reader } from './gbaMaps'
 import { activeReader, firstBl, specialFunc } from './romSpecials'
 
@@ -98,11 +99,15 @@ export function runStateSpecial(r: Reader, id: number, st: StoryStateIn): StateS
   return out
 }
 
-export async function stateSpecial(id: number, st: StoryStateIn): Promise<{ result: number; vars: Record<number, number> } | null> {
+export async function stateSpecial(id: number, st: StoryStateIn): Promise<StateSpecialReply | null> {
   if (!STATE_SPECIALS.includes(id)) return null
   const r = await activeReader()
   if (!r) return null
   try {
+    if (id === EM_MIRAGE_VISIBILITY) {
+      const f = runFlagSpecial(r, id, st)
+      return f ? { result: 0, vars: f.vars, flags: { set: f.set, clear: f.clear } } : null
+    }
     const o = runStateSpecial(r, id, st)
     return o ? { result: o.result, vars: o.vars } : null
   } catch {

@@ -21,9 +21,29 @@ export const SAFARI_TEXT_FALLBACK: SafariTexts = {
   menu: ['BALL', 'APPAT', 'PIERRE', 'FUITE']
 }
 
+// Hoenn : constantes et textes du combat (BALL / bloc / APPROCHER / FUITE), script des mangeoires (décalage dans la ROM).
+export interface SafariEmTexts {
+  closer: string
+  cantCloser: string
+  watch: string
+  curious: string
+  enthralled: string
+  ignored: string
+  threw: string
+  noBalls: string
+}
+export interface SafariEmData {
+  balls: number
+  steps: number
+  menu: string[]
+  feeder?: number
+  texts: SafariEmTexts
+}
+
 export interface SafariData {
   // entrées (décalage dans la ROM) des scripts de fin : temps écoulé, « quitter ? », plus de balles (en combat / après capture)
   scripts: { timeUp: number; retire: number; outInBattle: number; outAfterCatch: number }
   ir: ScriptIR
   texts: Partial<SafariTexts>
+  em?: SafariEmData // Hoenn (ROM Émeraude)
 }

@@ -4,7 +4,7 @@
 import { avatarBikeValue } from '@shared/bike'
 import {
   CYCLING_SPECIALS, EM_BARD_SONG_CHANGED, EM_CURRENT_MAUVILLE_MAN, EM_CYCLING_BEGIN, EM_CYCLING_FINISH, EM_CYCLING_RECORD,
-  EM_CYCLING_STATE, EM_PLAY_BARD_SONG, EM_PLAY_ROULETTE, EM_SLOT_MACHINE_ID, EM_SWAP_REGISTERED_BIKE, GET_PLAYER_AVATAR_BIKE, MAUVILLE_GYM_SPECIALS
+  EM_CYCLING_STATE, EM_PLAY_BARD_SONG, EM_PLAY_ROULETTE, EM_SLOT_MACHINE_ID, EM_SWAP_REGISTERED_BIKE, GET_PLAYER_AVATAR_BIKE, GRID_SPECIALS
 } from '@shared/mauville'
 import { bikeKind, endCyclingChallenge, startCyclingChallenge } from './bikeState'
 
@@ -22,7 +22,7 @@ export interface MauvilleHost {
   roulette: (vars: number) => Promise<boolean> // écran de la roulette (VAR_0x8004 = table et tarif) ; vrai : moins que la mise minimale à la sortie
 }
 
-const HANDLED = [...CYCLING_SPECIALS, ...MAUVILLE_GYM_SPECIALS, EM_CURRENT_MAUVILLE_MAN, EM_BARD_SONG_CHANGED, EM_PLAY_BARD_SONG, EM_SLOT_MACHINE_ID, EM_PLAY_ROULETTE]
+const HANDLED = [...CYCLING_SPECIALS, ...GRID_SPECIALS, EM_CURRENT_MAUVILLE_MAN, EM_BARD_SONG_CHANGED, EM_PLAY_BARD_SONG, EM_SLOT_MACHINE_ID, EM_PLAY_ROULETTE]
 export const isMauvilleSpecial = (id: number): boolean => HANDLED.includes(id)
 
 // Record de la Piste Cyclable : {STR_VAR_1} chocs, {STR_VAR_2} temps, note dans VAR_RESULT (textes de la ROM).
@@ -85,7 +85,7 @@ export async function mauvilleHostSpecial(id: number, ctx: Ctx | undefined, host
     await cyclingText(ctx, best, vars[coll] ?? 0)
     return 1
   }
-  if (MAUVILLE_GYM_SPECIALS.includes(id)) {
+  if (GRID_SPECIALS.includes(id)) {
     const g = host.grid()
     if (!g) return 0
     const sets = (await window.api.gridSpecial(id, g, vars[0x8004] ?? 0)) ?? []

@@ -32,7 +32,7 @@ const MENU_ITEMS: { action: MenuAction; label: string }[] = [
 const FIELD_MOVES =new Set(['flash']) // attaques utilisables hors combat depuis l'équipe
 
 interface Props {
-  pick?: { noEgg: boolean } // mode « choisir un monstre » (pension, échanges) : Entrée choisit, Échap annule
+  pick?: { noEgg: boolean; exclude?: number[]; hint?: string } // mode « choisir un monstre » (pension, échanges, tente) : Entrée choisit, Échap annule ; exclude = places déjà prises
   onPick?: (slot: number) => void
   onFieldMove?: (moveId: string) => void // utiliser une attaque hors combat (Flash...)
   onClose: () => void
@@ -108,6 +108,9 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
   useEffect(() => {
     void reload()
   }, [reload])
+  useEffect(() => {
+    if (pick?.hint) setMsg(pick.hint)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Échange deux places de l'équipe ; la sélection suit le monstre déplacé.
   const swap = async (a: number, b: number): Promise<void> => {
@@ -161,6 +164,10 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
     if (!pick || !team?.[i]) return
     if (pick.noEgg && team[i].egg) {
       setMsg(tr("Un OEUF ne peut pas être confié.", "An EGG can't be left here."))
+      return
+    }
+    if (pick.exclude?.includes(i)) {
+      setMsg(tr('Déjà choisi.', 'Already picked.'))
       return
     }
     onPick?.(i)

@@ -21,6 +21,8 @@ export interface Transport {
   onPeerClose(cb: (peer: string) => void): () => void
   // Lien avec le serveur perdu (false) ou retrouvé (true) : Internet coupé, Wi-Fi qui saute.
   onStatus?(cb: (up: boolean) => void): () => void
+  // Vrai : au moins un joueur est encore joignable en direct (même si le serveur ne répond plus).
+  linked?(): boolean
   disconnect(): void
 }
 
