@@ -1,6 +1,7 @@
 // Écran de combat de l'Arène (plein écran) : l'écran de combat du jeu, en mode « entre joueurs »,
 // sur le terrain Blanc 2 neutre avec les sprites Blanc 2 pour tous (imposés par net/arenaBattle).
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { audio } from '../audio'
 import { tr } from '@shared/lang/tr'
 import type { BattleAction } from '@shared/battle'
 import BattleScreen from '../game/BattleScreen'
@@ -12,6 +13,13 @@ import ArenaPreview from './ArenaPreview'
 export default function ArenaBattle({ me }: { me: string }) {
   const b = useArenaBattle()
   const [confirmRun, setConfirmRun] = useState(false)
+  // musique de combat de dresseur de la ROM pendant le combat (joueur ou spectateur), coupée à la sortie
+  const fighting = !!b.id && (!!b.view || b.watching)
+  useEffect(() => {
+    if (!fighting) return
+    void audio.battleMusic(-1)
+    return () => audio.stopSong(400)
+  }, [fighting])
   if (!b.id || (b.side === null && !b.watching)) return null
 
   const act = (a: BattleAction): void => (a.type === 'run' ? setConfirmRun(true) : arenaBattleAct(a))

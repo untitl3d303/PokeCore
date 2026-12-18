@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.6.2
+- Décor 3D en WebGL1
+- Invitations Arène en bandeau
+- Musique en combat d'Arène
+- Échap en combat corrigé
+- Écran d'erreur au plantage
+
 ## 0.6.1
 - Police HUD corrigée (Mac)
 - Erreur décor 3D affichée

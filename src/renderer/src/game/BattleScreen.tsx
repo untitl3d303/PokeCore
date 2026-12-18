@@ -634,7 +634,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   // victoire : la musique de victoire de la ROM remplace celle du combat (une seule fois, quand le K.O. est fini)
   const wonQuiet = view?.result === 'win' && !busy
   useEffect(() => {
-    if (wonQuiet) void audio.victoryMusic(trainerRef.current)
+    if (wonQuiet) void audio.victoryMusic(arena ? -1 : trainerRef.current) // Arène : victoire contre un dresseur
   }, [wonQuiet])
   // capture : jingle de la ROM (319) puis musique de capture, comme le jeu
   const caughtQuiet = view?.result === 'caught' && !busy

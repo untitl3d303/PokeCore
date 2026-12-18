@@ -5,6 +5,7 @@
 import { GROUND_Z, type DsBattleScene } from '@shared/ds3d/battleScene'
 import type { DsMeshPart, DsModel } from '@shared/ds3d/mdl0'
 import { dsCamFrame, DS_SCENE_WARP, type DsCamFrame } from '@shared/dsStage'
+import { glProgram, openGl } from './glCompat'
 
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUv; in vec3 aCol;
@@ -40,7 +41,7 @@ void main() {
 }`
 
 interface GpuPart {
-  vao: WebGLVertexArrayObject
+  bufs: WebGLBuffer[] // positions, coordonnées de texture, couleurs (attributs 0, 1, 2)
   count: number
   tex: WebGLTexture | null
   alpha: number
@@ -68,14 +69,6 @@ export interface TerrainView {
   originX: number // place du bord gauche de la scène 240x112 dans le dessin
 }
 
-function shader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
-  const s = gl.createShader(type)!
-  gl.shaderSource(s, src)
-  gl.compileShader(s)
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
-  return s
-}
-
 const WRAP = (gl: WebGL2RenderingContext, w: number): number => (w === 2 ? gl.MIRRORED_REPEAT : w === 1 ? gl.REPEAT : gl.CLAMP_TO_EDGE)
 
 export class TerrainRenderer {
@@ -87,17 +80,10 @@ export class TerrainRenderer {
   cam: DsCamFrame = dsCamFrame()
 
   constructor(canvas: HTMLCanvasElement, scene: DsBattleScene) {
-    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
-    if (!gl) throw new Error('WebGL2 indisponible')
+    const ctx = openGl(canvas)
+    const gl = ctx.gl
     this.gl = gl
-    const p = gl.createProgram()!
-    gl.attachShader(p, shader(gl, gl.VERTEX_SHADER, VS))
-    gl.attachShader(p, shader(gl, gl.FRAGMENT_SHADER, FS))
-    gl.bindAttribLocation(p, 0, 'aPos')
-    gl.bindAttribLocation(p, 1, 'aUv')
-    gl.bindAttribLocation(p, 2, 'aCol')
-    gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'programme')
+    const p = glProgram(ctx, VS, FS, ['aPos', 'aUv', 'aCol'])
     this.prog = p
     for (const n of ['uEye', 'uR', 'uU', 'uF', 'uK', 'uDz', 'uWarp', 'uView', 'uTex', 'uHasTex', 'uAlpha', 'uCut', 'uFade']) this.loc[n] = gl.getUniformLocation(p, n)
     const list: [DsModel | null, number, GpuModel['kind']][] = [[scene.field, 0, 'field'], [scene.stages[0], GROUND_Z[0], 0], [scene.stages[1], GROUND_Z[1], 1]]
@@ -118,20 +104,15 @@ export class TerrainRenderer {
       return { tex, partial }
     })
     const part = (p: DsMeshPart): GpuPart => {
-      const vao = gl.createVertexArray()!
-      gl.bindVertexArray(vao)
-      ;[p.pos, p.uv, p.color].forEach((data, i) => {
+      const bufs = [p.pos, p.uv, p.color].map((data) => {
         const buf = gl.createBuffer()!
         this.trash.push(() => gl.deleteBuffer(buf))
         gl.bindBuffer(gl.ARRAY_BUFFER, buf)
         gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
-        gl.enableVertexAttribArray(i)
-        gl.vertexAttribPointer(i, i === 1 ? 2 : 3, gl.FLOAT, false, 0, 0)
+        return buf
       })
-      gl.bindVertexArray(null)
-      this.trash.push(() => gl.deleteVertexArray(vao))
       const t = p.texture >= 0 ? texs[p.texture] : null
-      return { vao, count: p.pos.length / 3, tex: t?.tex ?? null, alpha: p.alpha / 31, blend: p.alpha < 31 || Boolean(t?.partial), wrap: p.wrap }
+      return { bufs, count: p.pos.length / 3, tex: t?.tex ?? null, alpha: p.alpha / 31, blend: p.alpha < 31 || Boolean(t?.partial), wrap: p.wrap }
     }
     return { parts: m.parts.map(part), dz, kind }
   }
@@ -152,6 +133,7 @@ export class TerrainRenderer {
     gl.uniform4f(L.uWarp, DS_SCENE_WARP.zFoe, DS_SCENE_WARP.zPlayer, DS_SCENE_WARP.foe, DS_SCENE_WARP.player)
     gl.uniform3f(L.uView, view.sceneW, view.sceneH, view.originX)
     gl.uniform1i(L.uTex, 0)
+    for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i)
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
     this.models.forEach((m, i) => {
@@ -183,11 +165,13 @@ export class TerrainRenderer {
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, WRAP(gl, w[0]))
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, WRAP(gl, w[1]))
           }
-          gl.bindVertexArray(p.vao)
+          p.bufs.forEach((b, i) => {
+            gl.bindBuffer(gl.ARRAY_BUFFER, b)
+            gl.vertexAttribPointer(i, i === 1 ? 2 : 3, gl.FLOAT, false, 0, 0)
+          })
           gl.drawArrays(gl.TRIANGLES, 0, p.count)
         }
     })
-    gl.bindVertexArray(null)
     gl.depthMask(true)
   }
 
@@ -197,3 +181,4 @@ export class TerrainRenderer {
     this.trash = []
   }
 }
+export { VS as TERRAIN_VS, FS as TERRAIN_FS }

@@ -6,7 +6,6 @@ import { createArenaRoom, dismissArenaEnd, joinArenaRoom, leaveArena, useArena, 
 import { dismissArenaInvite, getTransport, useNet } from '../net/session'
 import { getMyLook } from '../game/avatarTexture'
 import ArenaRoom from './ArenaRoom'
-import ArenaBattle from './ArenaBattle'
 import './arena.css'
 
 const END_TEXT: Record<ArenaEnd, [string, string]> = {
@@ -27,12 +26,7 @@ export default function LauncherArena({ onOpenRom }: { onOpenRom: () => void }) 
   }, [])
 
   if (arena.state) {
-    return (
-      <>
-        <ArenaRoom state={arena.state} me={net.username} />
-        <ArenaBattle me={net.username} />
-      </>
-    )
+    return <ArenaRoom state={arena.state} me={net.username} /> // l'écran de combat est posé par Launcher (au-dessus de tous les onglets)
   }
   if (arena.role === 'guest') {
     return (

@@ -15,6 +15,7 @@ export interface PerfStatus {
   active: PerfSettings // réglages du démarrage : différents de saved = redémarrage nécessaire
   platform: string
   webgl: string // état WebGL vu par Chromium (enabled, disabled_software…)
+  webgl2?: string // idem pour WebGL2 (décor 3D Blanc 2 ; sans lui, repli WebGL1)
 }
 
 export const DEFAULT_PERF: PerfSettings = { gpu: 'auto', vsync: true, autoFallback: null }

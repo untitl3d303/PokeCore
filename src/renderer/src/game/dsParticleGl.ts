@@ -7,6 +7,7 @@ import type { VmParticles } from '@shared/dsEffect/vmEmitters'
 import { dsCamFrame, dsSceneGround, DS_SCENE_WARP, type DsCamFrame } from '@shared/dsStage'
 import type { TerrainView } from './dsTerrainGl'
 import { NO_REMAP, type SceneRemap } from './monPlace'
+import { glProgram, openGl } from './glCompat'
 
 const VS = `#version 300 es
 in vec3 aPos; in vec2 aUv; in vec4 aCol;
@@ -45,13 +46,6 @@ void main() {
 
 const FLOATS = 9 // x y z u v r g b a
 
-function shader(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
-  const s = gl.createShader(type)!
-  gl.shaderSource(s, src)
-  gl.compileShader(s)
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
-  return s
-}
 
 /** Caméra -> matrice de vue des particules (repère caméra, -z devant). */
 function viewMatrix(c: DsCamFrame): Mat43 {
@@ -64,37 +58,29 @@ const IDENTITY: Mat43 = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]]
 export class ParticleRenderer {
   private readonly gl: WebGL2RenderingContext
   private readonly prog: WebGLProgram
-  private readonly vao: WebGLVertexArrayObject
   private readonly buf: WebGLBuffer
   private readonly loc: Record<string, WebGLUniformLocation | null> = {}
   private readonly textures = new Map<Spa, (WebGLTexture | null)[]>()
   private data = new Float32Array(FLOATS * 6 * 256)
 
   constructor(canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
-    if (!gl) throw new Error('WebGL2 absent')
+    const ctx = openGl(canvas)
+    const gl = ctx.gl
     this.gl = gl
-    const p = gl.createProgram()!
-    gl.attachShader(p, shader(gl, gl.VERTEX_SHADER, VS))
-    gl.attachShader(p, shader(gl, gl.FRAGMENT_SHADER, FS))
-    gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'programme')
+    const p = glProgram(ctx, VS, FS, ['aPos', 'aUv', 'aCol'])
     this.prog = p
     for (const n of ['uEye', 'uR', 'uU', 'uF', 'uK', 'uWarp', 'uFlat', 'uView', 'uOrtho', 'uRemap', 'uTex']) this.loc[n] = gl.getUniformLocation(p, n)
-    this.vao = gl.createVertexArray()!
     this.buf = gl.createBuffer()!
-    gl.bindVertexArray(this.vao)
+  }
+
+  // Attributs posés à chaque dessin (pas de VAO : WebGL1 n'en a pas) ; places fixées par glProgram.
+  private attribs(): void {
+    const gl = this.gl
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf)
-    const attr = (name: string, size: number, off: number): void => {
-      const l = gl.getAttribLocation(p, name)
-      if (l < 0) return
-      gl.enableVertexAttribArray(l)
-      gl.vertexAttribPointer(l, size, gl.FLOAT, false, FLOATS * 4, off * 4)
-    }
-    attr('aPos', 3, 0)
-    attr('aUv', 2, 3)
-    attr('aCol', 4, 5)
-    gl.bindVertexArray(null)
+    ;[[3, 0], [2, 3], [4, 5]].forEach(([size, off], i) => {
+      gl.enableVertexAttribArray(i)
+      gl.vertexAttribPointer(i, size, gl.FLOAT, false, FLOATS * 4, off * 4)
+    })
   }
 
   private texture(spa: Spa, i: number): WebGLTexture | null {
@@ -146,14 +132,12 @@ export class ParticleRenderer {
     gl.uniform4f(L.uRemap, remap.ax, remap.bx, remap.ay, remap.by) // plus ancienne génération : places GBA
     gl.uniform1i(L.uTex, 0)
     gl.activeTexture(gl.TEXTURE0)
-    gl.bindVertexArray(this.vao)
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf)
+    this.attribs()
     for (const sl of parts.slots) {
       if (!sl) continue
       gl.uniform1f(L.uOrtho, sl.ortho ? 1 : 0)
       this.batch(drawParticles(sl.sys, sl.ortho ? IDENTITY : vm), sl.sys.spa)
     }
-    gl.bindVertexArray(null)
   }
 
   // Quadrilatères consécutifs de même texture : un seul appel de dessin.
@@ -196,7 +180,7 @@ export class ParticleRenderer {
     const gl = this.gl
     for (const list of this.textures.values()) for (const t of list) if (t) gl.deleteTexture(t)
     gl.deleteBuffer(this.buf)
-    gl.deleteVertexArray(this.vao)
     gl.deleteProgram(this.prog)
   }
 }
+export { VS as PARTICLE_VS, FS as PARTICLE_FS }

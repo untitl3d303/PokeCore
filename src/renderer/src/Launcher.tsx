@@ -26,6 +26,9 @@ import { useMenuNav } from './ui/useMenuNav'
 import { tr } from '@shared/lang/tr'
 import { romTitle } from '@shared/rom'
 import HudFrame from './ui/HudFrame'
+import ArenaInviteBanner from './arena/ArenaInviteBanner'
+import ArenaBattle from './arena/ArenaBattle'
+import { useArenaBattle } from './net/arenaBattle'
 
 // Haut de l'écran (boutons PC / perso / réglages, onglets) : parcouru au focus clavier.
 const inZone = (el: Element | null): boolean => !!el?.closest('[data-navzone]')
@@ -232,8 +235,12 @@ export default function Launcher(p: Props) {
     else if (a === 'up') toZone()
     return true
   }
+  // Combat d'Arène affiché : le clavier est au combat seul (sinon Échap changeait d'onglet et cachait le combat,
+  // et Entrée pouvait cliquer une partie du lanceur derrière l'écran de combat)
+  const fight = useArenaBattle()
+  const inArenaBattle = !!fight.id && (fight.side !== null || fight.watching)
   useMenuNav(rootRef, {
-    enabled: !settingsOpen,
+    enabled: !settingsOpen && !inArenaBattle,
     onKey: soloKey,
     filter: tab === 'solo' ? inZone : undefined,
     onEdge: (d) => {
@@ -280,6 +287,8 @@ export default function Launcher(p: Props) {
         </div>
         <div className="hud-ruler" />
         <UpdateBanner />
+        <ArenaInviteBanner onOpenTab={() => setTab('arena')} />
+        <ArenaBattle me={p.username} />
 
         <div data-navzone className="flex gap-2 border-b border-slate-800 pb-2">
           {([['solo', 'Solo'], ['multi', 'Multi'], ['arena', tr('Arène', 'Arena')]] as [Tab, string][]).map(([id, name]) => (

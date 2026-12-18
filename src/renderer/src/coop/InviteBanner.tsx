@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { dismissInvite, useNet } from '../net/session'
+import { useArenaBattle } from '../net/arenaBattle'
 import { tr } from '@shared/lang/tr'
 
 // Bandeau qui clignote en haut de l'écran quand un ami m'invite à son salon.
@@ -7,10 +8,12 @@ import { tr } from '@shared/lang/tr'
 export default function InviteBanner({ onJoin, inGame = false }: { onJoin?: (host: string) => void; inGame?: boolean }) {
   const net = useNet()
   const host = net.invites[0]
+  const fight = useArenaBattle()
+  const inArenaBattle = !!fight.id && (fight.side !== null || fight.watching) // Entrée / Échap restent au combat d'Arène
 
   // Entrée = rejoindre, Échap = ignorer (sans gêner un champ texte).
   useEffect(() => {
-    if (!host || inGame) return // en jeu, Entrée/Échap restent au jeu
+    if (!host || inGame || inArenaBattle) return // en jeu, Entrée/Échap restent au jeu
     const onKey = (e: KeyboardEvent): void => {
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
@@ -26,7 +29,7 @@ export default function InviteBanner({ onJoin, inGame = false }: { onJoin?: (hos
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [host, onJoin, inGame])
+  }, [host, onJoin, inGame, inArenaBattle])
 
   if (!host) return null
   return (

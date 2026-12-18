@@ -4,6 +4,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import DevWindow from './DevWindow'
+import CrashScreen from './ui/CrashScreen'
 import { initAppearance } from './settings/displayStore'
 import { loadMyLook } from './game/avatarTexture'
 import { installGamepad } from './input/gamepad'
@@ -21,6 +22,8 @@ void loadMyLook()
 const loadWords = (): Promise<void> => window.api.romWords().then(setRomWords, () => undefined)
 void Promise.all([initLang(), loadWords()]).then(() =>
   createRoot(document.getElementById('root')!).render(
-    <React.StrictMode>{DEV && location.hash === '#dev' ? <DevWindow /> : <App />}</React.StrictMode>
+    <React.StrictMode>
+      <CrashScreen>{DEV && location.hash === '#dev' ? <DevWindow /> : <App />}</CrashScreen>
+    </React.StrictMode>
   )
 )

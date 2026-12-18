@@ -103,6 +103,7 @@ export default function PerfSection() {
       {st && (
         <p className="mt-1 text-xs text-slate-400">
           {tr('En ce moment :', 'Currently:')} {webgl()[st.webgl] ?? st.webgl}
+          {st.webgl2 && st.webgl2 !== st.webgl && ` · WebGL2 : ${webgl()[st.webgl2] ?? st.webgl2}`}
           {fallback && tr(` — mode sûr choisi après un plantage : ${modes.find((m) => m.id === fallback)?.label ?? fallback}`, ` — safe mode chosen after a crash: ${modes.find((m) => m.id === fallback)?.label ?? fallback}`)}
         </p>
       )}

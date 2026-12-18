@@ -51,7 +51,8 @@ export const perfStatus = (): PerfStatus => ({
   saved: loadPerf(),
   active: startup,
   platform: process.platform,
-  webgl: String((app.getGPUFeatureStatus() as unknown as Record<string, string>).webgl ?? '?')
+  webgl: String((app.getGPUFeatureStatus() as unknown as Record<string, string>).webgl ?? '?'),
+  webgl2: String((app.getGPUFeatureStatus() as unknown as Record<string, string>).webgl2 ?? '?')
 })
 
 export function setPerf(raw: unknown): PerfStatus {
