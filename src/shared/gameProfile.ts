@@ -120,6 +120,15 @@ const EM_TO_FR: Record<number, number> = {
 export const EM_STEP_WARPS = [0x0d, 0x0e, 0x29].map((b) => EM_ONLY | b)
 // Sol fendu (Grotte Granite B1F) : à pied il cède sous le joueur (trou 0x66 trois images après le pas), Vélo Course : il tient.
 export const EM_CRACKED_FLOOR = EM_ONLY | 0xd2
+// Pentes et barres du Vélo Cross (Émeraude seulement ; numéros de la ROM, identiques FR / USA, vérifiés sur les cartes) :
+// pente boueuse (on glisse en bas sauf au Vélo Course lancé), pente cahoteuse (sautillé seulement), barres blanches
+// isolées (une case : on y monte d'un saut de côté) ou longues (on les suit dans leur sens).
+export const EM_MUDDY_SLOPE = EM_ONLY | 0xd0
+export const EM_BUMPY_SLOPE = EM_ONLY | 0xd1
+export const EM_RAIL_ISO_V = EM_ONLY | 0xd3
+export const EM_RAIL_ISO_H = EM_ONLY | 0xd4
+export const EM_RAIL_V = EM_ONLY | 0xd5
+export const EM_RAIL_H = EM_ONLY | 0xd6
 
 // Comportement de la ROM -> numéro commun (Rouge Feu).
 export function commonBehavior(engine: Engine, raw: number): number {

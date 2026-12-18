@@ -34,7 +34,7 @@ function shapeOf(ptrs: number[]): string {
 
 // table d'animations (commandes rangées juste avant elle) : finie à la 1re valeur qui n'est pas un pointeur vers
 // l'arrière, ou au début d'une autre table (`others`)
-function readAnims(r: Reader, table: number, others: Set<number>): DispAnimCmd[][] {
+export function readAnims(r: Reader, table: number, others: Set<number>): DispAnimCmd[][] {
   const out: DispAnimCmd[][] = []
   for (let a = 0; a < 8; a++) {
     const p = r.u32(r.off(table) + a * 4)

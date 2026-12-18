@@ -17,7 +17,7 @@ html.hud {
   --hud-soft: rgb(var(--hud-soft-rgb));
   --hud-dim: rgb(var(--hud-rgb) / 0.22);
   --hud-glow: 0 0 10px rgb(var(--hud-rgb) / 0.45);
-  font-family: 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', system-ui, sans-serif;
 }
 html.hud[data-hud-color='blue'] {
   --hud-rgb: 64 140 255;

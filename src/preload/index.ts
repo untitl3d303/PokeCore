@@ -68,6 +68,7 @@ const api: PreloadApi = {
   getSlotMachine: (machine) => ipcRenderer.invoke(IPC.slotMachine, machine),
   slotLuck: (machine) => ipcRenderer.invoke(IPC.slotLuck, machine),
   setSlotCoins: (coins) => ipcRenderer.invoke(IPC.slotCoins, coins),
+  getRoulette: () => ipcRenderer.invoke(IPC.rouletteGet),
   setClock: () => ipcRenderer.invoke(IPC.clockSet),
   getWeather: () => ipcRenderer.invoke(IPC.weather),
   setFieldWeather: (n) => ipcRenderer.invoke(IPC.weatherSet, n),

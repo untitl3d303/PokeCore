@@ -8,6 +8,7 @@ import { isConfirmKey, menuDirection } from './menuNav'
 import { drawSlot, type SlotImages } from './slotDraw'
 import { SlotMenuLayer } from './slotMenuLayer'
 import { SlotDisplayLayer } from './slotDisplayLayer'
+import { loadReelTimeImages } from './slotReelTimeLayer'
 import { showScene } from '@shared/slotDisplay'
 
 interface Props {
@@ -52,8 +53,9 @@ export default function SlotMachineScreen({ luck, onDone }: Props) {
       if (!p) return doneRef.current() // données absentes : la machine ne s'allume pas, le script continue
       const { menu, overlay, info: inf, symbols, digits, bolt } = p.images
       const [a, b, c, d, e, f] = await Promise.all([menu, overlay, inf ?? menu, symbols, digits, bolt ?? digits].map(loadImage))
-      setImgs({ menu: a, overlay: b, info: inf ? c : null, symbols: d, digits: e, bolt: bolt ? f : null, live: new SlotMenuLayer(p.meta.gfx), display: p.meta.gfx.display ? new SlotDisplayLayer(p.meta.gfx.display) : null })
-      game.current = newSlotGame(p.meta.rules, Math.max(0, Math.min(5, luck)), p.coins, rnd, p.meta.gfx.display)
+      const rt = p.meta.gfx.reelTime && p.reelTimeImages ? await loadReelTimeImages(p.meta.gfx.reelTime, p.reelTimeImages) : null
+      setImgs({ menu: a, overlay: b, info: inf ? c : null, symbols: d, digits: e, bolt: bolt ? f : null, live: new SlotMenuLayer(p.meta.gfx), display: p.meta.gfx.display ? new SlotDisplayLayer(p.meta.gfx.display) : null, reelTime: rt })
+      game.current = newSlotGame(p.meta.rules, Math.max(0, Math.min(5, luck)), p.coins, rnd, p.meta.gfx.display, rt ? p.meta.gfx.reelTime : null)
     })
   }, [luck])
 

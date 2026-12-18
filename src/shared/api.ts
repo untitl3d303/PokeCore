@@ -179,6 +179,7 @@ export const IPC = {
   slotMachine: 'slot:get',
   slotLuck: 'slot:luck',
   slotCoins: 'slot:coins',
+  rouletteGet: 'roulette:get',
   starterChoose: 'starterchoose:get',
   clockSet: 'wallclock:set',
   weather: 'weather:get',
@@ -320,7 +321,7 @@ export interface PreloadApi {
   removeDsRom: () => Promise<DsRomView>
   setSpriteSource: (v: SpriteSource) => Promise<DsRomView>
   getDsCry: (num: number) => Promise<DsCry | null> // cri lu dans la ROM DS
-  getDsTerrain: (terrain: number) => Promise<DsBattleScene | null> // décor 3D Blanc 2 (null hors mode Blanc 2)
+  getDsTerrain: (terrain: number) => Promise<DsBattleScene | string | null> // décor 3D Blanc 2 (null hors mode Blanc 2 ; texte = raison de l'échec)
   getDsMoveAnim: (req: DsAnimRequest) => Promise<DsAnimBundle | null> // anim d'attaque Blanc 2 (null hors mode Blanc 2)
   getMap: (region: Region, group: number, index: number) => Promise<MapDataResult>
   startTrainerBattle: (trainerId: number) => Promise<BattleStartResult>
@@ -357,6 +358,7 @@ export interface PreloadApi {
   getSlotMachine: (machine: number) => Promise<import('./slotMachine').SlotPayload | null> // machine à sous (Émeraude)
   slotLuck: (machine: number) => Promise<number> // GetSlotMachineId : chance 0..5
   setSlotCoins: (coins: number) => Promise<void> // jetons à la fin de la partie
+  getRoulette: () => Promise<import('./rouletteTypes').RoulettePayload | null> // roulette (Émeraude)
   setClock: () => Promise<void> // horloge réglée : début du temps du jeu (SaveData.clockStart)
   getWeather: () => Promise<import('./weather').WeatherPayload | null> // météo du terrain (tables de teinte, brouillard)
   setFieldWeather: (n: number) => Promise<void> // météo affichée (combat : pluie, sable, sécheresse)

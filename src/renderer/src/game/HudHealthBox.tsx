@@ -105,7 +105,7 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
           color: INK,
           lineHeight: 1,
           fontWeight: 700,
-          fontFamily: "'Bahnschrift', 'Segoe UI', system-ui, sans-serif"
+          fontFamily: "'Bahnschrift', 'DIN Alternate', 'Segoe UI', system-ui, sans-serif"
         }}
       >
         <Band top={0} height={NAME_H} />

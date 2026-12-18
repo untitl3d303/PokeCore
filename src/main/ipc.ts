@@ -110,6 +110,7 @@ import type { NurseTexts } from '@shared/nurse'
 import { canFight, healRevived, nzSafariRule, nzSession, nzSettle, nzStatus, nzWildStart } from './nuzlocke'
 import { registerNuzlockeIpc } from './nuzlockeIpc'
 import { registerSlotIpc } from './slotIpc'
+import { registerRouletteIpc } from './rouletteIpc'
 import { loadHudFont } from './winFont'
 import { countBadges } from '@shared/coop/levelCap'
 import { registerSoulLinkIpc } from './soulLink'
@@ -239,6 +240,7 @@ export function registerIpc(): void {
   registerNuzlockeIpc()
   registerArenaBattleIpc()
   registerSlotIpc()
+  registerRouletteIpc()
   ipcMain.handle(IPC.hudFont, () => loadHudFont())
   registerShinyHuntIpc()
   registerSoulLinkIpc()
@@ -296,13 +298,14 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.dsSprites, (_e, v: unknown) => setSpriteSource(v))
   ipcMain.handle(IPC.dsCry, (_e, num: unknown) => (typeof num === 'number' ? dsCry(num) : null))
   ipcMain.handle(IPC.dsTerrain, async (_e, terrain: unknown) => {
-    const rom = (await spriteSource()) === 'ds' ? await dsRom() : null
-    if (!rom || !Number.isInteger(terrain)) return null
+    if ((await spriteSource()) !== 'ds' || !Number.isInteger(terrain)) return null
+    const rom = await dsRom()
+    if (!rom) return tr('ROM Blanc 2 introuvable ou modifiée', 'White 2 ROM missing or changed') // raison affichée en Arène
     try {
       return dsBattleScene(rom, terrain as number)
     } catch (e) {
       console.error('ROM DS, décor 3D :', e)
-      return null
+      return tr('lecture impossible : ', 'unreadable: ') + (e instanceof Error ? e.message : String(e))
     }
   })
 

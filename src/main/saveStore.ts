@@ -326,6 +326,7 @@ export async function saveStatus(): Promise<SaveStatus> {
     location: m.location ?? null,
     party: m.party.length,
     introDone: m.intro !== undefined,
+    girl: m.intro?.gender === 1,
     trainerName: m.trainerName,
     dexCaught: m.dex.caught.length,
     slotId: activeId!,

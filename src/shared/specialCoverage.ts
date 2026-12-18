@@ -62,6 +62,7 @@ export const HOST_SPECIALS = [
   ...CYCLING_SPECIALS, // vélos Course / Cross (Rydel), défi et record de la Piste Cyclable (textes et note de la ROM)
   ...MAUVILLE_GYM_SPECIALS, // barrières électriques de l'arène de Voltère : fonctions de la ROM sur la grille de la carte
   EM_SLOT_MACHINE_ID, // GetSlotMachineId : chance de la machine (tables de la ROM + tendance de Myokara)
+  EM_PLAY_ROULETTE, // PlayRoulette : écran de la roulette (règles, images et textes de la ROM ; jetons du joueur)
   EM_CURRENT_MAUVILLE_MAN, // vieil homme du Centre de Lavandia : toujours le barde (pas d'échange de sauvegardes)
   EM_BARD_SONG_CHANGED // chanson du barde jamais changée (pas d'écran de mots : EASY_CHAT)
 ]
@@ -98,7 +99,6 @@ const EASY_CHAT = 'mots choisis (profil, interviews, Walda : étape Easy Chat)'
 const MAUVILLE_MAN = 'vieil homme du Centre de Lavandia (étape Télévision : barde chanté, autres personnages reçus par échange de sauvegardes)'
 const MIRAGE_TOWER = 'Tour Mirage et fossiles (B5, après les Lunettes Sable : setmaplayoutindex pas joué, la tour reste visible)'
 const GABBY_TY = `reporters de télé de la Route 111 (Gabby et Ty) : ${TV} ; 0 = 1re apparition, combat double joué, interview abandonnée (95)`
-const GAME_CORNER = 'salle de jeux de Lavandia : roulette (B4c-2 ; jetons, prix et machines à sous déjà gérés)'
 
 // Pas encore gérés : l'étape qui s'en charge (la sonde les liste, le test ne casse pas).
 export const LATER: Record<number, string> = {
@@ -120,7 +120,6 @@ export const LATER: Record<number, string> = {
   [em(99)]: `ShowEasyChatProfile : ${EASY_CHAT}`,
   [EM_PLAY_BARD_SONG]: `PlayBardSong : ${MAUVILLE_MAN} ; l'hôte rend la main tout de suite`,
   ...Object.fromEntries(OTHER_MAUVILLE_MEN.map((n) => [n, `${MAUVILLE_MAN} ; jamais atteint, EM100 rend le barde`])),
-  [EM_PLAY_ROULETTE]: `PlayRoulette : ${GAME_CORNER} ; l'hôte rend la main tout de suite`,
   ...Object.fromEntries([1, 2, 28, 29, 30, 31, 61, 386, 295, 296, 331, 362, 363, 364, 365, 387, 411, 435, em(31), em(34), em(473)].map((n) => [n, CABLE_CLUB])),
   ...Object.fromEntries([412, 413, 483, 484, 485].map((n) => [em(n), MIRAGE_TOWER])), // visibilité, secousse, chute, effondrement
   ...Object.fromEntries([175, 176, 177, 180, 181, 182].map((n) => [em(n), GABBY_TY])),

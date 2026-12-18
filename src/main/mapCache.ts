@@ -70,6 +70,7 @@ import { encodePngRgba } from './pngRgba'
 import { findTruck } from './gbaTruck'
 import { extractWallClock } from './gbaWallClock'
 import { extractSlotMachine } from './gbaSlotMachineGfx'
+import { extractRoulette } from './gbaRouletteGfx'
 import { extractStarterChoose } from './gbaStarterChoose'
 import { extractWallyBattle } from './gbaWallyBattle'
 import { extractPokenavTutorial } from './gbaPokenav'
@@ -438,6 +439,15 @@ export async function buildMapCache(romPath: string, sha1: string): Promise<Cach
       }
     } catch {
       // machines à sous illisibles (Émeraude) : le joueur garde ses jetons, la machine ne s'allume pas
+    }
+    try {
+      const roulette = prof.engine === 'emerald' ? extractRoulette(reader) : null
+      if (roulette) {
+        await writeFile(join(dir, 'roulette.json'), JSON.stringify(roulette.meta))
+        for (const f of roulette.files) await writeFile(join(dir, f.name), f.data)
+      }
+    } catch {
+      // roulette illisible (Émeraude) : la table de la salle de jeux ne s'ouvre pas
     }
     try {
       const anims = extractMoveAnims(reader)

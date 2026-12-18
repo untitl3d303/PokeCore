@@ -16,6 +16,15 @@ export function bikeKind(): BikeKind | null {
   return cycling
 }
 
+// Héroïne (choisie au discours d'ouverture) : le Vélo Cross montre ses images à elle.
+let girl = false
+export function setBikeGirl(g: boolean): void {
+  girl = g
+}
+export function bikeGirl(): boolean {
+  return girl
+}
+
 // Chanson et lieux sans musique du jeu de la partie (gameProfile.sysIds.bike).
 export function setBikeMusic(song: number, quiet: number[]): void {
   music = { song, quiet }

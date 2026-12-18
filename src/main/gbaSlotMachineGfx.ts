@@ -18,6 +18,7 @@ import { encodePngRgba } from './pngRgba'
 import { SCREEN_H, SCREEN_W, drawBg, drawSprite, isData, isRom, isThumb, readTemplate } from './gbaSpriteKit'
 import { readMachineLuck, readSlotCode, type SlotCode } from './gbaSlotMachine'
 import { readSlotFx } from './gbaSlotFx'
+import { readReelTime } from './gbaSlotReelTime'
 import { readSlotDisplay, subspriteParts } from './gbaSlotDisplay'
 
 export interface Rec {
@@ -148,6 +149,8 @@ export function readSlotGfx(r: Reader, code: SlotCode): { meta: SlotGfxMeta; fil
   const fx = readSlotFx(r, code.cluster, code.states, run, mapCall.target, menuPal)
   if (!fx) return null
   const display = readSlotDisplay(r, code.cluster, run, sheets, sprPals)
+  const rt = readReelTime(r, code.cluster, run, mapCall.target, tiles, bgPal, sprPals)
+  if (rt) files.push(...rt.files)
   const b64 = (u: Uint8Array): string => Buffer.from(u).toString('base64')
   const xs = (list: { x: number }[]): number[] => [...new Set(list.map((s) => s.x))]
   // fond des rouleaux : feuille seule {RAM, 0x800, étiquette} faite d'une même tuile ; couleur de son 1er pixel
@@ -176,7 +179,8 @@ export function readSlotGfx(r: Reader, code: SlotCode): { meta: SlotGfxMeta; fil
     bg: { tiles: b64(tiles), menu: b64(romMap(mapCall.a[1]).subarray(0, 0x500)), pal: bgPal },
     fx,
     bolt,
-    display
+    display,
+    reelTime: rt?.meta ?? null
   }
   return { meta, files }
 }

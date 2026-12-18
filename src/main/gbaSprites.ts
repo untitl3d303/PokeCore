@@ -1,6 +1,7 @@
 import type { Reader } from './gbaMaps'
 import { encodePngRgba } from './pngRgba'
 import { FISH_POSE_FRAMES } from '@shared/fishing'
+import { ACRO_SHEET_FRAMES } from '@shared/bike'
 
 export interface SpriteOut {
   id: number
@@ -27,6 +28,18 @@ function hasRunAnims(r: Reader, info: number): boolean {
     return r.isPtr(p) ? r.u32(r.off(p)) & 0x3fffff : -1 // image (16 bits) + durée (6 bits)
   }
   return first(20) === (9 | (5 << 16)) && first(21) === (12 | (5 << 16)) && first(22) === (15 | (5 << 16))
+}
+
+// Héros sur le vélo Cross (Émeraude, objets d'événement 63 et 91) : 27 images ; la table d'animations a 40 entrées
+// (20 standard + cabré / sautillé 8 + 8 + 4 en marche) et ses animations 20, 24, 36 et 38 commencent par les images 9, 11, 21 et 25.
+function hasAcroAnims(r: Reader, info: number): boolean {
+  const anims = r.u32(info + 24)
+  if (!r.isPtr(anims)) return false
+  const first = (a: number): number => {
+    const p = r.u32(r.off(anims) + a * 4)
+    return r.isPtr(p) ? r.u32(r.off(p)) & 0x3fffff : -1
+  }
+  return first(20) === (9 | (4 << 16)) && first(24) === (11 | (4 << 16)) && first(36) === (21 | (4 << 16)) && first(38) === (25 | (4 << 16))
 }
 
 function s16(r: Reader, o: number): number {
@@ -100,7 +113,7 @@ function readIndexed(r: Reader, id: number, info: number, palOff: number): Index
   const imgs = r.off(r.u32(info + 28))
   const need = (w * h) / 2
   const frameOffsets: number[] = []
-  const max = FISH_GFX.includes(id) ? FISH_POSE_FRAMES : hasRunAnims(r, info) ? RUN_SHEET_FRAMES : MAX_FRAMES
+  const max = FISH_GFX.includes(id) ? FISH_POSE_FRAMES : hasRunAnims(r, info) ? RUN_SHEET_FRAMES : hasAcroAnims(r, info) ? ACRO_SHEET_FRAMES : MAX_FRAMES
   for (let f = 0; f < max; f++) {
     const ptr = r.u32(imgs + f * 8)
     const size = r.u16(imgs + f * 8 + 4)

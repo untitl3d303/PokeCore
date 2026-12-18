@@ -2,6 +2,7 @@
 // (src/main/gbaSlotMachine.ts). Pur : le hasard est injecté (rnd = entier 0..65535, comme Random() de la console).
 
 import type { SlotDisplayMeta } from './slotDisplayTypes'
+import type { SlotReelTimeMeta } from './slotReelTimeTypes'
 
 export const SYMBOLS_PER_REEL = 21
 export const SYMBOL_H = 24 // hauteur d'un symbole (pixels)
@@ -50,6 +51,7 @@ export interface SlotGfxMeta {
   fx: SlotFxMeta
   bolt: boolean // éclair qui tourne avant de remplir une case du compteur (slot-bolt.png, 8x8)
   display: SlotDisplayMeta | null // écran numérique (null : pas trouvé, panneau vide)
+  reelTime: SlotReelTimeMeta | null // fenêtre Reel Time (slot-rt-*.png ; null : pas trouvée)
 }
 
 export interface SlotBg {
@@ -87,6 +89,7 @@ export interface SlotMachineMeta {
 export interface SlotPayload {
   meta: SlotMachineMeta
   images: { menu: string; overlay: string; info: string | null; symbols: string; digits: string; bolt: string | null } // data URL
+  reelTimeImages?: Record<string, string> // data URL par fichier slot-rt-*.png (fenêtre Reel Time)
   coins: number
 }
 
@@ -211,10 +214,11 @@ export function reelTimeDraw(rules: SlotRules, lucky: boolean, bolts: number, rn
 }
 
 // Tirage nul : la machine explose à l'un des 4 essais (sinon elle s'arrête sur 0). Rend vrai si elle explose.
-export function reelTimeExplodes(rules: SlotRules, rnd: Rnd): boolean {
-  for (let check = 0; check <= 3; check++) if (byte(rnd) < rules.explode[check]) return true
-  return false
+export function reelTimeExplodeCheck(rules: SlotRules, rnd: Rnd): number {
+  for (let check = 0; check <= 3; check++) if (byte(rnd) < rules.explode[check]) return check
+  return -1
 }
+export const reelTimeExplodes = (rules: SlotRules, rnd: Rnd): boolean => reelTimeExplodeCheck(rules, rnd) >= 0
 
 // Vitesse des rouleaux pendant un tour de Reel Time (plus on a perdu, plus c'est lent).
 export function reelTimeSpeed(rules: SlotRules, netLoss: number, used: number, rnd: Rnd): number {

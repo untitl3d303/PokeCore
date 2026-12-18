@@ -22,6 +22,8 @@ export const ACRO_BIKE_ITEM = 272
 export const BIKE_ITEMS: Record<number, BikeKind> = { [BICYCLE_ITEM]: 'plain', [MACH_BIKE_ITEM]: 'mach', [ACRO_BIKE_ITEM]: 'acro' }
 export const MACH_TILE_FRAMES = [16, 8, 4]
 export const ACRO_BIKE_SHEET = 63 // Émeraude : planche du héros sur le vélo Cross (objet d'événement 63 ; Course = 1 comme la Bicyclette)
+export const ACRO_BIKE_SHEET_GIRL = 91 // idem pour l'héroïne (objet d'événement 91)
+export const ACRO_SHEET_FRAMES = 27 // images de cette planche (debout, marche, roue levée, pédalé ; gbaSprites la reconnaît à sa table d'animations)
 
 export function bikeOfKey(key: string | undefined): BikeKind | null {
   const m = key?.match(/^item:(\d+)$/)

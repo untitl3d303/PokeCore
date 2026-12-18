@@ -40,9 +40,11 @@ import { darknessRects } from './darkness'
 import { ensureAvatarTexture, getMyLook } from './avatarTexture'
 import type { PlayerState } from '@shared/coop/presence'
 import { bikeRefusal, BIKE_TEXT } from '@shared/bike'
-import { ACRO_BIKE_SHEET, type BikeKind } from '@shared/bike'
+import { ACRO_BIKE_SHEET, ACRO_BIKE_SHEET_GIRL, ACRO_SHEET_FRAMES, type BikeKind } from '@shared/bike'
+import { ACRO_ARC, ACRO_FRAMES, acroAnimFrame, acroDecide, acroHistory, acroResolve, colOfBehavior, COL, isAcroOnlyTile, isBumpySlope, newAcroState, type AcroAnim, type AcroDo } from '@shared/acroBike'
+import { EM_MUDDY_SLOPE } from '@shared/gameProfile'
 import { canRun, gaitOf, GBA_FRAME_MS, poseFrame, stepMs, stepPose, type Gait } from '@shared/gait'
-import { bikeBump, bikeKind, isCycling, machCoasting, machStep, machStop, setCycling } from './bikeState'
+import { atMachTopSpeed, bikeBump, bikeGirl, bikeKind, isCycling, machCoasting, machStep, machStop, setCycling } from './bikeState'
 import { tr } from '@shared/lang/tr'
 import { DEV_FAST_RATE, getDevMove } from '../dev/devMove'
 import { afterStep, behaviorOf, frameFor, nextAction, nextDelayMs, oppositeOf, startRun, withinRange, type NpcBehavior, type NpcRun } from '@shared/npcMove'
@@ -275,7 +277,13 @@ export default class MapScene extends Phaser.Scene {
   private spinning: Direction | null = null // glissade en cours (cases flèche) jusqu'à une case d'arrêt ou un mur
   private spinMs = 0 // temps de glissade : choisit le côté montré pendant la rotation
   // pas en cours, avancé à chaque image (plus de tween : enchaîner les pas sans image figée entre deux cases)
-  private walk: { x0: number; y0: number; x1: number; y1: number; dur: number; t: number; jump: boolean; done: () => void } | null = null
+  private walk: { x0: number; y0: number; x1: number; y1: number; dur: number; t: number; jump: boolean; arc?: number; pose?: (frames: number) => void; done: () => void } | null = null
+  // Vélo Cross : machine d'états des figures, images GBA écoulées, temps de pédalé, réglage du prochain pas (durée, saut, images)
+  private acro = newAcroState()
+  private acroFrames = 0
+  private acroT = 0
+  private acroLive = false
+  private stepFx: { dur: number; arc: number; pose?: (frames: number) => void } | null = null
   private stepCarry = 0 // temps en trop du pas fini à cette image, donné au pas suivant
   private stepCarryFrame = -1
   private borderArrival = false // première image après un passage de bord : le pas s'enchaîne comme sur une même carte
@@ -1225,7 +1233,8 @@ export default class MapScene extends Phaser.Scene {
     this.player.setFlipX(dir === 'right')
     const mine = getMyLook()
     const surfSheet = surfing && this.mapData.sprites[2] && this.textures.exists('spr-2')
-    const bikeId = bikeKind() === 'acro' && this.mapData.sprites[ACRO_BIKE_SHEET] && this.textures.exists(`spr-${ACRO_BIKE_SHEET}`) ? ACRO_BIKE_SHEET : 1
+    const acroId = this.acroSheetId()
+    const bikeId = bikeKind() === 'acro' && this.mapData.sprites[acroId] && this.textures.exists(`spr-${acroId}`) ? acroId : 1
     const bikeSheet = !surfing && isCycling() && this.mapData.sprites[bikeId] && this.textures.exists(`spr-${bikeId}`)
     // sur l'eau : planche de Surf de la ROM ; à vélo : planche vélo du héros (32x32, objet d'événement 1)
     const key = mine && !surfSheet && !bikeSheet ? ensureAvatarTexture(this, mine) : null
@@ -1632,9 +1641,10 @@ export default class MapScene extends Phaser.Scene {
     w.t += delta
     const p = Math.min(1, w.t / w.dur)
     this.player.x = w.x0 + (w.x1 - w.x0) * p
-    this.player.y = w.y0 + (w.y1 - w.y0) * p - (w.jump ? Math.sin(Math.PI * p) * 8 : 0)
+    this.player.y = w.y0 + (w.y1 - w.y0) * p - Math.sin(Math.PI * p) * (w.arc ?? (w.jump ? 8 : 0))
     this.player.setDepth(this.player.y / 1000)
-    if (!this.spinning && !w.jump) this.stepAnim(w.t * this.devRate)
+    if (w.pose && !this.spinning) w.pose((w.t * this.devRate) / GBA_FRAME_MS)
+    else if (!this.spinning && !w.jump) this.stepAnim(w.t * this.devRate)
     if (this.spinning) {
       // glissade : le joueur tourne sur lui-même (bas, gauche, haut, droite ; un quart de tour toutes les 4 images)
       this.spinMs += delta
@@ -1654,6 +1664,7 @@ export default class MapScene extends Phaser.Scene {
       this.stepCarryFrame = this.game.loop.frame
     }
     this.advanceWalk(delta)
+    const acroN = this.acroAdvance(delta)
     this.placeRematchMarks()
     if (this.follower) {
       if (!this.moving) this.follower.snapUnder(this.tx, this.ty)
@@ -1703,9 +1714,18 @@ export default class MapScene extends Phaser.Scene {
     }
 
     this.coast = false
+    this.stepFx = null
+    if (this.mudSlide()) return
     let dx = 0
     let dy = 0
     const hd = this.heldDir()
+    const acroOn = this.acroOn()
+    let acroDo: AcroDo | null = null
+    if (acroOn) {
+      const plan = this.acroPlan(acroN, hd)
+      if (plan === 'handled') return
+      acroDo = plan
+    }
     if (hd === 'left') dx = -1
     else if (hd === 'right') dx = 1
     else if (hd === 'up') dy = -1
@@ -1720,7 +1740,7 @@ export default class MapScene extends Phaser.Scene {
       return
     }
 
-    const intent = moveIntent(toDir(dx, dy), this.facing, this.turn, this.time.now)
+    const intent = acroDo ? 'walk' : moveIntent(toDir(dx, dy), this.facing, this.turn, this.time.now)
     if (intent === 'wait') return
     this.facing = toDir(dx, dy)
     this.setPose(this.facing, null)
@@ -1797,13 +1817,21 @@ export default class MapScene extends Phaser.Scene {
       return
     }
 
+    // Barres et pentes cahoteuses : franchissables seulement au Vélo Cross (ailleurs elles bloquent comme un mur).
+    if (!acroOn && isAcroOnlyTile(this.behaviorAt(nx, ny))) {
+      this.bumpSound()
+      return
+    }
+
     // Corniche : on la saute (de 2 cases) seulement dans son sens ; sinon elle bloque comme un mur.
     const ledge = this.mapData.ledges?.[ny * this.mapData.width + nx] ?? 0
     if (ledge > 0) {
       const lx = nx + dx
       const ly = ny + dy
       if (LEDGE_DIRS[ledge - 1] === this.facing && !this.isOutside(lx, ly) && this.isFree(lx, ly)) {
-        audio.se('ledge')
+        const hop = acroDo?.t === 'ledge' && acroDo.hop
+        audio.se(hop ? 'bikeHop' : 'ledge')
+        if (hop) this.stepFx = { dur: 2 * ACRO_FRAMES.hop, arc: ACRO_ARC.high }
         this.moveTo(lx, ly, true)
       } else this.bumpSound()
       return
@@ -1864,6 +1892,192 @@ export default class MapScene extends Phaser.Scene {
     }
 
     this.enterTile(nx, ny, door)
+  }
+
+  // ---- Vélo Cross (Émeraude) : comportement relu dans le code du jeu, voir shared/acroBike.ts ----
+  private acroSheetId(): number {
+    return bikeGirl() && this.mapData.sprites[ACRO_BIKE_SHEET_GIRL] ? ACRO_BIKE_SHEET_GIRL : ACRO_BIKE_SHEET
+  }
+
+  private acroOn(): boolean {
+    const id = this.acroSheetId()
+    return !surfing && isCycling() && bikeKind() === 'acro' && (this.mapData.sprites[id]?.frames ?? 0) >= ACRO_SHEET_FRAMES && this.textures.exists(`spr-${id}`)
+  }
+
+  private behaviorAt(x: number, y: number): number {
+    return this.isOutside(x, y) ? 0 : behaviorOfAttr(this.mapData.wildAttr?.[y * this.mapData.width + x])
+  }
+
+  // Images GBA écoulées depuis la dernière image du jeu ; l'historique des touches avance même en plein pas.
+  private acroAdvance(delta: number): number {
+    if (!this.acroOn()) {
+      if (this.acroLive) this.acro = newAcroState()
+      this.acroLive = false
+      this.acroFrames = 0
+      return 0
+    }
+    this.acroLive = true
+    this.acroFrames += delta / GBA_FRAME_MS
+    const n = Math.floor(this.acroFrames)
+    this.acroFrames -= n
+    const hd = this.heldDir()
+    const b = isRunHeld(this.down)
+    for (let i = 0; i < Math.min(n, 6); i++) acroHistory(this.acro, hd, b)
+    if (this.moving || this.locked) this.acro.bNew = false
+    this.acroT += n
+    return n
+  }
+
+  private setAcroFrame(frame: number, dir: Direction): void {
+    const key = `spr-${this.acroSheetId()}`
+    if (this.player.texture.key !== key) this.player.setTexture(key)
+    this.player.setFlipX(dir === 'right')
+    this.player.setFrame(frame)
+    this.poseKey = ''
+  }
+
+  private acroPose(anim: AcroAnim, dir: Direction, t: number): void {
+    this.setAcroFrame(acroAnimFrame(anim, dir, t), dir)
+  }
+
+  // Essai de la case visée (mêmes résultats que dans le jeu, voir COL) : mur, objet, corniche, pente ou barre.
+  private acroProbe(nx: number, ny: number, dir: Direction, side: boolean): number {
+    if (this.isOutside(nx, ny)) return side ? COL.blocked : COL.none
+    if (this.wallBetween(this.tx, this.ty, nx, ny)) return COL.blocked
+    const ledge = this.mapData.ledges?.[ny * this.mapData.width + nx] ?? 0
+    if (ledge > 0) {
+      const [dx, dy] = FACING[dir]
+      const ok = LEDGE_DIRS[ledge - 1] === dir && !this.isOutside(nx + dx, ny + dy) && this.isFree(nx + dx, ny + dy)
+      return ok ? COL.ledge : COL.blocked
+    }
+    const boulder = this.objectAt(nx, ny)
+    if (boulder?.pushable && this.mapData.strengthOn?.()) return COL.none // le rocher se pousse plus loin
+    if (!this.isFree(nx, ny) && !(!side && this.doorAt(nx, ny))) return COL.blocked
+    return colOfBehavior(this.behaviorAt(nx, ny))
+  }
+
+  // Une image de la machine d'états : 'handled' si l'image est employée (figure lancée, choc...), sinon l'ordre d'avancer.
+  private acroPlan(n: number, hd: Direction | null): 'handled' | AcroDo {
+    let frames = this.stepCarryFrame === this.game.loop.frame ? Math.max(1, n) : n // pas enchaîné : aucune image perdue
+    const bHeld = isRunHeld(this.down)
+    const here = this.behaviorAt(this.tx, this.ty)
+    while (frames-- > 0) {
+      const onBumpy = isBumpySlope(here)
+      const dec = acroDecide(this.acro, { dir: hd, bHeld, facing: this.facing, onBumpy })
+      this.acro.bNew = false
+      const [dx, dy] = FACING[dec.dir]
+      const moves = dec.req === 'move' || dec.req === 'wheelieMove' || dec.req === 'popMove' || dec.req === 'lowerMove' || dec.req === 'hopMove' || dec.req === 'sideJump'
+      const col = moves ? this.acroProbe(this.tx + dx, this.ty + dy, dec.dir, dec.req === 'sideJump') : COL.none
+      const act = acroResolve(dec, col, here, this.facing, onBumpy)
+      if (act.t === 'none') continue
+      if (act.t === 'face') {
+        const turned = act.dir !== this.facing
+        this.facing = act.dir
+        this.setPose(act.dir, null)
+        if (turned) this.mapData.onMoved?.(this.tx, this.ty, this.facing)
+        if (dec.req === 'turn' && this.time.now - this.turnStepAt >= TURN_HOLD_MS) {
+          this.turnStepAt = this.time.now
+          this.rollWild(this.tickStep())
+        }
+        continue
+      }
+      if (act.t === 'stay') {
+        this.acroStay(act.anim, act.dir)
+        if (this.moving) return 'handled'
+        continue
+      }
+      if (act.t === 'bump') {
+        this.facing = act.dir
+        this.setPose(act.dir, null)
+        this.bumpSound()
+        return 'handled'
+      }
+      if (act.t === 'go' && act.style === 'side') {
+        this.acroSideJump(act.dir)
+        return 'handled'
+      }
+      if (act.t === 'go') this.stepFx = this.acroFx(act.style, act.dir)
+      return act
+    }
+    return 'handled'
+  }
+
+  // Réglage d'un pas du Vélo Cross : durée (images GBA), crête du saut, images du héros.
+  private acroFx(style: 'normal' | 'wheelie' | 'pop' | 'lower' | 'hop' | 'side', dir: Direction): { dur: number; arc: number; pose?: (f: number) => void } | null {
+    const base = this.acroT
+    if (style === 'wheelie') return { dur: ACRO_FRAMES.wheelieStep, arc: 0, pose: (f) => this.acroPose('pedal', dir, base + f) }
+    if (style === 'pop') return { dur: ACRO_FRAMES.wheelieStep, arc: 0, pose: (f) => this.acroPose('pop', dir, f) }
+    if (style === 'lower') return { dur: ACRO_FRAMES.wheelieStep, arc: 0, pose: (f) => this.acroPose('unpop', dir, f) }
+    if (style === 'hop') {
+      audio.se('bikeHop')
+      return { dur: ACRO_FRAMES.hop, arc: ACRO_ARC.low, pose: (f) => this.acroPose('pop', dir, f) }
+    }
+    return null
+  }
+
+  // Saut de côté : une case dans le sens demandé, le héros garde son sens de face.
+  private acroSideJump(dir: Direction): void {
+    const [dx, dy] = FACING[dir]
+    audio.se('bikeHop')
+    this.stepFx = { dur: ACRO_FRAMES.side, arc: ACRO_ARC.normal }
+    this.moveTo(this.tx + dx, this.ty + dy, false)
+  }
+
+  // Figure sur place : durée fixe (pas de case gagnée) ou, pour le pédalé roue levée, image de la boucle.
+  private acroStay(anim: 'pop' | 'unpop' | 'pedal' | 'hop' | 'turnJump' | 'bump', dir: Direction): void {
+    const old = this.facing
+    if (dir !== old) this.mapData.onMoved?.(this.tx, this.ty, dir)
+    this.facing = dir
+    if (anim === 'pedal') {
+      this.acroPose('pedal', dir, this.acroT)
+      return
+    }
+    const base = this.acroT
+    if (anim === 'pop') this.acroInPlace(ACRO_FRAMES.pop, 0, (f) => this.acroPose('pop', dir, f))
+    else if (anim === 'unpop') this.acroInPlace(ACRO_FRAMES.unpop, 0, (f) => this.acroPose('unpop', dir, f), () => this.setPose(dir, null))
+    else if (anim === 'hop') {
+      audio.se('bikeHop')
+      this.acroInPlace(ACRO_FRAMES.hop, ACRO_ARC.low, (f) => this.acroPose('pop', dir, f))
+    } else if (anim === 'turnJump') {
+      audio.se('bikeHop')
+      this.acroInPlace(ACRO_FRAMES.turnJump, ACRO_ARC.normal, (f) => this.setPose(f < ACRO_FRAMES.turnJump / 2 ? old : dir, null), () => this.setPose(dir, null))
+    } else {
+      this.bumpSound()
+      this.acroInPlace(ACRO_FRAMES.bump, 0, (f) => this.acroPose('pedal', dir, base + f))
+    }
+  }
+
+  private acroInPlace(frames: number, arc: number, pose: (f: number) => void, after?: () => void): void {
+    this.moving = true
+    this.poseKey = ''
+    pose(0)
+    this.walk = {
+      x0: this.player.x,
+      y0: this.player.y,
+      x1: this.player.x,
+      y1: this.player.y,
+      dur: frames * GBA_FRAME_MS,
+      t: 0,
+      jump: false,
+      arc,
+      pose,
+      done: () => {
+        this.moving = false
+        after?.()
+      }
+    }
+  }
+
+  // Pente boueuse (Émeraude) : on glisse vers le bas, seul le Vélo Course lancé la monte (ForcedMovement_MuddySlope).
+  private mudSlide(): boolean {
+    if (this.behaviorAt(this.tx, this.ty) !== EM_MUDDY_SLOPE) return false
+    if (this.facing === 'up' && isCycling() && atMachTopSpeed()) return false
+    machStop()
+    const ny = this.ty + 1
+    if (this.isOutside(this.tx, ny) || this.wallBetween(this.tx, this.ty, this.tx, ny) || !this.isFree(this.tx, ny)) return false
+    this.stepFx = { dur: 8, arc: 0 } // PlayerWalkFast : 8 images par case, le héros garde son sens de face
+    this.moveTo(this.tx, ny, false)
+    return true
   }
 
   private doorAt(x: number, y: number): boolean {
@@ -2036,7 +2250,10 @@ export default class MapScene extends Phaser.Scene {
     this.updateElevation(px, py)
     this.stepFlip = !this.stepFlip
     this.poseKey = ''
-    if (jump) this.setPose(this.facing, this.stepFlip ? 1 : 0)
+    const fx = this.stepFx
+    this.stepFx = null
+    if (fx?.pose) fx.pose(0)
+    else if (jump) this.setPose(this.facing, this.stepFlip ? 1 : 0)
     else this.stepAnim(0)
     let stepDone = (): void => {}
     if (this.isOutside(nx, ny)) {
@@ -2049,7 +2266,7 @@ export default class MapScene extends Phaser.Scene {
     this.stepCarry = 0
     // vélo Course : 16, 8 puis 4 images par case tant qu'on enchaîne dans le même sens
     const mach = !jump && this.gait === 'bike' && bikeKind() === 'mach'
-    this.stepDur = jump ? 2 * STEP_MS : mach ? machStep(!chained ? 'start' : this.coast || this.lastStepDir !== this.facing ? 'slow' : 'up') * GBA_FRAME_MS : stepMs(this.gait)
+    this.stepDur = fx ? fx.dur * GBA_FRAME_MS : jump ? 2 * STEP_MS : mach ? machStep(!chained ? 'start' : this.coast || this.lastStepDir !== this.facing ? 'slow' : 'up') * GBA_FRAME_MS : stepMs(this.gait)
     const dev = getDevMove()
     this.devRate = dev.fast && isRunHeld(this.down) ? DEV_FAST_RATE : 1
     this.stepDur /= this.devRate
@@ -2069,6 +2286,8 @@ export default class MapScene extends Phaser.Scene {
       dur: this.stepDur, // saut de corniche : 2 cases, 32 images
       t: 0,
       jump,
+      arc: fx?.arc,
+      pose: fx?.pose,
       done: () => {
         this.moving = false
         this.poseKey = ''

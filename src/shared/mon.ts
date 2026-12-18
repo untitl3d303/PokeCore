@@ -115,6 +115,7 @@ export interface SaveStatus {
   location: SaveLocation | null
   party: number // taille de l'équipe
   introDone: boolean
+  girl?: boolean // héroïne choisie au discours d'ouverture (images du vélo Cross)
   trainerName: string // nom choisi dans le jeu (discours du Prof.)
   dexCaught: number
   slotId: string // emplacement de sauvegarde actif

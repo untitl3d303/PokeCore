@@ -38,6 +38,7 @@ export const SE = {
   door: 241,
   exit: 9,
   ledge: 10,
+  bikeHop: 34, // saut / sautillé du Vélo Cross (Émeraude : SE_BIKE_HOP de la décompilation ; chanson 34 vérifiée dans les deux ROM)
   fall: 37, // rocher qui tombe dans un trou (PlaySE 37 dans 0x806DE4C)
   notEffective: 12,
   effective: 13,

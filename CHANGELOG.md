@@ -1,5 +1,9 @@
 # Notes de version
 
+## 0.6.1
+- Police HUD corrigée (Mac)
+- Erreur décor 3D affichée
+
 ## 0.6.0
 - Arène PvP ajoutée
 - Tournois jusqu'à 8

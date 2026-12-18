@@ -6,6 +6,7 @@ import { SYMBOL_H, symbolAtRest, type SlotGfxMeta } from '@shared/slotMachine'
 import type { SlotGame } from '@shared/slotGame'
 import { boltAngle, type SlotMenuLayer } from './slotMenuLayer'
 import type { SlotDisplayLayer } from './slotDisplayLayer'
+import { drawReelTime, type RtImages } from './slotReelTimeLayer'
 
 export interface SlotImages {
   menu: HTMLImageElement
@@ -16,6 +17,7 @@ export interface SlotImages {
   bolt: HTMLImageElement | null
   live: SlotMenuLayer // meuble redessiné à chaque image (lumières, lignes misées, boutons, compteur)
   display: SlotDisplayLayer | null // écran numérique (scènes INSERT, STOP, WIN...)
+  reelTime: RtImages | null // fenêtre Reel Time (Pikachu, rouleau de chiffres)
 }
 
 const css = (c: number): string => `rgb(${Math.round(((c & 31) * 255) / 31)},${Math.round((((c >> 5) & 31) * 255) / 31)},${Math.round((((c >> 10) & 31) * 255) / 31)})`
@@ -63,4 +65,6 @@ export function drawSlot(ctx: CanvasRenderingContext2D, g: SlotGame, gfx: SlotGf
     ctx.drawImage(im.bolt, -4, -4)
     ctx.restore()
   }
+  // fenêtre Reel Time par-dessus tout le reste
+  if (g.rtFrame && im.reelTime && gfx.reelTime && !showInfo) drawReelTime(ctx, g.rtFrame, gfx.reelTime, im.reelTime)
 }

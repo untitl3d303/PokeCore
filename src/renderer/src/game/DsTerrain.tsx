@@ -13,7 +13,7 @@ interface Props {
   fx?: TerrainFx | null
   className?: string
   style?: React.CSSProperties
-  onFail?: () => void // WebGL absent ou modèle illisible : l'écran revient au décor de Rouge Feu
+  onFail?: (why: string) => void // WebGL absent ou modèle illisible : l'écran revient au décor de Rouge Feu
   onReady?: () => void // premier dessin fait
 }
 
@@ -63,7 +63,7 @@ const DsTerrain = forwardRef<DsTerrainHandle, Props>(function DsTerrain({ scene,
       renderer.current = new TerrainRenderer(c, scene)
     } catch (e) {
       console.error('décor 3D :', e)
-      onFail?.()
+      onFail?.(e instanceof Error ? e.message : String(e))
       return
     }
     paint.current()

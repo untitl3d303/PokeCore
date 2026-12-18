@@ -20,7 +20,7 @@ import { EMPTY_EVENTS, type MapEvents } from '@shared/mapEvents'
 import { cacheDirFor } from './mapCache'
 import { setsOpponentGfx } from '@shared/battleTent'
 import { listRoms } from './romStore'
-import { ACRO_BIKE_SHEET } from '@shared/bike'
+import { ACRO_BIKE_SHEET, ACRO_BIKE_SHEET_GIRL } from '@shared/bike'
 import { ROM_VAR_SPECIALS } from '@shared/daycare'
 import { romSpecial } from './romSpecials'
 
@@ -117,7 +117,7 @@ export async function getMapData(
     // 0 = joueur à pied, 2 = joueur sur Surf (planche aux pas identiques, repérée dans la ROM), 1 = joueur à vélo (planche 32x32)
     // 4 = joueur qui pêche (12 images), 3 = pose « attaque de terrain » (CS), 1000 = monture de Surf (effet de terrain de la ROM)
     const ids = new Set<number>([0, 1, 2, 3, 4, SURF_BLOB_ID])
-    if (region === 'hoenn') ids.add(ACRO_BIKE_SHEET) // Émeraude : héros sur le vélo Cross
+    if (region === 'hoenn') ids.add(ACRO_BIKE_SHEET).add(ACRO_BIKE_SHEET_GIRL) // Émeraude : héros et héroïne sur le vélo Cross
     for (const o of objects) ids.add(o.graphicsId)
     // objets à image variable (240 à 255 = variables 0x4010 à 0x401F) : on charge les images que les scripts de la carte leur donnent
     for (const code of Object.values(meta.script?.scripts ?? {})) {

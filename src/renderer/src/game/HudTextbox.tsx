@@ -59,7 +59,7 @@ export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }
       className="h-full w-full"
       style={{
         containerType: 'inline-size',
-        fontFamily: "'Bahnschrift', 'Segoe UI', system-ui, sans-serif",
+        fontFamily: "'Bahnschrift', 'DIN Alternate', 'Segoe UI', system-ui, sans-serif",
         background: `linear-gradient(${line(0.05)} 1px, transparent 1px) 0 0 / 18px 18px, linear-gradient(90deg, ${line(0.05)} 1px, transparent 1px) 0 0 / 18px 18px, radial-gradient(ellipse at 50% 0%, var(--hud-base), var(--hud-base2) 85%)`,
         borderTop: `2px solid ${line(0.7)}`,
         boxShadow: `0 -6px 18px rgb(var(--hud-glow-rgb) / 0.35)`

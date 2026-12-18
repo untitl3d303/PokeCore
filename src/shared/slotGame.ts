@@ -1,10 +1,11 @@
 // Machines à sous : déroulé image par image (60 par seconde) comme la tâche principale de la console.
-// Le Reel Time (bonus Pikachu) est tiré et appliqué tout de suite ; sa fenêtre animée (Pikachu, rouleau) viendra en B4c-1d.
+// Le Reel Time (bonus Pikachu) est tiré tout de suite ; sa fenêtre animée (Pikachu, rouleau, explosion) est jouée par slotReelTime
+// (phase rtWin) avant la bannière REEL TIME.
 // Effets du meuble (lignes, lumières, boutons, compteur) : slotFx ; écran numérique (scènes) : slotDisplay ;
 // le jeu attend leurs fins comme la console (bannière REEL TIME avant un tour de Reel Time).
 import {
   BIAS, BIAS_7, MATCH, MAX_BET, MAX_COINS, SPEED, SYMBOL_H, advanceReel, advanceToNextSymbol, checkMatches, drawBias, has, initReels,
-  reelTimeDraw, reelTimeExplodes, reelTimeSpeed, type MatchResult, type ReelState, type Rnd, type SlotRules
+  reelTimeDraw, reelTimeExplodeCheck, reelTimeSpeed, type MatchResult, type ReelState, type Rnd, type SlotRules
 } from './slotMachine'
 import { decideStop, type StopCtx } from './slotStops'
 import {
@@ -13,11 +14,13 @@ import {
 } from './slotFx'
 import { clearScene, newDisplay, sceneDone, showScene, stepDisplay, type SlotDisplay } from './slotDisplay'
 import { SCENE, type SceneId, type SlotDisplayMeta } from './slotDisplayTypes'
+import { newReelTime, stepReelTime, type RtFrame, type RtState } from './slotReelTime'
+import type { SlotReelTimeMeta } from './slotReelTimeTypes'
 
 export type SlotEvent = 'bet' | 'stop' | 'pin' | 'jackpot' | 'win' | 'reelTime' | 'explode' | 'end'
 export type SlotMsg = 'need3' | 'max' | 'none'
 type Phase =
-  | 'ready' | 'rtWait' | 'rtIntro' | 'rtAnim' | 'askBet' | 'bet' | 'msg' | 'quit' | 'wait30' | 'waitStop' | 'waitReel' | 'check' | 'flash' | 'payout' | 'stopLines' | 'endPayout' | 'power' | 'noMatch' | 'end'
+  | 'ready' | 'rtWin' | 'rtWait' | 'rtIntro' | 'rtAnim' | 'askBet' | 'bet' | 'msg' | 'quit' | 'wait30' | 'waitStop' | 'waitReel' | 'check' | 'flash' | 'payout' | 'stopLines' | 'endPayout' | 'power' | 'noMatch' | 'end'
 type ReelTask = 'still' | 'spin' | 'move' | 'shake'
 
 export interface SlotInput {
@@ -61,9 +64,12 @@ export interface SlotGame {
   fx: SlotFx
   disp: SlotDisplay // écran numérique
   dmeta: SlotDisplayMeta | null
+  rtMeta: SlotReelTimeMeta | null // fenêtre Reel Time (null : passe directement à la bannière)
+  rt: RtState | null // fenêtre en cours
+  rtFrame: RtFrame | null // dernière image de la fenêtre (le renderer la dessine)
 }
 
-export function newSlotGame(rules: SlotRules, machine: number, coins: number, rnd: Rnd, display: SlotDisplayMeta | null = null): SlotGame {
+export function newSlotGame(rules: SlotRules, machine: number, coins: number, rnd: Rnd, display: SlotDisplayMeta | null = null, reelTime: SlotReelTimeMeta | null = null): SlotGame {
   const lucky = (rnd() & 1) === 1
   const reels = initReels(rules, lucky)
   return {
@@ -71,7 +77,7 @@ export function newSlotGame(rules: SlotRules, machine: number, coins: number, rn
     speed: SPEED.normal, reels, tasks: ['still', 'still', 'still'], extra: [0, 0, 0], shock: [0, 0, 0], shockMag: [0, 0, 0], shockT: [0, 0, 0],
     stop: { rules, s: reels, bias: 0, bet: 0, rows: [0, 0, 0], extra: [0, 0, 0], sym: 0 },
     current: 0, phase: 'ready', next: 'bet', msg: null, timer: 0, result: null, events: [], lit: 0, fx: newFx(),
-    disp: newDisplay(), dmeta: display
+    disp: newDisplay(), dmeta: display, rtMeta: reelTime, rt: null, rtFrame: null
   }
 }
 
@@ -91,7 +97,8 @@ function startSpin(g: SlotGame, rnd: Rnd): void {
     g.events.push('reelTime')
     g.rtLeft = 0
     const draw = reelTimeDraw(g.rules, g.lucky, g.bolts, rnd)
-    if (draw === 0 && reelTimeExplodes(g.rules, rnd)) g.events.push('explode')
+    const explodeAt = draw === 0 ? reelTimeExplodeCheck(g.rules, rnd) : -1
+    if (explodeAt >= 0) g.events.push('explode')
     if (draw > 0) {
       g.bolts = 0
       clearBolts(g.fx)
@@ -100,6 +107,12 @@ function startSpin(g: SlotGame, rnd: Rnd): void {
       g.speed = reelTimeSpeed(g.rules, g.netLoss, g.rtUsed, rnd)
     }
     g.bias &= ~BIAS.reelTime
+    if (g.rtMeta) {
+      // fenêtre animée d'abord (elle pose la bannière à sa fin)
+      g.rt = newReelTime(draw, explodeAt, g.rules.reelTimeSymbols)
+      g.phase = 'rtWin'
+      return
+    }
     if (draw > 0) {
       // la console montre « REEL TIME » et le nombre de tours, puis STOP
       scene(g, SCENE.reelTime)
@@ -209,6 +222,19 @@ function runPhase(g: SlotGame, input: SlotInput, rnd: Rnd): void {
         g.phase = 'rtWait'
       } else g.phase = 'askBet'
       return
+    case 'rtWin': {
+      const fr = g.rt && g.rtMeta ? stepReelTime(g.rt, g.rtMeta, boltBusy(g.fx)) : null
+      g.rtFrame = fr
+      if (fr?.cheer) g.events.push('win') // fanfare du tirage gagnant
+      if (!fr || fr.done) {
+        const won = g.rtLeft > 0
+        g.rt = null
+        g.rtFrame = null
+        scene(g, won ? SCENE.reelTime : SCENE.stopReel)
+        g.phase = won ? 'rtIntro' : 'wait30'
+      }
+      return
+    }
     case 'rtWait':
       if (sceneDone(g.disp)) g.phase = 'askBet'
       return

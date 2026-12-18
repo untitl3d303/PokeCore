@@ -55,6 +55,7 @@ import BagScreen from './BagScreen'
 import ShopScreen from './ShopScreen'
 import TentScreen from './TentScreen'
 import SlotMachineScreen from './SlotMachineScreen'
+import RouletteScreen from './RouletteScreen'
 import { isTentSpecial, tentHostSpecial } from './tentHost'
 import { TENT_TRAINER } from '@shared/battleTent'
 import DexScreen from './DexScreen'
@@ -79,7 +80,7 @@ import { getBindings, isBackKey, isPaused, menuActionOf, setControlsPaused } fro
 import { PAD_EVENT } from '../input/gamepad'
 import { bikeOfKey, keepRidingOnMap } from '@shared/bike'
 import { rodOfItem, type Rod } from '@shared/fishing'
-import { atMachTopSpeed, isCycling, resetCyclingChallenge, setBikeMap, setBikeMusic, setCycling } from './bikeState'
+import { atMachTopSpeed, isCycling, resetCyclingChallenge, setBikeGirl, setBikeMap, setBikeMusic, setCycling } from './bikeState'
 import { isMauvilleSpecial, mauvilleHostSpecial } from './mauvilleHost'
 import { bindGameScale } from './gameScale'
 import { bindFps } from './fpsControl'
@@ -223,6 +224,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const [trainerFight, setTrainerFight] = useState<{ id: number; tent?: boolean; defeat?: string; resolve: (won: boolean) => void } | null>(null) // combat de dresseur lancé par un script
   const [tentScreen, setTentScreen] = useState<{ mode: 'rent' | 'swap'; done: (ok: boolean) => void } | null>(null) // Tente de Poivressel : location / échange
   const [slotScreen, setSlotScreen] = useState<{ luck: number; done: () => void } | null>(null) // machine à sous (salle de jeux d'Émeraude)
+  const [rouletteScreen, setRouletteScreen] = useState<{ vars: number; done: (outOfCoins: boolean) => void } | null>(null) // roulette (salle de jeux d'Émeraude)
   const [nicknameFor, setNicknameFor] = useState<{ slot: number; uid?: string; name: string; species: string; done: () => void } | null>(null) // surnom en cours de saisie (uid : monstre capturé, équipe ou PC)
   const [gameOver, setGameOver] = useState(false) // Nuzlocke / Mode K.O. : toute l'équipe est morte
   const [spectating, setSpectating] = useState(false) // coop : run finie, on regarde les autres
@@ -516,7 +518,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         if (vsAns !== null) return vsAns
         if (isMauvilleSpecial(id)) {
           // Lavandia / Route 110 : vélos, Piste Cyclable, barrières de l'arène de Voltère (ROM), barde du Centre
-          return mauvilleHostSpecial(id, ctx, { grid: () => gridRef.current, setMetatile: (x, y, m, imp) => putMetatile(silent, x, y, m, imp), from: () => fromMap.current })
+          return mauvilleHostSpecial(id, ctx, { grid: () => gridRef.current, setMetatile: (x, y, m, imp) => putMetatile(silent, x, y, m, imp), from: () => fromMap.current, roulette: (v) => (silent ? Promise.resolve(false) : new Promise<boolean>((done) => setRouletteScreen({ vars: v, done }))) })
         }
         if (isTentSpecial(id)) {
           // Tente de combat de Poivressel : écrans de location / d'échange, combat des monstres loués (src/main/battleTent.ts)
@@ -764,6 +766,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     void Promise.all([window.api.getStory(), window.api.getSaveStatus()]).then(([st, status]) => {
       sys.current = sysIds(status.region)
       setBikeMusic(sys.current.bike.song, sys.current.bike.quiet)
+      setBikeGirl(status.girl === true)
       setHasDex(st.flags.includes(sys.current.dexGet))
     })
   }, [])
@@ -1156,6 +1159,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       setMapRegion(st.region)
       sys.current = sysIds(st.region)
       setBikeMusic(sys.current.bike.song, sys.current.bike.quiet)
+      setBikeGirl(st.girl === true)
       if (!st.introDone) {
         // nouvelle partie : le discours d'ouverture du Prof. d'abord (s'il a pu être lu dans la ROM)
         const data = await window.api.getOakIntro()
@@ -1551,6 +1555,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const finishIntro = async (r: { gender: 0 | 1; rivalName: string; playerName: string }): Promise<void> => {
     setNameVars({ RIVAL: r.rivalName, PLAYER: r.playerName })
     const st = await window.api.completeIntro(r)
+    setBikeGirl(r.gender === 1)
     await loadStarterSwaps() // Random figé : image et nom des starters tirés au labo
     const l = st.location
     setIntro(null)
@@ -1821,6 +1826,16 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             const s = slotScreen
             setSlotScreen(null)
             s.done()
+          }}
+        />
+      )}
+      {rouletteScreen && (
+        <RouletteScreen
+          vars={rouletteScreen.vars}
+          onDone={(broke) => {
+            const r = rouletteScreen
+            setRouletteScreen(null)
+            r.done(broke)
           }}
         />
       )}

@@ -47,7 +47,14 @@ export function registerSlotIpc(): void {
     const [menu, overlay, info, symbols, digits, bolt] = urls
     if (!menu || !overlay || !symbols || !digits) return null
     const save = await loadSave()
-    return { meta: s.meta, images: { menu, overlay, info, symbols, digits, bolt }, coins: save.coins ?? 0 }
+    const rt = s.meta.gfx.reelTime
+    let reelTimeImages: Record<string, string> | undefined
+    if (rt) {
+      const files = [...new Set([...Object.values(rt.sprites).map((x) => x.file), rt.auraFlash.file, rt.window.file])]
+      const got = await Promise.all(files.map((f) => dataUrl(join(s.dir, f))))
+      if (got.every((u) => u)) reelTimeImages = Object.fromEntries(files.map((f, i) => [f, got[i] as string]))
+    }
+    return { meta: s.meta, images: { menu, overlay, info, symbols, digits, bolt }, reelTimeImages, coins: save.coins ?? 0 }
   })
   // GetSlotMachineId : chance (0..5) de la machine n (VAR_0x8004) ; sans données, la plus avare (0)
   ipcMain.handle(IPC.slotLuck, async (_e, machine: unknown): Promise<number> => {

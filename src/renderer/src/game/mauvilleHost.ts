@@ -1,6 +1,6 @@
 // Specials de Lavandia et de la Route 110 (Émeraude) côté hôte : vélos (Course / Cross), défi de la Piste Cyclable,
 // barrières de l'arène de Voltère (fonctions de la ROM exécutées par le processus principal sur la grille du moment),
-// vieil homme du Centre (barde), salle de jeux (chance des machines à sous ; roulette plus tard : le script continue).
+// vieil homme du Centre (barde), salle de jeux (chance des machines à sous, roulette).
 import { avatarBikeValue } from '@shared/bike'
 import {
   CYCLING_SPECIALS, EM_BARD_SONG_CHANGED, EM_CURRENT_MAUVILLE_MAN, EM_CYCLING_BEGIN, EM_CYCLING_FINISH, EM_CYCLING_RECORD,
@@ -19,6 +19,7 @@ export interface MauvilleHost {
   grid: () => { width: number; height: number; blocks: number[] } | null // blocs de la carte du moment (setmetatile compris)
   setMetatile: (x: number, y: number, id: number, imp: boolean) => void // comme la commande setmetatile (en silence : différé)
   from: () => { group: number; index: number } | null // carte d'où l'on vient (dernier passage)
+  roulette: (vars: number) => Promise<boolean> // écran de la roulette (VAR_0x8004 = table et tarif) ; vrai : moins que la mise minimale à la sortie
 }
 
 const HANDLED = [...CYCLING_SPECIALS, ...MAUVILLE_GYM_SPECIALS, EM_CURRENT_MAUVILLE_MAN, EM_BARD_SONG_CHANGED, EM_PLAY_BARD_SONG, EM_SLOT_MACHINE_ID, EM_PLAY_ROULETTE]
@@ -95,5 +96,11 @@ export async function mauvilleHostSpecial(id: number, ctx: Ctx | undefined, host
   if (id === EM_BARD_SONG_CHANGED) return result(0)
   // GetSlotMachineId : chance de la machine VAR_0x8004 (tables de la ROM + tendance de Myokara), lue par playslotmachine
   if (id === EM_SLOT_MACHINE_ID) return result(await window.api.slotLuck(vars[0x8004] ?? 0))
-  return 0 // PlayBardSong, roulette : plus tard, le script continue
+  // PlayRoulette : entrée (mise minimale, OUI / NON), jeu, sortie ; la console laisse VAR_0x8004 = 1 si les jetons ne suffisent plus
+  if (id === EM_PLAY_ROULETTE) {
+    const broke = await host.roulette(vars[0x8004] ?? 0)
+    if (ctx) ctx.vars[0x8004] = broke ? 1 : 0
+    return 0
+  }
+  return 0 // PlayBardSong : plus tard, le script continue
 }

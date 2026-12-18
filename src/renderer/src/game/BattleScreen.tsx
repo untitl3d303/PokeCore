@@ -158,7 +158,9 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
     const t = setTimeout(stageShown, 2500)
     return () => clearTimeout(t)
   }, [stageShown])
-  const dropDs = useCallback(() => {
+  const [dsWhy, setDsWhy] = useState<string | null>(null) // Arène : pourquoi le décor 3D manque (WebGL, ROM)
+  const dropDs = useCallback((why?: string) => {
+    if (why) setDsWhy(why)
     setDsScene(null)
     setStageReady(true)
   }, [])
@@ -528,10 +530,15 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         .getDsTerrain(TERRAIN.plain)
         .then((s) => {
           if (!alive) return
-          setDsScene(s)
-          if (!s) setStageReady(true)
+          if (typeof s === 'string') setDsWhy(s)
+          setDsScene(typeof s === 'string' ? null : s)
+          if (!s || typeof s === 'string') setStageReady(true)
         })
-        .catch(() => alive && setStageReady(true))
+        .catch((e) => {
+          if (!alive) return
+          setDsWhy(String(e))
+          setStageReady(true)
+        })
       return () => {
         alive = false
       }
@@ -547,8 +554,8 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
           .getDsTerrain(b.terrain)
           .then((s) => {
             if (!alive) return
-            setDsScene(s)
-            if (!s) setStageReady(true) // sinon : au premier dessin du décor 3D
+            setDsScene(typeof s === 'string' ? null : s)
+            if (!s || typeof s === 'string') setStageReady(true) // sinon : au premier dessin du décor 3D
           })
           .catch(() => alive && setStageReady(true))
       })
@@ -849,6 +856,12 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         )}
         {doubles && (
           <SecondMon side={0} mon={playerMon2} shown={play.shown[posOf(0, 1)]} sprites={playerSprites2} off={offFor(0, 1)} sceneW={SCENE_W} sceneH={SCENE_H} />
+        )}
+        {arena && dsWhy && !dsScene && (
+          <p className="absolute bottom-1 left-1 max-w-[90%] rounded bg-black/70 px-2 py-0.5 text-[10px] text-amber-200">
+            {tr('Décor 3D absent : ', '3D field missing: ')}
+            {dsWhy}
+          </p>
         )}
         {!ui && view?.foe && (
           <p className="absolute left-2 top-2 rounded bg-slate-100 px-2 py-1 text-sm font-bold text-slate-800">

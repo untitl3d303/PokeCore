@@ -40,14 +40,14 @@ export function drawBg(tiles: Uint8Array, map: Uint8Array, pal: number[], banked
 }
 
 // Sprite w x h (pixels) de la feuille, à partir de la tuile `tile` (rangement 1D : tuiles à la suite, ligne par ligne).
-export function drawSprite(out: Buffer, outW: number, dx: number, sheet: Uint8Array, tile: number, w: number, h: number, pal: number[]): void {
+export function drawSprite(out: Buffer, outW: number, dx: number, sheet: Uint8Array, tile: number, w: number, h: number, pal: number[], dy = 0): void {
   const tw = w / 8
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const t = tile + Math.floor(y / 8) * tw + Math.floor(x / 8)
       const b = sheet[t * 32 + (y % 8) * 4 + ((x % 8) >> 1)] ?? 0
       const ci = x & 1 ? b >> 4 : b & 15
-      if (ci !== 0) setColor(out, (y * outW + dx + x) * 4, pal[ci])
+      if (ci !== 0) setColor(out, ((y + dy) * outW + dx + x) * 4, pal[ci])
     }
 }
 
