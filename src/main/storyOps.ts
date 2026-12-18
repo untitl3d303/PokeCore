@@ -4,8 +4,10 @@ import { addCaptured } from './captureSave'
 import { loadGameNames } from './frNames'
 import { gameDex } from './gameData'
 import { loadGrowth } from './growthStore'
-import { createWithMoves } from './dex'
+import { createWithMoves, perfectShiny } from './dex'
+import { getRun, shinyOddsFor } from './runStore'
 import { loadSave, writeSave } from './saveStore'
+import { noteShinyGift } from './shinyHunt'
 import { randomFieldItem, randomStatic } from './randomizer'
 
 // Opérations de l'histoire qui touchent à la partie (équipe, sac) : givemon, additem...
@@ -37,11 +39,14 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       const growth = await loadGrowth()
       const mon = await createWithMoves(id, a[1], {
         originTrainer: save.trainerName,
+        shinyOdds: shinyOddsFor(save.shinyOdds),
         growthRate: growth?.growthRate[gameDex.species.get(id).num]
       })
       if (!mon) return 2
+      perfectShiny(mon, getRun().shinyPerfectIvs)
       const inParty = save.party.length < 6
       addCaptured(save, mon, 'gift')
+      noteShinyGift(save, mon) // dex Shiny
       await writeSave(save)
       return inParty ? 0 : 1
     }

@@ -6,24 +6,33 @@ Legend: 🛠️ in progress · 🔜 next · 💭 later · ✅ done
 
 ## 🛠️ In progress
 
-- Testing and polishing co-op: healing, transitions, gamepad, trades and 2-player battles.
+- **Emerald** (Hoenn region), town by town, with everything in it: contests, Battle Tents, secret bases, decorations, berries, Game Corner.
+- Testing and polishing co-op and the Arena with real players.
 - Fixes from player bug reports.
 
 ## 🔜 Next
 
-- **Emerald** support (Hoenn region).
-- English version of the in-game interface.
-- Trades between players, day care eggs and hatching animation.
+- Emerald up to the League, then the **Battle Frontier**.
+- **Co-op in Hoenn**, with the same lobby, modes and rules as Kanto.
+- Black 2 visuals: animated battle backgrounds and lighting.
 
 ## 💭 Later
 
-- More GBA titles.
-- **Game modes:** Nuzlocke, Soul Link, co-op Shiny Hunt.
-- Ranked PvP.
+- **Platinum** (Sinnoh).
+- **HeartGold / SoulSilver** (Johto and Kanto).
+- **Black / White** (Unova).
+- More generations of monsters in the randomizer.
+- **Ranked PvP** with a server that checks every battle.
 
 ## ✅ Done
 
-- **FireRed** fully playable: maps, story, battles, items, evolutions, sounds.
-- Online lobby, friends list, 2 to 8 players.
-- Multiple save slots, settings, themes, gamepad support.
-- Auto-update with fingerprint check, log file for bug reports.
+- **FireRed** and **LeafGreen** fully playable (French and English ROMs): maps, story, Sevii Islands, battles, items, evolutions, music and sounds.
+- **Online co-op for 2 to 8 players**: no account, just an online name; friends list, invites, chat, shared pause, trades, optional teams and PvP, co-op Hall of Fame.
+- **Randomizer** from one seed: starters, wild encounters, trainers, gifts, trades, items, with **generations 1 to 5** (up to 649 monsters).
+- **Game modes**: Nuzlocke (every rule switchable), Soul Link, Shiny Hunt, K.O. mode, level caps, four difficulty levels, trainer rematches, VS Seeker.
+- **Shiny rate** of your choice, with a shiny Dex.
+- **Arena**: 1 vs 1 single and double, 2 vs 2, tournaments of 4 and 8, teams from your PC or a team editor, spectators.
+- **Black 2 / White 2 ROM support**: generations 4-5 monsters, animated battle sprites, 3D battle backgrounds, DS attack animations and sounds.
+- Character creator, day care and eggs, Safari Zone, following companion, shared PC with sorting.
+- Widescreen 16:9 and crisp scaling up to 4K, English and French interface, keyboard and gamepad.
+- Multiple save slots, settings, auto-update with fingerprint check, log file for bug reports.

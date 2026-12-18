@@ -1,5 +1,6 @@
 import type { SaveData, StoredMon } from '@shared/mon'
 import type { PcMonView, PcView } from '@shared/pcStorage'
+import type { SortInfo } from '@shared/pcSort'
 import { gameDex } from './gameData'
 import type { GameNames } from '@shared/names'
 import { speciesName } from './frNames'
@@ -21,6 +22,11 @@ function monView(mon: StoredMon, names: GameNames | null, withDetail = true, sav
     dead: mon.dead,
     detail: detail && link ? { ...detail, link } : detail
   }
+}
+
+export function sortInfo(mon: StoredMon, names: GameNames | null): SortInfo {
+  const view = monView(mon, names, false)
+  return { dex: view.dex, level: view.level, name: view.name, type: gameDex.species.get(mon.species).types[0] ?? '', shiny: view.shiny, egg: view.egg, dead: view.dead }
 }
 
 export function buildPcView(save: SaveData, names: GameNames | null, message?: string): PcView {

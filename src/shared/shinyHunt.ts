@@ -6,10 +6,9 @@ export type ShinyHuntStyle = 'coop' | 'rival'
 export interface ShinyHuntRules {
   style: ShinyHuntStyle // coop : un dex Shiny commun ; rival : chacun (ou chaque équipe) pour soi
   chain: boolean // chaîne de captures : la même espèce capturée à la suite augmente le taux de Shiny
-  chainIvs: boolean // la chaîne garantit aussi des IV parfaits
 }
 
-export const DEFAULT_SHINY_HUNT: ShinyHuntRules = { style: 'coop', chain: true, chainIvs: true }
+export const DEFAULT_SHINY_HUNT: ShinyHuntRules = { style: 'coop', chain: true }
 
 export function cleanShinyHunt(v: unknown): ShinyHuntRules {
   const out = { ...DEFAULT_SHINY_HUNT }
@@ -17,7 +16,6 @@ export function cleanShinyHunt(v: unknown): ShinyHuntRules {
   const r = v as Record<string, unknown>
   if (r.style === 'coop' || r.style === 'rival') out.style = r.style
   if (typeof r.chain === 'boolean') out.chain = r.chain
-  if (typeof r.chainIvs === 'boolean') out.chainIvs = r.chainIvs
   return out
 }
 
@@ -31,14 +29,13 @@ export const LOG_SIZE = 20
 export interface ChainTier {
   from: number // chaîne minimale du palier
   mult: number // taux de Shiny multiplié par
-  ivs: number // nombre d'IV à 31 garantis
 }
 
 export const CHAIN_TIERS: readonly ChainTier[] = [
-  { from: 0, mult: 1, ivs: 0 },
-  { from: 11, mult: 4, ivs: 2 },
-  { from: 21, mult: 8, ivs: 3 },
-  { from: 31, mult: 12, ivs: 4 }
+  { from: 0, mult: 1 },
+  { from: 11, mult: 4 },
+  { from: 21, mult: 8 },
+  { from: 31, mult: 12 }
 ]
 
 export function chainTier(count: number): ChainTier {

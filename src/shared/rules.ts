@@ -11,6 +11,7 @@ export interface GameRules {
   mode: GameMode
   difficulty: Difficulty
   shinyOdds: number // 1 chance sur N (8192 = jeu d'origine)
+  shinyPerfectIvs: boolean // un Shiny obtenu (sauvage, cadeau, oeuf) a ses 6 IV à 31
   levelCap: boolean
   levelCaps: number[] // niveau maximum selon le nombre de badges (indice 0 à 8), modifiable dans les réglages
   capRule: 'own' | 'team' // coop : mes badges seulement, ou ceux du joueur le plus en retard
@@ -27,7 +28,7 @@ export const NORMAL_SHINY = 8192
 export const MAX_SHINY_ODDS = 65536
 export const SHINY_STEPS = [8192, 4096, 2048, 1024, 512, 256, 128]
 
-export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, levelCap: false, levelCaps: [...LEVEL_CAPS_BY_BADGES], capRule: 'own', random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false, shinyHunt: DEFAULT_SHINY_HUNT, trainerReset: false }
+export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, shinyPerfectIvs: false, levelCap: false, levelCaps: [...LEVEL_CAPS_BY_BADGES], capRule: 'own', random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false, shinyHunt: DEFAULT_SHINY_HUNT, trainerReset: false }
 
 export function cleanShinyOdds(v: unknown, d = NORMAL_SHINY): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(MAX_SHINY_ODDS, Math.round(v))) : d
@@ -43,6 +44,7 @@ export function cleanRulesPatch(v: unknown): Partial<GameRules> {
   const diff = cleanDifficulty(r.difficulty)
   if (diff) out.difficulty = diff
   if ('shinyOdds' in r) out.shinyOdds = cleanShinyOdds(r.shinyOdds)
+  if (typeof r.shinyPerfectIvs === 'boolean') out.shinyPerfectIvs = r.shinyPerfectIvs
   if (typeof r.levelCap === 'boolean') out.levelCap = r.levelCap
   if ('levelCaps' in r) out.levelCaps = cleanLevelCaps(r.levelCaps)
   if (r.capRule === 'own' || r.capRule === 'team') out.capRule = r.capRule

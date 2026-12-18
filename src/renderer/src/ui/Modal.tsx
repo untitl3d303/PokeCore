@@ -4,9 +4,17 @@ import { tr } from '@shared/lang/tr'
 
 // Fenêtre pop-up du lanceur (ROM, PC général, Mon personnage, En ligne).
 // Fermeture : bouton, clic sur le fond sombre, Échap / X. Les alertes (Popup.tsx) restent au-dessus.
-export default function Modal({ title, onClose, wide, children }: { title: ReactNode; onClose: () => void; wide?: boolean; children: ReactNode }) {
+// bare : le contenu dessine son propre cadre (PC général).
+export default function Modal({ title, onClose, wide, bare, children }: { title: ReactNode; onClose: () => void; wide?: boolean; bare?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useMenuNav(ref, { priority: 5, onBack: onClose })
+  if (bare) {
+    return (
+      <div ref={ref} role="dialog" aria-modal="true" className="fixed inset-0 z-30 bg-black/70">
+        {children}
+      </div>
+    )
+  }
   return (
     <div
       ref={ref}

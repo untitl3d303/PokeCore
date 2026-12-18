@@ -109,7 +109,11 @@ export interface MoveAnimGfx {
 import type { PcAction, PcView } from './pcStorage'
 import type { PcItemsAction, PcItemsView } from './pcItems'
 import type { PcEffect } from './pcAnim'
+import type { PixelFont } from './pixelFont'
 import type { VaultMonView } from './vault'
+import type { ArenaBuildTeam, ArenaCatalog, ArenaCaughtMon, ArenaCheck, ArenaCheckReq, ArenaLearn, ArenaPick } from './arena/team'
+import type { ArenaRules } from './arena/rules'
+import type { ArenaPreviewResult, ArenaSide, ArenaStartResult, ArenaUpdate, ArenaWireMon } from './arena/battle'
 import type { TeamMonView } from './team'
 import type { WindowSettings } from './settings'
 import type { NurseTexts } from './nurse'
@@ -147,6 +151,7 @@ export const IPC = {
   battleBackground: 'battle:background',
   battleTransition: 'battle:transition',
   battleUi: 'battle:ui',
+  hudFont: 'hud:font',
   itemIcon: 'item:icon',
   monIcon: 'mon:icon',
   eggGfx: 'egg:gfx',
@@ -196,6 +201,21 @@ export const IPC = {
   slotSelect: 'save:slot-select',
   slotDelete: 'save:slot-delete',
   vaultList: 'save:vault-list',
+  arenaCaught: 'arena:caught',
+  arenaTeamsGet: 'arena:teams-get',
+  arenaTeamsSet: 'arena:teams-set',
+  arenaCatalog: 'arena:catalog',
+  arenaLearn: 'arena:learn',
+  arenaCheck: 'arena:check',
+  arenaWire: 'arena:wire',
+  arenaStart: 'arena:start',
+  arenaPreview: 'arena:preview',
+  arenaNames: 'arena:names',
+  arenaAct: 'arena:act',
+  arenaForfeit: 'arena:forfeit',
+  arenaStop: 'arena:stop',
+  arenaForceDs: 'arena:force-ds',
+  arenaUpdate: 'arena:update',
   devCatalog: 'dev:catalog',
   devGet: 'dev:get',
   devAct: 'dev:act',
@@ -276,6 +296,8 @@ export const IPC = {
   blackout: 'party:blackout',
   endingData: 'ending:data',
   endingFinish: 'ending:finish',
+  hofGet: 'hof:get',
+  hofRecord: 'hof:record',
   audioIndex: 'audio:index',
   perfGet: 'perf:get',
   perfSet: 'perf:set',
@@ -309,6 +331,7 @@ export interface PreloadApi {
   onBattleUpdate: (cb: (view: BattleView) => void) => () => void
   getBattleSprites: (dexNum: number, shiny: boolean) => Promise<BattleSprites>
   getBattleUi: () => Promise<BattleUi | null>
+  getHudFont: () => Promise<PixelFont | null> // police en pixels du cadre de PV (System de Windows), null si absente
   getBadgeImage: (n: number) => Promise<string | null> // sprite 16x16 du badge n (0-7), lu dans la ROM
   getItemIcon: (n: number) => Promise<string | null> // icône 24x24 de l'objet n (PNG en data URL), lue dans la ROM
   getEggGfx: () => Promise<{ hatch: string | null; shard: string | null; front: string | null }> // animation d'éclosion (4 images 32x32, 4 éclats 8x8) et image de l'oeuf, lues dans la ROM
@@ -356,6 +379,21 @@ export interface PreloadApi {
   listSlots: () => Promise<SlotSummary[]>
   selectSlot: (id: string | null, region?: Region) => Promise<SaveStatus> // null = nouvelle partie (dans region, Kanto par défaut)
   listVault: () => Promise<VaultMonView[]> // PC général du lanceur (toutes les sauvegardes)
+  arenaCaught: () => Promise<ArenaCaughtMon[]> // Arène : monstres du PC général (lecture seule) + légitimité
+  arenaTeamsGet: () => Promise<ArenaBuildTeam[]> // Arène : équipes de l'éditeur
+  arenaTeamsSet: (teams: ArenaBuildTeam[]) => Promise<void>
+  arenaCatalog: (rules: ArenaRules) => Promise<ArenaCatalog> // Arène : espèces, objets, natures permis par les règles
+  arenaLearn: (species: string, rules: ArenaRules) => Promise<ArenaLearn> // Arène : attaques apprenables, talents, sexes
+  arenaCheck: (pick: ArenaCheckReq, rules: ArenaRules) => Promise<ArenaCheck> // Arène : équipe choisie acceptée ou non
+  arenaWire: (pick: ArenaPick) => Promise<ArenaWireMon[]> // Arène : mon équipe, à envoyer à l'hôte
+  arenaStart: (req: { id: string; names: string[]; rules: ArenaRules; teams: ArenaWireMon[][]; orders?: (number[] | null)[] }) => Promise<ArenaStartResult> // hôte de l'arène : revérifie et lance (ordre du simulateur p1..p4 ; orders : choix de l'aperçu)
+  arenaPreview: (req: { rules: ArenaRules; teams: ArenaWireMon[][] }) => Promise<ArenaPreviewResult> // hôte de l'arène : revérifie, puis aperçu des 2 équipes
+  arenaNames: (list: string[]) => Promise<string[]> // noms en jetons ({{mon:n}}) traduits avec ma ROM
+  arenaAct: (id: string, side: ArenaSide, action: BattleAction) => Promise<void> // id = combat (plusieurs à la fois en tournoi)
+  arenaForfeit: (id: string, side: ArenaSide, reason: 'forfeit' | 'disconnect') => Promise<void>
+  arenaStop: (id?: string) => Promise<void> // sans id : tous
+  arenaForceDs: (on: boolean) => Promise<void> // terrain, sprites et anims Blanc 2 imposés pendant un combat d'Arène
+  onArenaUpdate: (cb: (u: ArenaUpdate) => void) => () => void
   deleteSlot: (id: string) => Promise<void>
   openDevWindow: () => void
   devCatalog: () => Promise<DevCatalog>
@@ -452,6 +490,8 @@ export interface PreloadApi {
   getShinyHunt: () => Promise<ShinyHuntView> // mode Shiny Hunt : dex Shiny, dernières captures, chaîne
   endingData: () => Promise<EndingView | null> // Panthéon (équipe, musique) + générique de la ROM
   endingFinish: () => Promise<{ group: number; index: number; x: number; y: number }> // équipe soignée, retour au lieu de réapparition
+  hofGet: () => Promise<import('./coop/hallOfFame').HofEntry | null> // ma 1re victoire sur la Ligue (Panthéon coop)
+  hofRecord: (entry: import('./coop/hallOfFame').HofEntry) => Promise<{ entry: import('./coop/hallOfFame').HofEntry; first: boolean }> // gardée la 1re fois seulement
   blackout: (vsTrainer?: boolean) => Promise<{ lost: number; group: number; index: number; x: number; y: number; text: string }>
   getAudioIndex: () => Promise<import("./m4a/index").AudioIndex | null>
   getBattleBackground: (group: number, index: number, onTallGrass: boolean, onWater?: boolean) => Promise<BattleBackground>

@@ -90,6 +90,8 @@ import ItemIcon from './ItemIcon'
 import { SAFARI_ENTER, SAFARI_EXIT, SAFARI_FLAG } from '@shared/safari'
 import { runSafariScript, type SafariScript } from './safariRun'
 import EndingScreen from './EndingScreen'
+import HallOfFamePopup from './HallOfFamePopup'
+import { closeHofPopup, recordLeagueWin, startHof, useHofPopup } from '../net/hofService'
 import FieldMoveBand from './FieldMoveBand'
 import HudIcon from '../ui/HudIcon'
 import { FLDEFF, type FieldFxMeta } from '@shared/fieldFx'
@@ -173,6 +175,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const gameRef = useRef<Phaser.Game | null>(null) // un seul jeu Phaser ; chaque carte est une scène « map »
   const unbindScaleRef = useRef<(() => void) | null>(null)
   const coopRt = useCoopGame(coop, () => sys.current.badgeBase)
+  const hofPopup = useHofPopup() // Panthéon coop (1re victoire sur la Ligue d'un joueur du salon)
+  useEffect(() => {
+    if (coopRt.active) startHof()
+  }, [coopRt.active])
   const coopRef = useRef(coopRt)
   coopRef.current = coopRt
   // Premier départ d'une nouvelle partie : Bourg Palette en solo, case commune du salon en coop.
@@ -427,7 +433,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       trainerSight: (id) => {
         if (!silent) void audio.trainerEncounter(id)
       },
-      ending: () => (silent ? Promise.resolve() : new Promise<void>((resolve) => setEnding({ resolve }))),
+      ending: () => (silent ? Promise.resolve() : (void recordLeagueWin(), new Promise<void>((resolve) => setEnding({ resolve })))), // coop : 1re victoire annoncée au salon (Panthéon)
       trainerBattle: (id) => (silent ? Promise.resolve(true) : new Promise<boolean>((resolve) => setTrainerFight({ id, resolve }))),
       // revanche seulement en parlant au dresseur (pas quand il vous repère), réglage « Dresseurs reset » coché
       // équipe de revanche : la suivante de la table du Cherche VS quand la ROM en a une, sinon la même
@@ -1057,8 +1063,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   }, [choice])
 
   useEffect(() => {
-    setControlsPaused(quitAsk || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || dexOpen || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
-  }, [quitAsk, quitFor, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, dexOpen, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen])
+    setControlsPaused(quitAsk || (!!hofPopup && !ending) || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || dexOpen || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
+  }, [quitAsk, quitFor, hofPopup, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, dexOpen, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen])
 
   // PvP automatique : murs entre deux joueurs vérifiés sur la carte affichée
   useEffect(() => {
@@ -2005,6 +2011,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             setTentScreen(null)
           }}
         />
+      )}
+      {hofPopup && !inBattle && !ending && evoQueue.length === 0 && (
+        <HallOfFamePopup popup={hofPopup} group={dest?.group ?? 3} index={dest?.index ?? 0} onClose={closeHofPopup} />
       )}
       {ending && (
         <EndingScreen

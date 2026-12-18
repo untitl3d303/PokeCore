@@ -35,6 +35,7 @@ const api: PreloadApi = {
   },
   getBattleSprites: (dexNum, shiny) => ipcRenderer.invoke(IPC.battleSprites, dexNum, shiny),
   getBattleUi: () => ipcRenderer.invoke(IPC.battleUi),
+  getHudFont: () => ipcRenderer.invoke(IPC.hudFont),
   getItemIcon: (n: number) => ipcRenderer.invoke(IPC.itemIcon, n),
   getMonIcon: (id: number) => ipcRenderer.invoke(IPC.monIcon, id),
   getEggGfx: () => ipcRenderer.invoke(IPC.eggGfx),
@@ -88,6 +89,27 @@ const api: PreloadApi = {
   listSlots: () => ipcRenderer.invoke(IPC.slotList),
   selectSlot: (id, region) => ipcRenderer.invoke(IPC.slotSelect, id, region),
   listVault: () => ipcRenderer.invoke(IPC.vaultList),
+  arenaCaught: () => ipcRenderer.invoke(IPC.arenaCaught),
+  arenaTeamsGet: () => ipcRenderer.invoke(IPC.arenaTeamsGet),
+  arenaTeamsSet: (teams) => ipcRenderer.invoke(IPC.arenaTeamsSet, teams),
+  arenaCatalog: (rules) => ipcRenderer.invoke(IPC.arenaCatalog, rules),
+  arenaLearn: (species, rules) => ipcRenderer.invoke(IPC.arenaLearn, species, rules),
+  arenaCheck: (pick, rules) => ipcRenderer.invoke(IPC.arenaCheck, pick, rules),
+  arenaWire: (pick) => ipcRenderer.invoke(IPC.arenaWire, pick),
+  arenaStart: (req) => ipcRenderer.invoke(IPC.arenaStart, req),
+  arenaPreview: (req) => ipcRenderer.invoke(IPC.arenaPreview, req),
+  arenaNames: (list) => ipcRenderer.invoke(IPC.arenaNames, list),
+  arenaAct: (id, side, action) => ipcRenderer.invoke(IPC.arenaAct, id, side, action),
+  arenaForfeit: (id, side, reason) => ipcRenderer.invoke(IPC.arenaForfeit, id, side, reason),
+  arenaStop: (id) => ipcRenderer.invoke(IPC.arenaStop, id),
+  arenaForceDs: (on) => ipcRenderer.invoke(IPC.arenaForceDs, on),
+  onArenaUpdate: (cb) => {
+    const handler = (_event: IpcRendererEvent, u: Parameters<typeof cb>[0]): void => cb(u)
+    ipcRenderer.on(IPC.arenaUpdate, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC.arenaUpdate, handler)
+    }
+  },
   deleteSlot: (id) => ipcRenderer.invoke(IPC.slotDelete, id),
   openDevWindow: () => ipcRenderer.send(IPC.devOpen),
   devCatalog: () => ipcRenderer.invoke(IPC.devCatalog),
@@ -174,6 +196,8 @@ const api: PreloadApi = {
   blackout: (vsTrainer) => ipcRenderer.invoke(IPC.blackout, vsTrainer),
   endingData: () => ipcRenderer.invoke(IPC.endingData),
   endingFinish: () => ipcRenderer.invoke(IPC.endingFinish),
+  hofGet: () => ipcRenderer.invoke(IPC.hofGet),
+  hofRecord: (entry) => ipcRenderer.invoke(IPC.hofRecord, entry),
   getAudioIndex: () => ipcRenderer.invoke(IPC.audioIndex),
   getBattleTransition: (group, index, trainerId, forcedLevel) => ipcRenderer.invoke(IPC.battleTransition, group, index, trainerId, forcedLevel),
   getBattleBackground: (group, index, onTallGrass, onWater) =>

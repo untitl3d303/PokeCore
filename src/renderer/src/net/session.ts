@@ -14,13 +14,14 @@ export interface NetSnapshot {
   inGame: Record<string, string> // hôte -> sauvegarde multi : invitation à une partie déjà en cours
   via: Record<string, string> // hôte -> ami qui m'a invité à sa place (n'importe quel joueur peut inviter)
   saves: Record<string, string> // hôte -> sauvegarde multi de son salon (pour proposer mes sauvegardes)
+  arenaInvites: string[] // hôtes qui m'ont invité à leur Arène
   version: number // change à chaque mise à jour (pour React)
 }
 
 // Session réseau unique de l'application : survit au changement d'écran (lanceur, amis, salon).
 let transport: Transport | null = null
 let friends: FriendsService | null = null
-let snap: NetSnapshot = { status: 'offline', username: '', invites: [], inGame: {}, via: {}, saves: {}, version: 0 }
+let snap: NetSnapshot = { status: 'offline', username: '', invites: [], inGame: {}, via: {}, saves: {}, arenaInvites: [], version: 0 }
 const subs = new Set<() => void>()
 let offInvite: (() => void) | null = null
 let offStatus: (() => void) | null = null
@@ -67,6 +68,10 @@ export async function connectNetwork(username: string, make?: () => Transport): 
   }
   transport = t
   offInvite = t.onMessage((from, msg: NetMessage) => {
+    if (msg.type === 'arena-invite') {
+      if (!snap.arenaInvites.includes(from)) set({ arenaInvites: [...snap.arenaInvites, from] })
+      return
+    }
     if (msg.type !== 'lobby-invite') return
     // invité par un autre joueur que l'hôte : on rejoint l'hôte, on affiche qui a invité
     const named = normalizeUsername(String(msg.host ?? ''))
@@ -115,6 +120,10 @@ function onLinkChange(up: boolean): void {
   }, 60000)
 }
 
+export function dismissArenaInvite(host: string): void {
+  set({ arenaInvites: snap.arenaInvites.filter((h) => h !== host) })
+}
+
 export function dismissInvite(host: string): void {
   const inGame = { ...snap.inGame }
   const via = { ...snap.via }
@@ -136,7 +145,7 @@ export function disconnectNetwork(): void {
   friends = null
   transport = null
   offInvite = null
-  set({ status: 'offline', invites: [], inGame: {}, via: {}, saves: {} })
+  set({ status: 'offline', invites: [], inGame: {}, via: {}, saves: {}, arenaInvites: [] })
 }
 
 export function useNet(): NetSnapshot {

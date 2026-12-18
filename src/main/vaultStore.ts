@@ -32,6 +32,8 @@ export async function vaultSyncSlot(slotId: string, trainerName: string, mons: S
   await writeVault(file)
 }
 
+export const vaultEntries = async (): Promise<VaultFile['entries']> => (await readVault()).entries
+
 export async function vaultView(names: GameNames | null, liveSlots: Set<string>): Promise<VaultMonView[]> {
   const file = await readVault()
   const out: VaultMonView[] = []

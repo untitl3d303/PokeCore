@@ -33,9 +33,9 @@ export default function ShinyHuntPanel({ value: r, odds, coop, teams, onChange, 
       {label}
     </button>
   )
-  const Chk = ({ k, label, help, off }: { k: 'chain' | 'chainIvs'; label: string; help: string; off?: boolean }) => (
-    <label title={help} className={`flex items-center gap-2 text-sm ${readOnly || off ? 'opacity-50' : 'cursor-pointer'}`}>
-      <input type="checkbox" tabIndex={-1} disabled={readOnly || off} checked={r[k]} onChange={(e) => put({ [k]: e.target.checked })} className="h-4 w-4 accent-[var(--accent)]" />
+  const Chk = ({ k, label, help }: { k: 'chain'; label: string; help: string }) => (
+    <label title={help} className={`flex items-center gap-2 text-sm ${readOnly ? 'opacity-50' : 'cursor-pointer'}`}>
+      <input type="checkbox" tabIndex={-1} disabled={readOnly} checked={r[k]} onChange={(e) => put({ [k]: e.target.checked })} className="h-4 w-4 accent-[var(--accent)]" />
       {label}
     </label>
   )
@@ -48,7 +48,7 @@ export default function ShinyHuntPanel({ value: r, odds, coop, teams, onChange, 
         </div>
         <p className="text-xs text-slate-400">
           {r.style === 'coop'
-            ? tr('Coop : chaque Shiny capturé par un joueur compte pour tout le monde.', 'Co-op: every Shiny caught by a player counts for everyone.')
+            ? tr('Coop : chaque Shiny obtenu par un joueur (capture, cadeau, oeuf) compte pour tout le monde.', 'Co-op: every Shiny a player gets (catch, gift, egg) counts for everyone.')
             : teams
               ? tr('Rival par équipe : classement des équipes (Shiny de l’équipe réunis).', 'Team rival: teams are ranked (the team’s Shiny combined).')
               : tr('Rival : classement des joueurs. Coche « Équipes » plus bas pour jouer par équipe.', 'Rival: players are ranked. Tick “Teams” below to play in teams.')}
@@ -58,13 +58,11 @@ export default function ShinyHuntPanel({ value: r, odds, coop, teams, onChange, 
       </Box>
       <Box title={tr('Chaîne de captures', 'Catch combo')}>
         <Chk k="chain" label={tr('Chaîne de captures', 'Catch combo')} help={tr('Capturer la même espèce à la suite augmente le taux de Shiny de cette espèce', 'Catching the same species in a row raises that species’ Shiny rate')} />
-        <Chk k="chainIvs" off={!r.chain} label={tr('IV parfaits garantis', 'Guaranteed perfect IVs')} help={tr('La chaîne garantit aussi des IV à 31', 'The combo also guarantees IVs of 31')} />
         {r.chain && (
           <table className="mt-1 text-xs text-slate-300">
             <thead>
               <tr className="text-slate-400">
                 <th className="pr-3 text-left font-semibold">{tr('Chaîne', 'Combo')}</th>
-                {r.chainIvs && <th className="pr-3 text-left font-semibold">{tr('IV max', 'Max IVs')}</th>}
                 <th className="text-left font-semibold">{tr('Taux', 'Rate')}</th>
               </tr>
             </thead>
@@ -74,7 +72,6 @@ export default function ShinyHuntPanel({ value: r, odds, coop, teams, onChange, 
                 return (
                   <tr key={t.from}>
                     <td className="pr-3">{next ? `${t.from} – ${next.from - 1}` : `${t.from}+`}</td>
-                    {r.chainIvs && <td className="pr-3">{t.ivs === 0 ? '0' : tr(`${t.ivs} min.`, `${t.ivs} min.`)}</td>}
                     <td>{shinyLabel(chainOdds(odds, t.from))}</td>
                   </tr>
                 )

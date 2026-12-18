@@ -7,7 +7,9 @@ import type { ChatMsg } from './chat'
 import type { GameRoomState, RoomMessage } from './gameRoom'
 import { TRADE_TYPES, type TradeMessage } from './tradeProtocol'
 import type { ShinyNetMsg } from '../shinyHunt'
+import type { HofNetMsg } from './hallOfFame'
 import type { SoulLinkMsg } from '../soulLink'
+import type { ArenaMsg, ArenaState } from '../arena/room'
 
 export const PEER_PREFIX = 'pokecoop-v1-'
 export const USERNAME_MIN = 3
@@ -80,6 +82,7 @@ export type NetMessage =
   | { type: 'duel'; m: DuelMsg } // combat entre joueurs (duelProtocol.ts)
   | { type: 'chat'; m: ChatMsg } // chat de salon / d'équipe (chat.ts)
   | ShinyNetMsg // mode Shiny Hunt : mon dex Shiny (shinyHunt.ts)
+  | HofNetMsg // Panthéon coop : 1re victoire sur la Ligue (hallOfFame.ts)
   | SoulLinkMsg // Soul Link : ma table de captures liées (soulLink.ts)
   | TradeMessage // échange de monstre entre joueurs (tradeProtocol.ts)
   // Partie en cours (gameRoom.ts) : rejoindre, revenir, quitter, hôte transféré.
@@ -90,11 +93,21 @@ export type NetMessage =
   | { type: 'room-refused'; groupId: string; error: string }
   | { type: 'room-msg'; msg: RoomMessage } // demande d'un joueur à l'hôte (team…)
   | { type: 'room-bye' } // je quitte la partie
+  // Arène (onglet du lanceur, shared/arena/room.ts) : l'hôte de l'arène est l'autorité.
+  | { type: 'arena-invite' }
+  | { type: 'arena-join'; look?: number[] } // look = apparence de mon personnage
+  | { type: 'arena-msg'; msg: ArenaMsg }
+  | { type: 'arena-state'; state: ArenaState }
+  | { type: 'arena-refused'; error: 'not-invited' | 'full' }
+  | { type: 'arena-closed' }
+  | { type: 'arena-kicked' }
+  | { type: 'arena-b'; m: unknown } // combat de l'Arène (shared/arena/battle.ts : parseArenaBattle)
 
 const TYPES = new Set([
   'friend-request', 'friend-accept', 'friend-decline', 'friend-remove', 'presence',
-  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', 'shiny', ...TRADE_TYPES,
-  'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye'
+  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', 'shiny', 'hof', ...TRADE_TYPES,
+  'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye',
+  'arena-invite', 'arena-join', 'arena-msg', 'arena-state', 'arena-refused', 'arena-closed', 'arena-kicked', 'arena-b'
 ])
 
 // Vérifie grossièrement qu'un objet reçu du réseau est un message connu (le réseau n'est pas fiable).

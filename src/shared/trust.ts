@@ -116,8 +116,15 @@ export function verifyChain(uid: string, card: TrustCard): boolean {
   return true
 }
 
+// Mode Super Bonbon de la partie (Super Bonbons infinis) : branché par le main, qui lit les règles de la partie.
+let candyMode: (save: TrustSave) => boolean = () => false
+export function setCandyMode(f: (save: TrustSave) => boolean): void {
+  candyMode = f
+}
+
 // Donne la fiche d'un monstre qui apparaît dans la partie (capture, cadeau, starter) et écrit sa première ligne.
-export function stampNew(mon: { uid: string; trust?: TrustCard }, save: TrustSave, kind: LogKind, data: string): void {
+export function stampNew(mon: { uid: string; trust?: TrustCard; candyMode?: true }, save: TrustSave, kind: LogKind, data: string): void {
+  if (candyMode(save)) mon.candyMode = true // pas légitime en Arène
   mon.trust = newCard(save)
   appendLog(mon.uid, mon.trust, kind, data)
 }

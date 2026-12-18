@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.6.0
+- Arène PvP ajoutée
+- Tournois jusqu'à 8
+- Panthéon coop
+- Shiny IV parfaits
+- PC large et trié
+- Carte Vol épurée
+
 ## 0.5.0
 - ROM Blanc 2 demandée
 - Images Blanc 2 partout

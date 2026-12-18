@@ -242,7 +242,8 @@ async function useRareCandy(save: SaveData, key: string, slot: number, names: Ga
   mon.exp = expForLevel(rate, mon.level)
   const newMax = computeStats(mon)?.hp ?? oldMax
   mon.currentHp = Math.min(newMax, mon.currentHp + Math.max(0, newMax - oldMax))
-  if (!infiniteCandy(save, key)) { // mode Super Bonbon : jamais consommé
+  if (infiniteCandy(save, key)) mon.candyMode = true // monté au Super Bonbon infini : pas légitime en Arène
+  else { // Super Bonbon normal : consommé (en mode Super Bonbon, jamais)
     save.items[key] -= 1
     if (save.items[key] <= 0) delete save.items[key]
   }

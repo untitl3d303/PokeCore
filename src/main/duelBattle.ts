@@ -2,7 +2,7 @@
 // Deux côtés humains ; chaque joueur reçoit SA vue (BattleView) : pour l'invité, p1 et p2 sont inversés,
 // si bien que l'écran de combat existant s'affiche tel quel (son monstre de dos, l'autre de face).
 import { msg } from './gameLang'
-import { BattleStreams, Teams } from '@pkmn/sim'
+import { BattleStreams, Dex, Teams, type Side as SimSide } from '@pkmn/sim'
 import type { BattleAction, BattleEvent, BattleMon, BattleView, PartyMember, StatusId } from '@shared/battle'
 import type { StoredMon } from '@shared/mon'
 import { monToken, type DuelEndReason, type Side } from '@shared/coop/duel'
@@ -12,6 +12,8 @@ import { translateLine } from './battleText'
 import { AbilityTrail } from './battleAbility'
 import { orderParty, restoreSide, toSet } from './battleSetup'
 import { battleFormat, gameDex } from './gameData'
+import type { SimMon } from './simTypes'
+import { ChoiceQueue, defaultLoc, needsTarget, orderPartyDoubles, targetOptions, type Slot, type TargetOption } from './battleDoubles'
 
 interface ReqMove {
   move: string
@@ -19,6 +21,7 @@ interface ReqMove {
   pp?: number
   maxpp?: number
   disabled?: boolean
+  target?: string
 }
 interface ReqMon {
   ident: string
@@ -40,7 +43,26 @@ interface Meta {
   gender?: 'M' | 'F'
 }
 
-const SIM_NAMES = ['P1', 'P2'] as const
+const SIM_NAMES = ['P1', 'P2', 'P3', 'P4'] as const
+
+export type PvpKind = 'single' | 'double' | 'multi' // multi = 2 contre 2 : p1 + p3 contre p2 + p4, chacun sa place
+
+// Showdown n'a pas de « Multi Custom Game » : on le crée d'après le Doubles Custom Game de la même génération.
+function ensureMultiFormat(formatid: string): void {
+  const m = /^gen(\d)multicustomgame/.exec(formatid)
+  if (!m) return
+  const R = Dex.data.Rulesets as Record<string, object>
+  const id = `gen${m[1]}multicustomgame`
+  if (!R[id]) R[id] = { ...R[`gen${m[1]}doublescustomgame`], name: `[Gen ${m[1]}] Multi Custom Game`, gameType: 'multi' }
+}
+
+// Ligne vue par un joueur de l'équipe `team` : son équipe devient p1, l'autre p2 ; la place (a/b) est gardée.
+export function teamView(parts: string[], team: number): string[] {
+  return parts.map((p) => {
+    const m = /^p([1-4])([ab]?)(:|$)/.exec(p)
+    return m ? `p${((Number(m[1]) - 1) % 2 ^ team) + 1}${p.slice(2)}` : p
+  })
+}
 
 function parseReq(chunk: string): Req | null {
   for (const line of chunk.split('\n')) {
@@ -67,26 +89,69 @@ export class PvpSession {
   private core = new BattleStreams.BattleStream()
   private streams = BattleStreams.getPlayerStreams(this.core)
   private meta = new Map<string, Meta>() // clé « côté|uid » : deux joueurs peuvent avoir le même uid
-  private views: [BattleView, BattleView] = [emptyView(), emptyView()]
-  private lastReq: [Req | null, Req | null] = [null, null]
-  private autoSent: [boolean, boolean] = [false, false]
-  private seq: [number, number] = [0, 0]
   private finished = false
-  texts: [BattleTexts | null, BattleTexts | null] = [null, null] // phrases de la ROM, par joueur (null = phrases par défaut : rien de la ROM vers l'invité)
-  private trails = [new AbilityTrail(), new AbilityTrail()] // messages des talents (Intimidation...), un suivi par joueur
+  private readonly n: number // joueurs : 2, ou 4 en 2 contre 2
+  private readonly doubles: boolean // 2 monstres par équipe (double ou 2 contre 2)
+  private readonly multi: boolean
+  // un élément par joueur (index = joueur : 0 = p1, 1 = p2, 2 = p3, 3 = p4 ; équipe = joueur % 2)
+  private views: BattleView[]
+  private lastReq: (Req | null)[]
+  private autoSent: boolean[]
+  private seq: number[]
+  texts: (BattleTexts | null)[] // phrases de la ROM, par joueur (null = phrases par défaut : rien de la ROM vers l'invité)
+  private trails: AbilityTrail[] // messages des talents (Intimidation...), un suivi par joueur
+  // combat double : choix place par place, et attaque en attente de sa cible, pour chaque joueur
+  private queues: ChoiceQueue[]
+  private pending: ({ index: number; options: TargetOption[] } | null)[]
 
   constructor(
-    private names: [string, string], // noms affichés des deux joueurs
-    private onUpdate: (side: Side, view: BattleView) => void,
-    private onEnd: (winner: Side, reason: DuelEndReason) => void
-  ) {}
+    private names: string[], // noms affichés des joueurs (ordre du simulateur : p1, p2, p3, p4)
+    private onUpdate: (player: number, view: BattleView) => void,
+    private onEnd: (winner: Side, reason: DuelEndReason) => void, // winner = équipe gagnante (0 = p1/p3)
+    private format: string = battleFormat, // Arène : génération et clauses des règles (gen5customgame@@@...)
+    kind: PvpKind = 'single' // le format doit aller avec (doubles / multi)
+  ) {
+    this.multi = kind === 'multi'
+    this.doubles = kind !== 'single'
+    this.n = this.multi ? 4 : 2
+    const each = <T>(f: () => T): T[] => Array.from({ length: this.n }, f)
+    this.views = each(emptyView)
+    this.lastReq = each(() => null)
+    this.autoSent = each(() => false)
+    this.seq = each(() => 0)
+    this.texts = each(() => null)
+    this.trails = each(() => new AbilityTrail())
+    this.queues = each(() => new ChoiceQueue())
+    this.pending = each(() => null)
+  }
+
+  private teamOf(player: number): Side {
+    return (player % 2) as Side
+  }
+
+  // Joueur qui tient la place `slot` de l'équipe `team`.
+  private playerAt(team: number, slot: number): number {
+    return this.multi ? team + 2 * slot : team
+  }
+
+  // Monstre du simulateur à la place `slot` de l'équipe `team`.
+  private simActive(team: number, slot: number): SimMon | null {
+    const sides = this.core.battle?.sides
+    return (this.multi ? sides?.[team + 2 * slot]?.active[0] : sides?.[team]?.active[slot]) ?? null
+  }
+
+  // Noms des joueurs de l'autre équipe (« Bob » ou « Bob & Léa »).
+  private foeNames(player: number): string {
+    return this.names.filter((_, i) => this.teamOf(i) !== this.teamOf(player)).join(' & ')
+  }
 
   get done(): boolean {
     return this.finished
   }
 
-  async start(teams: [StoredMon[], StoredMon[]]): Promise<void> {
-    const ordered = teams.map((t) => orderParty(t)) as [StoredMon[], StoredMon[]]
+  async start(teams: StoredMon[][]): Promise<void> {
+    const ordered = teams.slice(0, this.n).map((t) => (this.doubles && !this.multi ? orderPartyDoubles(t) : orderParty(t)))
+    if (this.doubles) for (const v of this.views) v.doubles = true
     ordered.forEach((team, side) => {
       for (const p of team) {
         const sp = gameDex.species.get(p.species)
@@ -94,33 +159,34 @@ export class PvpSession {
         this.meta.set(`${side}|${p.uid}`, { label: p.nickname || monToken(sp.num), dexNum: sp.num, shiny: p.shiny, gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined })
       }
     })
-    for (const v of [0, 1] as const) {
+    for (let v = 0; v < this.n; v++) {
       const tx = this.texts[v]
-      const t = tx?.wants ? fillTrainerText(tx.wants, this.names[v === 0 ? 1 : 0]) : `${this.names[v === 0 ? 1 : 0]} veut se battre !`
+      const foes = this.foeNames(v)
+      const t = tx?.wants ? fillTrainerText(tx.wants, foes) : `${foes} veut se battre !`
       this.pushLog(v, t)
       this.views[v].events.push({ seq: ++this.seq[v], fx: 'text', side: 1, text: t })
     }
     void this.watchAll()
-    void this.watchPlayer(0)
-    void this.watchPlayer(1)
-    await this.streams.omniscient.write(
-      `>start ${JSON.stringify({ formatid: battleFormat })}\n` + `>player p1 ${JSON.stringify({ name: SIM_NAMES[0], team: Teams.pack(ordered[0].map(toSet)) })}`
-    )
-    if (this.core.battle) restoreSide(this.core.battle, 0, ordered[0])
-    await this.streams.omniscient.write(`>player p2 ${JSON.stringify({ name: SIM_NAMES[1], team: Teams.pack(ordered[1].map(toSet)) })}`)
-    if (this.core.battle) restoreSide(this.core.battle, 1, ordered[1])
+    for (let v = 0; v < this.n; v++) void this.watchPlayer(v)
+    ensureMultiFormat(this.format)
+    await this.streams.omniscient.write(`>start ${JSON.stringify({ formatid: this.format })}`)
+    for (let p = 0; p < this.n; p++) {
+      await this.streams.omniscient.write(`>player p${p + 1} ${JSON.stringify({ name: SIM_NAMES[p], team: Teams.pack(ordered[p].map(toSet)) })}`)
+      if (this.core.battle) restoreSide(this.core.battle, p, ordered[p])
+    }
   }
 
-  getView(side: Side): BattleView {
-    return this.views[side]
+  getView(player: number): BattleView {
+    return this.views[player]
   }
 
   // Choix d'un joueur (attaque, changement, abandon). Ignoré s'il n'a pas la main.
-  act(side: Side, action: BattleAction): void {
+  act(side: number, action: BattleAction): void {
     if (this.finished) return
     if (action.type === 'run') return this.forfeit(side, 'forfeit')
     const v = this.views[side]
     if (v.waiting) return
+    if (this.doubles) return this.actDoubles(side, action)
     if (action.type === 'move') {
       const m = v.moves[action.index]
       if (v.mustSwitch || !m) return
@@ -141,13 +207,119 @@ export class PvpSession {
     }
   }
 
+  // Double : chaque place choisit à son tour (attaque + cible, ou changement) ; la commande part quand toutes ont choisi.
+  private actDoubles(side: number, action: BattleAction): void {
+    const v = this.views[side]
+    const q = this.queues[side]
+    const slot = q.current()
+    if (slot === null) return
+    const pend = this.pending[side]
+    if (action.type === 'target') {
+      if (!pend) return
+      if (action.index < 0) {
+        // retour au choix de l'attaque
+        this.pending[side] = null
+        v.targetPrompt = undefined
+        return this.emit(side)
+      }
+      const o = pend.options[action.index]
+      if (o) this.commit(side, `move ${pend.index + 1} ${o.loc}`)
+      return
+    }
+    if (pend) return
+    const who = slot === 1 ? v.player2 : v.player
+    if (action.type === 'move') {
+      const m = v.moves[action.index]
+      if (v.mustSwitch || !m) return
+      if (m.disabled) {
+        this.pushLog(side, msg().disabled(m.name))
+        return this.emit(side)
+      }
+      const rm = this.lastReq[side]?.active?.[this.multi ? 0 : slot]?.moves[action.index]
+      const target = rm?.target ?? gameDex.moves.get(rm?.id ?? m.name).target
+      if (!this.core.battle || !needsTarget(target)) return this.commit(side, `move ${action.index + 1}`)
+      const label = (p: { name: string; side: { n: number } }): string => this.meta.get(`${p.side.n}|${p.name}`)?.label ?? p.name
+      // côtés vus comme en double : 2 places par équipe (en 2 contre 2, une place = un joueur)
+      const team = (t: number): SimSide => ({ active: [this.simActive(t, 0), this.simActive(t, 1)] }) as unknown as SimSide
+      const mine = this.teamOf(side)
+      const options = targetOptions(target, slot, team(mine), team(1 - mine), label)
+      if (options.length <= 1) return this.commit(side, `move ${action.index + 1} ${options[0]?.loc ?? defaultLoc(target, slot)}`)
+      this.pending[side] = { index: action.index, options }
+      v.targetPrompt = { move: m.name, options: options.map(({ label: l, side: s, slot: p }) => ({ label: l, side: s, slot: p })) }
+      return this.emit(side)
+    }
+    if (action.type === 'switch') {
+      const m = v.party[action.index]
+      if (!m || m.active || m.fainted || q.switched.has(action.index)) return
+      if (v.trapped && !v.mustSwitch) {
+        this.pushLog(side, msg().cantRecall(who?.name ?? msg().yourMon))
+        return this.emit(side)
+      }
+      q.switched.add(action.index)
+      this.commit(side, `switch ${action.index + 1}`)
+    }
+  }
+
+  private commit(side: number, cmd: string): void {
+    this.pending[side] = null
+    this.views[side].targetPrompt = undefined
+    this.queues[side].push(cmd)
+    this.nextChoice(side)
+  }
+
+  // Double : places qui doivent choisir (un K.O. sans remplaçant « passe »).
+  private doublesRequest(side: number, req: Req): void {
+    const view = this.views[side]
+    const team = req.side?.pokemon ?? []
+    const force = req.forceSwitch
+    let need: Slot[]
+    if (this.multi) {
+      // 2 contre 2 : ma seule place (p1/p2 à gauche, p3/p4 à droite)
+      const mySlot: Slot = side >= 2 ? 1 : 0
+      const bench = team.filter((m) => !m.active && !m.condition.endsWith('fnt')).length
+      const ok = force ? !!force[0] && bench > 0 : !!req.active?.[0] && !!team[0] && !team[0].condition.endsWith('fnt')
+      need = ok ? [mySlot] : []
+    } else if (force) {
+      const bench = team.filter((m) => !m.active && !m.condition.endsWith('fnt')).length
+      need = ([0, 1] as const).filter((s) => force[s]).slice(0, bench)
+    } else need = ([0, 1] as const).filter((s) => req.active?.[s] && team[s] && !team[s].condition.endsWith('fnt'))
+    this.queues[side].reset(need)
+    this.pending[side] = null
+    view.targetPrompt = undefined
+    view.mustSwitch = !!force
+    view.waiting = false
+    this.nextChoice(side)
+  }
+
+  private nextChoice(side: number): void {
+    const view = this.views[side]
+    const q = this.queues[side]
+    const slot = q.current()
+    if (slot === null) {
+      view.choosing = undefined
+      return this.send(side, this.multi ? q.commandFor(side >= 2 ? 1 : 0) : q.command())
+    }
+    const req = this.lastReq[side]
+    const ri = this.multi ? 0 : slot // en 2 contre 2, la demande du simulateur n'a que ma place
+    const moves = view.mustSwitch ? [] : (req?.active?.[ri]?.moves ?? [])
+    if (!view.mustSwitch && moves.length === 1 && moves[0].pp === undefined) {
+      // attaque imposée (Ultralaser qui recharge, Mania, Lutte...) : sans menu, cible gardée par le simulateur
+      q.push('move 1')
+      return this.nextChoice(side)
+    }
+    view.choosing = slot
+    view.trapped = req?.active?.[ri]?.trapped === true
+    view.moves = this.moveViews(side, moves)
+    this.emit(side)
+  }
+
   // Abandon (FUITE, déconnexion) : l'autre joueur gagne.
-  forfeit(side: Side, reason: DuelEndReason): void {
+  // En 2 contre 2, toute l'équipe de celui qui abandonne perd.
+  forfeit(side: number, reason: DuelEndReason): void {
     if (this.finished) return
-    const other: Side = side === 0 ? 1 : 0
-    this.pushLog(side, reason === 'disconnect' ? msg().connLost : msg().youForfeit)
-    this.pushLog(other, reason === 'disconnect' ? msg().disconnected(this.names[side]) : msg().forfeited(this.names[side]))
-    this.finish(other, reason)
+    for (let v = 0; v < this.n; v++)
+      this.pushLog(v, v === side ? (reason === 'disconnect' ? msg().connLost : msg().youForfeit) : reason === 'disconnect' ? msg().disconnected(this.names[side]) : msg().forfeited(this.names[side]))
+    this.finish(this.teamOf(side) === 0 ? 1 : 0, reason)
   }
 
   stop(): void {
@@ -158,34 +330,37 @@ export class PvpSession {
   private finish(winner: Side, reason: DuelEndReason): void {
     if (this.finished) return
     this.finished = true
-    for (const v of [0, 1] as const) {
+    for (let v = 0; v < this.n; v++) {
       const view = this.views[v]
-      view.result = v === winner ? 'win' : 'lose'
+      view.result = this.teamOf(v) === winner ? 'win' : 'lose'
       view.moves = []
       view.mustSwitch = false
       view.waiting = false
+      view.targetPrompt = undefined
+      view.choosing = undefined
       this.emit(v)
     }
     this.onEnd(winner, reason)
     void this.streams.omniscient.writeEnd()
   }
 
-  private key(realSide: Side, tag: string): string {
-    return `${realSide}|${tag.slice(tag.indexOf(':') + 2)}`
+  // Clé de meta d'un monstre depuis une ligne vue par `viewer` (équipe du lecteur = p1) : joueur réel + uid.
+  private key(viewer: number, tag: string): string {
+    const seen = tag.startsWith('p1') ? 0 : 1
+    const player = this.playerAt(seen ^ this.teamOf(viewer), tag[2] === 'b' ? 1 : 0)
+    return `${player}|${tag.slice(tag.indexOf(':') + 2)}`
   }
 
   // Étiquette d'un monstre depuis une ligne vue par `viewer` (lignes inversées pour l'invité).
-  private labelOf(viewer: Side, tag: string): string {
-    const seen: Side = tag.startsWith('p1') ? 0 : 1
-    const real = (seen ^ viewer) as Side
-    const k = this.key(real, tag)
+  private labelOf(viewer: number, tag: string): string {
+    const k = this.key(viewer, tag)
     return this.meta.get(k)?.label ?? tag.slice(tag.indexOf(':') + 2)
   }
 
-  private activeMon(real: Side): BattleMon | null {
-    const a = this.core.battle?.sides[real].active[0]
+  private activeMon(team: number, slot: Slot = 0): BattleMon | null {
+    const a = this.simActive(team, slot)
     if (!a) return null
-    const m = this.meta.get(`${real}|${a.name}`)
+    const m = this.meta.get(`${a.side.n}|${a.name}`)
     return {
       name: m?.label ?? a.name,
       level: a.level,
@@ -198,14 +373,19 @@ export class PvpSession {
     }
   }
 
-  private emit(v: Side): void {
+  private emit(v: number): void {
     const view = this.views[v]
-    view.player = this.activeMon(v)
-    view.foe = this.activeMon(v === 0 ? 1 : 0)
+    const t = this.teamOf(v)
+    view.player = this.activeMon(t)
+    view.foe = this.activeMon(1 - t)
+    if (this.doubles) {
+      view.player2 = this.activeMon(t, 1)
+      view.foe2 = this.activeMon(1 - t, 1)
+    }
     this.onUpdate(v, { ...view, log: [...view.log], events: [...view.events], moves: [...view.moves], party: [...view.party] })
   }
 
-  private pushLog(v: Side, text: string): void {
+  private pushLog(v: number, text: string): void {
     const log = this.views[v].log
     log.push(text)
     if (log.length > 60) log.shift()
@@ -214,44 +394,50 @@ export class PvpSession {
   private async watchAll(): Promise<void> {
     for await (const chunk of this.streams.omniscient) {
       for (const line of chunk.split('\n')) if (line.startsWith('|')) this.handleLine(line)
-      if (!this.finished) {
-        this.emit(0)
-        this.emit(1)
-      }
+      if (!this.finished) for (let v = 0; v < this.n; v++) this.emit(v)
     }
   }
 
   private handleLine(line: string): void {
     const raw = line.split('|')
     if (raw[1] === 'win') {
-      const winner: Side = raw[2] === SIM_NAMES[0] ? 0 : 1
-      this.pushLog(winner === 0 ? 1 : 0, msg().lostNoMons)
-      this.pushLog(winner, msg().otherNoMons(this.names[winner === 0 ? 1 : 0]))
+      // « P1 », ou « P1 & P3 » en 2 contre 2
+      const first = (raw[2] ?? '').split(' & ')[0]
+      const winner: Side = first === SIM_NAMES[0] || first === SIM_NAMES[2] ? 0 : 1
+      for (let v = 0; v < this.n; v++) this.pushLog(v, this.teamOf(v) === winner ? msg().otherNoMons(this.foeNames(v)) : msg().lostNoMons)
       return this.finish(winner, 'ko')
     }
     if (raw[1] === 'turn') {
-      this.views[0].turn = this.views[1].turn = Number(raw[2])
+      for (const view of this.views) view.turn = Number(raw[2])
       return
     }
-    for (const v of [0, 1] as const) {
-      const parts = v === 0 ? raw : swapSides(raw)
-      const opp = this.names[v === 0 ? 1 : 0]
-      const text = translateLine(parts, (tag) => this.labelOf(v, tag), opp, this.texts[v]?.sendsOut, msg(), this.texts[v], this.trails[v])
+    const owner = /^p([1-4])/.exec(raw[2] ?? '')
+    const by = owner ? Number(owner[1]) - 1 : -1 // joueur dont parle la ligne
+    for (let v = 0; v < this.n; v++) {
+      const parts = teamView(raw, this.teamOf(v))
+      const opp = by >= 0 && this.teamOf(by) !== this.teamOf(v) ? this.names[by] : this.foeNames(v)
+      let text = translateLine(parts, (tag) => this.labelOf(v, tag), opp, this.texts[v]?.sendsOut, msg(), this.texts[v], this.trails[v])
+      // 2 contre 2 : le partenaire envoie son monstre (pas « Go ! »)
+      if (by >= 0 && by !== v && this.teamOf(by) === this.teamOf(v) && (parts[1] === 'switch' || parts[1] === 'drag')) {
+        const mon = this.labelOf(v, parts[2] ?? '')
+        const so = this.texts[v]?.sendsOut
+        text = so ? fillTrainerText(so, this.names[by], mon) : msg().sendsOut(this.names[by], mon)
+      }
       if (text && parts[1] !== 'switch' && parts[1] !== 'drag') this.pushLog(v, text)
       this.pushEvent(v, parts, text)
     }
   }
 
   // Ligne Showdown -> événement visuel, vue par `v` (même logique que battle.ts, en simple).
-  private pushEvent(v: Side, parts: string[], text: string | null): void {
+  private pushEvent(v: number, parts: string[], text: string | null): void {
     const view = this.views[v]
     const kind = parts[1]
     const tag = parts[2] ?? ''
     const side: 0 | 1 = tag.startsWith('p1') ? 0 : 1
+    const slot: Slot = tag[2] === 'b' ? 1 : 0 // « p1b: ... » = place de droite en double
     let ev: Omit<BattleEvent, 'seq'> | null = null
     if (kind === 'switch' || kind === 'drag') {
-      const real = (side ^ v) as Side
-      const m = this.meta.get(this.key(real, tag))
+      const m = this.meta.get(this.key(v, tag))
       const lvl = /L(\d+)/.exec(parts[3] ?? '')
       const hp = /^(\d+)\/(\d+)(?: (\w+))?/.exec(parts[4] ?? '')
       const mon: BattleMon = {
@@ -266,14 +452,14 @@ export class PvpSession {
       }
       ev = { fx: 'enter', side, text: text ?? undefined, mon }
       if (text) this.pushLog(v, text)
-      const prev = side === 0 ? view.player : view.foe
+      const prev = side === 0 ? (slot === 1 ? view.player2 : view.player) : slot === 1 ? view.foe2 : view.foe
       if (prev && prev.hp > 0 && prev.name !== mon.name) {
         if (side === 0) {
           const r = prev.hp / Math.max(1, prev.maxHp)
           const tpl = this.texts[v]?.recall
           ev.recallText = tpl && tpl.length >= 4 ? fillText(tpl[r > 0.8 ? 3 : r > 0.5 ? 2 : r > 0.25 ? 1 : 0], { mon: prev.name }) : `${prev.name}, reviens !`
         } else {
-          const opp = this.names[v === 0 ? 1 : 0]
+          const opp = this.names[this.playerAt(1 ^ this.teamOf(v), slot)]
           const rt = this.texts[v]?.retires
           ev.recallText = rt ? fillTrainerText(rt, opp, prev.name) : `${opp} retire ${prev.name} !`
           ev.recalled = prev
@@ -282,6 +468,11 @@ export class PvpSession {
     } else if (kind === 'move') {
       const mv = gameDex.moves.get(parts[3] ?? '')
       ev = { fx: 'move', side, text: text ?? undefined, moveName: parts[3], moveType: mv.exists ? mv.type : undefined, moveNum: mv.exists ? mv.num : undefined }
+      const tgt = parts[4] ?? ''
+      if (this.doubles && /^p[12][ab]/.test(tgt)) {
+        ev.targetSide = tgt.startsWith('p1') ? 0 : 1
+        ev.targetSlot = tgt[2] === 'b' ? 1 : 0
+      }
     } else if (kind === '-damage' || kind === '-heal') {
       const m = /^(\d+)\/(\d+)/.exec(parts[3] ?? '')
       const frac = m ? Number(m[1]) / Math.max(1, Number(m[2])) : parts[3]?.startsWith('0') ? 0 : undefined
@@ -310,12 +501,17 @@ export class PvpSession {
       if (ds === DS_FX.leechSeed && of) (ev.targetSide = of[1] === '1' ? 0 : 1), (ev.targetSlot = of[2] === 'b' ? 1 : 0)
     }
     if (!ev) return
+    if (slot === 1 && /^p[12]b/.test(tag)) ev.slot = 1
     view.events.push({ ...ev, seq: ++this.seq[v] })
     if (view.events.length > 80) view.events.shift()
   }
 
-  private async watchPlayer(side: Side): Promise<void> {
-    const stream = side === 0 ? this.streams.p1 : this.streams.p2
+  private stream(player: number) {
+    return [this.streams.p1, this.streams.p2, this.streams.p3, this.streams.p4][player]
+  }
+
+  private async watchPlayer(side: number): Promise<void> {
+    const stream = this.stream(side)
     for await (const chunk of stream) {
       let req = parseReq(chunk)
       const view = this.views[side]
@@ -333,6 +529,10 @@ export class PvpSession {
       this.lastReq[side] = req
       this.autoSent[side] = false
       view.party = (req.side?.pokemon ?? []).map((m) => this.member(side, m))
+      if (this.doubles) {
+        this.doublesRequest(side, req)
+        continue
+      }
       view.trapped = req.active?.[0]?.trapped === true
       const mustSwitch = !!req.forceSwitch?.[0]
       const moves = mustSwitch ? [] : (req.active?.[0]?.moves ?? [])
@@ -349,7 +549,7 @@ export class PvpSession {
     }
   }
 
-  private member(side: Side, m: ReqMon): PartyMember {
+  private member(side: number, m: ReqMon): PartyMember {
     const uid = m.ident.slice(m.ident.indexOf(':') + 2)
     const meta = this.meta.get(`${side}|${uid}`)
     const level = /L(\d+)/.exec(m.details)
@@ -368,23 +568,26 @@ export class PvpSession {
     }
   }
 
-  private moveViews(side: Side, moves: ReqMove[]): BattleView['moves'] {
-    const foe = this.core.battle?.sides[side === 0 ? 1 : 0].active[0]
+  private moveViews(side: number, moves: ReqMove[]): BattleView['moves'] {
+    // efficacité contre l'adversaire (en double : seulement si elle est la même sur les deux)
+    const t = 1 - this.teamOf(side)
+    const foes = [this.simActive(t, 0), this.simActive(t, 1)].filter((p): p is SimMon => !!p && !p.fainted && p.hp > 0)
     return moves.map((m) => {
       const dm = gameDex.moves.get(m.id ?? m.move)
       let mult: number | undefined
-      if (foe && !foe.fainted && foe.hp > 0 && dm.category !== 'Status') {
-        mult = gameDex.getImmunity(dm.type, foe.getTypes()) ? 2 ** gameDex.getEffectiveness(dm.type, foe.getTypes()) : 0
+      if (foes.length > 0 && dm.category !== 'Status') {
+        const mults = foes.map((f) => (gameDex.getImmunity(dm.type, f.getTypes()) ? 2 ** gameDex.getEffectiveness(dm.type, f.getTypes()) : 0))
+        if (mults.every((x) => x === mults[0])) mult = mults[0]
       }
       return { name: m.move, pp: m.pp ?? 0, maxPp: m.maxpp ?? 0, disabled: !!m.disabled, type: dm.type, mult, power: dm.basePower, accuracy: dm.accuracy === true ? 0 : dm.accuracy }
     })
   }
 
-  private send(side: Side, command: string): void {
+  private send(side: number, command: string): void {
     const view = this.views[side]
     view.waiting = true
     view.moves = []
     this.emit(side)
-    void (side === 0 ? this.streams.p1 : this.streams.p2).write(command)
+    void this.stream(side).write(command)
   }
 }

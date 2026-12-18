@@ -1,4 +1,5 @@
 import { MAX_SPECIES } from '@shared/randomizer/options'
+import { NORMAL_SHINY } from '@shared/rules'
 import { tr } from '@shared/lang/tr'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
@@ -18,7 +19,7 @@ import { loadGameNames } from './frNames'
 import { evolutionAllowed, gameDex, GEN, levelUpMoves, movesLearnedAt } from './gameData'
 import { loadGrowth } from './growthStore'
 import { cacheDirFor } from './mapCache'
-import { createMon, createWithMoves, computeStats } from './dex'
+import { createMon, createWithMoves, computeStats, perfectShiny } from './dex'
 import { Dex } from '@pkmn/dex'
 import { tradeEntry } from './gbaTrades'
 import { itemKey } from './storyOps'
@@ -31,7 +32,8 @@ import { safariSpecial } from './safari'
 import { hoennSpecial } from './hoennSpecials'
 import { activeRom } from './romStore'
 import { loadSave, writeSave } from './saveStore'
-import { shinyOddsFor } from './runStore'
+import { noteShinyGift } from './shinyHunt'
+import { getRun, shinyOddsFor } from './runStore'
 import { randomTrade } from './randomizer'
 import { genderString } from './gbaGenderStrings'
 import { GENDER_STRING_SPECIALS } from '@shared/specialCoverage'
@@ -150,6 +152,7 @@ async function makeEgg(save: SaveData, d: DaycareData): Promise<StoredMon | null
   if (!egg) return null
   egg.ivs = inheritIvs(mother.ivs, father.ivs, Math.random)
   egg.currentHp = computeStats(egg)?.hp ?? egg.currentHp
+  perfectShiny(egg, getRun().shinyPerfectIvs)
   egg.egg = growth?.eggCycles?.[num] || 20
   stampNew(egg, save, 'gift', 'oeuf de la pension')
   return egg
@@ -280,6 +283,8 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
       mon.ivs = { hp, atk, def, spe, spa, spd }
       mon.nature = GEN3_NATURES[t.personality % 25]
       mon.shiny = (((t.otId >>> 16) ^ (t.otId & 0xffff) ^ (t.personality >>> 16) ^ (t.personality & 0xffff)) & 0xffff) < 8
+      if (mon.shiny) mon.shinyOdds = NORMAL_SHINY // fixé par la ROM, comme dans le jeu d'origine
+      else delete mon.shinyOdds
       if (t.heldItem) mon.heldItem = itemKey(t.heldItem)
       mon.currentHp = computeStats(mon)?.hp ?? mon.currentHp
       stampNew(mon, save, 'gift', 'échange avec un PNJ')
@@ -320,6 +325,7 @@ export async function daycareTick(save: SaveData): Promise<DaycareTick | null> {
   if (r.cycle) {
     const e = stepEggCycle(save)
     if (e) {
+      noteShinyGift(save, e) // dex Shiny : un Shiny éclos compte
       const t = await loadTexts()
       const c = await context()
       const name = c.nick(e)

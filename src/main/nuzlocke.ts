@@ -9,6 +9,7 @@ import {
   type EncounterCheck, type NuzlockeRules, type NuzlockeState
 } from '@shared/nuzlocke'
 import { isPermadeath, nuzlockeOf } from '@shared/rules'
+import { setCandyMode } from '@shared/trust'
 import { ITEM_EFFECTS, itemNumber, RARE_CANDY_ITEM, REPEL_STEPS, SACRED_ASH } from '@shared/itemUse'
 import { getRun } from './runStore'
 import { activeLockedRules } from './saveStore'
@@ -301,6 +302,8 @@ export function nzNoteBuy(save: SaveData, key: string, qty: number): void {
 export function infiniteCandy(save: SaveData, key: string): boolean {
   return !!rulesOf(save).nz?.rareCandies && key === `item:${RARE_CANDY_ITEM}`
 }
+// Les monstres nés dans une partie en mode Super Bonbon sont marqués (pas légitimes en Arène).
+setCandyMode((save) => !!rulesOf(save as SaveData).nz?.rareCandies)
 export function nzSellRefusal(save: SaveData, key: string): string | null {
   return infiniteCandy(save, key) ? tr('Mode Super Bonbon : ils ne se revendent pas.', 'Rare Candy mode: they cannot be sold.') : null
 }

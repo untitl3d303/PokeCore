@@ -129,10 +129,6 @@ export default function TownMapScreen({ here, canFly, onFly, onClose }: Props) {
             .map((f) => (
               <Fragment key={`town-${f.group}-${f.index}`}>
                 <div
-                  className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 ${seen(f) ? 'border-white bg-red-500' : 'border-slate-200/80 bg-red-900/70'}`}
-                  style={{ left: left(f.at.x), top: top(f.at.y), width: size(7), aspectRatio: '1' }}
-                />
-                <div
                   className={`pointer-events-none absolute -translate-x-1/2 whitespace-nowrap rounded bg-slate-950/80 px-1 text-[clamp(9px,1.1vw,13px)] font-semibold leading-tight ${seen(f) ? 'text-white' : 'text-slate-300'}`}
                   style={{ left: left(f.at.x), top: top(f.at.y + 5) }}
                 >
@@ -148,7 +144,7 @@ export default function TownMapScreen({ here, canFly, onFly, onClose }: Props) {
               title={tr(`Voler vers ${f.name}`, `Fly to ${f.name}`)}
               onClick={() => onFly(f)}
               onMouseEnter={() => setHover(tr(`Voler vers ${f.name}`, `Fly to ${f.name}`))}
-              className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-yellow-300 shadow-[0_0_8px_rgba(253,224,71,0.9)] hover:bg-yellow-200/40"
+              className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer bg-transparent"
               style={{ left: left(f.at.x), top: top(f.at.y), width: size(11), aspectRatio: '1' }}
             />
           ))}
@@ -160,7 +156,7 @@ export default function TownMapScreen({ here, canFly, onFly, onClose }: Props) {
           )}
         </div>
       )}
-      {data && canFly && <p className="text-sm text-yellow-200">{tr('Vol : clique sur une ville entourée de jaune (villes déjà visitées).', 'Fly: click a town circled in yellow (towns already visited).')}</p>}
+      {data && canFly && <p className="text-sm text-yellow-200">{tr('Vol : clique sur une ville déjà visitée.', 'Fly: click a town you already visited.')}</p>}
       {data && !data.here && <p className="text-sm text-slate-300">{tr('Ce lieu n’est pas sur la carte : ta position n’est pas affichée.', 'This place is not on the map: your position is not shown.')}</p>}
       <button type="button" tabIndex={-1} className="rounded-xl bg-slate-800 px-4 py-1 text-slate-100 hover:bg-slate-700" onClick={onClose}>
         {tr('Fermer (Échap)', 'Close (Esc)')}

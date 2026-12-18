@@ -48,6 +48,8 @@ export interface StoredMon {
   linkZone?: string // Soul Link : zone de la 1re rencontre, lie ce monstre aux captures des autres joueurs dans la même zone
   ribbons?: string[] // rubans reçus hors concours ('effort' : Poivressel)
   tradedIn?: true // reçu par échange : ne compte pas pour le dex Shiny (sauf évolution par échange)
+  shinyOdds?: number // Shiny : taux réel de son tirage (1 sur N) ; absent = Shiny d'avant le step 501
+  candyMode?: true // né ou monté dans une partie en mode Super Bonbon : pas légitime en Arène
 }
 
 export interface SaveData {
@@ -96,6 +98,7 @@ export interface SaveData {
   duelOutbox?: import('./coop/reconcile').DuelResultOut[] // résultats décidés par moi (autorité), en attente de l'accusé de l'invité
   tradesPending?: import('./coop/reconcile').TradeRecord[] // échanges entre joueurs en attente (séquestre / décision non accusée)
   tradesDone?: string[] // échanges entre joueurs terminés (« !tx » = annulés)
+  hallOfFame?: import('./coop/hallOfFame').HofEntry // 1re victoire sur la Ligue : équipe et temps de jeu (Panthéon coop)
 }
 
 export interface SaveLocation {

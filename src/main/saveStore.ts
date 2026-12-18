@@ -13,7 +13,9 @@ import { cleanName, getProfile } from './profileStore'
 import { gameDex, setPlayGens } from './gameData'
 import type { GameNames } from '@shared/names'
 import type { VaultMonView } from '@shared/vault'
-import { vaultSyncSlot, vaultView } from './vaultStore'
+import { vaultEntries, vaultSyncSlot, vaultView } from './vaultStore'
+import type { VaultEntry } from '@shared/vault'
+import type { LegitContext } from '@shared/arena/legit'
 import { activeRom, setActiveRegion } from './romStore'
 import type { Region } from '@shared/game'
 import { cacheDirFor } from './mapCache'
@@ -246,6 +248,18 @@ export async function listVault(names: GameNames | null): Promise<VaultMonView[]
     if (d) await syncVault(id, d)
   }
   return vaultView(names, new Set(ids))
+}
+
+// Arène : PC général à jour + ce qui juge la légitimité des monstres de chaque sauvegarde encore présente.
+export async function arenaVault(): Promise<{ entries: VaultEntry[]; ctx: Map<string, LegitContext> }> {
+  const ctx = new Map<string, LegitContext>()
+  for (const id of await slotIds()) {
+    const d = await readSlot(id)
+    if (!d) continue
+    await syncVault(id, d)
+    ctx.set(id, { saveOdds: d.shinyOdds || undefined, saveCandy: !!d.lockedRules?.nuzlocke?.rareCandies, saveTainted: d.tainted === true })
+  }
+  return { entries: await vaultEntries(), ctx }
 }
 
 export async function deleteSlot(id: string): Promise<void> {

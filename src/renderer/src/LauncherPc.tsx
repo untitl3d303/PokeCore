@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { VaultMonView } from '@shared/vault'
 import { BOX_SIZE } from '@shared/pcStorage'
-import { arrangeVault, firstFreeSlot, moveInVault, vaultBoxCount, type VaultLayout } from '@shared/vaultLayout'
-import { MonSprite, MonSummary } from './game/MonSummary'
+import { arrangeVault, firstFreeSlot, moveInVault, packVault, vaultBoxCount, type VaultLayout } from '@shared/vaultLayout'
+import { compareMons, type PcSortKey, type SortInfo } from '@shared/pcSort'
+import { confirmSortAll, PC_BTN, PcCell, PcFrame, PcSummary, SortBar } from './game/PcWide'
 import { tr } from '@shared/lang/tr'
 
 type Filter = 'all' | 'legit' | 'illegit' | 'orphan'
@@ -12,6 +13,8 @@ const filters = (): { id: Filter; label: string }[] => [
   { id: 'illegit', label: tr('Non légitimes', 'Not legit') },
   { id: 'orphan', label: tr('Sauvegarde supprimée', 'Save deleted') }
 ]
+
+const sortInfo = (m: VaultMonView): SortInfo => ({ dex: m.dex, level: m.level, name: m.name, type: m.detail?.types[0] ?? '', shiny: m.shiny, egg: m.detail?.egg })
 
 const LAYOUT_KEY = 'pokecoop.vaultLayout'
 function loadLayout(): VaultLayout {
@@ -24,7 +27,7 @@ function loadLayout(): VaultLayout {
 
 // PC général : tous les monstres de toutes les sauvegardes, rangés en boîtes (visible seulement dans le lanceur).
 // Glisser-déposer = ranger. Les sauvegardes ne sont jamais modifiées.
-export default function LauncherPc() {
+export default function LauncherPc({ onClose }: { onClose: () => void }) {
   const [mons, setMons] = useState<VaultMonView[] | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
@@ -33,6 +36,8 @@ export default function LauncherPc() {
   const [drag, setDrag] = useState<string | null>(null)
   const [hover, setHover] = useState<string | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
+  const [sortKey, setSortKey] = useState<PcSortKey | null>(null)
+  const [sortAll, setSortAll] = useState(false)
 
   useEffect(() => {
     void window.api.listVault().then(setMons).catch(() => setMons([]))
@@ -47,8 +52,8 @@ export default function LauncherPc() {
       if (filter === 'illegit' && !m.illegit) return false
       if (filter === 'orphan' && !m.orphan) return false
       return !q || m.name.toLowerCase().includes(q) || m.species.toLowerCase().includes(q) || m.trainer.toLowerCase().includes(q)
-    })
-  }, [mons, filter, query])
+    }).sort((a, b) => layout[a.uid] - layout[b.uid])
+  }, [mons, filter, query, layout])
 
   // Avec un filtre ou une recherche, les résultats sont tassés au début (pas de rangement possible).
   const cells = useMemo(() => {
@@ -59,15 +64,25 @@ export default function LauncherPc() {
   }, [filtered, shown, layout])
   const boxes = filtered ? Math.max(1, Math.ceil(shown.length / BOX_SIZE)) : vaultBoxCount(layout, BOX_SIZE)
   const current = Math.min(box, boxes - 1)
-  const preview = mons?.find((m) => m.uid === (hover ?? chosen))
+  const preview = mons?.find((m) => m.uid === (hover ?? chosen)) ?? cells.get(current * BOX_SIZE)
 
-  function place(next: VaultLayout): void {
+  function place(next: VaultLayout, sorted: PcSortKey | null = null): void {
+    setSortKey(sorted)
     setSaved(next)
     try {
       localStorage.setItem(LAYOUT_KEY, JSON.stringify(next))
     } catch {
       // pas grave : le rangement ne sera pas retenu
     }
+  }
+  // Tri : la boîte affichée, ou tout le PC général.
+  function sort(key: PcSortKey): void {
+    if (filtered || !mons || !confirmSortAll(sortAll)) return
+    const compare = compareMons(key)
+    const start = sortAll ? 0 : current * BOX_SIZE
+    const picked = sortAll ? [...mons] : mons.filter((m) => Math.floor(layout[m.uid] / BOX_SIZE) === current)
+    const uids = picked.sort((a, b) => compare(sortInfo(a), sortInfo(b))).map((m) => m.uid)
+    place(packVault(layout, uids, start), key)
   }
   function drop(slot: number): void {
     if (drag && !filtered) place(moveInVault(layout, drag, slot))
@@ -87,7 +102,10 @@ export default function LauncherPc() {
       <button
         type="button"
         tabIndex={-1}
-        onClick={() => setBox(target)}
+        onClick={() => {
+          setBox(target)
+          setSortKey(null)
+        }}
         onDragOver={(e) => {
           if (!filtered) e.preventDefault()
         }}
@@ -95,16 +113,39 @@ export default function LauncherPc() {
           e.preventDefault()
           dropOnBox(target)
         }}
-        className="rounded-xl bg-slate-800 px-6 py-1 text-sm hover:bg-slate-700"
+        className={PC_BTN}
       >
         {label}
       </button>
     )
   }
 
+  const tags = preview && (
+    <div className="flex flex-wrap items-center gap-1.5 text-[14px] text-slate-400">
+      <span>{tr('Dresseur : ', 'Trainer: ')}{preview.trainer}</span>
+      {preview.orphan && <span className="bg-slate-700 px-1.5 text-slate-300">{tr('sauvegarde supprimée', 'save deleted')}</span>}
+      {preview.illegit && <span className="bg-rose-500/20 px-1.5 text-rose-300">{tr('non légit', 'not legit')}</span>}
+    </div>
+  )
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <PcFrame width={1600} height={678} onBackdrop={onClose}>
+      <header className="flex h-[46px] shrink-0 items-center gap-4">
+        <h2 className="shrink-0 text-[26px] font-semibold text-[var(--accent)]">{tr('PC général', 'Global PC')}</h2>
+        <div className="flex items-center gap-2">
+          {arrow(-1, '◀')}
+          <span className="w-[150px] text-center text-[21px] font-semibold">
+            {tr('Boîte', 'Box')} {current + 1}<span className="text-[15px] text-slate-400">/{boxes}</span>
+          </span>
+          {arrow(1, '▶')}
+        </div>
+        <SortBar active={sortKey} all={sortAll} disabled={filtered} onSort={sort} onToggleAll={() => setSortAll((v) => !v)} />
+        <button type="button" tabIndex={-1} onClick={onClose} className={`${PC_BTN} ml-auto`}>
+          {tr('Fermer (Échap)', 'Close (Esc)')}
+        </button>
+      </header>
+
+      <div className="flex h-10 shrink-0 items-center gap-1.5">
         {filters().map((f) => (
           <button
             key={f.id}
@@ -114,7 +155,7 @@ export default function LauncherPc() {
               setFilter(f.id)
               setBox(0)
             }}
-            className={`rounded-full px-3 py-1 text-xs ${filter === f.id ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+            className={filter === f.id ? `${PC_BTN} !bg-[var(--accent)] !text-[15px] !text-slate-950` : `${PC_BTN} !text-[15px]`}
           >
             {f.label}
           </button>
@@ -126,94 +167,54 @@ export default function LauncherPc() {
             setBox(0)
           }}
           placeholder={tr('Chercher…', 'Search…')}
-          className="ml-auto w-40 rounded-lg bg-slate-800 px-3 py-1 text-sm outline-none"
+          className="ml-2 h-10 w-56 rounded-lg bg-slate-800 px-3 text-[16px] outline-none"
         />
+        <span className="ml-auto text-[14px] text-slate-400">
+          {mons === null
+            ? tr('Chargement…', 'Loading…')
+            : tr(
+                `${shown.length} / ${mons.length} {#Mon}. ${filtered ? 'Retire le filtre pour ranger.' : 'Glisse un {#Mon} pour le ranger (sur une flèche : boîte voisine).'} Les sauvegardes ne changent pas.`,
+                `${shown.length} / ${mons.length} {#Mon}. ${filtered ? 'Remove the filter to rearrange.' : 'Drag a {#Mon} to arrange it (onto an arrow: neighboring box).'} Your saves are not changed.`
+              )}
+        </span>
       </div>
-      <p className="text-xs text-slate-400">
-        {mons === null
-          ? tr('Chargement…', 'Loading…')
-          : tr(
-              `${shown.length} / ${mons.length} {#Mon}. ${filtered ? 'Retire le filtre pour ranger.' : 'Glisse un {#Mon} pour le ranger (sur une flèche : boîte voisine).'} Les sauvegardes ne changent pas.`,
-              `${shown.length} / ${mons.length} {#Mon}. ${filtered ? 'Remove the filter to rearrange.' : 'Drag a {#Mon} to arrange it (onto an arrow: neighboring box).'} Your saves are not changed.`
-            )}
-      </p>
 
-      <div className="flex gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            {arrow(-1, '◀')}
-            <span className="font-semibold">
-              {tr('Boîte', 'Box')} {current + 1}/{boxes}
-            </span>
-            {arrow(1, '▶')}
-          </div>
-          <div className="grid grid-cols-6 gap-1" onMouseLeave={() => setHover(null)}>
-            {Array.from({ length: BOX_SIZE }, (_, i) => {
-              const slot = current * BOX_SIZE + i
-              const m = cells.get(slot)
-              return (
-                <button
-                  key={slot}
-                  type="button"
-                  tabIndex={-1}
-                  draggable={Boolean(m) && !filtered}
-                  title={m ? `${m.name} ${tr('N.', 'Lv.')}${m.level} · ${m.trainer}${m.orphan ? tr(' (sauvegarde supprimée)', ' (save deleted)') : ''}${m.illegit ? tr(' · non légit', ' · not legit') : ''}` : undefined}
-                  onDragStart={(e) => {
-                    if (!m) return
-                    e.dataTransfer.effectAllowed = 'move'
-                    e.dataTransfer.setData('text/plain', m.uid)
-                    setDrag(m.uid)
-                  }}
-                  onDragOver={(e) => {
-                    if (!filtered) e.preventDefault()
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    drop(slot)
-                  }}
-                  onDragEnd={() => setDrag(null)}
-                  onMouseEnter={() => setHover(m?.uid ?? null)}
-                  onFocus={() => setHover(m?.uid ?? null)}
-                  onClick={(e) => {
-                    e.currentTarget.blur()
-                    setChosen(m?.uid ?? null)
-                  }}
-                  className={`flex h-20 min-w-0 flex-col items-center justify-center rounded-xl border-2 text-xs ${
-                    m && m.uid === chosen ? 'border-[var(--accent)] bg-slate-700' : m?.illegit ? 'border-rose-500/70 bg-rose-950/30' : 'border-transparent bg-slate-800/60 hover:bg-slate-800'
-                  }`}
-                >
-                  {m && (
-                    <>
-                      <MonSprite dex={m.dex} shiny={m.shiny} className="h-14 w-14 shrink-0" />
-                      <span className={`max-w-full truncate px-1 ${m.shiny ? 'text-[var(--accent)]' : 'text-slate-200'}`}>
-                        {m.shiny ? '★ ' : ''}{tr('N.', 'Lv.')}{m.level} {m.name}
-                      </span>
-                    </>
-                  )}
-                </button>
-              )
-            })}
-          </div>
+      <div className="grid h-[520px] shrink-0 grid-cols-[1fr_430px] gap-4">
+        <div className="grid min-h-0 grid-cols-6 grid-rows-5 gap-2" onMouseLeave={() => setHover(null)}>
+          {Array.from({ length: BOX_SIZE }, (_, i) => {
+            const slot = current * BOX_SIZE + i
+            const m = cells.get(slot)
+            const egg = m?.detail?.egg
+            return (
+              <PcCell
+                key={slot}
+                mon={m ? { name: egg ? tr('OEUF', 'EGG') : m.name, level: m.level, dex: m.dex, shiny: m.shiny && !egg, egg, illegit: m.illegit } : null}
+                selected={Boolean(m) && m?.uid === chosen}
+                draggable={Boolean(m) && !filtered}
+                title={m ? `${egg ? tr('OEUF', 'EGG') : m.name} · ${m.trainer}${m.orphan ? tr(' (sauvegarde supprimée)', ' (save deleted)') : ''}${m.illegit ? tr(' · non légit', ' · not legit') : ''}` : undefined}
+                onDragStart={(e) => {
+                  if (!m) return
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', m.uid)
+                  setDrag(m.uid)
+                }}
+                onDragOver={(e) => {
+                  if (!filtered) e.preventDefault()
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  drop(slot)
+                }}
+                onDragEnd={() => setDrag(null)}
+                onMouseEnter={() => setHover(m?.uid ?? null)}
+                onFocus={() => setHover(m?.uid ?? null)}
+                onClick={() => setChosen(m?.uid ?? null)}
+              />
+            )
+          })}
         </div>
-
-        {/* Hauteur fixée par la boîte : si la fiche l'agrandissait, la fenêtre centrée bougerait sous la souris. */}
-        <div className="relative w-60 shrink-0">
-        <div className="absolute inset-0 overflow-y-auto overflow-x-hidden rounded-xl bg-slate-800/60 p-2">
-          {preview ? (
-            <>
-              <div className="mb-1 flex flex-wrap items-center gap-1 text-xs text-slate-400">
-                <span>{tr('Dresseur : ', 'Trainer: ')}{preview.trainer}</span>
-                {preview.orphan && <span className="rounded bg-slate-700 px-1.5 py-0.5 text-slate-300">{tr('sauvegarde supprimée', 'save deleted')}</span>}
-                {preview.illegit && <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-rose-300">{tr('non légit', 'not legit')}</span>}
-              </div>
-              {preview.detail && <MonSummary mon={preview.detail} />}
-            </>
-          ) : (
-            <div className="text-sm text-slate-500">{tr('Survole ou choisis un {#Mon} pour voir son résumé.', 'Hover or select a {#Mon} to see its summary.')}</div>
-          )}
-        </div>
-        </div>
+        <PcSummary mon={preview?.detail} tags={tags} />
       </div>
-    </div>
+    </PcFrame>
   )
 }

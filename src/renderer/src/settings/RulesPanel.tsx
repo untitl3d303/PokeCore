@@ -91,6 +91,9 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
             />
           </label>
         )}
+        <Btn on={value.shinyPerfectIvs} title={tr('Un {#Mon} Shiny obtenu a ses 6 IV à 31 (le maximum)', 'A Shiny {#Mon} you obtain has all 6 IVs at 31 (the maximum)')} onClick={() => set({ shinyPerfectIvs: !value.shinyPerfectIvs })}>
+          {value.shinyPerfectIvs ? '☑' : '☐'} {tr('Shiny IV parfaits', 'Perfect-IV Shiny')}
+        </Btn>
       </Row>
       <Help>{tr('Chance qu’un {#Mon} sauvage soit Shiny. Les amis proches donnent encore un bonus en coop.', 'Chance that a wild {#Mon} is Shiny. Close friends still give a bonus in co-op.')}</Help>
 

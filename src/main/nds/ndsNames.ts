@@ -9,6 +9,8 @@ export interface NdsNames {
   moves: string[] // 0..559
   moveDescs: string[]
   abilities: string[] // 0..164
+  items: string[] // 0..638, mêmes numéros que le simulateur (Restes = 234)
+  natures: string[] // 25, ordre du jeu (Hardi, Solo, Brave...)
   abilityDescs: string[]
   categories: string[] // « Monstre Graine »
   dexTexts: string[] // texte de fiche, index = numéro national
@@ -41,6 +43,8 @@ const isCategories: Check = (s) => s.length === 650 && nonEmpty(s, 1, 649) && s.
 const isDex: Check = (s) => s.length >= 650 && nonEmpty(s, 1, 649) && average(s, 649) > 40 && hasNewlines(s, 649)
 const isMoveNames: Check = (s) => s.length >= 560 && s.length <= 570 && nonEmpty(s, 1, 559) && allShort(s, 559, 24)
 const isMoveDescs: Check = (s) => s.length >= 560 && s.length <= 570 && nonEmpty(s, 1, 559) && hasNewlines(s, 559) && average(s, 559) > 25
+const isItemNames: Check = (s) => s.length >= 639 && s.length <= 650 && nonEmpty(s, 1, 100) && allShort(s, 638, 20) && hasLower(s[1])
+const isNatures: Check = (s) => s.length === 25 && nonEmpty(s, 0, 24) && allShort(s, 24, 12) && hasLower(s[0])
 const isAbilityNames: Check = (s) => s.length >= 165 && s.length <= 170 && nonEmpty(s, 1, 164) && allShort(s, 164, 20)
 const isAbilityDescs: Check = (s) => s.length >= 165 && s.length <= 170 && nonEmpty(s, 1, 164) && hasNewlines(s, 164) && average(s, 164) > 20
 
@@ -69,6 +73,8 @@ export function readNdsNames(rom: NdsRom): NdsNames {
     species: bank(rom, 90, 650, 700, isSpecies, 'noms').slice(0, 650),
     moves: bank(rom, 403, 560, 570, isMoveNames, 'attaques'),
     moveDescs: bank(rom, 402, 560, 570, isMoveDescs, 'descriptions des attaques'),
+    natures: bank(rom, 27, 25, 25, isNatures, 'natures'),
+    items: bank(rom, 64, 639, 650, isItemNames, 'objets'),
     abilities: bank(rom, 374, 165, 170, isAbilityNames, 'talents'),
     abilityDescs: bank(rom, 375, 165, 170, isAbilityDescs, 'descriptions des talents'),
     categories: bank(rom, 464, 650, 650, isCategories, 'catégories'),

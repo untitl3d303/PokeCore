@@ -61,9 +61,17 @@ export function createMon(
     caughtAt: Date.now(),
     currentHp: 1
   }
+  if (mon.shiny) mon.shinyOdds = odds // l'Arène refuse les Shiny tirés à un taux modifié
   const stats = computeStats(mon)
   if (stats) mon.currentHp = stats.hp
   return mon
+}
+
+// Option « Shiny IV parfaits » des règles : les 6 statistiques d'un Shiny passent à 31.
+export function perfectShiny(mon: StoredMon, on: boolean): void {
+  if (!on || !mon.shiny) return
+  for (const id of STAT_IDS) mon.ivs[id] = 31
+  mon.currentHp = computeStats(mon)?.hp ?? mon.currentHp
 }
 
 // Crée un monstre avec les attaques qu'il connaît à son niveau (apprises par montée de niveau, selon Showdown).

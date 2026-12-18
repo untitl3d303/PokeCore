@@ -10,7 +10,7 @@ export interface RulesVote {
 }
 
 // Règles qu'un vote peut changer.
-export const VOTABLE: readonly (keyof GameRules)[] = ['difficulty', 'shinyOdds', 'levelCap', 'levelCaps', 'capRule', 'pvp', 'teams']
+export const VOTABLE: readonly (keyof GameRules)[] = ['difficulty', 'shinyOdds', 'shinyPerfectIvs', 'levelCap', 'levelCaps', 'capRule', 'pvp', 'teams']
 
 // Ne garde que les règles votables qui changent vraiment quelque chose.
 export function cleanVotePatch(raw: unknown, current: GameRules): Partial<GameRules> {

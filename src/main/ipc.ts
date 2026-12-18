@@ -38,7 +38,7 @@ import { getMapData } from './mapData'
 import { getTownMap, markVisited } from './townMapData'
 import { ferryDest } from './gbaFerry'
 import { getMapLabels } from './mapLabels'
-import { computeStats, createWithMoves } from './dex'
+import { computeStats, createWithMoves, perfectShiny } from './dex'
 import { readRomInfo } from './rom'
 import { activeRom, activeRomPath, getActiveRegion, listRomEntries, listRoms, removeRom, romPathOf, saveRom } from './romStore'
 import { loadGrowth } from './growthStore'
@@ -71,6 +71,8 @@ import type { DevAction } from '@shared/dev'
 import { loadTrainer,speciesId as romSpeciesId } from './trainerBattle'
 import { loadWallyBattle } from './wallyStart'
 import { WALLY_ATTACK_TURNS } from '@shared/wallyBattle'
+import { registerArenaBattleIpc } from './arenaBattle'
+import { arenaCaught, arenaCatalog, arenaCheck, arenaLearn, arenaTeamsGet, arenaTeamsSet } from './arenaTeams'
 import { devTaint, setClockStart, finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
 import { gameDex } from './gameData'
 import { loadFishTexts, pickEncounter, rockRate } from './wildStore'
@@ -82,7 +84,7 @@ import type { StoryStateIn } from '@shared/stateSpecials'
 import type { PokenavTutorial } from '@shared/pokenav'
 import type { Rod } from '@shared/fishing'
 import { applyPcAction, type PcAction, type PcView } from '@shared/pcStorage'
-import { buildPcView } from './pcView'
+import { buildPcView, sortInfo } from './pcView'
 import { buildTeamView } from './teamView'
 import { buildBagFull, itemLabel, useBagItem } from './bagUse'
 import { itemNumber, REPEL_STEPS } from '@shared/itemUse'
@@ -97,6 +99,7 @@ import { applyWindowSettings, currentWindowSettings, setWindowMode } from './win
 import { DEFAULT_WINDOW, type WindowSettings } from '@shared/settings'
 import { healParty } from './heal'
 import { endingData } from './gbaEnding'
+import { cleanHofEntry } from '@shared/coop/hallOfFame'
 import { loadSafariData, loadSafariTexts, safariStep } from './safari'
 import { SafariBattle } from './safariBattle'
 import { perfStatus, relaunchApp, setPerf } from './perfSettings'
@@ -107,9 +110,10 @@ import type { NurseTexts } from '@shared/nurse'
 import { canFight, healRevived, nzSafariRule, nzSession, nzSettle, nzStatus, nzWildStart } from './nuzlocke'
 import { registerNuzlockeIpc } from './nuzlockeIpc'
 import { registerSlotIpc } from './slotIpc'
+import { loadHudFont } from './winFont'
 import { countBadges } from '@shared/coop/levelCap'
 import { registerSoulLinkIpc } from './soulLink'
-import { applyChainIvs, registerShinyHuntIpc, settleShiny, wildShinyOdds } from './shinyHunt'
+import { noteShinyGift, registerShinyHuntIpc, settleShiny, wildShinyOdds } from './shinyHunt'
 import { engineOfCode } from '@shared/gameProfile'
 import type { DsAnimRequest } from '@shared/dsEffect/bundle'
 
@@ -233,7 +237,9 @@ async function dsFor(num: number): Promise<NdsRom | null> {
 export function registerIpc(): void {
   void refreshLang()
   registerNuzlockeIpc()
+  registerArenaBattleIpc()
   registerSlotIpc()
+  ipcMain.handle(IPC.hudFont, () => loadHudFont())
   registerShinyHuntIpc()
   registerSoulLinkIpc()
   ipcMain.handle(IPC.romImport, async (event): Promise<RomImportResult> => {
@@ -347,10 +353,12 @@ export function registerIpc(): void {
       const growth = await loadGrowth()
       const rateOf = (species: string): number | undefined => growth?.growthRate[gameDex.species.get(species).num]
       if (save.party.length === 0 && !save.lockedRules?.permadeath) { // starter de secours, sauf si l'équipe est morte (Mode K.O.)
-        const starter = await createWithMoves('charmander', 5, { originTrainer: save.trainerName, growthRate: rateOf('charmander') })
+        const starter = await createWithMoves('charmander', 5, { originTrainer: save.trainerName, growthRate: rateOf('charmander'), shinyOdds: shinyOddsFor(save.shinyOdds) })
         if (starter) {
+          perfectShiny(starter, getRun().shinyPerfectIvs)
           stampNew(starter, save, 'starter', 'niveau 5')
           save.party.push(starter)
+          noteShinyGift(save, starter)
           await writeSave(save)
         }
       }
@@ -361,7 +369,7 @@ export function registerIpc(): void {
       }
       const diff = currentDifficulty()
       const foe = await createWithMoves(enc.species, wally ? enc.level : scaleLevel(enc.level, diff, saveBadges(save)), { growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
-      if (foe) applyChainIvs(save, foe) // Shiny Hunt : IV parfaits garantis par la chaîne
+      if (foe) perfectShiny(foe, getRun().shinyPerfectIvs)
       if (save.party.length === 0 || !foe) return { status: 'error', message: tr('Impossible de créer le combat.', 'Could not create the battle.') }
       if (!wally && !save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
       const nzMsg = wally ? '' : await nzWildStart(save, group, index, foe, forced ? 'forced' : save.safari ? 'safari' : 'wild')
@@ -665,6 +673,18 @@ export function registerIpc(): void {
     const h = await respawnSpot(save)
     await writeSave(save)
     return { group: h.group, index: h.map, x: h.x, y: h.y }
+  })
+  // Panthéon coop : 1re victoire sur la Ligue gardée dans la sauvegarde (équipe + temps de jeu), jamais remplacée
+  ipcMain.handle(IPC.hofGet, async () => (await loadSave()).hallOfFame ?? null)
+  ipcMain.handle(IPC.hofRecord, async (_e, raw: unknown) => {
+    const save = await loadSave()
+    if (save.hallOfFame) return { entry: save.hallOfFame, first: false }
+    const clean = cleanHofEntry(raw)
+    const card = await trainerCard()
+    const entry = { player: clean?.player || save.trainerName || 'Red', playSeconds: card.playSeconds, at: Date.now(), team: clean?.team ?? [] }
+    save.hallOfFame = entry
+    await writeSave(save)
+    return { entry, first: true }
   })
 
   ipcMain.handle(IPC.healParty, async () => {
@@ -1009,10 +1029,11 @@ export function registerIpc(): void {
 
   ipcMain.handle(IPC.pcAct, async (_event, action: PcAction): Promise<PcView> => {
     const save = await loadSave()
-    const res = applyPcAction(save, action)
+    const names = await loadGameNames()
+    const res = applyPcAction(save, action, (m) => sortInfo(m, names))
     if (res.ok && action.type === 'revive') healRevived(save, action.box, action.slot)
     if (res.ok) await writeSave(save)
-    return buildPcView(save, await loadGameNames(), res.ok ? undefined : res.reason)
+    return buildPcView(save, names, res.ok ? undefined : res.reason)
   })
 
   // La ROM du joueur reste sur sa machine : elle sert à exécuter le code des animations (jamais copiée ni envoyée).
@@ -1173,6 +1194,12 @@ export function registerIpc(): void {
     return st
   })
   ipcMain.handle(IPC.vaultList, async () => listVault(await loadGameNames()))
+  ipcMain.handle(IPC.arenaCaught, async () => arenaCaught(await loadGameNames()))
+  ipcMain.handle(IPC.arenaTeamsGet, () => arenaTeamsGet())
+  ipcMain.handle(IPC.arenaTeamsSet, (_e, teams: unknown) => arenaTeamsSet(teams))
+  ipcMain.handle(IPC.arenaCatalog, async (_e, rules: unknown) => arenaCatalog(rules, await loadGameNames()))
+  ipcMain.handle(IPC.arenaLearn, async (_e, species: unknown, rules: unknown) => arenaLearn(String(species), rules, await loadGameNames()))
+  ipcMain.handle(IPC.arenaCheck, async (_e, pick: unknown, rules: unknown) => arenaCheck(pick, rules, await loadGameNames()))
   ipcMain.handle(IPC.slotDelete, (_e, id: string) => deleteSlot(String(id)))
   // Outils de développement (F9) : jamais dans l'exe installé des joueurs (step 391).
   if (!app.isPackaged) {

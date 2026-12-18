@@ -1,0 +1,148 @@
+/* Onglet Arène (maquette validée step 500) : cartes de joueur, anneau VS, balls noires, panneau Règles.
+   Couleurs du style HUD s'il est actif, sinon la couleur d'accent du thème. */
+.arena {
+  --ar-rgb: var(--hud-rgb, 239 68 68);
+  --ar-line: rgb(var(--ar-rgb));
+  --ar-dim: rgb(var(--ar-rgb) / 0.22);
+  --ar-soft: rgb(var(--ar-rgb) / 0.75);
+  --ar-panel: rgb(var(--hud-panel-rgb, 30 8 10) / 0.55);
+  display: grid;
+  grid-template-columns: minmax(190px, 230px) minmax(0, 1fr) minmax(190px, 230px);
+  gap: 14px;
+  min-height: 0;
+}
+.arena-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.arena-center { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+
+.arena-frame {
+  --c: var(--ar-line);
+  --s: 12px;
+  border: 1px solid var(--ar-dim);
+  background:
+    linear-gradient(var(--c), var(--c)) top left / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 2px var(--s) no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / var(--s) 2px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 2px var(--s) no-repeat,
+    var(--ar-panel);
+}
+
+/* Carte de joueur */
+.arena-card { display: flex; gap: 10px; padding: 8px; align-items: center; min-height: 92px; }
+.arena-card.r { flex-direction: row-reverse; text-align: right; }
+.arena-port {
+  width: 56px; height: 76px; flex: none; position: relative; border: 1px solid var(--ar-line);
+  background: linear-gradient(#1c0507, #0a0102);
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.arena-port img { height: 88%; image-rendering: pixelated; }
+.arena-name { font-size: 17px; font-weight: 700; color: #fff; letter-spacing: 0.04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arena-tag { display: inline-block; font-size: 9px; letter-spacing: 0.18em; padding: 1px 6px; margin-top: 3px; border: 1px solid #8a8a8c; color: #8a8a8c; text-transform: uppercase; }
+.arena-tag.host { border-color: #ffd24a; color: #ffd24a; }
+.arena-tag.free { border-color: #4ade80; color: #4ade80; cursor: pointer; }
+.arena-state { font-size: 10px; margin-top: 4px; letter-spacing: 0.1em; text-transform: uppercase; color: #8a8a8c; }
+.arena-state.ok { color: #4ade80; }
+.arena-state.ko { color: rgb(255 138 138); }
+
+/* Cases d'équipe : balls noires (le rond central exactement au centre) */
+.arena-slot {
+  display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 9px;
+  border: 1px solid var(--ar-dim); background: var(--ar-panel);
+  clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%, 0 9px);
+}
+.arena-col.r .arena-slot { flex-direction: row-reverse; text-align: right; clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
+.arena-ball { width: 34px; height: 34px; flex: none; }
+.arena-mn { font-size: 13px; font-weight: 600; color: #fff; }
+.arena-ml { font-size: 10px; color: #8a8a8c; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Rond central : Poké Ball digitale + couronne de traits qui tournent (maquette A validée step 507) */
+.arena-orb { position: relative; width: 210px; height: 210px; flex: none; margin: 48px 0; }
+.arena-orb-shell {
+  position: absolute; inset: 0; border-radius: 50%; overflow: hidden; border: 2px solid var(--ar-line);
+  box-shadow: 0 0 26px rgb(var(--ar-rgb) / 0.4), inset 0 0 20px rgb(var(--ar-rgb) / 0.25);
+}
+.arena-orb-shell .top {
+  position: absolute; inset: 0 0 50% 0;
+  background:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / 0.35) 0 1px, transparent 1px 3px),
+    radial-gradient(circle at 30% 30%, rgb(var(--ar-rgb) / 0.55), rgb(var(--ar-rgb) / 0.18) 60%, rgb(var(--ar-rgb) / 0.08));
+}
+.arena-orb-shell .bot {
+  position: absolute; inset: 50% 0 0 0;
+  background: repeating-linear-gradient(0deg, rgb(255 255 255 / 0.03) 0 1px, transparent 1px 3px), linear-gradient(#120304, #050101);
+}
+.arena-orb-shell .band {
+  position: absolute; left: 0; right: 0; top: calc(50% - 5px); height: 10px; background: #050101;
+  border-top: 2px solid var(--ar-line); border-bottom: 2px solid var(--ar-line); box-shadow: 0 0 10px rgb(var(--ar-rgb) / 0.6);
+}
+.arena-orb-btn {
+  position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: radial-gradient(circle, #1b0507 55%, #050101); border: 2px solid var(--ar-line);
+  box-shadow: 0 0 0 6px #050101, 0 0 0 7px var(--ar-soft), 0 0 22px rgb(var(--ar-rgb) / 0.7);
+  display: flex; align-items: center; justify-content: center;
+}
+.arena-orb-t1, .arena-orb-t2 { position: absolute; left: 30px; right: 30px; padding: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arena-fmt.arena-orb-t1 { top: 32px; color: #fff; }
+.arena-orb-t2 { bottom: 32px; }
+.arena-crown {
+  position: absolute; left: 50%; top: 50%; width: 340px; height: 340px; transform: translate(-50%, -50%); pointer-events: none;
+  overflow: visible; filter: drop-shadow(0 0 3px rgb(var(--ar-rgb) / 0.9));
+}
+.arena-crown circle { fill: none; stroke: var(--ar-line); transform-origin: 170px 170px; }
+.arena-crown .c1 { animation: arena-spin 38s linear infinite; }
+.arena-crown .c2 { animation: arena-spin 24s linear infinite reverse; }
+.arena-crown .c3 { animation: arena-spin 14s linear infinite; }
+.arena-crown .c4 { animation: arena-spin 52s linear infinite reverse; }
+.arena-crown .c5 { animation: arena-spin 9s linear infinite reverse; }
+@keyframes arena-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .arena-crown circle { animation: none; } }
+.arena-vs { font-size: 40px; font-weight: 800; font-style: italic; color: #fff; text-shadow: 0 0 14px var(--ar-line), 0 0 3px #fff; line-height: 1; white-space: nowrap; }
+.arena-vs.long { font-size: 17px; letter-spacing: 0.02em; }
+.arena-fmt { font-size: 9px; letter-spacing: 0.22em; color: var(--ar-soft); text-transform: uppercase; text-align: center; }
+
+/* Petits boutons à choix */
+.arena-opt {
+  padding: 2px 9px; font-size: 11px; letter-spacing: 0.05em; border: 1px solid var(--ar-dim); color: #9a8f90; background: transparent;
+}
+.arena-opt.on { border-color: var(--ar-line); background: rgb(var(--ar-rgb) / 0.22); color: #fff; }
+.arena-opt:disabled { cursor: default; }
+.arena-opt:not(:disabled):not(.on):hover { color: #fff; }
+.arena-box { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; margin-right: 10px; background: none; color: inherit; }
+.arena-box i { width: 12px; height: 12px; border: 1px solid var(--ar-line); position: relative; flex: none; }
+.arena-box.on i { background: var(--ar-line); box-shadow: 0 0 6px rgb(var(--ar-rgb) / 0.7); }
+.arena-box.on i::after {
+  content: ''; position: absolute; left: 3px; top: 0; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+
+/* Règles */
+.arena-rules { width: 100%; padding: 12px 16px; }
+.arena-rules-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.arena-rules-title { font-size: 14px; font-weight: 700; letter-spacing: 0.24em; color: var(--ar-soft); }
+.arena-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 3px; min-height: 26px; padding: 2px 0; border-bottom: 1px solid rgb(var(--ar-rgb) / 0.08); font-size: 12px; }
+.arena-row:last-child { border-bottom: none; }
+.arena-k { width: 108px; flex: none; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ar-soft); }
+.arena-auto { font-size: 10px; color: #ffd24a; letter-spacing: 0.1em; margin-left: 6px; text-transform: uppercase; }
+.arena-note { font-size: 11px; color: #8a8a8c; }
+
+/* Prêt / Lancer */
+.arena-ready {
+  height: 46px; font-size: 15px; font-weight: 800; letter-spacing: 0.28em; color: #fff; text-transform: uppercase;
+  clip-path: polygon(13px 0, 100% 0, 100% calc(100% - 13px), calc(100% - 13px) 100%, 0 100%, 0 13px);
+  background: linear-gradient(90deg, var(--hud-btn, #a50c11), var(--ar-line));
+}
+.arena-ready.on { background: linear-gradient(90deg, #0b7a3a, #22c55e); box-shadow: 0 0 12px #22c55e; }
+.arena-ready.wait { background: rgb(var(--ar-rgb) / 0.08); color: #8a8a8c; border: 1px solid var(--ar-dim); }
+.arena-ready:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* Fenêtre « Mon équipe » (sélecteur + éditeur) */
+.arena-modal { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / 0.6); }
+.arena-modal-box { display: flex; flex-direction: column; gap: 8px; width: min(860px, 94vw); max-height: 90vh; padding: 14px 18px; overflow-y: auto; background-color: rgb(12 4 5 / 0.96); }
+.arena-in { background: rgb(0 0 0 / 0.35); border: 1px solid var(--ar-dim); color: #fff; padding: 2px 6px; font-size: 12px; outline: none; }
+.arena-in:focus { border-color: var(--ar-line); }
+.arena-in:disabled { opacity: 0.4; }
+.arena-slot.pick { cursor: pointer; }
+.arena-slot.pick:hover { border-color: var(--ar-line); }

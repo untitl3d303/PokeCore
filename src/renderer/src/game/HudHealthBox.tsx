@@ -1,8 +1,11 @@
+import { useRef } from 'react'
 import type { BattleMon } from '@shared/battle'
 import { hpPercent } from '@shared/battleFx'
 import { tr } from '@shared/lang/tr'
+import { PIXEL_ICONS, displayName, pixelScale } from '@shared/pixelFont'
 import { useAnimatedExp } from './HealthBox'
 import { STATUS, hpColor } from './hpStyle'
+import { PixelIconView, PixelText, useHudFont, useWidth } from './PixelText'
 
 interface Props {
   mon: BattleMon
@@ -13,19 +16,24 @@ interface Props {
 // Cadre de PV au style HUD de l'interface (step 391 ; step 490 : version « 3½ » choisie par le joueur, façon Blanc 2).
 // Deux bandeaux penchés du même angle autour du haut du cadre, donc sur la même diagonale : le nom (avec « // » néon)
 // puis « PV » + barre. Fond sombre teinté de la couleur du HUD, lignes d'écran + reflet en haut, trait épais le long
-// de la diagonale, trait en bas. Chiffres sans fond. Texte en Segoe UI demi-gras penché (Black puis gras jugés trop massifs), ombre noire, « N. » jaune (choix du joueur).
+// de la diagonale, trait en bas. Chiffres sans fond.
+// Step 495 (choix du joueur) : texte en pixels avec la police « System » de Windows (lue sur le PC, PixelText),
+// lettres gris clair à léger bord lumineux couleur du HUD, noms en minuscules, sexe et Shiny dessinés en pixels.
+// Sans cette police : Bahnschrift, mêmes couleurs.
 // Couleurs = variables CSS du HUD (rouge, bleu ou vert, assets/hud.css).
 // Tailles en cqw = % de la largeur du cadre (réglage « Taille des cadres »).
 const line = (a: number): string => `rgb(var(--hud-rgb) / ${a})`
-const soft = (a: number): string => `rgb(var(--hud-soft-rgb) / ${a})`
 const panel = (a: number): string => `rgb(var(--hud-panel-rgb) / ${a})`
-const glow = '0 0.25cqw 0 #000, 0 0 1.2cqw rgba(0, 0, 0, 0.9)' // ombre noire sous le texte
+const INK = '#cfd1d6'
+const EDGE = 'drop-shadow(0 0 0.15cqw rgb(var(--hud-rgb) / 0.55)) drop-shadow(0 0 1cqw rgb(var(--hud-rgb) / 0.4))'
+const EDGE_TEXT = '0 0 0.15cqw rgb(var(--hud-rgb) / 0.55), 0 0 1cqw rgb(var(--hud-rgb) / 0.4)'
 const SKEW = 'skewX(-20deg)'
 const UNSKEW = 'skewX(20deg)'
 const X0 = 7 // bord gauche des bandeaux en haut du cadre (cqw)
 const NAME_H = 10
 const GAP = 1.4
 const BAR_H = 5.6
+const NAME_SIZE = 5.6 // hauteur des lettres du nom (cqw)
 
 const texture = [
   `linear-gradient(90deg, ${line(1)} 0 1cqw, transparent 1cqw)`,
@@ -56,22 +64,48 @@ function Band({ top, height }: { top: number; height: number }): React.JSX.Eleme
 }
 
 export default function HudHealthBox({ mon, side, caught }: Props) {
+  const box = useRef<HTMLDivElement>(null)
+  const width = useWidth(box)
+  const font = useHudFont()
   const exp = useAnimatedExp(mon.level, mon.expPct ?? 0)
   const ratio = mon.maxHp > 0 ? Math.max(0, Math.min(1, (mon.hpBar ?? mon.hp) / mon.maxHp)) : 0
   const pct = hpPercent(mon.hpBar ?? mon.hp, mon.maxHp)
   const st = mon.status ? STATUS[mon.status] : undefined
   const hp = hpColor(ratio)
   const foe = side === 'foe'
+  const px = (cqw: number): number => (cqw * width) / 100
+  // agrandissement des pixels du nom, repris par les symboles (sexe, Shiny)
+  const k = font ? pixelScale(font, px(NAME_SIZE)) : Math.max(1, Math.round(px(NAME_SIZE) / 12))
+  // texte : en pixels si la police est là, sinon Bahnschrift (couleur « --variable » = couleur du thème)
+  const text = (s: string, cqw: number, color = INK): React.JSX.Element =>
+    font ? (
+      <PixelText font={font} text={s} px={px(cqw)} color={color} style={{ filter: EDGE }} />
+    ) : (
+      <span
+        style={{
+          fontSize: `${cqw / 0.7}cqw`,
+          color: color.startsWith('--') ? `rgb(var(${color}))` : color,
+          textShadow: EDGE_TEXT,
+          whiteSpace: 'nowrap'
+        }}
+      >
+        {s}
+      </span>
+    )
+  const icon = (name: keyof typeof PIXEL_ICONS, glow: string, title?: string): React.JSX.Element => (
+    <span title={title} style={{ flex: 'none', display: 'flex' }}>
+      <PixelIconView icon={PIXEL_ICONS[name]} k={k} style={{ filter: `drop-shadow(0 0 0.7cqw ${glow})` }} />
+    </span>
+  )
   return (
-    <div style={{ containerType: 'inline-size', width: '100%' }}>
+    <div ref={box} style={{ containerType: 'inline-size', width: '100%' }}>
       <div
         style={{
           position: 'relative',
-          color: '#f4f6fb',
+          color: INK,
           lineHeight: 1,
-          fontWeight: 600,
-          fontStyle: 'italic',
-          fontFamily: "'Segoe UI Semibold', 'Segoe UI', system-ui, sans-serif"
+          fontWeight: 700,
+          fontFamily: "'Bahnschrift', 'Segoe UI', system-ui, sans-serif"
         }}
       >
         <Band top={0} height={NAME_H} />
@@ -89,22 +123,9 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
               boxShadow: `0 0 1cqw ${line(0.6)}`
             }}
           />
-          <span
-            style={{
-              fontSize: '7cqw',
-              textTransform: 'uppercase',
-              letterSpacing: '0.06em',
-              textShadow: glow,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              minWidth: 0
-            }}
-          >
-            {mon.name}
-          </span>
-          {mon.gender && <span style={{ fontSize: '6cqw', color: mon.gender === 'M' ? '#5aa8ff' : '#ff7a9a' }}>{mon.gender === 'M' ? '♂' : '♀'}</span>}
-          {mon.shiny && <span style={{ fontSize: '5.6cqw', color: '#ffd24a', textShadow: '0 0 1cqw #ffd24a' }}>★</span>}
+          <div style={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', padding: '1cqw 0' }}>{text(displayName(mon.name), NAME_SIZE)}</div>
+          {mon.gender && icon(mon.gender === 'M' ? 'male' : 'female', mon.gender === 'M' ? 'rgb(90 168 255 / 0.5)' : 'rgb(255 122 154 / 0.5)')}
+          {mon.shiny && icon('shiny', 'rgb(255 210 74 / 0.55)')}
           {caught && (
             <span
               title={tr('Déjà capturé', 'Already caught')}
@@ -112,19 +133,19 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
             />
           )}
           <span style={{ flex: 1 }} />
-          <span style={{ flex: 'none', whiteSpace: 'nowrap' }}>
-            <span style={{ fontSize: '4cqw', color: '#ffd24a', letterSpacing: '0.1em' }}>{tr('N.', 'LV.')}</span>
-            <span style={{ fontSize: '6.6cqw', fontVariantNumeric: 'tabular-nums', textShadow: glow }}>{mon.level}</span>
+          <span style={{ flex: 'none', display: 'flex', alignItems: 'flex-end', gap: '0.8cqw' }}>
+            {text(tr('N.', 'LV.'), 3.4, '#ffd24a')}
+            {text(String(mon.level), 5)}
           </span>
         </div>
         {/* bandeau de la barre : statut, « PV », barre graduée */}
         <div style={{ position: 'relative', marginTop: `${GAP}cqw`, height: `${BAR_H}cqw`, display: 'flex', alignItems: 'center', gap: '1.6cqw', padding: '0 10cqw 0 4cqw' }}>
           {st && (
-            <span style={{ background: st.color, color: '#fff', fontSize: '3.6cqw', letterSpacing: '0.08em', padding: '0.3cqw 1.6cqw', transform: SKEW }}>
-              <span style={{ display: 'inline-block', transform: UNSKEW }}>{st.label}</span>
+            <span style={{ background: st.color, padding: '0.5cqw 1.6cqw', transform: SKEW }}>
+              <span style={{ display: 'flex', transform: UNSKEW }}>{text(st.label, 3, '#ffffff')}</span>
             </span>
           )}
-          <span style={{ fontSize: '4cqw', fontStyle: 'italic', letterSpacing: '0.1em', color: soft(1), textShadow: glow }}>{tr('PV', 'HP')}</span>
+          {text(tr('PV', 'HP'), 3.2, '--hud-soft-rgb')}
           <div style={{ position: 'relative', flex: 1, height: '2.8cqw', background: 'rgba(0,0,0,0.6)', boxShadow: `inset 0 0 0 1px ${line(0.6)}`, transform: SKEW }}>
             <div
               style={{
@@ -145,28 +166,12 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
           </div>
         </div>
         {/* PV en chiffres (joueur) ou pourcentage (adversaire), sans fond */}
-        <div
-          style={{
-            position: 'relative',
-            marginTop: '1cqw',
-            paddingRight: '12cqw',
-            textAlign: 'right',
-            fontSize: '5.2cqw',
-            letterSpacing: '0.06em',
-            fontVariantNumeric: 'tabular-nums',
-            textShadow: glow
-          }}
-        >
-          {foe ? `${pct}%` : (
-            <>
-              {mon.hp}
-              <span style={{ color: soft(0.75) }}> / {mon.maxHp}</span>
-            </>
-          )}
+        <div style={{ position: 'relative', marginTop: '1.4cqw', paddingRight: '12cqw', display: 'flex', justifyContent: 'flex-end' }}>
+          {text(foe ? `${pct}%` : `${mon.hp}/${mon.maxHp}`, 4.2)}
         </div>
         {!foe && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1.4cqw', marginTop: '0.6cqw', padding: '0 14cqw 0 1cqw' }}>
-            <span style={{ fontSize: '3.4cqw', letterSpacing: '0.06em', color: '#7cc8ff', textShadow: glow }}>EXP</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1.4cqw', marginTop: '0.8cqw', padding: '0 14cqw 0 1cqw' }}>
+            {text('EXP', 2.8, '#7cc8ff')}
             <div style={{ flex: 1, height: '1.2cqw', background: 'rgba(0,0,0,0.55)', transform: SKEW }}>
               <div style={{ width: `${Math.max(0, Math.min(1, exp)) * 100}%`, height: '100%', background: '#4fb4ff', boxShadow: '0 0 1cqw #4fb4ff' }} />
             </div>

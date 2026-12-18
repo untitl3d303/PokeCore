@@ -1,4 +1,5 @@
 import { tr } from './lang/tr'
+import { compareMons, type PcSortKey, type SortInfo } from './pcSort'
 import type { SaveData, StoredMon } from './mon'
 import type { TeamMonView } from './team'
 
@@ -129,6 +130,22 @@ export function reviveInPc(save: SaveData, box: number, slot: number): Result {
   return OK
 }
 
+// Range les monstres des boîtes données (dans l'ordre voulu), sans trou.
+export function sortPc(pc: PcData, boxes: number[], key: PcSortKey, info: (mon: StoredMon) => SortInfo): Result {
+  if (boxes.some((b) => !Number.isInteger(b) || b < 0 || b >= BOX_COUNT)) return fail(tr('Boîte inconnue.', 'Unknown Box.'))
+  const compare = compareMons(key)
+  const mons = boxes
+    .flatMap((b) => pc.boxes[b])
+    .filter((m): m is StoredMon => m !== null)
+    .map((mon) => ({ mon, i: info(mon) }))
+    .sort((a, b) => compare(a.i, b.i))
+  let next = 0
+  for (const b of boxes) {
+    for (let s = 0; s < BOX_SIZE; s++) pc.boxes[b][s] = mons[next++]?.mon ?? null
+  }
+  return OK
+}
+
 export function renameBox(pc: PcData, box: number, name: string): Result {
   if (!Number.isInteger(box) || box < 0 || box >= BOX_COUNT) return fail(tr('Boîte inconnue.', 'Unknown Box.'))
   const clean = name.trim().slice(0, 8)
@@ -145,8 +162,9 @@ export type PcAction =
   | { type: 'rename'; box: number; name: string }
   | { type: 'show'; box: number }
   | { type: 'revive'; box: number; slot: number }
+  | { type: 'sort'; key: PcSortKey; box: number; all?: boolean }
 
-export function applyPcAction(save: SaveData, action: PcAction): Result {
+export function applyPcAction(save: SaveData, action: PcAction, info?: (mon: StoredMon) => SortInfo): Result {
   switch (action.type) {
     case 'deposit':
       return deposit(save, action.partyIndex, action.box, action.slot)
@@ -160,6 +178,11 @@ export function applyPcAction(save: SaveData, action: PcAction): Result {
       return renameBox(save.pc, action.box, action.name)
     case 'revive':
       return reviveInPc(save, action.box, action.slot)
+    case 'sort': {
+      if (!info) return fail(tr('Tri impossible.', 'Cannot sort.'))
+      const boxes = action.all ? save.pc.boxes.map((_, i) => i) : [action.box]
+      return sortPc(save.pc, boxes, action.key, info)
+    }
     case 'show':
       if (!Number.isInteger(action.box) || action.box < 0 || action.box >= BOX_COUNT) return fail(tr('Boîte inconnue.', 'Unknown Box.'))
       save.pc.current = action.box

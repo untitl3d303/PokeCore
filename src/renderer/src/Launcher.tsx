@@ -18,6 +18,8 @@ import DsWarning from './settings/DsWarning'
 import CharacterPanel from './CharacterPanel'
 import LauncherMulti from './LauncherMulti'
 import LauncherOnline from './LauncherOnline'
+import LauncherArena from './arena/LauncherArena'
+import { useNet } from './net/session'
 import Modal from './ui/Modal'
 import type { MultiSave } from '@shared/coop/multiSave'
 import { useMenuNav } from './ui/useMenuNav'
@@ -38,7 +40,7 @@ interface Props {
   onDeleteMulti: (id: string) => void
 }
 
-type Tab = 'solo' | 'multi'
+type Tab = 'solo' | 'multi' | 'arena'
 type Panel = 'rom' | 'pc' | 'char' | 'online'
 const panelTitle = (p: Panel): string =>
   ({ rom: tr('Mes ROM', 'My ROMs'), pc: tr('PC général', 'General PC'), char: tr('Mon personnage', 'My character'), online: tr('En ligne', 'Online') })[p]
@@ -101,6 +103,7 @@ export default function Launcher(p: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [panel, setPanel] = useState<Panel | null>(null) // fenêtre pop-up ouverte
   const [tab, setTab] = useState<Tab>('solo')
+  const arenaInvites = useNet().arenaInvites.length
   const [version, setVersion] = useState<string | null>(null)
   useEffect(() => {
     void window.api.appVersion().then(setVersion)
@@ -279,7 +282,7 @@ export default function Launcher(p: Props) {
         <UpdateBanner />
 
         <div data-navzone className="flex gap-2 border-b border-slate-800 pb-2">
-          {([['solo', 'Solo'], ['multi', 'Multi']] as [Tab, string][]).map(([id, name]) => (
+          {([['solo', 'Solo'], ['multi', 'Multi'], ['arena', tr('Arène', 'Arena')]] as [Tab, string][]).map(([id, name]) => (
             <button
               key={id}
               data-tab={id}
@@ -290,6 +293,7 @@ export default function Launcher(p: Props) {
             >
               {name}
               {id === 'multi' && p.multi.length > 0 ? ` (${p.multi.length})` : ''}
+              {id === 'arena' && arenaInvites > 0 ? ` (${arenaInvites})` : ''}
             </button>
           ))}
         </div>
@@ -314,6 +318,7 @@ export default function Launcher(p: Props) {
         )}
 
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 py-1">
+          {tab === 'arena' && <LauncherArena onOpenRom={() => setPanel('rom')} />}
           {tab === 'multi' && (
             <LauncherMulti saves={p.multi} slots={slots} onOpen={p.onOpenMulti} onCreate={() => p.onCreateRoom()} onJoin={p.onJoinInvite} onDelete={(id) => { const m = p.multi.find((x) => x.id === id); p.onDeleteMulti(id); if (m?.slotId) void window.api.deleteSlot(m.slotId).then(refreshSlots) }} onToSolo={(id) => { p.onDeleteMulti(id); setTab('solo') }} />
           )}
@@ -368,7 +373,7 @@ export default function Launcher(p: Props) {
                 <div className="text-sm text-slate-300">{tr('Difficulté : ', 'Difficulty: ')}<strong>{diffInfo.name}</strong>{remembered ? tr(' (mémorisée)', ' (remembered)') : ''}</div>
                 {rules && isNew && (
                   <div className="text-sm text-slate-300">
-                    {tr('Règles : ', 'Rules: ')}<strong>{MODES.find((m) => m.id === rules.mode)?.name}</strong> · Shiny <strong>{shinyLabel(rules.shinyOdds)}</strong> · {tr('Niveau maximum ', 'Level cap ')}<strong>{rules.levelCap ? tr('oui', 'yes') : tr('non', 'no')}</strong> · Random <strong>{rules.random ? tr(`oui (graine ${rules.random.seed})`, `yes (seed ${rules.random.seed})`) : tr('non', 'no')}</strong>
+                    {tr('Règles : ', 'Rules: ')}<strong>{MODES.find((m) => m.id === rules.mode)?.name}</strong> · Shiny <strong>{shinyLabel(rules.shinyOdds)}</strong>{rules.shinyPerfectIvs ? tr(' (IV parfaits)', ' (perfect IVs)') : ''} · {tr('Niveau maximum ', 'Level cap ')}<strong>{rules.levelCap ? tr('oui', 'yes') : tr('non', 'no')}</strong> · Random <strong>{rules.random ? tr(`oui (graine ${rules.random.seed})`, `yes (seed ${rules.random.seed})`) : tr('non', 'no')}</strong>
                   </div>
                 )}
                 {slotInfo?.random && <div className="text-sm text-slate-300">Random : <strong>{tr(`oui (graine ${slotInfo.random.seed})`, `yes (seed ${slotInfo.random.seed})`)}</strong></div>}
@@ -410,9 +415,9 @@ export default function Launcher(p: Props) {
         )}
       </div>
       {panel && (
-        <Modal title={panelTitle(panel)} wide={panel === 'pc' || panel === 'char'} onClose={() => setPanel(null)}>
+        <Modal title={panelTitle(panel)} wide={panel === 'char'} bare={panel === 'pc'} onClose={() => setPanel(null)}>
           {panel === 'rom' && <LauncherRoms onChange={refreshRoms} />}
-          {panel === 'pc' && <LauncherPc />}
+          {panel === 'pc' && <LauncherPc onClose={() => setPanel(null)} />}
           {panel === 'char' && <CharacterPanel bare />}
           {panel === 'online' && <LauncherOnline onRoomWith={(f) => p.onCreateRoom(f)} onJoin={p.onJoinInvite} />}
         </Modal>

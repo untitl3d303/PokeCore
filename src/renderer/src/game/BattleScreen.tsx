@@ -8,6 +8,7 @@ import { UI_MSG } from '@shared/lang/uiMsg'
 import { tr } from '@shared/lang/tr'
 import { getLang, subscribeLang } from '../settings/langStore'
 import type { CaptureAnim } from '@shared/battle'
+import { TERRAIN } from '@shared/battleBg'
 import BattleMenu from './BattleMenu'
 import CaptureAnimation from './CaptureAnimation'
 import HealthBox from './HealthBox'
@@ -57,6 +58,7 @@ interface Props {
   forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean; firstBattle?: boolean; wally?: boolean } // combat sauvage scripté (légendaire, monstre statique, 1er combat d'Émeraude, capture guidée de Timmy)
   onClose: (result: BattleView['result']) => void
   pvp?: { view: BattleView | null; act: (a: BattleAction) => void } // combat entre joueurs : vue reçue, choix envoyés ailleurs
+  arena?: boolean // combat de l'Arène : terrain Blanc 2 « plaine » imposé, pas de décor de carte
 }
 
 // La scène fait 240x112 (comme l'écran du jeu au-dessus de la boîte de dialogue).
@@ -137,7 +139,7 @@ function ExitFade({ kind, onDone }: { kind: ExitKind; onDone: () => void }) {
   return <div ref={ref} className="pointer-events-none absolute inset-0 z-50 bg-black" style={{ opacity: 0 }} />
 }
 
-export default function BattleScreen({ group, index, onTallGrass, onWater, trainerId, defeatText, forced, onClose, pvp }: Props) {
+export default function BattleScreen({ group, index, onTallGrass, onWater, trainerId, defeatText, forced, onClose, pvp, arena }: Props) {
   const t = UI_MSG[useSyncExternalStore(subscribeLang, getLang)] // langue des messages (réglage Texte)
   const modernHud = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
   const [view, setView] = useState<BattleView | null>(null)
@@ -518,6 +520,22 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
 
   useEffect(() => {
     let alive = true
+    if (arena) {
+      // Arène : décor 3D Blanc 2 neutre pour tout le monde (choix du joueur step 500)
+      setBackground(null)
+      setBgWide(null)
+      void window.api
+        .getDsTerrain(TERRAIN.plain)
+        .then((s) => {
+          if (!alive) return
+          setDsScene(s)
+          if (!s) setStageReady(true)
+        })
+        .catch(() => alive && setStageReady(true))
+      return () => {
+        alive = false
+      }
+    }
     void window.api
       .getBattleBackground(group, index, onTallGrass, onWater === true)
       .then((b) => {
@@ -544,7 +562,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
     return () => {
       alive = false
     }
-  }, [group, index, onTallGrass, onWater])
+  }, [group, index, onTallGrass, onWater, arena])
 
   useEffect(() => {
     const dex = foeMon?.dexNum
@@ -1103,7 +1121,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
       <div className={hudFill || gbaFill ? 'absolute bottom-4 left-1/2 z-10 w-full max-w-3xl -translate-x-1/2' : 'mx-auto w-full max-w-3xl'}>
         {!gbaBox && !stripPending && <DialogFrame text={lines.join('\n')} waiting={false} />}
         {canPick && view?.targetPrompt && (
-          <TargetMenu prompt={view.targetPrompt} onPick={(index) => void window.api.battleAct({ type: 'target', index })} />
+          <TargetMenu prompt={view.targetPrompt} onPick={(index) => (pvp ? pvp.act({ type: 'target', index }) : void window.api.battleAct({ type: 'target', index }))} />
         )}
         {canPick && view && !view.targetPrompt && !stripPending && (!gbaBox || gbaSlot) && (
           // en double, le menu repart de zéro pour chaque monstre qui choisit

@@ -3,6 +3,9 @@ export interface GameNames {
   dexOrder?: number[] // numéro interne de la ROM -> numéro national (0 = place vide) ; voir @shared/dexOrder
   moves: string[]
   items?: string[] // numéro d'objet du jeu -> nom
+  dsItems?: string[] // numéro d'objet du simulateur (4e génération et plus) -> nom de la ROM DS
+  dsAbilities?: string[] // numéro de talent du simulateur -> nom de la ROM DS
+  dsNatures?: string[] // 25 natures dans l'ordre du jeu (Hardi, Solo, Brave...) -> nom de la ROM DS
   itemPockets?: number[] // numéro d'objet -> poche du sac (1 objets, 2 objets rares, 3 balles, 4 CT/CS, 5 baies)
   itemPrices?: number[] // numéro d'objet -> prix d'achat
   words?: { mon: string; dex: string } // mots du menu Start (voir lang/words)

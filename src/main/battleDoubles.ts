@@ -86,6 +86,11 @@ export class ChoiceQueue {
   command(): string {
     return this.cmds.map((c) => c ?? 'pass').join(', ')
   }
+
+  // 2 contre 2 : chaque joueur ne commande qu'une place
+  commandFor(slot: Slot): string {
+    return this.cmds[slot] ?? 'pass'
+  }
 }
 
 interface ReqMove {

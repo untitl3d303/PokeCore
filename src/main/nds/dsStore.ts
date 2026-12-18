@@ -110,13 +110,20 @@ export async function dsKey(): Promise<string> {
   return (await current())?.path ?? ''
 }
 
+// Arène : terrain, sprites et anims Blanc 2 imposés le temps du combat, quel que soit le réglage du joueur.
+let arenaForced = false
+export function forceDsSprites(on: boolean): void {
+  arenaForced = on === true
+}
+
 export async function spriteSource(): Promise<SpriteSource> {
+  if (arenaForced) return 'ds'
   return (await load()).sprites === 'oldest' ? 'oldest' : 'ds'
 }
 
 export async function dsView(): Promise<DsRomView> {
   const s = await load()
-  const sprites = await spriteSource()
+  const sprites: SpriteSource = s.sprites === 'oldest' ? 'oldest' : 'ds' // réglage du joueur (pas le forçage de l'Arène)
   if (!s.path) return { status: 'none', sprites }
   return { status: (await current()) ? 'ok' : 'missing', title: dsTitle(s.code ?? '') ?? undefined, code: s.code, path: s.path, sprites }
 }

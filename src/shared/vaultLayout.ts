@@ -33,6 +33,13 @@ export function moveInVault(layout: VaultLayout, uid: string, target: number): V
   return out
 }
 
+// Range ces monstres (déjà triés) à la suite à partir de `start`, sans trou.
+export function packVault(layout: VaultLayout, sorted: string[], start: number): VaultLayout {
+  const out = { ...layout }
+  sorted.forEach((uid, i) => (out[uid] = start + i))
+  return out
+}
+
 // Première case libre à partir de `start`.
 export function firstFreeSlot(layout: VaultLayout, start: number): number {
   const used = new Set(Object.values(layout))

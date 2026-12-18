@@ -21,7 +21,7 @@ const MAX_EXP = 255 // la GBA range l'expérience donnée sur un octet : les val
 
 export function withDsNames(names: GameNames, ds: NdsNames | null): GameNames {
   if (!ds) return names
-  return { ...names, species: extend(names.species, ds.species, NATIONAL_COUNT + 1), moves: extend(names.moves, ds.moves, GBA_MOVES) }
+  return { ...names, species: extend(names.species, ds.species, NATIONAL_COUNT + 1), moves: extend(names.moves, ds.moves, GBA_MOVES), dsItems: ds.items, dsAbilities: ds.abilities, dsNatures: ds.natures }
 }
 
 export function withDsGrowth(g: GrowthData, ds: NdsSpecies[] | null): GrowthData {

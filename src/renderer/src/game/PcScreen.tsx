@@ -1,22 +1,12 @@
 import { useEffect, useState } from 'react'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection, moveCursor } from './menuNav'
-import { BOX_SIZE, type PcAction, type PcMonView, type PcView } from '@shared/pcStorage'
-import MenuFrame from './MenuFrame'
+import { BOX_SIZE, PARTY_MAX, type PcAction, type PcMonView, type PcView } from '@shared/pcStorage'
+import type { PcSortKey } from '@shared/pcSort'
 import EvolutionScreen from './EvolutionScreen'
 import type { EvoInfo } from '@shared/evolution'
-import { MonSprite, MonSummary } from './MonSummary'
+import { confirmSortAll, PC_BTN, PcCell, PcFrame, PcSummary, SortBar, type PcCellMon } from './PcWide'
 import { tr } from '@shared/lang/tr'
-
-function Preview({ mon }: { mon: PcMonView | null | undefined }) {
-  if (!mon) return <div className="text-sm text-slate-500">{tr('Survole ou choisis un {#Mon} pour voir son résumé.', 'Hover over or pick a {#Mon} to see its summary.')}</div>
-  if (mon.detail) return <MonSummary mon={mon.detail} />
-  return (
-    <div className="text-center text-sm font-semibold">
-      {mon.name} {tr('N.', 'Lv.')}{mon.level}
-    </div>
-  )
-}
 
 interface Props {
   onClose: () => void
@@ -28,71 +18,8 @@ const BOX_ROWS = BOX_SIZE / BOX_COLS
 type DragSource = { kind: 'party'; index: number } | { kind: 'box'; slot: number }
 type Selection = { kind: 'party'; index: number } | { kind: 'box'; slot: number } | null
 
-function MonCell({
-  mon,
-  selected,
-  onClick,
-  cursor,
-  onDragStart,
-  onDropHere,
-  onHover
-}: {
-  mon: PcMonView | null
-  selected: boolean
-  onClick: () => void
-  cursor?: boolean
-  onDragStart?: () => void
-  onDropHere?: () => void
-  onHover?: (hover: boolean) => void
-}) {
-  return (
-    <button
-      type="button"
-      tabIndex={-1}
-      draggable={Boolean(mon)}
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = 'move'
-        e.dataTransfer.setData('text/plain', mon?.uid ?? '')
-        onDragStart?.()
-      }}
-      onDragOver={(e) => {
-        if (onDropHere) e.preventDefault()
-      }}
-      onDrop={(e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        onDropHere?.()
-      }}
-      onMouseEnter={() => onHover?.(true)}
-      onMouseLeave={() => onHover?.(false)}
-      onClick={(e) => {
-        e.currentTarget.blur()
-        onClick()
-      }}
-      className={`flex h-14 items-center justify-center gap-1 rounded-xl border-2 px-1 text-xs ${
-        selected ? 'border-[var(--accent)] bg-slate-700' : 'border-transparent bg-slate-800/60 hover:bg-slate-800'
-      } ${cursor ? 'ring-2 ring-sky-400' : ''}`}
-    >
-      {mon ? (
-        <>
-          <MonSprite dex={mon.dex} egg={mon.egg} shiny={mon.shiny} className={`h-11 w-11 shrink-0 ${mon.dead ? 'opacity-40 grayscale' : ''}`} />
-          <span className="flex min-w-0 flex-col items-start">
-          <span className={`max-w-full truncate font-semibold ${mon.shiny ? 'text-[var(--accent)]' : 'text-slate-100'}`}>
-            {mon.shiny ? '★ ' : ''}
-            {mon.name}
-          </span>
-          <span className="text-slate-400">
-            {mon.egg ? '' : <>{tr('N.', 'Lv.')}{mon.level}</>}
-            {mon.dead ? tr(' · Mort', ' · Dead') : mon.hp <= 0 ? tr(' · K.O.', ' · Fainted') : ''}
-          </span>
-          </span>
-        </>
-      ) : (
-        <span className="text-slate-600">—</span>
-      )}
-    </button>
-  )
-}
+const cell = (mon: PcMonView | null | undefined): PcCellMon | null =>
+  mon ? { ...mon, fainted: mon.hp <= 0, types: mon.detail?.types } : null
 
 export default function PcScreen({ onClose }: Props) {
   const [view, setView] = useState<PcView | null>(null)
@@ -102,6 +29,9 @@ export default function PcScreen({ onClose }: Props) {
   const [note, setNote] = useState('')
   const [drag, setDrag] = useState<DragSource | null>(null)
   const [hover, setHover] = useState<Selection>(null)
+  const [sortKey, setSortKey] = useState<PcSortKey | null>(null)
+  const [sortAll, setSortAll] = useState(false)
+  const [renaming, setRenaming] = useState<string | null>(null) // nom de boîte en cours de saisie
 
   async function tryEvolve(uid: string): Promise<void> {
     const e = await window.api.evoCheck(uid)
@@ -116,13 +46,14 @@ export default function PcScreen({ onClose }: Props) {
   async function act(action: PcAction): Promise<void> {
     const next = await window.api.pcAct(action)
     setView(next)
+    setSortKey(action.type === 'sort' ? action.key : null)
     if (action.type !== 'show') setSelected(null)
   }
 
   const box = view?.current ?? 0
   const slots = view?.boxes[box] ?? []
-  const chosen =
-    !view ? null : selected?.kind === 'party' ? view.party[selected.index] : selected?.kind === 'box' ? slots[selected.slot] : null
+  const monAt = (s: Selection): PcMonView | null | undefined => (!view || !s ? null : s.kind === 'party' ? view.party[s.index] : slots[s.slot])
+  const chosen = monAt(selected)
 
   // Glisser-déposer : relâcher sur une case de la boîte ou sur une case de l'équipe.
   function dropOnSlot(slot: number): void {
@@ -139,7 +70,16 @@ export default function PcScreen({ onClose }: Props) {
     if (index !== undefined) void act({ type: 'deposit', partyIndex: index, box, slot: from.slot }) // échange avec ce membre
     else void act({ type: 'withdraw', box, slot: from.slot })
   }
-  const previewed = hover?.kind === 'party' ? view?.party[hover.index] : hover?.kind === 'box' ? slots[hover.slot] : chosen
+  const atCursor: Selection = cursor.zone === 'party' ? { kind: 'party', index: cursor.i } : { kind: 'box', slot: cursor.i }
+  const previewed = monAt(hover) ?? chosen ?? monAt(atCursor) ?? view?.party[0]
+
+  function sort(key: PcSortKey): void {
+    if (confirmSortAll(sortAll)) void act({ type: 'sort', key, box, all: sortAll })
+  }
+  function rename(): void {
+    if (renaming?.trim()) void act({ type: 'rename', box, name: renaming })
+    setRenaming(null)
+  }
 
   function clickSlot(slot: number, keyboard = false): void {
     if (selected?.kind === 'party') {
@@ -157,6 +97,7 @@ export default function PcScreen({ onClose }: Props) {
   // PageHaut / PageBas pour changer de boîte, Suppr pour relâcher.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.target instanceof HTMLInputElement) return // saisie du nom de boîte
       if (isBackKey(e)) {
         if (selected) setSelected(null)
         else onClose()
@@ -199,10 +140,51 @@ export default function PcScreen({ onClose }: Props) {
   })
 
   if (!view) return null
-  const btn = 'rounded-xl bg-slate-700 px-3 py-1 text-sm text-slate-100 hover:bg-slate-600 disabled:opacity-40'
+  const count = slots.filter(Boolean).length
+  const arrow = (delta: number, label: string) => (
+    <button type="button" tabIndex={-1} className={PC_BTN} onClick={() => void act({ type: 'show', box: (box + delta + view.names.length) % view.names.length })}>
+      {label}
+    </button>
+  )
+  const action = (label: string, run: () => void) => (
+    <button type="button" tabIndex={-1} className={`${PC_BTN} !bg-slate-900 flex-1 !px-2`} onClick={run}>
+      {label}
+    </button>
+  )
+  const footer = (
+    <div className="flex flex-col gap-1.5 text-[14px]">
+      {view.message && <span className="text-red-400">{view.message}</span>}
+      {note && <span className="text-[var(--accent)]">{note}</span>}
+      {selected && chosen ? (
+        <>
+          <span className="text-slate-400">
+            {tr(`${chosen.name} : clique une place pour le déplacer (Échap : annuler).`, `${chosen.name}: click a spot to move it (Esc: cancel).`)}
+          </span>
+          <div className="flex gap-1.5">
+            {selected.kind === 'party' ? (
+              action(tr('Déposer', 'Deposit'), () => void act({ type: 'deposit', partyIndex: selected.index, box }))
+            ) : !chosen.dead ? (
+              action(tr('Retirer', 'Withdraw'), () => void act({ type: 'withdraw', box, slot: selected.slot }))
+            ) : (view.revivesLeft ?? 0) > 0 ? (
+              action(tr(`Ressusciter (${view.revivesLeft})`, `Revive (${view.revivesLeft})`), () => void act({ type: 'revive', box, slot: selected.slot }))
+            ) : null}
+            {action(tr('Évoluer', 'Evolve'), () => void tryEvolve(chosen.uid))}
+            {selected.kind === 'box' &&
+              action(tr('Relâcher', 'Release'), () => {
+                if (window.confirm(tr(`Relâcher ${chosen.name} ? C'est définitif.`, `Release ${chosen.name}? This is permanent.`))) void act({ type: 'release', box, slot: selected.slot })
+              })}
+          </div>
+        </>
+      ) : (
+        <span className="text-slate-400">
+          {tr('Clique un {#Mon}, puis une place. Clavier : flèches/ZQSD, Entrée, PageHaut/PageBas = boîte, Suppr = relâcher.', 'Click a {#Mon}, then a spot. Keyboard: arrows/WASD, Enter, PageUp/PageDown = box, Delete = release.')}
+        </span>
+      )}
+    </div>
+  )
 
   return (
-    <MenuFrame>
+    <div className="absolute inset-0 z-20 bg-black/70">
       {evo && (
         <EvolutionScreen
           evo={evo}
@@ -213,119 +195,112 @@ export default function PcScreen({ onClose }: Props) {
           }}
         />
       )}
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{tr('PC — stockage des {#Mon}', 'PC — {#Mon} Storage')}</h2>
-        <button type="button" tabIndex={-1} onClick={onClose} className={btn}>
-          {tr('Fermer (Échap)', 'Close (Esc)')}
-        </button>
-      </div>
-
-      <div className="flex min-h-0 flex-1 gap-4">
-        <div
-          className="flex w-44 shrink-0 flex-col gap-2"
-          onDragOver={(e) => {
-            if (drag?.kind === 'box') e.preventDefault()
-          }}
-          onDrop={(e) => {
-            e.preventDefault()
-            dropOnParty()
-          }}
-        >
-          <h3 className="text-sm text-slate-400">{tr('Équipe', 'Team')} ({view.party.length}/6)</h3>
-          {view.party.map((mon, i) => (
-            <MonCell
-              key={mon.uid}
-              mon={mon}
-              selected={selected?.kind === 'party' && selected.index === i}
-              cursor={cursor.zone === 'party' && cursor.i === i}
-              onClick={() => setSelected({ kind: 'party', index: i })}
-              onDragStart={() => setDrag({ kind: 'party', index: i })}
-              onDropHere={() => dropOnParty(i)}
-              onHover={(h) => setHover(h ? { kind: 'party', index: i } : null)}
-            />
-          ))}
-        </div>
-
-        <div className="flex flex-1 flex-col gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <button type="button" tabIndex={-1} className={btn} onClick={() => void act({ type: 'show', box: (box + view.names.length - 1) % view.names.length })}>
-              ◀
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              className="font-semibold hover:text-[var(--accent)]"
-              title={tr('Cliquer pour renommer', 'Click to rename')}
-              onClick={() => {
-                const name = window.prompt(tr('Nom de la boîte (8 lettres max) :', 'Box name (8 letters max):'), view.names[box])
-                if (name) void act({ type: 'rename', box, name })
-              }}
-            >
-              {view.names[box]} ({box + 1}/{view.names.length})
-            </button>
-            <button type="button" tabIndex={-1} className={btn} onClick={() => void act({ type: 'show', box: (box + 1) % view.names.length })}>
-              ▶
-            </button>
+      <PcFrame width={1840} height={624}>
+        <header className="flex h-[46px] shrink-0 items-center gap-5">
+          <h2 className="w-[338px] shrink-0 text-[28px] font-semibold">PC</h2>
+          <div className="flex items-center gap-2">
+            {arrow(-1, '◀')}
+            <div className="flex w-[240px] items-baseline justify-center gap-2">
+              {renaming === null ? (
+                <button type="button" tabIndex={-1} className="text-[21px] font-semibold hover:text-[var(--accent)]" title={tr('Cliquer pour renommer', 'Click to rename')} onClick={() => setRenaming(view.names[box])}>
+                  {view.names[box]}
+                </button>
+              ) : (
+                <input
+                  autoFocus
+                  maxLength={8}
+                  value={renaming}
+                  onChange={(e) => setRenaming(e.target.value)}
+                  onBlur={rename}
+                  onKeyDown={(e) => {
+                    e.stopPropagation()
+                    if (e.key === 'Enter') rename()
+                    else if (e.key === 'Escape') setRenaming(null)
+                  }}
+                  className="w-32 rounded-lg bg-slate-800 px-2 text-[19px] outline-none"
+                />
+              )}
+              <span className="text-[15px] text-slate-400">
+                {box + 1}/{view.names.length} · {count}/{BOX_SIZE}
+              </span>
+            </div>
+            {arrow(1, '▶')}
           </div>
-          <div className="grid grid-cols-6 gap-1">
+          <SortBar active={sortKey} all={sortAll} onSort={sort} onToggleAll={() => setSortAll((v) => !v)} />
+          <button type="button" tabIndex={-1} onClick={onClose} className={`${PC_BTN} ml-auto`}>
+            {tr('Fermer (Échap)', 'Close (Esc)')}
+          </button>
+        </header>
+
+        <div className="grid h-[520px] shrink-0 grid-cols-[338px_1fr_430px] gap-4">
+          <div
+            className="grid min-h-0 grid-rows-6 gap-2"
+            onDragOver={(e) => {
+              if (drag?.kind === 'box') e.preventDefault()
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              dropOnParty()
+            }}
+          >
+            {Array.from({ length: PARTY_MAX }, (_, i) => {
+              const mon = view.party[i]
+              return (
+                <PcCell
+                  key={mon?.uid ?? i}
+                  team
+                  mon={cell(mon)}
+                  selected={selected?.kind === 'party' && selected.index === i}
+                  cursor={cursor.zone === 'party' && cursor.i === i}
+                  draggable={Boolean(mon)}
+                  onClick={() => mon && setSelected({ kind: 'party', index: i })}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', mon?.uid ?? '')
+                    setDrag({ kind: 'party', index: i })
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    dropOnParty(mon ? i : undefined)
+                  }}
+                  onMouseEnter={() => setHover({ kind: 'party', index: i })}
+                  onMouseLeave={() => setHover(null)}
+                />
+              )
+            })}
+          </div>
+
+          <div className="grid min-h-0 grid-cols-6 grid-rows-5 gap-2">
             {slots.slice(0, BOX_SIZE).map((mon, slot) => (
-              <MonCell key={slot} mon={mon} cursor={cursor.zone === 'box' && cursor.i === slot} selected={selected?.kind === 'box' && selected.slot === slot} onClick={() => clickSlot(slot)}
-                onDragStart={() => setDrag({ kind: 'box', slot })}
-                onDropHere={() => dropOnSlot(slot)}
-                onHover={(h) => setHover(h ? { kind: 'box', slot } : null)}
+              <PcCell
+                key={slot}
+                mon={cell(mon)}
+                selected={selected?.kind === 'box' && selected.slot === slot}
+                cursor={cursor.zone === 'box' && cursor.i === slot}
+                draggable={Boolean(mon)}
+                onClick={() => clickSlot(slot)}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', mon?.uid ?? '')
+                  setDrag({ kind: 'box', slot })
+                }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  dropOnSlot(slot)
+                }}
+                onMouseEnter={() => setHover({ kind: 'box', slot })}
+                onMouseLeave={() => setHover(null)}
               />
             ))}
           </div>
-        </div>
 
-        <div className="w-56 shrink-0 overflow-y-auto rounded-xl bg-slate-800/60 p-2">
-          <Preview mon={previewed} />
+          <PcSummary mon={previewed?.detail} footer={footer} />
         </div>
-      </div>
-
-      <div className="flex min-h-9 items-center gap-2">
-        {selected?.kind === 'party' && chosen && (
-          <>
-            <button type="button" tabIndex={-1} className={btn} onClick={() => void act({ type: 'deposit', partyIndex: selected.index, box })}>
-              {tr(`Déposer ${chosen.name} dans cette boîte`, `Deposit ${chosen.name} in this box`)}
-            </button>
-            <button type="button" tabIndex={-1} className={btn} onClick={() => void tryEvolve(chosen.uid)}>
-              {tr('Évoluer', 'Evolve')}
-            </button>
-          </>
-        )}
-        {selected?.kind === 'box' && chosen && (
-          <>
-            {chosen.dead ? (
-              (view.revivesLeft ?? 0) > 0 && (
-                <button type="button" tabIndex={-1} className={btn} onClick={() => void act({ type: 'revive', box, slot: selected.slot })}>
-                  {tr(`Ressusciter ${chosen.name} (${view.revivesLeft} restante${(view.revivesLeft ?? 0) > 1 ? 's' : ''})`, `Revive ${chosen.name} (${view.revivesLeft} left)`)}
-                </button>
-              )
-            ) : (
-              <button type="button" tabIndex={-1} className={btn} onClick={() => void act({ type: 'withdraw', box, slot: selected.slot })}>
-                {tr(`Retirer ${chosen.name}`, `Withdraw ${chosen.name}`)}
-              </button>
-            )}
-            <button type="button" tabIndex={-1} className={btn} onClick={() => void tryEvolve(chosen.uid)}>
-              {tr('Évoluer', 'Evolve')}
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              className={btn}
-              onClick={() => {
-                if (window.confirm(tr(`Relâcher ${chosen.name} ? C'est définitif.`, `Release ${chosen.name}? This is permanent.`))) void act({ type: 'release', box, slot: selected.slot })
-              }}
-            >
-              {tr('Relâcher', 'Release')}
-            </button>
-          </>
-        )}
-        {!selected && <span className="text-sm text-slate-400">{tr('Choisis un {#Mon}, puis une place. Clavier : flèches/ZQSD/WASD, Entrée, Échap, PageHaut/PageBas = boîte, Suppr = relâcher.', 'Pick a {#Mon}, then a spot. Keyboard: arrows/WASD, Enter, Esc, PageUp/PageDown = box, Delete = release.')}</span>}
-        {view.message && <span className="text-sm text-red-400">{view.message}</span>}
-        {note && <span className="text-sm text-[var(--accent)]">{note}</span>}
-      </div>
-    </MenuFrame>
+      </PcFrame>
+    </div>
   )
 }

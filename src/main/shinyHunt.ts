@@ -3,12 +3,12 @@ import { IPC } from '@shared/api'
 import type { BattleResult } from '@shared/battle'
 import type { SaveData, StoredMon } from '@shared/mon'
 import { shinyHuntOf } from '@shared/rules'
-import { chainOdds, chainTier, cleanShinyHuntSave, nextChain, recordShiny, type ChainOutcome, type ShinyHuntRules, type ShinyHuntSave, type ShinyHuntView } from '@shared/shinyHunt'
+import { chainOdds, cleanShinyHuntSave, nextChain, recordShiny, type ChainOutcome, type ShinyHuntRules, type ShinyHuntSave, type ShinyHuntView } from '@shared/shinyHunt'
 import { gameDex } from './gameData'
 import { getRun } from './runStore'
 import { loadSave } from './saveStore'
 
-// Mode Shiny Hunt côté main : chaîne de captures (taux + IV du sauvage) et dex Shiny de la sauvegarde.
+// Mode Shiny Hunt côté main : chaîne de captures (taux du sauvage) et dex Shiny de la sauvegarde.
 
 // Réglages actifs : mode figé dans la sauvegarde (sinon celui du lanceur), réglages des règles de la partie.
 export function activeHunt(save: SaveData): ShinyHuntRules | null {
@@ -30,20 +30,6 @@ export function wildShinyOdds(save: SaveData, species: string, odds: number): nu
   const chain = state(save).chain
   if (!hunt?.chain || !chain || chain.species !== species) return odds
   return chainOdds(odds, chain.count)
-}
-
-// IV parfaits garantis par la chaîne (sur des statistiques tirées au hasard).
-export function applyChainIvs(save: SaveData, mon: StoredMon): void {
-  const hunt = activeHunt(save)
-  const chain = state(save).chain
-  if (!hunt?.chain || !hunt.chainIvs || !chain || chain.species !== mon.species) return
-  const keys = (Object.keys(mon.ivs) as (keyof StoredMon['ivs'])[]).filter((k) => mon.ivs[k] < 31)
-  let n = chainTier(chain.count).ivs - (6 - keys.length)
-  while (n > 0 && keys.length > 0) {
-    const [k] = keys.splice(Math.floor(Math.random() * keys.length), 1)
-    mon.ivs[k] = 31
-    n--
-  }
 }
 
 // Le sauvage du Parc Safari s'enfuit (casse la chaîne de son espèce).
@@ -68,6 +54,12 @@ export function settleShiny(save: SaveData, result: BattleResult, captured?: Sto
 
 // Un monstre reçu par échange est marqué (playerTrade.ts) ; ancien échange : son journal porte « reçu de … ».
 const receivedByTrade = (mon: StoredMon): boolean => !!mon.tradedIn || !!mon.trust?.log.some((e) => e.kind === 'trade' && e.data.startsWith('reçu'))
+
+// Shiny offert (cadeau, starter) ou sorti d'un oeuf : il compte comme une capture (sauf oeuf reçu par échange).
+export function noteShinyGift(save: SaveData, mon: StoredMon): void {
+  if (!mon.shiny || receivedByTrade(mon)) return
+  save.shinyHunt = recordShiny(state(save), dexNum(mon.species), mon.level, Date.now())
+}
 
 // Évolution d'un Shiny : la nouvelle espèce compte, sauf s'il a été reçu par échange (anti-triche),
 // mais une évolution PAR échange compte pour celui qui le reçoit.

@@ -125,7 +125,7 @@ async function handle(sender: WebContents, req: DuelRequest): Promise<unknown> {
       const s: PvpSession = new PvpSession(
         [String(req.names?.[0] ?? 'J1').slice(0, 16), String(req.names?.[1] ?? 'J2').slice(0, 16)],
         (v, view) => {
-          if (session === s && !sender.isDestroyed()) sender.send(IPC.duelUpdate, { kind: 'view', side: v, view: v === 0 ? localize(view, names) : view } satisfies DuelUpdate) // l'invité traduit avec sa ROM
+          if (session === s && !sender.isDestroyed()) sender.send(IPC.duelUpdate, { kind: 'view', side: v === 0 ? 0 : 1, view: v === 0 ? localize(view, names) : view } satisfies DuelUpdate) // l'invité traduit avec sa ROM
         },
         (winner, reason) => {
           if (session === s && !sender.isDestroyed()) sender.send(IPC.duelUpdate, { kind: 'end', winner, reason } satisfies DuelUpdate)

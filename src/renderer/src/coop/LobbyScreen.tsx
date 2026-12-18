@@ -362,8 +362,8 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
       >
         <p className={`${CARD} text-sm text-slate-300`}>
           {tr(
-            `Mode ${MODES.find((m) => m.id === lobby.settings.mode)?.name}, difficulté ${lobby.settings.difficulty}, Shiny ${shinyLabel(lobby.settings.shinyOdds)}, Random ${lobby.settings.random ? 'oui' : 'non'}, niveau maximum ${lobby.settings.levelCap ? 'oui' : 'non'}. Départ : ${placeName(lobby.start.group, lobby.start.map)}.`,
-            `Mode ${MODES.find((m) => m.id === lobby.settings.mode)?.name}, difficulty ${lobby.settings.difficulty}, Shiny ${shinyLabel(lobby.settings.shinyOdds)}, Random ${lobby.settings.random ? 'yes' : 'no'}, level cap ${lobby.settings.levelCap ? 'yes' : 'no'}. Start: ${placeName(lobby.start.group, lobby.start.map)}.`
+            `Mode ${MODES.find((m) => m.id === lobby.settings.mode)?.name}, difficulté ${lobby.settings.difficulty}, Shiny ${shinyLabel(lobby.settings.shinyOdds)}${lobby.settings.shinyPerfectIvs ? ' (IV 31)' : ''}, Random ${lobby.settings.random ? 'oui' : 'non'}, niveau maximum ${lobby.settings.levelCap ? 'oui' : 'non'}. Départ : ${placeName(lobby.start.group, lobby.start.map)}.`,
+            `Mode ${MODES.find((m) => m.id === lobby.settings.mode)?.name}, difficulty ${lobby.settings.difficulty}, Shiny ${shinyLabel(lobby.settings.shinyOdds)}${lobby.settings.shinyPerfectIvs ? ' (IV 31)' : ''}, Random ${lobby.settings.random ? 'yes' : 'no'}, level cap ${lobby.settings.levelCap ? 'yes' : 'no'}. Start: ${placeName(lobby.start.group, lobby.start.map)}.`
           )}
         </p>
       </Shell>
