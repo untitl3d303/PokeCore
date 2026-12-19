@@ -8,6 +8,8 @@ import type { GameRoomState, RoomMessage } from './gameRoom'
 import { TRADE_TYPES, type TradeMessage } from './tradeProtocol'
 import type { ShinyNetMsg } from '../shinyHunt'
 import type { HofNetMsg } from './hallOfFame'
+import type { SbNetMsg } from './secretBases'
+import type { BlendMsg } from './blendNet'
 import type { SoulLinkMsg } from '../soulLink'
 import type { ArenaMsg, ArenaState } from '../arena/room'
 
@@ -82,6 +84,8 @@ export type NetMessage =
   | { type: 'duel'; m: DuelMsg } // combat entre joueurs (duelProtocol.ts)
   | { type: 'chat'; m: ChatMsg } // chat de salon / d'équipe (chat.ts)
   | ShinyNetMsg // mode Shiny Hunt : mon dex Shiny (shinyHunt.ts)
+  | SbNetMsg // coop Émeraude : ma base secrète (secretBases.ts)
+  | BlendMsg // coop Émeraude : mixeur à baies entre amis (blendNet.ts)
   | HofNetMsg // Panthéon coop : 1re victoire sur la Ligue (hallOfFame.ts)
   | SoulLinkMsg // Soul Link : ma table de captures liées (soulLink.ts)
   | TradeMessage // échange de monstre entre joueurs (tradeProtocol.ts)
@@ -105,7 +109,7 @@ export type NetMessage =
 
 const TYPES = new Set([
   'friend-request', 'friend-accept', 'friend-decline', 'friend-remove', 'presence',
-  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', 'shiny', 'hof', ...TRADE_TYPES,
+  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', 'shiny', 'hof', 'sbase', 'blend', ...TRADE_TYPES,
   'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye',
   'arena-invite', 'arena-join', 'arena-msg', 'arena-state', 'arena-refused', 'arena-closed', 'arena-kicked', 'arena-b'
 ])

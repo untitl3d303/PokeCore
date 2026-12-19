@@ -48,7 +48,7 @@ export const DEFAULT_ARENA_RULES: ArenaRules = {
   level: 50,
   teamSize: 6,
   pick: 6,
-  preview: true,
+  preview: false,
   items: true,
   clauses: DEFAULT_CLAUSES,
   timer: 'turn60'

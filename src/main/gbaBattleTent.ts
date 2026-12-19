@@ -12,7 +12,7 @@ import { Cpu, Memory } from '@shared/thumb'
 import { nationalOf } from '@shared/dexOrder'
 import { EM_SLATEPORT_TENT, type SpeechWord, type TentData, type TentMon, type TentTrainer } from '@shared/battleTent'
 import type { Reader } from './gbaMaps'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 import { findDexOrder } from './gbaDexOrder'
 import { decode } from './gbaText'
 import { easyChatWord, findEasyChatTable } from './gbaEasyChat'
@@ -153,6 +153,23 @@ function findObjGfx(r: Reader, classes: number[]): Record<number, number> | null
     return out
   }
   return null
+}
+
+// gBattleFrontierHeldItems (table des objets tenus, commune à la Zone de Combat et aux tentes) : 2e pointeur de ROM des constantes de GenerateInitialRentalMons.
+export function tentHeldTable(r: Reader): number[] | null {
+  const funcs = tentFuncs(r)
+  if (!funcs) return null
+  const gen = run(r, funcs[9])
+  const [trainersAt, monsAt] = gen.mem.ptrs.map((p) => r.off(p.v))
+  const heldAt = literals(r, funcs[9]).find((p) => r.isPtr(p) && r.off(p) !== trainersAt && r.off(p) !== monsAt && r.u16(r.off(p)) === 0)
+  if (heldAt === undefined) return null
+  const held: number[] = []
+  for (let i = 0; i < 100; i++) {
+    const v = r.u16(r.off(heldAt) + i * 2)
+    if (i > 0 && (v === 0 || v > 376)) break
+    held.push(v)
+  }
+  return held
 }
 
 export function extractBattleTent(r: Reader): TentData | null {

@@ -3,7 +3,7 @@ import type { Conditions } from './pokeblock'
 // et par le mixeur. Numéro vérifié dans les deux ROM par src/main/romPokeblock.test.ts (setorcopyvar 0x8000 du script, checkitem de l'entrée).
 export const POKEBLOCK_CASE_ITEM = 273
 export const POKEBLOCK_CASE_KEY = `item:${POKEBLOCK_CASE_ITEM}`
-export const WAILMER_PAIL_ITEM = 275 // Arrosoir : donné à la boutique de la Route 104 (src/main/romBerries.test.ts)
+export const WAILMER_PAIL_ITEM = 268 // Arrosoir : donné à la boutique de la Route 104 (src/main/romBerries.test.ts)
 export const WAILMER_PAIL_KEY = `item:${WAILMER_PAIL_ITEM}`
 
 // --- Écran du Coffret (vue envoyée à la fenêtre) ---

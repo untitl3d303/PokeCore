@@ -42,7 +42,9 @@ export default function TownMapScreen({ here, canFly, onFly, onClose }: Props) {
   const left = (x: number): string => `${((x - C.x) / C.w) * 100}%`
   const top = (y: number): string => `${((y - C.y) / C.h) * 100}%`
   const size = (px: number): string => `${(px / C.w) * 100}%`
-  const width = `min(92vw, calc((100vh - 11rem) * ${C.w} / ${C.h}))`
+  // le cadre du menu est un carré de 94cqmin (MenuFrame) : l'image doit tenir dans sa largeur utile ET dans sa hauteur
+  // restante (titre, onglets, textes, bouton = ~13rem), sinon la carte 3:2 de Hoenn est rognée sur les fenêtres 16:9
+  const width = `min(92vw, calc((100vh - 11rem) * ${C.w} / ${C.h}), calc(94cqmin - 2.2rem), calc((94cqmin - 13rem) * ${C.w} / ${C.h}))`
 
   const seen = (f: { group: number; index: number }): boolean => !!data?.visited.includes(`${f.group}-${f.index}`)
   const flyable = data && canFly ? data.fly.filter((f) => f.at.page === page && seen(f)) : []

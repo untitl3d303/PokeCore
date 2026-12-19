@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { DIFFICULTIES } from '@shared/difficulty'
-import { MODES } from '@shared/game'
-import { LEVEL_CAPS_BY_BADGES } from '@shared/coop/levelCap'
+import { DIFFICULTIES, difficultyInfo } from '@shared/difficulty'
+import { MODES, type Region } from '@shared/game'
+import { defaultLevelCaps, playerLevelCap, regionLevelCaps } from '@shared/coop/levelCap'
 import { cleanShinyOdds, NORMAL_SHINY, SHINY_STEPS, shinyLabel, type GameRules } from '@shared/rules'
 import { defaultRandom } from '@shared/randomizer/options'
 import RandomPanel from './RandomPanel'
@@ -17,6 +17,7 @@ export const chip = (on: boolean, off = false): string =>
 
 interface Props {
   value: GameRules
+  region?: Region // niveaux max par défaut de cette région (Kanto si absente)
   onChange: (patch: Partial<GameRules>) => void
   coop?: boolean // Soul Link et « tirage par joueur » seulement en coop
   readOnly?: boolean // invité du salon : voit les règles de l'hôte
@@ -25,7 +26,10 @@ interface Props {
   capNow?: number | null // Paramètres > Partie : niveau maximum en ce moment (undefined = pas affiché)
 }
 
-export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false, capNow }: Props) {
+export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false, capNow, region }: Props) {
+  const caps = regionLevelCaps(value.levelCaps, region)
+  const bonus = difficultyInfo(value.difficulty).levelBonus // Difficile / Hardcore : le plafond monte avec les adversaires
+  const harder = bonus.some((b) => b > 0)
   const [custom, setCustom] = useState(!SHINY_STEPS.includes(value.shinyOdds))
   const set = (p: Partial<GameRules>): void => {
     if (!readOnly) onChange(p)
@@ -138,7 +142,7 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
             <p className="text-sm text-slate-200">{tr('Niveau maximum en ce moment : ', 'Level cap right now: ')}<strong>{capNow}</strong></p>
           )}
           <div className="flex flex-wrap gap-2">
-            {value.levelCaps.map((lv, i) => (
+            {caps.map((lv, i) => (
               <label key={i} className="flex flex-col items-center text-xs text-slate-400">
                 {i === 0 ? tr('0 badge', '0 Badges') : tr(`${i} badge${i > 1 ? 's' : ''}`, `${i} Badge${i > 1 ? 's' : ''}`)}
                 <input
@@ -151,14 +155,18 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
                   onChange={(e) => {
                     const n = Number(e.target.value)
                     if (!Number.isFinite(n) || n < 1) return
-                    set({ levelCaps: value.levelCaps.map((x, j) => (j === i ? Math.min(100, Math.round(n)) : x)) })
+                    set({ levelCaps: caps.map((x, j) => (j === i ? Math.min(100, Math.round(n)) : x)) })
                   }}
                   className="w-14 rounded-lg bg-slate-800 px-1 py-1 text-center text-slate-100"
                 />
+                {harder && <strong className="mt-0.5 text-sm text-[var(--accent)]">→ {playerLevelCap(i, caps, bonus)}</strong>}
               </label>
             ))}
-            <Btn on={false} onClick={() => set({ levelCaps: [...LEVEL_CAPS_BY_BADGES] })}>{tr('Par défaut', 'Default')}</Btn>
+            <Btn on={false} onClick={() => set({ levelCaps: [...defaultLevelCaps(region)] })}>{tr('Par défaut', 'Default')}</Btn>
           </div>
+          {harder && (
+            <p className="text-xs text-slate-400">{tr('→ : niveau maximum réel, avec le bonus de la difficulté choisie.', '→: actual level cap, with the bonus of the chosen difficulty.')}</p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-400">{tr('En multi :', 'In multiplayer:')}</span>
             <Btn on={value.capRule === 'own'} onClick={() => set({ capRule: 'own' })}>{tr('Mes badges', 'My Badges')}</Btn>

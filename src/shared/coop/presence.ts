@@ -17,11 +17,13 @@ export interface PlayerState {
   dir: Dir
   badges: number // nombre de badges (plafond de niveau d'équipe)
   surf?: boolean // sur l'eau (SURF) : l'ami est dessiné avec la planche de Surf
+  dive?: boolean // sous l'eau (PLONGEE) : planche du plongeur de la ROM
   bike?: boolean // à vélo : planche vélo de la ROM
   run?: boolean // dernier pas en courant (Chaussures de course) : allure et images de course
   look?: Look // apparence du personnage (10 petits entiers, voir avatar.ts)
   nameColor?: number // couleur choisie pour le pseudo (0-7), absente = au hasard
   spectator?: boolean // run finie (Mode K.O.) : spectateur invisible, ne compte plus pour le PvP ni les bonus
+  base?: string // Émeraude : dans la base secrète de ce joueur (deux bases de même forme = la même carte)
   pet?: number // espèce du monstre qui le suit sur la carte (absente = rangé)
 }
 
@@ -50,11 +52,13 @@ export function cleanState(raw: unknown): PlayerState | null {
   if (r.surf === true) out.surf = true
   if (r.spectator === true) out.spectator = true
   if (r.bike === true) out.bike = true
+  if (r.dive === true) out.dive = true
   if (r.run === true) out.run = true
   const look = cleanLook(r.look)
   if (look) out.look = look
   const nc = cleanNameColor(r.nameColor)
   if (nc >= 0) out.nameColor = nc
+  if (typeof r.base === 'string' && /^[\w-]{1,32}$/.test(r.base)) out.base = r.base
   const pet = int(r.pet, 1, 999)
   if (pet !== null) out.pet = pet
   return out

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { SlotSummary } from '@shared/mon'
 import type { MultiSave } from '@shared/coop/multiSave'
 import { tr } from '@shared/lang/tr'
+import { REGIONS } from '@shared/game'
 import { useMenuNav } from '../ui/useMenuNav'
 import { playTime } from '../SlotPicker'
 
@@ -28,6 +29,9 @@ export default function JoinSavePicker({ host, multi, onPick, onBack }: Props) {
       <div className="flex max-h-full w-full max-w-lg flex-col gap-3">
         <div className="text-xl font-bold text-[var(--accent)]">{tr(`Rejoindre ${host}`, `Join ${host}`)}</div>
         <p className="text-sm text-slate-300">{tr('Avec quelle sauvegarde ? Ta progression reste dans ta sauvegarde, même si l’hôte supprime la sienne.', 'With which save? Your progress stays in your save, even if the host deletes theirs.')}</p>
+        {REGIONS.length > 1 && (
+          <p className="text-sm text-slate-400">{tr('Tous les joueurs sont dans la même région. Si tu choisis une sauvegarde de l’autre région, une nouvelle histoire commence à la place.', 'All players are in the same region. If you pick a save from the other region, a new story starts instead.')}</p>
+        )}
         <div className="flex flex-col gap-2 overflow-y-auto">
           <button type="button" data-nav-default onClick={() => onPick(null)} className={row}>
             <span className="font-bold">＋ {tr('Nouvelle histoire', 'New story')}</span>
@@ -42,7 +46,7 @@ export default function JoinSavePicker({ host, multi, onPick, onBack }: Props) {
                   {s.introDone ? s.trainerName : tr('Partie pas commencée', 'Not started')} <span className="text-sm font-normal text-[var(--accent)]">⏱ {playTime(s.playSeconds)}</span>
                 </span>
                 <span className="text-xs text-slate-400">
-                  🏅 {s.badges}/8 · {tr('équipe', 'team')} {s.party.length}
+                  {REGIONS.length > 1 && `${s.region === 'hoenn' ? 'Hoenn' : 'Kanto'} · `}🏅 {s.badges}/8 · {tr('équipe', 'team')} {s.party.length}
                   {g ? tr(` · multi avec ${g.hostName}`, ` · co-op with ${g.hostName}`) : tr(' · solo', ' · solo')}
                 </span>
               </button>

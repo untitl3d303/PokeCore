@@ -21,8 +21,12 @@ import { cacheDirFor } from './mapCache'
 import { setsOpponentGfx } from '@shared/battleTent'
 import { listRoms } from './romStore'
 import { ACRO_BIKE_SHEET, ACRO_BIKE_SHEET_GIRL } from '@shared/bike'
+import { EM_FISH_GFX } from '@shared/fishing'
 import { ROM_VAR_SPECIALS } from '@shared/daycare'
 import { romSpecial } from './romSpecials'
+import { warmBerries } from './berries'
+import { lilycoveRom } from './lilycoveSpecials'
+import { S as LADY } from '@shared/lilycoveLady'
 
 export async function getMapData(
   region: Region,
@@ -36,6 +40,7 @@ export async function getMapData(
   const rom = (await listRoms())[region]
   if (!rom) return { status: 'error', message: tr('Aucune ROM importée pour cette région.', 'No ROM imported for this region.') }
   const dir = cacheDirFor(rom.sha1)
+  if (region === 'hoenn') warmBerries()
   try {
     const png = await readFile(join(dir, `${group}-${index}.png`))
     const meta = JSON.parse(await readFile(join(dir, `${group}-${index}.json`), 'utf-8')) as {
@@ -60,6 +65,9 @@ export async function getMapData(
       feeders?: { x: number; y: number }[]
       warps?: WarpEvent[]
       connections?: MapConnection[]
+      mapType?: number
+      diveTo?: { group: number; index: number }
+      emergeTo?: { group: number; index: number }
       objects?: ObjectEvent[]
       truck?: TruckInfo
       blocks?: number[]
@@ -119,9 +127,11 @@ export async function getMapData(
     // 0 = joueur à pied, 2 = joueur sur Surf (planche aux pas identiques, repérée dans la ROM), 1 = joueur à vélo (planche 32x32)
     // 4 = joueur qui pêche (12 images), 3 = pose « attaque de terrain » (CS), 1000 = monture de Surf (effet de terrain de la ROM)
     const ids = new Set<number>([0, 1, 2, 3, 4, SURF_BLOB_ID])
-    if (region === 'hoenn') ids.add(ACRO_BIKE_SHEET).add(ACRO_BIKE_SHEET_GIRL) // Émeraude : héros et héroïne sur le vélo Cross
+    if (region === 'hoenn') ids.add(ACRO_BIKE_SHEET).add(ACRO_BIKE_SHEET_GIRL).add(EM_FISH_GFX[0]).add(EM_FISH_GFX[1]).add(111).add(112) // pêche : 137 / 138 ; Émeraude : héros et héroïne sur le vélo Cross
     for (const o of objects) ids.add(o.graphicsId)
     // objets à image variable (240 à 255 = variables 0x4010 à 0x401F) : on charge les images que les scripts de la carte leur donnent
+    const contestHall = Object.values(meta.script?.scripts ?? {}).some((code) => code.some((ins) => ins[0] === 'startcontest'))
+    let contestDone = false
     for (const code of Object.values(meta.script?.scripts ?? {})) {
       for (const [op, v, val] of code) if (op === 'setvar' && v >= 0x4010 && v <= 0x401f) ids.add(val)
       // image donnée par un special exécuté dans la ROM (vieil homme du Centre de Lavandia : VarSet(VAR_OBJ_GFX_ID_0, barde))
@@ -129,11 +139,30 @@ export async function getMapData(
         if (op !== 'special' || !ROM_VAR_SPECIALS.includes(id)) continue
         for (const [k, val] of Object.entries((await romSpecial(id)) ?? {})) if (Number(k) >= 0x4010 && Number(k) <= 0x401f) ids.add(val)
       }
+      // dames du Centre de Nénucrique (SetLilycoveLadyGfx, EM364) : les 3 dames et les 5 monstres possibles (la dame du jour dépend de la partie)
+      if (code.some((ins) => ins[0] === 'special' && ins[1] === LADY.gfx)) {
+        const lc = await lilycoveRom()
+        for (const g of [...(lc?.gfx.lady ?? []), ...(lc?.gfx.mon ?? [])]) ids.add(g)
+      }
+      // salles des concours : public (createvobject), spectateurs tirés au hasard (setvar VAR_TEMP_1) et images des 3 adversaires (SetContestTrainerGfxIds)
+      for (const ins of code) if (ins[0] === 'createvobject') ids.add(ins[1] as number)
+      for (const ins of code) if (contestHall && ins[0] === 'setvar' && ins[1] === 0x8001) ids.add(ins[2] as number)
+      if (contestHall && !contestDone) {
+        contestDone = true
+        try {
+          const c = JSON.parse(await readFile(join(dir, 'contest.json'), 'utf-8')) as { data?: { opponents?: { gfx: number }[] } }
+          for (const o of c.data?.opponents ?? []) ids.add(o.gfx)
+        } catch {
+          // pas de données de concours dans le cache : les adversaires restent invisibles
+        }
+      }
       // image donnée par un special (salle de combat de la Tente : factory_setopponentgfx) : toutes les images possibles des dresseurs
       if (setsOpponentGfx(code)) {
         try {
           const t = JSON.parse(await readFile(join(dir, 'battle-tent.json'), 'utf-8')) as { objGfx?: Record<number, number> }
           for (const g of Object.values(t.objGfx ?? {})) ids.add(g)
+          const fr = JSON.parse(await readFile(join(dir, 'battle-frontier.json'), 'utf-8').catch(() => '{}')) as { brainGfx?: number } // Anabel (Tour de Combat)
+          if (fr.brainGfx) ids.add(fr.brainGfx)
         } catch {
           // pas de données de tente dans le cache : l'adversaire reste invisible
         }
@@ -194,6 +223,9 @@ export async function getMapData(
         feeders: meta.feeders,
         warps: meta.warps ?? [],
         connections: meta.connections ?? [],
+        underwater: meta.mapType === 5 || undefined,
+        diveTo: meta.diveTo,
+        emergeTo: meta.emergeTo,
         objects,
         sprites,
         surfBlobDirs,

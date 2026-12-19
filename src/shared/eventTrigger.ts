@@ -40,6 +40,7 @@ const SIGN_FACING: Record<number, Direction> = { 1: 'up', 2: 'down', 3: 'right',
 export function signScriptAt(events: MapEvents, x: number, y: number, facing: Direction): number | null {
   for (const b of events.bgs) {
     if (b.x !== x || b.y !== y || b.script === 0 || b.kind === 7) continue
+    if (b.kind === 8) { if (facing === 'up') return b.script; continue } // emplacement de base secrète : de face, vers le haut
     if (b.kind === 0 || SIGN_FACING[b.kind] === facing) return b.script
   }
   return null

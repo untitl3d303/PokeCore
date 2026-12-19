@@ -9,6 +9,11 @@ export function chr(b: number): string | undefined {
   if (b >= 0xa1 && b <= 0xaa) return String(b - 0xa1)
   if (b >= 0xbb && b <= 0xd4) return String.fromCharCode(65 + b - 0xbb)
   if (b >= 0xd5 && b <= 0xee) return String.fromCharCode(97 + b - 0xd5)
+  // glyphes doubles propres à Émeraude : 0x53 = nom des monstres (0x54 = 2e moitié), 0x55 = mot du Coffret (0x56 à 0x59 = suite) ;
+  // jetons remplacés à l'affichage (shared/lang/words)
+  if (b === 0x53) return '{#MON}'
+  if (b === 0x55) return '{#BLOCK}'
+  if (b === 0x54 || (b >= 0x56 && b <= 0x59)) return ''
   return SYMBOLS[b] ?? ACCENTS[b]
 }
 

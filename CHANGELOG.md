@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.7.0
+- Émeraude jouable (bêta)
+- Coop à Hoenn
+- Région choisie au salon
+- Bases secrètes entre amis
+- Mixeur à baies coop
+- Niveaux max réels affichés
+
 ## 0.6.3
 - Blocage en Arène corrigé
 - Petites coupures réseau supportées

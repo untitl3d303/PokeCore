@@ -1,6 +1,7 @@
 // Partie coop EN COURS (après le salon) : qui joue, équipes, règles, pause, hôte. Machine à états pure (JSON).
 // L'hôte l'applique et diffuse l'état ; chacun en garde une copie, ce qui permet de transférer l'hôte s'il part.
 import { tr } from '../lang/tr'
+import type { Region } from '../game'
 import { trRecord } from '../trLazy'
 import { MAX_PLAYERS, MAX_TEAMS, TEAM_SIZE, type LobbySettings, type LobbyState, type StartPosition } from './lobby'
 import { TEAM_NAMES } from './teams'
@@ -20,6 +21,7 @@ export interface GameRoomState {
   epoch: number // +1 à chaque changement d'hôte
   host: string
   groupId: string // sauvegarde multi
+  region?: Region // région de la partie (absente = Kanto) : tous jouent la même
   players: RoomPlayer[] // ordre d'arrivée : le premier restant devient hôte
   members: string[] // tous ceux qui ont déjà joué cette sauvegarde (reviennent sans invitation)
   invited: string[] // invités pas encore membres
@@ -55,6 +57,7 @@ export function fromLobby(l: LobbyState, groupId = l.groupId): GameRoomState {
     epoch: 1,
     host: key(l.hostId),
     groupId,
+    region: l.region ?? 'kanto',
     players,
     members: uniq([...l.required, ...players.map((p) => p.name)]),
     invited: [],
@@ -68,9 +71,9 @@ export function fromLobby(l: LobbyState, groupId = l.groupId): GameRoomState {
 }
 
 // Partie solo qui devient coop : l'hôte seul, ses règles deviennent celles du groupe.
-export function soloRoom(me: string, groupId: string, settings: LobbySettings, start: StartPosition): GameRoomState {
+export function soloRoom(me: string, groupId: string, settings: LobbySettings, start: StartPosition, region: Region = 'kanto'): GameRoomState {
   const n = key(me)
-  return { epoch: 1, host: n, groupId, players: [{ name: n, team: 0, late: false }], members: [n], invited: [], banned: [], capacity: MAX_PLAYERS, settings, start: { ...start }, paused: null, lastError: null }
+  return { epoch: 1, host: n, groupId, region, players: [{ name: n, team: 0, late: false }], members: [n], invited: [], banned: [], capacity: MAX_PLAYERS, settings, start: { ...start }, paused: null, lastError: null }
 }
 
 const fail = (s: GameRoomState, e: RoomError): GameRoomState => ({ ...s, lastError: e })

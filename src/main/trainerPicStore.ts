@@ -9,10 +9,12 @@ import type { MugshotView } from '@shared/api'
 import { TENT_TRAINER, tentOpponent } from './battleTent'
 
 // Dos du joueur (bande de 5 cadres 320x64, PNG en base64) selon le genre choisi dans l'intro ; null si absent.
-export async function getPlayerBack(): Promise<string | null> {
+// who : dos d'un partenaire (Émeraude : Timmy pour la capture guidée, Pierre) au lieu du joueur.
+export async function getPlayerBack(who?: 'wally' | 'steven'): Promise<string | null> {
   const rom = await activeRom()
   if (!rom) return null
   try {
+    if (who) return (await readFile(join(cacheDirFor(rom.sha1), `${who}-back.png`))).toString('base64')
     const gender = (await loadSave()).intro?.gender === 1 ? 1 : 0
     return (await readFile(join(cacheDirFor(rom.sha1), `player-back-${gender}.png`))).toString('base64')
   } catch {
@@ -78,14 +80,14 @@ export async function getTrainerMusic(trainerId: number): Promise<{ encounter: n
 }
 
 // Musiques sans dresseur (sauvage, victoire sauvage, capture) ; null = valeurs de Rouge Feu.
-export async function getWildMusic(): Promise<{ wild: number; victoryWild: number | null; caught: number | null; songs: number[] } | null> {
+export async function getWildMusic(): Promise<{ wild: number; victoryWild: number | null; caught: number | null; songs: number[]; kyogreGroudon?: number; regi?: number } | null> {
   const rom = await activeRom()
   if (!rom) return null
   const m = await loadBattleMusic(rom.sha1)
   if (!m) return null
   // chansons de combat à garder prêtes (préchargées, jamais chassées du cache audio)
-  const songs = [...new Set([m.wild, m.victoryWild, m.caught, ...m.battle, ...m.victory, ...m.encounter].filter((n): n is number => typeof n === 'number' && n > 0))]
-  return { wild: m.wild, victoryWild: m.victoryWild, caught: m.caught, songs }
+  const songs = [...new Set([m.wild, m.victoryWild, m.caught, ...m.battle, ...m.victory, ...m.encounter, m.kyogreGroudon, m.regi].filter((n): n is number => typeof n === 'number' && n > 0))]
+  return { wild: m.wild, victoryWild: m.victoryWild, caught: m.caught, songs, kyogreGroudon: m.kyogreGroudon, regi: m.regi }
 }
 
 // Transition « portrait » (Conseil 4 / Champion) : bandes, portrait de l'adversaire et du joueur, lus dans le cache.
@@ -98,7 +100,7 @@ export async function getMugshot(trainerId: number): Promise<MugshotView | null>
     const meta = JSON.parse(await readFile(join(dir, 'mugshot.json'), 'utf-8')) as MugshotMeta
     const t = table[trainerId]
     if (!t) return null
-    const k = mugshotIndex(t.cls, t.pic, meta.pics)
+    const k = mugshotIndex(t.cls, t.pic, meta.pics, meta.byPic)
     if (k === null) return null
     const gender = (await loadSave()).intro?.gender === 1 ? 1 : 0
     const b64 = async (name: string): Promise<string | null> => readFile(join(dir, name)).then((d) => d.toString('base64')).catch(() => null)

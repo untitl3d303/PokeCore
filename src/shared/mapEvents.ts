@@ -18,6 +18,7 @@ export interface BgEvent {
   script: number // 0 pour un objet caché
   item?: number
   flag?: number
+  secretBase?: number // type 8 (Émeraude) : numéro de base secrète de l'emplacement
 }
 
 export interface TableScript {
@@ -30,6 +31,8 @@ export interface TableScript {
 export interface MapScripts {
   transition?: number // à l'entrée sur la carte (avant l'affichage)
   load?: number // au chargement de la carte
+  cruiseEnd?: number // script « fin de la traversee » (S.S. Maree, Emeraude) : lance par le jeu quand le nombre de pas est atteint, hors de toute table
+  diveWarp?: number // ON_DIVE_WARP (type 6) : setdivewarp de la carte quand elle n'a pas de connexion plongée / remontée
   resume?: number // au retour sur la carte (après l'arrivée, un combat, un menu) : rappel de pas, trou (setholewarp)...
   frame: TableScript[] // à chaque image : le premier dont la variable vaut `value` se lance
   warp: TableScript[] // à l'arrivée par une porte : le premier dont la variable vaut `value` se lance

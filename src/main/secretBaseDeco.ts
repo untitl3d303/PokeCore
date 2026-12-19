@@ -1,0 +1,81 @@
+// Décorations des bases secrètes : inventaire (possédées, posées comprises) et pose, dans la sauvegarde.
+import type { SpecialResult } from '@shared/daycare'
+import type { DecorDef } from '@shared/decorations'
+import { SB_API } from '@shared/secretBase'
+import { readDecor } from './gbaDecor'
+import { activeReader } from './romSpecials'
+import { loadSave, writeSave } from './saveStore'
+
+const MAX_EACH = 99
+
+export async function decorCatalog(): Promise<DecorDef[]> {
+  const r = await activeReader()
+  return (r && readDecor(r)) || []
+}
+
+// Ajoute une décoration à l'inventaire (adddecoration, achats) : faux si le joueur en a déjà trop.
+export async function giveDecor(id: number): Promise<boolean> {
+  const save = await loadSave()
+  const inv = (save.decorInv ??= {})
+  if ((inv[id] ?? 0) >= MAX_EACH || id < 1) return false
+  inv[id] = (inv[id] ?? 0) + 1
+  await writeSave(save)
+  return true
+}
+
+export async function hasDecor(id: number): Promise<boolean> {
+  return ((await loadSave()).decorInv?.[id] ?? 0) > 0
+}
+
+// a, b : voir shared/secretBase. deco -> catalogue + inventaire + posées (JSON dans la 1re chaîne)
+export async function decoApi(id: number, a: number, b: number): Promise<SpecialResult | null> {
+  if (id === SB_API.deco) {
+    const save = await loadSave()
+    return { result: 1, str: { 0: JSON.stringify({ catalog: await decorCatalog(), inv: save.decorInv ?? {}, placed: save.secretBase?.deco ?? [] }) } }
+  }
+  if (id === SB_API.stock) {
+    // liste d'un marchand : numéros u16 jusqu'à 0, à l'adresse de la ROM donnée par le script
+    const r = await activeReader()
+    if (!r || !r.isPtr(a)) return { result: 0, str: { 0: '[]' } }
+    const ids: number[] = []
+    for (let o = r.off(a); ids.length < 40; o += 2) {
+      const v = r.u16(o)
+      if (v === 0) break
+      ids.push(v)
+    }
+    return { result: 1, str: { 0: JSON.stringify(ids) } }
+  }
+  if (id === SB_API.buy) {
+    const def = (await decorCatalog()).find((d) => d.id === a)
+    if (!def) return { result: 0 }
+    const save = await loadSave()
+    if (save.money < def.price) return { result: 0 } // pas assez d'argent
+    if ((save.decorInv?.[a] ?? 0) >= MAX_EACH) return { result: 2 } // déjà trop
+    save.money -= def.price
+    ;(save.decorInv ??= {})[a] = (save.decorInv[a] ?? 0) + 1
+    await writeSave(save)
+    return { result: 1 }
+  }
+  if (id === SB_API.put) {
+    // pose : a = décoration, b = x | y << 16 (la carte a déjà vérifié la place)
+    const save = await loadSave()
+    const sb = save.secretBase
+    if (!sb) return { result: 0 }
+    const placed = sb.deco ?? []
+    if ((save.decorInv?.[a] ?? 0) <= placed.filter((p) => p.id === a).length) return { result: 0 }
+    sb.deco = [...placed, { id: a, x: b & 0xffff, y: (b >> 16) & 0xffff }]
+    await writeSave(save)
+    return { result: 1 }
+  }
+  if (id === SB_API.take) {
+    // retrait : a = x, b = y de l'ancre
+    const save = await loadSave()
+    const sb = save.secretBase
+    if (!sb?.deco) return { result: 0 }
+    const before = sb.deco.length
+    sb.deco = sb.deco.filter((p) => !(p.x === a && p.y === b))
+    await writeSave(save)
+    return { result: before - sb.deco.length }
+  }
+  return null
+}

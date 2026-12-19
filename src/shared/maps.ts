@@ -2,7 +2,7 @@ import type { DoorInfo } from './doorAnim'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 140
+export const CACHE_VERSION = 148
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -118,6 +118,9 @@ export interface MapData {
   pcs: { x: number; y: number; id?: number }[] // id = bloc de l'écran éteint ; ordinateurs (PC des Centres de soins, des maisons)
   warps: WarpEvent[]
   connections: MapConnection[]
+  underwater?: boolean // carte du fond (en-tête : type 5)
+  diveTo?: { group: number; index: number } // connexion plongée de l'en-tête
+  emergeTo?: { group: number; index: number } // connexion remontée
   objects: ObjectEvent[]
   sprites: Record<number, SpriteSheet>
   surfBlobDirs?: import('./fieldFx').BlobDir[] // monture de Surf : image par direction (bas, haut, gauche, droite)

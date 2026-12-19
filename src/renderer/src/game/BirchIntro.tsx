@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import BirchBg, { EXT, STAGE_W } from './BirchBg'
 import { tr } from '@shared/lang/tr'
 import type { BirchIntroPayload } from '@shared/api'
 import { audio, SE } from '../audio'
@@ -49,7 +50,8 @@ const S0: Stage = {
   white: 0,
   spr: { birch: { x: 136, y: 60, alpha: 0, on: false }, mon: { x: 100, y: 75, alpha: 0, on: false }, player: { x: 180, y: 60, alpha: 0, on: false } }
 }
-const px = (x: number): string => `${(x / 240) * 100}%`
+const px = (x: number): string => `${((x + EXT) / STAGE_W) * 100}%` // position x de la scène 240 dans l'écran 16/9
+const pw = (w: number): string => `${(w / STAGE_W) * 100}%`
 const py = (y: number): string => `${(y / 160) * 100}%`
 const PIXEL = { imageRendering: 'pixelated' as const }
 
@@ -59,7 +61,7 @@ export default function BirchIntro({ data, onDone }: Props) {
   const [st, setSt] = useState<Stage>(S0)
   const stRef = useRef<Stage>(S0)
   const [mon, setMon] = useState<string | null>(null)
-  const { choose, askName, view } = useIntroPrompts()
+  const { choose, askName, view } = useIntroPrompts(STAGE_W)
   const started = useRef(false)
   const species = data.meta.species ?? 270
 
@@ -235,22 +237,17 @@ export default function BirchIntro({ data, onDone }: Props) {
     const s = st.spr[who]
     if (!src || !s.on) return null
     return (
-      <div className="absolute" style={{ left: px(s.x - 32), top: py(s.y - 32), width: px(64), height: py(64), opacity: s.alpha / 16, ...extra }}>
+      <div className="absolute" style={{ left: px(s.x - 32), top: py(s.y - 32), width: pw(64), height: py(64), opacity: s.alpha / 16, ...extra }}>
         <img src={src} alt="" className="absolute inset-0 h-full w-full" style={PIXEL} />
         {white > 0 && <img src={src} alt="" className="absolute inset-0 h-full w-full" style={{ ...PIXEL, filter: 'brightness(0) invert(1)', opacity: white }} />}
       </div>
     )
   }
-  const bg = data.bg?.[st.k] ?? null
-  const shift = -st.hofs // le décor se décale vers la droite et revient par la gauche (carte de 256 px)
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black">
-      <div className="relative overflow-hidden" style={{ aspectRatio: '240 / 160', width: 'min(100%, calc(100vh * 1.5))', containerType: 'inline-size' }}>
-        {bg &&
-          [shift, shift - 256].map((x) => (
-            <img key={x} src={bg} alt="" className="absolute top-0 h-full" style={{ ...PIXEL, left: px(x), width: px(256) }} />
-          ))}
+      <div className="relative overflow-hidden" style={{ aspectRatio: '16 / 9', width: 'min(100%, calc(100vh * 16 / 9))', containerType: 'inline-size' }}>
+        <BirchBg bgs={data.bg ?? undefined} k={st.k} hofs={st.hofs} />
         <div className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: st.dark }} />
         {pic('birch', data.birch)}
         {pic('mon', mon, { transform: `scale(${st.monScale})`, transformOrigin: '50% 100%' }, st.monWhite)}
@@ -261,7 +258,7 @@ export default function BirchIntro({ data, onDone }: Props) {
               ...PIXEL,
               left: px(104),
               top: py(50),
-              width: px(16),
+              width: pw(16),
               height: py(16),
               backgroundImage: `url(${data.ball})`,
               backgroundSize: '300% 1200%', // 3 images par ligne, 12 balles ; ligne 0 = Ball

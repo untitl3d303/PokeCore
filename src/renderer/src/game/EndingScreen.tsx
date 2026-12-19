@@ -59,6 +59,7 @@ export default function EndingScreen({ onDone }: Props) {
   // avance automatique ; cri du monstre présenté
   useEffect(() => {
     if (!phase) return
+    if (phase.k === 'credits' && phase.i === 0 && data?.creditsSong) void audio.playSong(data.creditsSong, { loop: false }) // Émeraude : chanson du générique
     if (phase.k === 'hof' && team[phase.i]) void audio.playCry(team[phase.i].dex)
     if (phase.k === 'end') {
       audio.stopSong(2500)

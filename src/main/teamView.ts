@@ -33,6 +33,8 @@ export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView 
       dex: sp.num,
       level: p.level,
       shiny: p.shiny,
+      contestRibbons: p.contestRibbons?.some((r) => r > 0) ? p.contestRibbons : undefined,
+      artistRibbon: p.ribbons?.includes('artist') || undefined,
       gender: p.gender,
       types: sp.types.map((t) => TYPE_FR[t.toLowerCase()] ?? t),
       nature: NATURE_FR[nat.id] ?? nat.name,

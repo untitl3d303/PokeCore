@@ -92,3 +92,5 @@ export function eggHint(cycles: number): string {
   if (cycles > 3) return tr('Il bouge parfois. Il va peut-être bientôt éclore.', 'It moves sometimes. It may be close to hatching.')
   return tr('Il fait du bruit ! Il va bientôt éclore !', 'It is making sounds! It is about to hatch!')
 }
+
+export { RibbonList } from './RibbonList'

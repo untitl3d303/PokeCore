@@ -3,6 +3,8 @@ export const ROM_BASE = 0x08000000
 
 export type IrInstr = [op: string, ...args: number[]]
 
+import type { RotArrows } from './rotatingTiles'
+
 export interface ScriptIR {
   scripts: Record<string, IrInstr[]> // décalage du script dans la ROM (en texte) -> instructions
   texts: Record<string, string> // décalage d'un texte -> texte décodé
@@ -12,5 +14,6 @@ export interface ScriptIR {
   listMenus?: string[][] // menu déroulant de la ROM (special 344, VAR_0x8004 = numéro de liste) : étages des ascenseurs, badges...
   marts?: Record<string, number[]> // décalage d'une liste de boutique (boutique) -> numéros d'objets
   meta?: { ids: number[]; coll: number[]; pngBase64?: string } // blocs posés par setmetatile : numéros, collision si passable, image (16 px par bloc : décor puis couche « dessus »)
+  rotArrows?: RotArrows // Maison Piège 7 : cases fléchées de la carte (shared/rotatingTiles)
   moves?: Record<string, number[]> // décalage d'une suite de mouvements (applymovement) -> octets, sans le 0xFE final
 }

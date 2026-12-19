@@ -12,9 +12,10 @@ import type { RotGateData, RotGatePuzzle } from '@shared/rotatingGate'
 import { encodePngRgba } from './png'
 import { drawSprite } from './gbaSpriteKit'
 import { findMapTable, type Reader } from './gbaMaps'
-import { specialFunc } from './romSpecials'
-import { spritePalette } from './gbaSprites'
+import { specialFunc } from './romSpecialScan'
+import { paletteByTag, spritePalette } from './gbaSprites'
 
+const NPC_1_TAG = 0x1103 // étiquette de la 1re palette de PNJ (case 2 des palettes d'objets)
 const BASE = 0x08000000
 const EM_INIT_PUZZLE = EM_SPECIAL_ONLY + 204
 
@@ -214,8 +215,8 @@ export function extractRotGate(r: Reader): RotGateOut | null {
   const fast = spinFrames(r, affine, 16)
   const se = spinSound(r, tpl[0].callback)
   if (!slow || !fast || se === null) return null
-  // palette d'objets : l'emplacement `palNum` est rempli à l'exécution ; on prend celle des objets du jeu
-  const pal = spritePalette(r, 0)
+  // palette d'objets : la case `palNum` (2) est celle de la 1re palette de PNJ (étiquette 0x1103, repli : objet 0)
+  const pal = paletteByTag(r, NPC_1_TAG) ?? spritePalette(r, 0)
   if (!pal) return null
   const rgb = pal.map((c) => ((c >> 19) & 31) | (((c >> 11) & 31) << 5) | (((c >> 3) & 31) << 10)) // RGB 24 bits -> 15 bits
   // feuille : les 8 formes l'une sous l'autre, 64 de large

@@ -4,7 +4,7 @@ import { findDexOrder } from './gbaDexOrder'
 import { nationalOf } from '@shared/dexOrder'
 import { encodePngRgba } from './pngRgba'
 
-interface Seg {
+export interface Seg {
   start: number
   len: number
 }
@@ -56,7 +56,7 @@ function splitByTag(r: Reader, run: Seg, onJump = false): Seg[] {
   return segs
 }
 
-function findTables(r: Reader): { pics: Seg[]; pals: Seg[] } {
+export function findTables(r: Reader): { pics: Seg[]; pals: Seg[] } {
   // Morphéo (interne 385) : ses 4 formes dans une seule image (0x2000 octets) ; seule la 1re sert.
   const isPic = (p: number): boolean => {
     const n = lzSize(r, r.u32(p))
@@ -76,7 +76,7 @@ function findTables(r: Reader): { pics: Seg[]; pals: Seg[] } {
   return { pics, pals }
 }
 
-function renderMon(r: Reader, pic: Seg, pal: Seg, species: number): Buffer {
+export function renderMon(r: Reader, pic: Seg, pal: Seg, species: number): Buffer {
   const tiles = decompressLz77(r.rom, r.off(r.u32(pic.start + species * 8)))
   const palBytes = decompressLz77(r.rom, r.off(r.u32(pal.start + species * 8)))
   const rgba = Buffer.alloc(64 * 64 * 4)

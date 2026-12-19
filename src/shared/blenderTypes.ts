@@ -79,3 +79,6 @@ export interface BlenderFinish {
   bag: Record<number, number> // Sac après le mélange
   blockCount: number
 }
+
+// Ligne « baie » des résultats : texte de la ROM avec un tampon {STRn} (français : « BAIE {nom} ») ou suffixe après le nom (anglais : « {nom} BERRY »)
+export const blenderBerryLine = (name: string, text: string): string => (/\{STR\d\}/.test(text) ? text.replace(/\{STR\d\}/, name) : name + text)

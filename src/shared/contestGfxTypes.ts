@@ -20,4 +20,6 @@ export interface ContestPayload {
   extraNames: Record<number, string> // noms des attaques absentes de la ROM (numéro -> nom)
   player: import('./contest').PlayerEntry
   shiny: boolean
+  opponents?: number[] // adversaires tirés à l'inscription par le script (absent = tirés par l'écran)
+  gameCleared?: boolean // jeu fini : adversaires de l'après-jeu
 }

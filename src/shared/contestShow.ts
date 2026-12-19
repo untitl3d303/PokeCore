@@ -25,11 +25,15 @@ export interface ContestView {
   mode: 'scene' | 'select'
   cursor: number
   blink: number // cadre qui clignote (-1 = aucun)
+  blinkT: number // images restantes du clignotement du cadre (0 = fini)
+  eye: number[] // oeil du juge de chaque concurrent : -1 éteint, sinon dosage de la couleur (0 à 16)
+  eyeDir: number[] // 1 monte, -1 descend
 }
 
 export const newView = (c: Contest): ContestView => ({
   order: [...c.order], hearts: [0, 0, 0, 0], stars: [0, 0, 0, 0], status: [0, 0, 0, 0], slider: [0, 0, 0, 0], sliderOn: false, curMon: -1, monX: 0, monShake: 0,
-  text: '', bubble: -1, nextTurn: [-1, -1, -1, -1], applause: 0, applauseX: -70, applauseShown: false, curtain: 0, mode: 'scene', cursor: 0, blink: -1
+  text: '', bubble: -1, nextTurn: [-1, -1, -1, -1], applause: 0, applauseX: -70, applauseShown: false, curtain: 0, mode: 'scene', cursor: 0, blink: -1,
+  blinkT: 0, eye: [-1, -1, -1, -1], eyeDir: [1, 1, 1, 1]
 })
 
 // Ce que l'appelant reçoit à la fin : points des deux manches, total et place de chacun (0 = 1er) ; `place` = celle du joueur
@@ -51,6 +55,7 @@ export interface Beat {
   tick?: (v: ContestView, f: number) => void // f = image courante (0 à frames - 1)
   se?: ContestSeKey
   talk?: boolean // texte à lire : A raccourcit l'attente
+  anim?: number // numéro d'attaque dont l'écran joue l'animation ; le temps dure jusqu'à la fin de l'animation (ou `frames` au plus)
 }
 
 export interface ShowCtx {
@@ -63,6 +68,8 @@ export const heartsOf = (points: number): number => clamp(Math.trunc(points / 10
 export const sliderOf = (points: number): number => clamp(Math.trunc(points / 10) * 2, 0, SLIDER_MAX)
 
 const subst = (t: string, v: Record<string, string>): string => t.replace(/\{STR(\d)\}/g, (_, k: string) => v[k] ?? '')
+export const BLINK_FRAMES = 24 // clignotement du cadre du concurrent dont c'est le tour
+export const ANIM_MAX = 300 // une animation d'attaque trop longue est coupée (5 s)
 const READ = 80 // images de lecture d'une phrase (la console attend ~1,3 s)
 
 const SYMBOL_SE: Record<number, ContestSeKey> = { [SYMBOL.swirl]: 'failure', [SYMBOL.one]: 'success', [SYMBOL.two]: 'success', [SYMBOL.first]: 'warp', [SYMBOL.last]: 'warp', [SYMBOL.question]: 'warp', [SYMBOL.star]: 'bell' }
@@ -95,15 +102,16 @@ export function eventBeats(ev: ContestEvent, c: Contest, ctx: ShowCtx): Beat[] {
       return [{ frames: 1, apply: (v) => void ((v.order = [...ev.order]), (v.hearts = [0, 0, 0, 0]), (v.nextTurn = [-1, -1, -1, -1]), (v.bubble = -1), (v.curMon = -1), (v.mode = 'scene')), text: fill(text, String(ev.appeal + 1), '') }]
     }
     case 'turnStart':
-      return [{ frames: 1, apply: (v) => void ((v.curMon = -1), (v.blink = ev.contestant), (v.bubble = -1)) }]
+      return [{ frames: 1, apply: (v) => void ((v.curMon = -1), (v.blink = ev.contestant), (v.blinkT = BLINK_FRAMES), (v.bubble = -1)) }]
     case 'skipTurn':
-      return [{ ...say(fill(t.extra.watching, nick(ev.contestant), '')), apply: (v) => void (v.blink = ev.contestant) }]
+      return [{ ...say(fill(t.extra.watching, nick(ev.contestant), '')), apply: (v) => void ((v.blink = ev.contestant), (v.blinkT = BLINK_FRAMES)) }]
     case 'tooNervous':
       return [{ frames: 24, se: 'turn', apply: (v) => void ((v.curMon = ev.contestant), (v.monX = 120)), tick: (v, f) => void (v.monX = Math.round(120 * (1 - (f + 1) / 24))) }, say(fill(t.extra.tooNervous, nick(ev.contestant), ctx.moveName(ev.move)))]
     case 'move':
       return [
         { frames: 24, se: 'turn', apply: (v) => void ((v.curMon = ev.contestant), (v.monX = 120)), tick: (v, f) => void (v.monX = Math.round(120 * (1 - (f + 1) / 24))) },
         say(fill(t.extra.appealed, nick(ev.contestant), ctx.moveName(ev.move))),
+        { frames: ANIM_MAX, anim: ev.move },
         { frames: 30, tick: (v, f) => void (v.monShake = f % 6 < 3 ? 2 : -2), apply: () => undefined },
         { frames: 1, apply: (v) => void (v.monShake = 0) }
       ]
@@ -121,7 +129,7 @@ export function eventBeats(ev: ContestEvent, c: Contest, ctx: ShowCtx): Beat[] {
     case 'condition':
       return [{ frames: 30, se: ev.change === 'gain' ? 'expMax' : 'lose', apply: (v) => void (v.stars[ev.contestant] = ev.stars) }]
     case 'status':
-      return [{ frames: 1, apply: (v) => void (v.status[ev.contestant] = ev.nervous ? 1 : ev.skipsNext ? 2 : 0) }]
+      return [{ frames: 1, apply: (v) => void ((v.status[ev.contestant] = ev.nervous ? 1 : ev.skipsNext ? 2 : 0), (v.eye[ev.contestant] = ev.attention ? Math.max(0, v.eye[ev.contestant]) : -1)) }]
     case 'combo':
       return []
     case 'repeat':
@@ -156,6 +164,16 @@ export function eventBeats(ev: ContestEvent, c: Contest, ctx: ShowCtx): Beat[] {
 }
 
 export const CURTAIN_UP: Beat = { frames: 24, se: 'curtainUp', tick: (v, f) => void (v.curtain = Math.min(160, (f + 1) * 7)), apply: () => undefined }
+
+// Une image de plus pour les effets qui tournent seuls : oeil du juge (va et vient), clignotement du cadre
+export function idleStep(v: ContestView): void {
+  if (v.blinkT > 0) v.blinkT--
+  for (let i = 0; i < v.eye.length; i++) {
+    if (v.eye[i] < 0) continue
+    v.eye[i] += v.eyeDir[i]
+    if (v.eye[i] >= 16 || v.eye[i] <= 0) v.eyeDir[i] = -v.eyeDir[i]
+  }
+}
 
 // Joue l'image `f` d'un temps : `apply` à la première, `tick` à chacune
 export function stepBeat(v: ContestView, b: Beat, f: number): void {

@@ -3,6 +3,7 @@
 import { isValidUsername, normalizeUsername } from './netProtocol'
 import { DEFAULT_SETTINGS, type LobbySettings } from './lobby'
 import { cleanRulesPatch } from '../rules'
+import type { Region } from '../game'
 
 export interface MultiSave {
   id: string // identifiant du groupe, le même chez tous les joueurs
@@ -14,6 +15,7 @@ export interface MultiSave {
   kicked: boolean // moi, j'ai été exclu de cette sauvegarde
   createdAt: string
   lastPlayedAt: string | null
+  region?: Region // région jouée par le groupe (absente = Kanto)
   settings?: LobbySettings // règles de la partie, reprises à chaque relance (et pour ceux qui rejoignent)
 }
 
@@ -37,15 +39,16 @@ export function cleanMulti(raw: unknown): MultiSave[] {
       kicked: !!e.kicked,
       createdAt: String(e.createdAt ?? new Date(0).toISOString()),
       lastPlayedAt: e.lastPlayedAt ? String(e.lastPlayedAt) : null,
+      ...(e.region === 'hoenn' ? { region: 'hoenn' as const } : {}),
       ...(e.settings && typeof e.settings === 'object' ? { settings: { ...DEFAULT_SETTINGS, ...cleanRulesPatch(e.settings) } } : {})
     })
   }
   return out
 }
 
-export function newMulti(id: string, slotId: string, hostName: string, now = new Date()): MultiSave {
+export function newMulti(id: string, slotId: string, hostName: string, now = new Date(), region: Region = 'kanto'): MultiSave {
   const h = normalizeUsername(hostName)
-  return { id, slotId, hostName: h, players: [h], banned: [], started: false, kicked: false, createdAt: now.toISOString(), lastPlayedAt: null }
+  return { id, slotId, hostName: h, players: [h], banned: [], started: false, kicked: false, createdAt: now.toISOString(), lastPlayedAt: null, ...(region === 'hoenn' ? { region } : {}) }
 }
 
 // L'hôte lance : la liste des joueurs est figée.
@@ -59,6 +62,9 @@ export function banPlayer(m: MultiSave, name: string): MultiSave {
   if (n === m.hostName) return m
   return { ...m, players: m.players.filter((p) => p !== n), banned: uniq([...m.banned, n]) }
 }
+
+// Une sauvegarde ne rejoint qu'une partie de sa région : les cartes, les badges et l'histoire sont ceux d'un autre jeu.
+export const sameRegion = (a: Region | undefined, b: Region | undefined): boolean => (a ?? 'kanto') === (b ?? 'kanto')
 
 export const isHost = (m: MultiSave, me: string): boolean => m.hostName === normalizeUsername(me)
 

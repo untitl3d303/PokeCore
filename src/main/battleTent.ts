@@ -8,7 +8,7 @@ import type { SpecialResult } from '@shared/daycare'
 import type { SaveLocation, StoredMon } from '@shared/mon'
 import { expForLevel } from '@shared/exp'
 import {
-  EM_BATTLE_FACTORY, EM_BATTLE_TOWER, EM_FALLARBOR_TENT, EM_FRONTIER_UTIL, EM_SLATEPORT_TENT, EM_VERDANTURF_TENT, FACTORY_OPPONENT_GFX,
+  EM_BATTLE_FACTORY, EM_SPECIAL_TRAINER_BATTLE, EM_BATTLE_TOWER, EM_FALLARBOR_TENT, EM_FRONTIER_UTIL, EM_SLATEPORT_TENT, EM_VERDANTURF_TENT, FACTORY_OPPONENT_GFX,
   FRONTIER_CHECK_INELIGIBLE, PARTY, TENT_LEVEL, TOWER_SET_OPPONENT, VAR_OBJ_GFX_ID_0,
   VAR_TEMP_CHALLENGE_STATUS, frontierGet, frontierSet, generateOffer, generateOpponent, newTentState, pickTeam, speechText, spreadEvs,
   swapMon, type RentalMon, type SpeechWord, type TentData, type TentMon, type TentMonView, type TentState, type TentView
@@ -22,7 +22,11 @@ import { commitSave, loadSave, writeSave } from './saveStore'
 import { loadGameNames } from './frNames'
 import { GEN3_NATURES } from './daycare'
 import { speciesId } from './trainerBattle'
+import { stevenSpecial, stevenStart } from './stevenBattle'
+import { SPECIAL_BATTLE_STEVEN, STEVEN_SPECIALS } from '@shared/stevenBattle'
 import { itemKey } from './storyOps'
+import { EM_BP_GET, EM_BP_GIVE, EM_BP_TAKE, MAX_POINTS, towerOf, unpackArg } from '@shared/frontier'
+import { loadFrontier, towerBattle, towerCall, towerOpponent, towerView } from './frontierTower'
 import { computeStats } from './dex'
 
 const VAR_RESULT = 0x800d
@@ -100,12 +104,25 @@ async function speech(words: SpeechWord[]): Promise<string> {
 
 // v = VAR_0x8004, 0x8005, 0x8006 ; here = position du joueur (init : retour à l'accueil, sauvegarde).
 export async function tentSpecial(id: number, v: [number, number, number], here: SaveLocation | null): Promise<SpecialResult | null> {
+  const arg = id === EM_FRONTIER_UTIL || id === EM_BATTLE_TOWER ? unpackArg(v[0]) : null // contexte de la Zone de Combat rangé par l'hôte (tentHost)
+  if (arg) v = [arg.v4, v[1], v[2]]
+  if (STEVEN_SPECIALS.includes(id)) return stevenSpecial(id, v) // combat multi avec Pierre (Algatia)
+  if (id === EM_SPECIAL_TRAINER_BATTLE && v[0] === SPECIAL_BATTLE_STEVEN) return { result: stevenStart() ? 1 : 0, vars: {} }
   const d = await loadTentData()
   const s = await state()
   const out: SpecialResult = { result: 0, vars: {} }
   const set = (k: number, val: number): void => {
     out.vars![k] = val
     out.result = val
+  }
+  if (id === EM_BP_GIVE || id === EM_BP_TAKE || id === EM_BP_GET) {
+    // Points de Combat (Coin des échanges de la Zone de Combat) : sur la sauvegarde, 9999 au plus
+    const t = towerOf(s)
+    if (id === EM_BP_GIVE) t.bp = Math.min(MAX_POINTS, t.bp + v[0])
+    else if (id === EM_BP_TAKE) t.bp = Math.max(0, t.bp - v[0])
+    else set(VAR_RESULT, t.bp)
+    await store(s)
+    return out
   }
   const prizeOf = (): number => (s.facility === 'palace' ? (s.palacePrize ?? 0) : s.facility === 'arena' ? (s.arenaPrize ?? 0) : s.prize)
   // SaveXTentChallenge : statut, VAR_TEMP_CHALLENGE_STATUS = 0, pause, sauvegarde (en pause : à l'accueil)
@@ -133,13 +150,21 @@ export async function tentSpecial(id: number, v: [number, number, number], here:
     set(VAR_RESULT, 1)
     return out
   }
+  if (arg && (id === EM_BATTLE_TOWER || s.facility === 'tower')) {
+    // Tour de Combat (Zone de Combat) : séries, Points de Combat, Anabel (src/main/frontierTower.ts)
+    const call = { s, d, f: await loadFrontier(), v, mode: arg.mode, facility: arg.facility, symbols: arg.symbols, here, out, set, save: saveChallenge }
+    if (await towerCall(id, call)) {
+      await store(s)
+      return out
+    }
+  }
   if (id === EM_FRONTIER_UTIL) {
     if (v[0] === 0) set(VAR_TEMP_CHALLENGE_STATUS, s.status >= 1 && s.status <= 4 ? s.status : 0xff) // GetChallengeStatus
     else if (v[0] === 1) set(VAR_RESULT, frontierGet(s, v[1]))
     else if (v[0] === 2) frontierSet(s, v[1], v[2])
     else if (v[0] === FRONTIER_CHECK_INELIGIBLE) {
       // pas assez de monstres admis : VAR_0x8004 = 1, noms des légendaires déjà capturés dans {STR1}
-      const c = await checkIneligible(await loadSave())
+      const c = await checkIneligible(await loadSave(), arg?.facility === 0 && arg.mode === 1 ? 4 : PARTY) // double de la Tour : 4 monstres admis
       out.vars![0x8004] = c.bad ? 1 : 0
       out.result = c.bad ? 1 : 0
       out.str = { 0: c.names }
@@ -207,6 +232,10 @@ export async function tentView(): Promise<TentView | null> {
   const d = await loadTentData()
   if (!d) return null
   const s = await state()
+  if (s.facility === 'tower') {
+    const f = await loadFrontier()
+    return f ? towerView(d, f, s) : null
+  }
   const names = await loadGameNames()
   const view = (r: RentalMon): TentMonView => {
     const m = d.mons[r.id]
@@ -235,7 +264,12 @@ export async function tentPick(mode: 'rent' | 'swap' | 'own', picks: number[]): 
 // Dresseur adverse en cours : image et classe (image en combat, musique).
 export async function tentOpponent(): Promise<{ pic: number; cls: number } | null> {
   const d = await loadTentData()
-  const t = d ? trainerOf(d, await state()) : undefined
+  const s = await state()
+  if (d && s.facility === 'tower') {
+    const f = await loadFrontier()
+    return f ? towerOpponent(d, f, s) : null
+  }
+  const t = d ? trainerOf(d, s) : undefined
   return d && t ? { pic: d.trainerPic[t.cls] ?? 0, cls: d.trainerClass[t.cls] ?? 0 } : null
 }
 
@@ -247,12 +281,17 @@ export interface TentBattle {
   foes: StoredMon[]
   palace?: PalaceTable // Vergazon : les monstres choisissent seuls leur attaque (chances par nature lues dans la ROM)
   arena?: boolean // Autéquia : règles de l'Arène (3 tours, jugement de l'arbitre)
+  double?: boolean // Tour de Combat, combat double : 4 monstres de chaque côté
 }
 
 export async function tentBattle(): Promise<TentBattle | null> {
   const d = await loadTentData()
   if (!d) return null
   const s = await state()
+  if (s.facility === 'tower') {
+    const f = await loadFrontier()
+    return f ? towerBattle(d, f, s) : null
+  }
   const t = trainerOf(d, s)
   if (d.palace && s.facility === 'palace') {
     if (!t || !s.own?.length || s.foes.length === 0) return null

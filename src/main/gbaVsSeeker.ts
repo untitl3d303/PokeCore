@@ -8,7 +8,7 @@ import { functionStart, romLiterals } from '@shared/romScan'
 import type { VsSeekerData } from '@shared/vsSeeker'
 import { engineOf, type Reader } from './gbaMaps'
 import { decode } from './gbaText'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 import { BASE, isData, isRom } from './gbaSpriteKit'
 
 const SHOULD_TRY_REMATCH = 57

@@ -5,6 +5,7 @@
 import { EM_SPECIAL_ONLY } from './specialMap'
 import type { StoredMon } from './mon'
 import type { PalaceData } from './palace'
+import type { TowerState } from './frontier'
 
 const em = (n: number): number => EM_SPECIAL_ONLY + n
 
@@ -40,12 +41,12 @@ export const TENT_TRAINER = 0x10000 // numéro de dresseur réservé au combat d
 // ou les autres tentes (B5). La sonde (romEmerald.test.ts) lit VAR_0x8004 posé juste avant chaque appel.
 const ZONE = 'Zone de Combat (B10)'
 export const TENT_SUBFUNCS: Record<number, { ok: number[]; later: string }> = {
-  [EM_FRONTIER_UTIL]: { ok: [0, 1, 2, 3, FRONTIER_SOFT_RESET, FRONTIER_CHECK_INELIGIBLE, 18, 21], later: ZONE },
+  [EM_FRONTIER_UTIL]: { ok: [0, 1, 2, 3, FRONTIER_SOFT_RESET, 7, 8, 9, 10, 11, 12, 13, FRONTIER_CHECK_INELIGIBLE, 17, 18, 19, 21, 22], later: ZONE }, // 5, 6, 14, 16, 20 : autres installations
   [EM_SLATEPORT_TENT]: { ok: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], later: ZONE },
   [EM_BATTLE_FACTORY]: { ok: [9, 10, FACTORY_OPPONENT_GFX, 16], later: `Usine de combat, ${ZONE}` },
   [EM_VERDANTURF_TENT]: { ok: [0, 1, 2, 4, 5, 6, 7], later: 'Tente de combat de Vergazon (fonction jamais appelée)' },
   [EM_FALLARBOR_TENT]: { ok: [0, 1, 2, 3, 4, 5, 6], later: 'Tente de combat d\'Autéquia (fonction jamais appelée)' },
-  [EM_BATTLE_TOWER]: { ok: [TOWER_SET_OPPONENT], later: 'Tour de combat (B10)' },
+  [EM_BATTLE_TOWER]: { ok: [0, 1, 2, TOWER_SET_OPPONENT, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], later: 'Tour de combat' },
   [EM_SPECIAL_TRAINER_BATTLE]: { ok: [SPECIAL_BATTLE_FACTORY, SPECIAL_BATTLE_PALACE, SPECIAL_BATTLE_ARENA], later: ZONE }
 }
 
@@ -62,7 +63,7 @@ export function setsOpponentGfx(code: [string, ...number[]][]): boolean {
   let v4 = -1
   for (const [op, a, b] of code) {
     if (op === 'setvar' && a === 0x8004) v4 = b
-    else if (op === 'special' && ((a === EM_BATTLE_FACTORY && v4 === FACTORY_OPPONENT_GFX) || (a === EM_BATTLE_TOWER && v4 === TOWER_SET_OPPONENT))) return true
+    else if (op === 'special' && ((a === EM_BATTLE_FACTORY && v4 === FACTORY_OPPONENT_GFX) || (a === EM_BATTLE_TOWER && v4 === TOWER_SET_OPPONENT) || (a === EM_FRONTIER_UTIL && v4 === 22))) return true // 22 : image d'Anabel
   }
   return false
 }
@@ -141,9 +142,10 @@ export interface TentState {
   opponent: number // dresseur adverse (indice de la table)
   trainerIds: number[] // dresseurs déjà rencontrés dans ce défi
   prize: number // récompense en attente (0 = aucune)
-  facility?: 'factory' | 'palace' | 'arena' // tente en cours (Poivressel : monstres loués ; Vergazon, Autéquia : monstres du joueur)
+  facility?: 'factory' | 'palace' | 'arena' | 'tower' // tente en cours (Poivressel : monstres loués ; Vergazon, Autéquia : monstres du joueur)
   palacePrize?: number // récompense en attente à Vergazon
   arenaPrize?: number // récompense en attente à Autéquia
+  tower?: TowerState // Tour de Combat de la Zone de Combat : séries, Points de Combat, Anabel (src/main/frontierTower.ts)
   own?: StoredMon[] // Vergazon : copies des 3 monstres choisis (l'équipe du joueur ne change jamais)
   lobby?: { group: number; index: number; x: number; y: number } // retour à l'accueil (SetDynamicWarp de l'init)
 }
@@ -170,6 +172,9 @@ export function newTentState(): TentState {
 
 // FRONTIER_DATA_* (lecture / écriture par frontier_get / frontier_set)
 export function frontierGet(s: TentState, field: number): number {
+  if (field === 5) return s.tower?.outcome ?? 0 // FRONTIER_DATA_BATTLE_OUTCOME
+  if (field === 6) return 1 // FRONTIER_DATA_RECORD_DISABLED : jamais d'enregistrement de combat chez nous
+  if (field === 7) return s.tower?.heardBrain ?? 0 // FRONTIER_DATA_HEARD_BRAIN_SPEECH
   return [s.status, s.lvlMode, s.battleNum, s.paused][field] ?? 0
 }
 export function frontierSet(s: TentState, field: number, v: number): void {
@@ -177,6 +182,11 @@ export function frontierSet(s: TentState, field: number, v: number): void {
   else if (field === 1) s.lvlMode = v
   else if (field === 2) s.battleNum = v
   else if (field === 3) s.paused = v
+  else if (field === 5 || field === 7) {
+    const t = (s.tower ??= { streaks: [0, 0, 0, 0, 0, 0, 0, 0], active: 0, outcome: 0, heardBrain: 0, bp: 0, mode: 0 })
+    if (field === 5) t.outcome = v
+    else t.heardBrain = v
+  }
 }
 
 const rental = (id: number, rng: () => number): RentalMon => ({ id, ability: rng() < 0.5 ? 0 : 1, female: rng() < 0.5 })

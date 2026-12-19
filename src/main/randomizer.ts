@@ -3,14 +3,14 @@ import { Dex } from '@pkmn/dex'
 import { readdir, readFile } from 'fs/promises'
 import { join } from 'path'
 import { cacheDirFor } from './mapCache'
-import { activeRom } from './romStore'
+import { activeRom, getActiveRegion } from './romStore'
 import { STD_FIND_ITEM } from '@shared/scriptVm'
 import { balancedPrice, isRegularShop, mapFieldItems, mapPickup, mapShops, shopKey, type PickupEntry } from '@shared/randomizer/itemsRandom'
 import { gameDex } from './gameData'
 import { activeRandom } from './saveStore'
 import { DEFAULT_GENS, genOf, MAX_SPECIES, type RandomOptions } from '@shared/randomizer/options'
 import { makePool, type Pool, type SpeciesInfo } from '@shared/randomizer/pool'
-import { chooseStarters, globalWildMap, mapStatic, mapWild, ORIGINAL_STARTERS, replaceStarters, starterLineMap } from '@shared/randomizer/species'
+import { chooseStarters, globalWildMap, HOENN_STARTERS, mapStatic, mapWild, ORIGINAL_STARTERS, replaceStarters, starterLineMap } from '@shared/randomizer/species'
 import { trainerTeams } from '@shared/randomizer/trainers'
 import { mapTrade, type TradeLike } from '@shared/randomizer/trades'
 
@@ -63,26 +63,29 @@ export function randomWild(zone: string, slot: number, original: number, area: n
   return mapWild(o, speciesPool(), zone, slot, original, area, o.wild.mode === 'global' ? globalFor(o) : undefined)
 }
 
+// Starters d'origine de la région jouée.
+const originals = (): typeof ORIGINAL_STARTERS => (getActiveRegion() === 'hoenn' ? HOENN_STARTERS : ORIGINAL_STARTERS)
+
 // Liste du special 354 (ordre ROM) avec les starters tirés.
 export function randomStarters(romList: number[]): number[] {
   const o = activeRandom()
   if (!o || o.starters.mode === 'unchanged') return romList
-  return replaceStarters(romList, chooseStarters(o, speciesPool()))
+  return replaceStarters(romList, chooseStarters(o, speciesPool(), originals()), originals())
 }
 
 // Équipe du rival : la lignée de son starter suit les starters tirés.
 export function randomRivalSpecies(original: number): number {
   const o = activeRandom()
   if (!o || o.starters.mode === 'unchanged') return original
-  return starterLineMap(o, speciesPool()).get(original) ?? original
+  return starterLineMap(o, speciesPool(), originals()).get(original) ?? original
 }
 
-// Starters d'origine (Bulbizarre, Salamèche, Carapuce) -> starters tirés : image, nom et monstre reçu au labo.
+// Starters d'origine de la région -> starters tirés : image, nom et monstre reçu au labo.
 export function starterSwaps(): { from: number; to: number }[] {
   const o = activeRandom()
   if (!o || o.starters.mode === 'unchanged') return []
-  const chosen = chooseStarters(o, speciesPool())
-  return ORIGINAL_STARTERS.map((from, i) => ({ from, to: chosen[i] })).filter((s) => s.from !== s.to)
+  const chosen = chooseStarters(o, speciesPool(), originals())
+  return originals().map((from, i) => ({ from, to: chosen[i] })).filter((s) => s.from !== s.to)
 }
 
 // monstre fixes (combats scriptés et cadeaux). Un starter d'origine donne le starter tiré ; un starter tiré n'est jamais re-tiré.
@@ -91,14 +94,14 @@ export function randomStatic(original: number): number {
   if (swap) return swap.to
   const o = activeRandom()
   if (!o || o.statics.mode === 'unchanged') return original
-  if (chooseStarters(o, speciesPool()).includes(original)) return original
+  if (chooseStarters(o, speciesPool(), originals()).includes(original)) return original
   return mapStatic(o, speciesPool(), original)
 }
 
 // --- Dresseurs ---
 
 // Classes « boss » (Champion d'arène, Conseil 4, Maître), reconnues par leur nom lu dans la ROM (battle-text.json).
-const BOSS_CLASSES = ['champion', 'conseil 4', 'maitre']
+const BOSS_CLASSES = ['champion', 'conseil 4', 'maitre', 'leader', 'elite four']
 export function isBossClass(name: string | undefined): boolean {
   const n = (name ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase()
   return BOSS_CLASSES.includes(n)

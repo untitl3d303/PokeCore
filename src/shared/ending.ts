@@ -7,6 +7,7 @@ export const STARTER_SPECIAL = 354
 
 export interface EndingView {
   hofSong: number | null // musique du Panthéon (ROM)
+  creditsSong?: number | null // Émeraude : chanson du générique (lancée au début des pages de texte)
   credits: { title: string; names: string }[] // générique de la ROM
   starters: number[] // espèces des starters, dans l'ordre de VAR_STARTER_MON
   starterSwaps?: { from: number; to: number; fromName: string; toName: string }[] // Random : starter d'origine -> tiré (image et nom au labo)

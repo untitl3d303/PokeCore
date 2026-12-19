@@ -45,6 +45,11 @@ const FIXED: Record<number, Direction> = { 7: 'up', 8: 'down', 9: 'left', 10: 'r
 export function behaviorOf(movement: number): NpcBehavior {
   const fixed = FIXED[movement]
   if (fixed) return { mode: 'still', facing: fixed, horizontal: false, vertical: false }
+  // 0x40-0x4B (même numérotation Rouge Feu / Émeraude) : marche, trot, course sur place (bas, haut, gauche, droite) : immobiles tournés
+  if (movement >= 0x40 && movement <= 0x4b) {
+    const k = (movement - 0x40) % 4
+    return { mode: 'still', facing: (['down', 'up', 'left', 'right'] as Direction[])[k], horizontal: false, vertical: false }
+  }
   switch (movement) {
     case 1:
       return { mode: 'look', facing: 'down', horizontal: false, vertical: false }
@@ -133,7 +138,15 @@ export function oppositeOf(d: Direction): Direction {
 const STAND: Record<Direction, number> = { down: 0, up: 1, left: 2, right: 2 }
 const WALK: Record<Direction, [number, number]> = { down: [3, 4], up: [5, 6], left: [7, 8], right: [7, 8] }
 
+// Planche à 7 images (Émeraude : Quinty Plump, table d'animations à part) : face 0, dos 1, côté 2, puis marche bas 3, haut 4, côté 5 et 6
+// (bas et haut : la même image 3 / 4, retournée un pas sur deux).
+const WALK7: Record<Direction, [number, number]> = { down: [3, 3], up: [4, 4], left: [5, 6], right: [5, 6] }
+export function flipsWalk(frames: number, dir: Direction, walk: 0 | 1 | null): boolean {
+  return frames === 7 && walk === 1 && (dir === 'down' || dir === 'up')
+}
+
 export function frameFor(frames: number, dir: Direction, walk: 0 | 1 | null): number {
+  if (frames === 7) return walk === null ? STAND[dir] : WALK7[dir][walk]
   let f = STAND[dir]
   if (walk !== null && frames >= 9) f = WALK[dir][walk]
   return f >= frames ? 0 : f

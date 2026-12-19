@@ -1,5 +1,6 @@
 /* Onglet Arène (maquette validée step 500) : cartes de joueur, anneau VS, balls noires, panneau Règles.
    Couleurs du style HUD s'il est actif, sinon la couleur d'accent du thème. */
+.arena-fit { flex: 1 1 0; min-height: 0; overflow-x: hidden; overflow-y: auto; container-type: size; }
 .arena {
   --ar-rgb: var(--hud-rgb, 239 68 68);
   --ar-line: rgb(var(--ar-rgb));
@@ -8,11 +9,16 @@
   --ar-panel: rgb(var(--hud-panel-rgb, 30 8 10) / 0.55);
   display: grid;
   grid-template-columns: minmax(190px, 230px) minmax(0, 1fr) minmax(190px, 230px);
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
+  height: 100%;
+  padding-bottom: 12px;
   min-height: 0;
 }
-.arena-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.arena-center { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+.arena-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+.arena-col > * { flex: none; }
+.arena-center { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; min-height: 0; }
+.arena-center > * { flex: none; }
 
 .arena-frame {
   --c: var(--ar-line);
@@ -48,19 +54,22 @@
 .arena-state.ok { color: #4ade80; }
 .arena-state.ko { color: rgb(255 138 138); }
 
-/* Cases d'équipe : balls noires (le rond central exactement au centre) */
+/* Cases (elles rétrécissent quand la fenêtre est basse) d'équipe : balls noires (le rond central exactement au centre) */
 .arena-slot {
   display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 9px;
   border: 1px solid var(--ar-dim); background: var(--ar-panel);
   clip-path: polygon(9px 0, 100% 0, 100% 100%, 0 100%, 0 9px);
 }
+.arena-col > .arena-slot { flex: 0 1 clamp(32px, 6.2cqh, 46px); min-height: 32px; height: auto; }
 .arena-col.r .arena-slot { flex-direction: row-reverse; text-align: right; clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
-.arena-ball { width: 34px; height: 34px; flex: none; }
-.arena-mn { font-size: 13px; font-weight: 600; color: #fff; }
-.arena-ml { font-size: 10px; color: #8a8a8c; letter-spacing: 0.08em; text-transform: uppercase; }
+.arena-ball { width: 34px; height: min(34px, 88%); flex: none; }
+.arena-mn { font-size: 13px; font-weight: 600; color: #fff; line-height: 1.25; }
+.arena-ml { font-size: 10px; line-height: 1.25; color: #8a8a8c; letter-spacing: 0.08em; text-transform: uppercase; }
 
 /* Rond central : Poké Ball digitale + couronne de traits qui tournent (maquette A validée step 507) */
 .arena-orb { position: relative; width: 210px; height: 210px; flex: none; margin: 48px 0; }
+@container (max-height: 680px) { .arena-orb { zoom: 0.8; } }
+@container (max-height: 580px) { .arena-orb { zoom: 0.6; } }
 .arena-orb-shell {
   position: absolute; inset: 0; border-radius: 50%; overflow: hidden; border: 2px solid var(--ar-line);
   box-shadow: 0 0 26px rgb(var(--ar-rgb) / 0.4), inset 0 0 20px rgb(var(--ar-rgb) / 0.25);
@@ -134,6 +143,14 @@
   clip-path: polygon(13px 0, 100% 0, 100% calc(100% - 13px), calc(100% - 13px) 100%, 0 100%, 0 13px);
   background: linear-gradient(90deg, var(--hud-btn, #a50c11), var(--ar-line));
 }
+/* Sous les colonnes : à gauche spectateurs / inviter / mon équipe, à droite Prêt et Lancer */
+.arena-side { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.arena-sec { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 12px; }
+.arena-friends { display: flex; flex-wrap: wrap; gap: 5px; width: 100%; max-height: 84px; overflow-y: auto; }
+.arena-sec .arena-k { width: 100%; }
+.arena-sec .arena-opt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arena-go { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+.arena-go .arena-ready { width: 100%; height: 54px; padding: 0 8px; letter-spacing: 0.16em; white-space: nowrap; }
 .arena-ready.on { background: linear-gradient(90deg, #0b7a3a, #22c55e); box-shadow: 0 0 12px #22c55e; }
 .arena-ready.wait { background: rgb(var(--ar-rgb) / 0.08); color: #8a8a8c; border: 1px solid var(--ar-dim); }
 .arena-ready:disabled { opacity: 0.45; cursor: not-allowed; }

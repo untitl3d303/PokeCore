@@ -64,7 +64,7 @@ export default function BattleTransition(props: BattleProps) {
   const [mug, setMug] = useState<MugshotView | null>(null) // Conseil 4 / Champion
   // la musique de combat démarre avec la transition (comme le jeu) ; la carte reprend la sienne à la fin du combat
   useEffect(() => {
-    void audio.battleMusic(props.trainerId)
+    void audio.battleMusic(props.trainerId, props.forced?.species)
     const trainer = props.trainerId !== undefined
     // effet choisi comme le jeu : lieu (grotte, grotte sombre, Surf), type de combat, niveaux comparés
     const env = { darkUnlit: isDarkUnlit(), surfing: isSurfing() }
@@ -74,7 +74,8 @@ export default function BattleTransition(props: BattleProps) {
       .then((info) => {
         if (info?.mugshot) setMug(info.mugshot)
         const where = transitionEnv({ ...env, mapType: info?.mapType ?? 0 })
-        setKind(chooseTransition(trainer, where, info?.foeLevel ?? 1, info?.playerLevel ?? 1))
+        // capture guidée de Timmy (Émeraude) : transition « découpée » imposée (StartWallyTutorialBattle), quel que soit le lieu
+        setKind(props.forced?.wally ? 'sliced' : chooseTransition(trainer, where, info?.foeLevel ?? 1, info?.playerLevel ?? 1))
       })
     return () => void audio.restoreMapMusic(props.group, props.index)
     // une seule fois par combat

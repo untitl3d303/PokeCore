@@ -129,12 +129,14 @@ import type { DsCry, DsRomView, SpriteSource } from './dsRom'
 import type { StateSpecialReply, StoryStateIn } from './stateSpecials'
 import type { RelearnInfo } from './relearner'
 import type { PokenavTutorial } from './pokenav'
+import type { RematchView } from './emRematch'
 
 // Parc Safari : Safari Balls et pas restants
 export type SafariStatus = { balls: number; steps: number }
 
 export const IPC = {
   romImport: 'rom:import',
+  romExtract: 'rom:extract',
   romList: 'rom:list',
   romEntries: 'rom:entries',
   romRemove: 'rom:remove',
@@ -186,6 +188,12 @@ export const IPC = {
   blenderGet: 'blender:get',
   blenderFinish: 'blender:finish',
   contestGet: 'contest:get',
+  contestSpecial: 'contest:special',
+  contestSession: 'contest:session',
+  contestOutcome: 'contest:outcome',
+  contestResults: 'contest:results',
+  contestHall: 'contest:hall',
+  contestPainting: 'contest:painting',
   contestDev: 'contest:dev',
   starterChoose: 'starterchoose:get',
   clockSet: 'wallclock:set',
@@ -291,6 +299,7 @@ export const IPC = {
   cyclingResults: 'special:cycling',
   cyclingRoadState: 'special:cycling-state',
   pokenavTutorial: 'pokenav:tutorial',
+  rematchData: 'rematch:data',
   berryView: 'berry:view',
   berryWater: 'berry:water',
   blockCaseView: 'blocks:view',
@@ -332,7 +341,8 @@ export type BattleStartResult = { status: 'ok' } | { status: 'error'; message: s
 
 export interface PreloadApi {
   platform: string
-  importRom: () => Promise<RomImportResult>
+  onRomExtract: (cb: () => void) => () => void // ROM GBA choisie et valide : l'extraction commence
+  importRom: (kind?: 'gba' | 'ds') => Promise<RomImportResult>
   listRoms: () => Promise<RomList>
   romEntries: () => Promise<RomEntry[]> // toutes les ROM retenues, avec leur état (panneau ROM)
   removeRom: (region: Region) => Promise<RomEntry[]>
@@ -343,7 +353,7 @@ export interface PreloadApi {
   getDsTerrain: (terrain: number) => Promise<DsBattleScene | string | null> // décor 3D Blanc 2 (null hors mode Blanc 2 ; texte = raison de l'échec)
   getDsMoveAnim: (req: DsAnimRequest) => Promise<DsAnimBundle | null> // anim d'attaque Blanc 2 (null hors mode Blanc 2)
   getMap: (region: Region, group: number, index: number) => Promise<MapDataResult>
-  startTrainerBattle: (trainerId: number) => Promise<BattleStartResult>
+  startTrainerBattle: (trainerId: number, second?: number) => Promise<BattleStartResult> // second : 2e dresseur (Émeraude, deux dresseurs qui voient le joueur ensemble)
   startWildBattle: (group: number, index: number, forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean; firstBattle?: boolean; wally?: boolean }) => Promise<BattleStartResult>
   battleAct: (action: BattleAction) => Promise<void>
   duelCall: (req: import('./coop/duelProtocol').DuelRequest) => Promise<unknown> // combat entre joueurs (renderer : net/duelApi.ts)
@@ -380,7 +390,13 @@ export interface PreloadApi {
   getRoulette: () => Promise<import('./rouletteTypes').RoulettePayload | null> // roulette (Émeraude)
   blenderGet: () => Promise<import('./blenderTypes').BlenderPayload | null> // mixeur à baies : images, textes, baies du Sac (null = pas Émeraude)
   blenderFinish: (items: number[], rpm: number, block: import('./blenderTypes').BlenderBlock) => Promise<import('./blenderTypes').BlenderFinish> // fin du mélange : baie retirée, bloc rangé
-  contestGet: (slot: number) => Promise<import('./contestGfxTypes').ContestPayload | null> // concours (Émeraude) : données de la ROM + le monstre de la case `slot` (null = pas Émeraude ou case vide)
+  contestGet: (slot: number, fromScript?: boolean) => Promise<import('./contestGfxTypes').ContestPayload | null> // concours (Émeraude) : données de la ROM + le monstre de la case `slot` (null = pas Émeraude ou case vide)
+  contestSpecial: (id: number, v: { v8004: number; v8005: number; v8006: number; rank: number; category: number }) => Promise<import('./daycare').SpecialResult | null> // specials du Hall des concours (état du concours, rubans, tableaux)
+  contestSession: () => Promise<import('./contestHall').ContestSession | null> // concours en cours (monstre, adversaires, noms)
+  contestOutcome: (o: import('./contestShow').ContestOutcome | null) => Promise<void> // places rendues par l'écran du concours
+  contestResults: () => Promise<{ session: import('./contestHall').ContestSession } | null> // début de l'écran des résultats : gagnant gardé pour le Hall
+  contestHall: () => Promise<import('./contestHallGfx').ContestHallPayload | null> // images et textes des écrans du Hall (résultats, tableaux, rubans) + noms des catégories et des rangs : ne dépend d'aucun monstre
+  contestPainting: (n: number) => Promise<import('./contestHallGfx').PaintingInfo | null> // tableau n (0 artiste, 1-8 Hall, 9-13 Musée) : gagnant + image peinte par la fonction du jeu (null = place vide)
   contestDev: (req: { category: number; rank: number }) => void // menu développeur : ouvre un concours d'essai dans la fenêtre du jeu
   onContestDev: (cb: (req: { category: number; rank: number }) => void) => () => void
   setClock: () => Promise<void> // horloge réglée : début du temps du jeu (SaveData.clockStart)
@@ -452,8 +468,8 @@ export interface PreloadApi {
   getTrainerPic: (trainerId: number) => Promise<string | null>
   getTrainerMusic: (trainerId: number) => Promise<{ encounter: number; battle: number; victory: number } | null>
   /** musiques de combat sans dresseur lues dans la ROM (null = valeurs de Rouge Feu) */
-  getWildMusic: () => Promise<{ wild: number; victoryWild: number | null; caught: number | null; songs: number[] } | null>
-  getPlayerBack: () => Promise<string | null> // bande de 5 cadres du joueur vu de dos (320x64)
+  getWildMusic: () => Promise<{ wild: number; victoryWild: number | null; caught: number | null; songs: number[]; kyogreGroudon?: number; regi?: number } | null>
+  getPlayerBack: (who?: 'wally' | 'steven') => Promise<string | null> // bande de 5 cadres du joueur (ou de Timmy / Pierre) vu de dos (320x64)
   swapTeam: (a: number, b: number) => Promise<{ ok: boolean; message: string }>
   swapMoves: (slot: number, a: number, b: number) => Promise<{ ok: boolean; message: string }> // réordonner les attaques
   giveItem: (slot: number, key: string) => Promise<{ ok: boolean; message: string }>
@@ -490,6 +506,7 @@ export interface PreloadApi {
   cyclingResults: (frames: number, collisions: number) => Promise<{ result: number; str1: string; str2: string; vars: [number, number, number] } | null> // Piste Cyclable : note et textes de la ROM
   cyclingRoadState: (from: { group: number; index: number }, vars: Record<number, number>) => Promise<Record<number, number> | null> // EM232 : variables changées
   pokenavTutorial: () => Promise<PokenavTutorial | null> // Émeraude : faux menu Start et M. Rochard (pokenav.json)
+  rematchData: () => Promise<RematchView | null> // Émeraude : revanches des dresseurs et textes du Match Call (rematch.json)
   berryView: () => Promise<{ sheets: Record<number, string>; trees: Record<number, { berry: number; stage: number }> } | null> // Émeraude : arbres à baies à l'heure du PC + images (null = autre jeu)
   berryWater: (tree: number | null) => Promise<{ ok: boolean; message: string }> // Arrosoir depuis le Sac, devant l'arbre n° `tree` (null = pas d'arbre)
   blockCaseView: () => Promise<BlockCaseView | null> // Coffret : blocs, noms de la ROM, équipe et conditions (null = pas Émeraude)
@@ -532,7 +549,7 @@ export interface PreloadApi {
   hofRecord: (entry: import('./coop/hallOfFame').HofEntry) => Promise<{ entry: import('./coop/hallOfFame').HofEntry; first: boolean }> // gardée la 1re fois seulement
   blackout: (vsTrainer?: boolean) => Promise<{ lost: number; group: number; index: number; x: number; y: number; text: string }>
   getAudioIndex: () => Promise<import("./m4a/index").AudioIndex | null>
-  getBattleBackground: (group: number, index: number, onTallGrass: boolean, onWater?: boolean) => Promise<BattleBackground>
+  getBattleBackground: (group: number, index: number, onTallGrass: boolean, onWater?: boolean, trainerId?: number, species?: number, tileBeh?: number) => Promise<BattleBackground>
   // infos pour choisir la transition d'entrée en combat comme le jeu (tire aussi la rencontre sauvage à l'avance)
   getBattleTransition: (group: number, index: number, trainerId: number | null, forcedLevel: number | null) => Promise<BattleTransitionInfo | null>
 }

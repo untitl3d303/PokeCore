@@ -6,14 +6,12 @@ Legend: 🛠️ in progress · 🔜 next · 💭 later · ✅ done
 
 ## 🛠️ In progress
 
-- **Emerald** (Hoenn region), town by town, with everything in it: contests, Battle Tents, secret bases, decorations, berries, Game Corner.
+- **Emerald** (Hoenn region, beta): testing with real players, and the rest of the **Battle Frontier** (only the Battle Tower is open).
 - Testing and polishing co-op and the Arena with real players.
 - Fixes from player bug reports.
 
 ## 🔜 Next
 
-- Emerald up to the League, then the **Battle Frontier**.
-- **Co-op in Hoenn**, with the same lobby, modes and rules as Kanto.
 - Black 2 visuals: animated battle backgrounds and lighting.
 
 ## 💭 Later
@@ -26,6 +24,7 @@ Legend: 🛠️ in progress · 🔜 next · 💭 later · ✅ done
 
 ## ✅ Done
 
+- **Emerald** playable in beta (French and English ROMs): Hoenn up to the League and beyond, contests, secret bases, berries, co-op with the same lobby, modes and rules as Kanto.
 - **FireRed** and **LeafGreen** fully playable (French and English ROMs): maps, story, Sevii Islands, battles, items, evolutions, music and sounds.
 - **Online co-op for 2 to 8 players**: no account, just an online name; friends list, invites, chat, shared pause, trades, optional teams and PvP, co-op Hall of Fame.
 - **Randomizer** from one seed: starters, wild encounters, trainers, gifts, trades, items, with **generations 1 to 5** (up to 649 monsters).

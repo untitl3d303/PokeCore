@@ -9,7 +9,7 @@ import { Cpu, Memory } from '@shared/thumb'
 import type { WallyBattle } from '@shared/wallyBattle'
 import { findDexOrder } from './gbaDexOrder'
 import { engineOf, type Reader } from './gbaMaps'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 
 const BASE = 0x08000000
 const EM_WALLY_TUTORIAL = EM_SPECIAL_ONLY + 160
@@ -29,7 +29,7 @@ export function extractWallyBattle(r: Reader): WallyBattle | null {
   if (!foeCall || !create || setData === undefined) return null
 
   // attaques : SetMonData(mon, champ, &valeur) relevés dans l'émulateur (CreateMon sauté)
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   const cpu = new Cpu(mem)
   const moves = [0, 0, 0, 0]
   cpu.hook = (addr, c) => {

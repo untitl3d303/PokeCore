@@ -12,7 +12,9 @@ export function titleCase(name: string): string {
   return name
     .split(' ')
     .map((w) =>
-      /[0-9]/.test(w) || ABBREV.has(w) || /^([A-Z]\.){2,}$/.test(w)
+      w.includes('{#') // jeton de mot du jeu (shared/lang/words) : forme titre, suite en minuscules
+        ? w.replace(/\{#([A-Z])([A-Z]*)\}([A-Z]*)/g, (_m, a: string, b: string, c: string) => `{#${a}${b.toLowerCase()}}${c.toLowerCase()}`)
+        : /[0-9]/.test(w) || ABBREV.has(w) || /^([A-Z]\.){2,}$/.test(w)
         ? w
         : w
             .split(/(?<=[-'])/)
@@ -76,6 +78,15 @@ function findAll(r: Reader, bytes: number[]): number[] {
 // Table des objets : entrées de 44 octets (nom sur 14 octets, numéro d'objet juste après), numéros consécutifs.
 // Retrouvée par sa structure, sans adresse en dur.
 const ITEM_SIZE = 44
+
+// Numéros de poche de Rouge Feu : 1 objets, 2 objets rares, 3 balles, 4 CT/CS, 5 baies.
+// Émeraude les range autrement (1 objets, 2 balles, 3 CT/CS, 4 baies, 5 objets rares) : reconnu par la poche
+// de la Master Ball (objet 1 : 3 chez Rouge Feu, 2 chez Émeraude), puis ramené aux numéros de Rouge Feu.
+export function normalizePockets(pockets: number[]): number[] {
+  if (pockets[1] !== 2 || pockets[4] !== 2) return pockets
+  const map = [0, 1, 3, 4, 5, 2]
+  return pockets.map((p) => map[p] ?? p)
+}
 function findItems(r: Reader): { names: string[]; prices: number[]; pockets: number[]; descs: string[] } | null {
   const ok = (o: number, id: number): boolean => r.u16(o + 14) === id && r.u8(o) >= 0xbb && r.u8(o) <= 0xee
   for (let o = 0; o + ITEM_SIZE * 8 < r.rom.length; o += 4) {
@@ -97,7 +108,7 @@ function findItems(r: Reader): { names: string[]; prices: number[]; pockets: num
       descs.push(dp >= 0x8000000 && dp - 0x8000000 < r.rom.length ? (decode(r, dp - 0x8000000) ?? '').replace(/\s*\n\s*/g, ' ').trim() : '')
       prices.push(r.u16(o + k * ITEM_SIZE + 16)) // prix d'achat (vérifié : Potion 300, Super Ball 600)
     }
-    if (matching >= 300) return { names: items, prices, pockets, descs }
+    if (matching >= 300) return { names: items, prices: prices, pockets: normalizePockets(pockets), descs }
   }
   return null
 }

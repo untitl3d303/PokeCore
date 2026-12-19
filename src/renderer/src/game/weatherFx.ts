@@ -14,6 +14,8 @@ import {
   gammaFactor,
   resetWeather,
   setWeather,
+  shownWeather,
+  WEATHER_ABNORMAL,
   stepBlend,
   stepGamma,
   translateWeather,
@@ -35,8 +37,9 @@ let payload: WeatherPayload | null = null
 let loading: Promise<void> | null = null
 let state: WeatherState = weatherOnMap(WEATHER.none)
 let onChange: ((animate: boolean) => void) | null = null
+let abnormalFrames = 0 // météo anormale : images écoulées (averse puis soleil ardent, 600 images chacun)
 // le combat prend la météo affichée (pluie, sable, sécheresse) : signalée au processus principal
-const report = (): void => void window.api.setFieldWeather(state.current).catch(() => {})
+const report = (): void => void window.api.setFieldWeather(shownWeather(state.current, abnormalFrames)).catch(() => {})
 
 export function loadWeatherData(): Promise<void> {
   loading ??= window.api.getWeather().then((p) => {
@@ -69,7 +72,7 @@ export function showSavedWeather(): void {
   report()
 }
 export function currentWeather(): number {
-  return state.current
+  return shownWeather(state.current, abnormalFrames)
 }
 // Commandes de script : setweather / resetweather choisissent, doweather affiche (en fondu si la carte est déjà là).
 export function scriptWeather(op: 'set' | 'do' | 'reset', n: number): void {
@@ -91,23 +94,14 @@ export function coordWeather(trigger: number): boolean {
   return true
 }
 
-// Objets qui ne sont pas des sprites (décor) : profondeur 0 (décor, voisines, animations) ou >= 100 (décor du dessus).
-const isBg = (o: Phaser.GameObjects.GameObject): boolean => {
-  const d = (o as unknown as { depth: number }).depth ?? 0
-  return d < 0.001 || d >= 100
-}
 type Tintable = Phaser.GameObjects.GameObject & { setTint: (c: number) => unknown; clearTint: () => unknown; depth: number }
 const tintable = (o: Phaser.GameObjects.GameObject): o is Tintable => typeof (o as Partial<Tintable>).setTint === 'function'
-type FxSprite = Phaser.GameObjects.Sprite | Phaser.GameObjects.Image
 
 export class WeatherFx {
   private gamma: GammaAnim = { index: 0, target: 0, delay: 20, counter: 0 }
   private blend: BlendAnim | null = null
   private fogMul: Phaser.GameObjects.TileSprite | null = null
   private fogAdd: Phaser.GameObjects.TileSprite | null = null
-  private lightened = new Set<FxSprite>()
-  private lightK = 0
-  private lightColor = [1, 1, 1]
   private frames = 0
   private acc = 0
   private tinted = new Set<Tintable>()
@@ -116,6 +110,7 @@ export class WeatherFx {
   private rain: RainFx | null = null
   private thunder: ThunderState | null = null
   private thunderReady = false
+  private shown = 0 // météo dessinée (la phase en cours si la météo est anormale)
   private flashFx: Phaser.FX.ColorMatrix | null = null
   private listener = (animate: boolean): void => this.apply(animate)
 
@@ -131,7 +126,6 @@ export class WeatherFx {
     this.fogMul?.destroy()
     this.fogAdd?.destroy()
     this.fogMul = this.fogAdd = null
-    this.lightened.clear() // les sprites partent avec la scène
     this.blend = null
     this.tinted.clear()
     this.sand?.destroy()
@@ -158,7 +152,8 @@ export class WeatherFx {
   // Met en place la météo en cours ; animate : changement sur place (fondu), sinon tout de suite (entrée sur la carte).
   apply(animate: boolean): void {
     const d = payload?.data
-    const w = state.current
+    const w = shownWeather(state.current, abnormalFrames)
+    this.shown = w
     const eff = d?.effects[w]
     const target = eff?.gammaTarget ?? 0
     this.gamma = animate ? { ...this.gamma, target, delay: eff?.stepDelay || 20, counter: 0 } : { index: target, target, delay: eff?.stepDelay || 20, counter: 0 }
@@ -167,13 +162,10 @@ export class WeatherFx {
       this.makeFog(fog.w, fog.h)
       const from = animate && this.blend ? this.blend : { eva: 0, evb: 16 }
       this.blend = { eva: animate ? from.eva : fog.eva, evb: animate ? from.evb : fog.evb, targetEva: fog.eva, targetEvb: fog.evb, delay: fog.step, frame: 0, updates: 0 }
-      this.lightK = fog.tintCoef / 16
-      this.lightColor = [fog.tint & 31, (fog.tint >> 5) & 31, (fog.tint >> 10) & 31].map((v) => v / 31)
     } else if (this.blend) {
       // fin du brouillard : retour à 0/16 puis plus de sprites
       this.blend = animate ? { ...this.blend, targetEva: 0, targetEvb: 16, frame: 0, updates: 0 } : null
       if (!animate) this.dropFog()
-      this.lightK = 0
     }
     // tempête de sable (Route 111) : sprites de la ROM poussés par le vent, fondu à l'arrivée et au départ
     const sand = eff?.sand
@@ -196,7 +188,6 @@ export class WeatherFx {
     this.thunder = rainEff?.thunder && d?.thunder ? (this.thunder ?? newThunder()) : null
     this.thunderReady = false
     this.refreshTint()
-    this.refreshLight()
   }
 
   private makeFog(w: number, h: number): void {
@@ -281,28 +272,19 @@ export class WeatherFx {
     }
   }
 
-  // Brouillard : sprites éclaircis vers la couleur de la ROM (ColorMatrix : c × (1 - k) + cible × k).
-  private refreshLight(): void {
-    for (const o of this.scene.children.list) {
-      if (!(o instanceof Phaser.GameObjects.Sprite || o instanceof Phaser.GameObjects.Image) || isBg(o) || o.getData('weather')) continue
-      if (this.lightK <= 0) {
-        if (this.lightened.delete(o)) o.preFX?.clear()
-        continue
-      }
-      if (this.lightened.has(o) || !o.preFX) continue
-      const k = this.lightK
-      const [r, g, b] = this.lightColor
-      o.preFX.addColorMatrix().set([1 - k, 0, 0, 0, r * k, 0, 1 - k, 0, 0, g * k, 0, 0, 1 - k, 0, b * k, 0, 0, 0, 1, 0])
-      this.lightened.add(o)
-    }
-  }
-
   update(delta: number): void {
     this.acc += delta
     let changed = false
     while (this.acc >= FRAME_MS) {
       this.acc -= FRAME_MS
       this.frames++
+      if (state.current === WEATHER_ABNORMAL) {
+        abnormalFrames++
+        if (shownWeather(WEATHER_ABNORMAL, abnormalFrames) !== this.shown) {
+          this.apply(true)
+          report()
+        }
+      }
       this.sand?.frame()
       this.ash?.frame()
       this.rain?.frame(Math.floor(this.scene.cameras.main.worldView.x), Math.floor(this.scene.cameras.main.worldView.y))
@@ -333,7 +315,6 @@ export class WeatherFx {
     }
     // nouveaux objets (PNJ qui apparaissent, blocs posés) : même teinte que les autres
     if (changed || this.gamma.index > 0) this.refreshTint()
-    if (this.lightK > 0) this.refreshLight()
     this.updateFog()
     this.sand?.place()
     this.ash?.place()

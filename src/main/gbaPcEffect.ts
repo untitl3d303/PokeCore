@@ -8,7 +8,7 @@ import { Cpu, Memory } from '@shared/thumb'
 import { EM_SPECIAL_ONLY } from '@shared/specialMap'
 import type { PcEffect } from '@shared/pcAnim'
 import { engineOf, type Reader } from './gbaMaps'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 
 
 const BASE = 0x08000000
@@ -59,7 +59,7 @@ function ewramLits(r: Reader, f: number): number[] {
 
 // Exécute f(args) avec VAR_0x8004 = lieu ; renvoie le bloc posé (ou null).
 function runSetter(r: Reader, f: number, args: number[], place: number): number | null {
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   for (const a of ewramLits(r, f)) mem.w16(a, place)
   const cpu = new Cpu(mem)
   let block: number | null = null

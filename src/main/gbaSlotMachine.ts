@@ -17,7 +17,7 @@ import { engineOf } from './gbaMaps'
 import { textAt } from './gbaOakIntro'
 import { BASE, isData, isRom, isThumb } from './gbaSpriteKit'
 import { scriptCmdTable } from './gbaStepCallbacks'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 
 const PLAYSLOTMACHINE = 0x89
 const STATES = 29

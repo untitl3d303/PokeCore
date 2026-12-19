@@ -4,6 +4,7 @@ import type { RomEntry } from '@shared/rom'
 import { NoticeLine, RomRow, pickRom, type Notice } from './LauncherRoms'
 import { tr } from '@shared/lang/tr'
 import HudFrame from './ui/HudFrame'
+import ExtractLog from './ExtractLog'
 
 // Premier lancement (ou ROM disparue / modifiée) : on demande la ROM avant d'ouvrir le lanceur.
 export default function RomWelcome({ broken, onDone }: { broken: RomEntry[]; onDone: () => void }) {
@@ -43,8 +44,8 @@ export default function RomWelcome({ broken, onDone }: { broken: RomEntry[]; onD
         )}
         <p className="text-xs text-slate-400">
           {tr(
-            'Acceptées : Rouge Feu FR/USA (BPRF, BPRE) ou Vert Feuille FR/USA (BPGF, BPGE). Émeraude (BPEF, BPEE) plus tard.',
-            'Accepted: FireRed FR/USA (BPRF, BPRE) or LeafGreen FR/USA (BPGF, BPGE). Emerald (BPEF, BPEE) later.'
+            'Acceptées : Rouge Feu FR/USA (BPRF, BPRE) ou Vert Feuille FR/USA (BPGF, BPGE). Émeraude FR/USA (BPEF, BPEE) pour Hoenn.',
+            'Accepted: FireRed FR/USA (BPRF, BPRE) or LeafGreen FR/USA (BPGF, BPGE). Emerald FR/USA (BPEF, BPEE) for Hoenn.'
           )}
         </p>
         <div className="flex items-center gap-3">
@@ -60,6 +61,7 @@ export default function RomWelcome({ broken, onDone }: { broken: RomEntry[]; onD
             {tr('Plus tard', 'Later')}
           </button>
         </div>
+        <ExtractLog busy={busy} />
         <NoticeLine notice={notice} />
       </div>
     </div>

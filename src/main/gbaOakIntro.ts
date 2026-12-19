@@ -106,7 +106,9 @@ export function pictureOf(r: Reader, pics: Map<number, number>, pals: Map<number
 
 // Tables des images (étiquette -> pointeur) et des palettes de dresseurs, retrouvées par leur structure.
 export function trainerPicTables(r: Reader): { pics: Map<number, number>; pals: Map<number, number> } {
-  const picRuns = findRuns(r, 8, (p) => lzSize(r, r.u32(p)) === 0x800 && r.u16(p + 4) === 0x800, 20)
+  // Émeraude : certaines entrées (Sr. et Jr., Pokéfans, Wallace, triathlètes...) annoncent 0x1000 octets alors que l'image compressée n'en
+  // fait que 0x800 : sans les accepter, la table se coupe en morceaux trop courts et ces dresseurs prennent l'image d'un monstre de même numéro.
+  const picRuns = findRuns(r, 8, (p) => lzSize(r, r.u32(p)) === 0x800 && (r.u16(p + 4) === 0x800 || r.u16(p + 4) === 0x1000), 20)
   const palRuns = findRuns(r, 8, (p) => lzSize(r, r.u32(p)) === 0x20 && r.u16(p + 6) === 0, 20)
   const pics = new Map<number, number>()
   const pals = new Map<number, number>()

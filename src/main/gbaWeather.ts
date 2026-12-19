@@ -11,7 +11,7 @@
 // - Cases météo (Émeraude) : table {météo u8, fonction} ; la fonction appelle SetWeather(n). Rouge Feu : fonctions vides.
 import { Cpu, Memory } from '@shared/thumb'
 import { functionStart, thumbCalls } from '@shared/romScan'
-import { WEATHER, blend555, type WeatherData, type WeatherEffect } from '@shared/weather'
+import { WEATHER, type WeatherData, type WeatherEffect } from '@shared/weather'
 import { encodePngRgba } from './png'
 import { colors, drawSprite, readTemplate } from './gbaSpriteKit'
 import type { Reader } from './gbaMaps'
@@ -297,11 +297,11 @@ export function extractWeather(r: Reader): { data: WeatherData; files: { name: s
     const stepDelay = delayAt !== undefined ? (w.get(delayAt) ?? 0) : 0
     if (gammaTarget || stepDelay) effects[i] = { gammaTarget, stepDelay }
   })
-  // dans le brouillard, toutes les palettes de sprites (celle du brouillard comprise) sont éclaircies
+  // dans le brouillard, seules les palettes des petits effets (herbe, ombres...) chargées pendant le fondu sont éclaircies :
+  // ni le brouillard lui-même, ni les personnages (sinon tout l'écran devient presque blanc)
   const tint = fogTint(r, t)
   const raw = weatherPalette(r, t)
-  const palette = raw && tint ? raw.map((c) => blend555(c, tint.color, tint.coef)) : null
-  const fogFull = readFog(r, t, palette)
+  const fogFull = readFog(r, t, raw)
   const files: { name: string; data: Buffer }[] = []
   if (fogFull && tint) {
     const { data, ...fog } = fogFull

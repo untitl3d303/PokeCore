@@ -23,6 +23,8 @@ interface Props {
   onVsSeeker?: () => void // Cherche VS : le Sac se ferme et l'objet s'utilise sur la carte
   onPail?: () => void // Arrosoir (Émeraude) : le Sac se ferme et l'objet s'utilise devant l'arbre à baies
   initialKey?: string // objet assigné : ouvre le sac directement sur lui, prêt à choisir le monstre
+  // mode choix (script) : Sac bloqué sur une poche ; onPick(numéro d'objet) = choisi, onPick(null) = annulé
+  choose?: { pocket: number; onPick: (num: number | null) => void }
 }
 
 interface BagItem {
@@ -54,9 +56,9 @@ const POCKETS: { id: number; readonly label: string }[] = [
 ]
 
 // Sac du joueur : on choisit un objet de soin, puis le monstre à soigner.
-export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSeeker, onPail, initialKey }: Props) {
+export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSeeker, onPail, initialKey, choose }: Props) {
   const [all, setAll] = useState<BagItem[] | null>(null)
-  const [pocket, setPocket] = useState(0) // indice dans POCKETS
+  const [pocket, setPocket] = useState(() => (choose ? Math.max(0, POCKETS.findIndex((x) => x.id === choose.pocket)) : 0)) // indice dans POCKETS
   const [team, setTeam] = useState<TeamMonView[]>([])
   const [sel, setSel] = useState(0)
   const [target, setTarget] = useState<number | null>(null) // indice du monstre quand on choisit la cible
@@ -199,6 +201,21 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
         }
         return
       }
+      if (choose) {
+        // mode choix (ex. planter une baie) : une seule poche, Entrée = choisir, B = annuler
+        e.preventDefault()
+        if (isBackKey(e)) choose.onPick(null)
+        else if (items) {
+          const dir = menuDirection(e.keyCode)
+          if (dir === 'up' || dir === 'down') setSel((s) => Math.min(items.length - 1, Math.max(0, s + (dir === 'up' ? -1 : 1))))
+          else if (isConfirmKey(e.keyCode) && items[sel]) choose.onPick(items[sel].num)
+          else if (choose.pocket < 0 && (dir === 'left' || dir === 'right')) {
+            setPocket((p) => (p + (dir === 'left' ? POCKETS.length - 1 : 1)) % POCKETS.length) // choix dans tout le Sac (dames de Nénucrique)
+            setSel(0)
+          }
+        }
+        return
+      }
       if (isBackKey(e)) {
         if (target !== null) {
           setTarget(null)
@@ -235,7 +252,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, items, team, sel, target, useOn, forgetOpts, forgetSel, forgetPick])
+  }, [onClose, items, team, sel, target, useOn, forgetOpts, forgetSel, forgetPick, choose])
 
   return (
     <MenuFrame>
@@ -263,22 +280,25 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
       )}
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-xl font-semibold tracking-wide">{tr('Sac', 'Bag')}</h2>
-        <div className="text-xs text-slate-400">{tr('←→ poche · ↑↓ objet · Entrée utiliser · B fermer', '←→ pocket · ↑↓ item · Enter use · B close')}</div>
+        <div className="text-xs text-slate-400">
+          {choose ? tr('↑↓ objet · Entrée choisir · B annuler', '↑↓ item · Enter choose · B cancel') : tr('←→ poche · ↑↓ objet · Entrée utiliser · B fermer', '←→ pocket · ↑↓ item · Enter use · B close')}
+        </div>
         <button
           type="button"
           tabIndex={-1}
-          onClick={onClose}
+          onClick={() => (choose ? choose.onPick(null) : onClose())}
           className="rounded-full bg-slate-800 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
         >
           ✕
         </button>
       </div>
       <div className="flex flex-wrap gap-2">
-        {POCKETS.map((p, i) => (
+        {POCKETS.map((p, i) => (choose && choose.pocket >= 0 && p.id !== choose.pocket ? null : (
           <button
             key={p.id}
             type="button"
             tabIndex={-1}
+            disabled={!!choose && choose.pocket >= 0}
             onClick={() => {
               setPocket(i)
               setSel(0)
@@ -290,7 +310,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
           >
             {p.label}
           </button>
-        ))}
+        )))}
       </div>
       <div className="flex min-h-0 flex-1 gap-4">
         <div className="flex w-2/5 flex-col gap-3">
@@ -307,7 +327,12 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
               <p className="text-slate-400">{items ? tr('Cette poche est vide.', 'This pocket is empty.') : tr('Chargement...', 'Loading...')}</p>
             )}
           </div>
-          {cur && team.length > 0 && (
+          {choose && cur && (
+            <button type="button" tabIndex={-1} className="rounded-xl bg-[var(--accent)] px-3 py-2 text-sm font-semibold text-slate-950 hover:brightness-110" onClick={() => choose.onPick(cur.num)}>
+              {tr('Choisir', 'Choose')}
+            </button>
+          )}
+          {!choose && cur && team.length > 0 && (
             <button
               type="button"
               tabIndex={-1}
@@ -320,7 +345,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
               {tr('🎁 Donner à un {#Mon} (G)', '🎁 Give to a {#Mon} (G)')}
             </button>
           )}
-          {cur && (
+          {!choose && cur && (
             <button
               type="button"
               tabIndex={-1}
@@ -330,7 +355,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
               {quick === cur.id ? tr('★ Bouton rapide (retirer)', '★ Quick button (remove)') : tr('☆ Assigner au bouton rapide', '☆ Assign to quick button')}
             </button>
           )}
-          {cur && (
+          {!choose && cur && (
             <div className="flex flex-col gap-1">
               <span className="text-xs text-slate-400">{tr('Raccourci (touches 1 à 0) :', 'Shortcut (keys 1 to 0):')}</span>
               <div className="flex flex-wrap gap-1">

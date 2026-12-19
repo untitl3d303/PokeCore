@@ -16,7 +16,8 @@ const WATER_MAX = 0x15
 // Eau surfable = drapeau 1 de la table d'attributs des comportements lue par MetatileBehavior_IsSurfable (0x8059D64, ROM FR) :
 // 0x10-0x13, 0x15, 0x1A, 0x1B et les courants des Îles Écume 0x50-0x53. Sans les courants, le joueur « posait pied » dessus en surfant.
 // 0x14 (gardé : pas de case passable avec ce comportement) reste compté comme avant.
-const isWater = (b: number): boolean => (b >= WATER_MIN && b <= WATER_MAX) || b === 0x1a || b === 0x1b || (b >= 0x50 && b <= 0x53)
+const SOOTOPOLIS_WATER = 0x114 // MB_SOOTOPOLIS_DEEP_WATER d'Émeraude (EM_ONLY | 0x14) : surfable, on y plonge
+const isWater = (b: number): boolean => b === SOOTOPOLIS_WATER || (b >= WATER_MIN && b <= WATER_MAX) || b === 0x1a || b === 0x1b || (b >= 0x50 && b <= 0x53)
 const GRASS_BEHAVIOR = 0x02
 // Corniches (comportements des cases) : 0x38 saut vers l'est, 0x39 ouest, 0x3A nord, 0x3B sud.
 const DOOR_BEHAVIOR = 0x69
@@ -44,11 +45,12 @@ export function gameProfileOf(r: Reader): GameProfile {
 }
 
 export function createReader(rom: Buffer): Reader {
+  // octets lus un par un : plus rapide que readUInt32LE, appelé des millions de fois par les recherches dans la ROM
   return {
     rom,
     u8: (o) => (o >= 0 && o < rom.length ? rom[o] : 0),
-    u16: (o) => (o >= 0 && o + 2 <= rom.length ? rom.readUInt16LE(o) : 0),
-    u32: (o) => (o >= 0 && o + 4 <= rom.length ? rom.readUInt32LE(o) : 0),
+    u16: (o) => (o >= 0 && o + 2 <= rom.length ? rom[o] | (rom[o + 1] << 8) : 0),
+    u32: (o) => (o >= 0 && o + 4 <= rom.length ? (rom[o] | (rom[o + 1] << 8) | (rom[o + 2] << 16) | (rom[o + 3] << 24)) >>> 0 : 0),
     isPtr: (v) => v >= BASE && v < BASE + rom.length,
     off: (v) => v - BASE
   }
@@ -216,6 +218,9 @@ export interface RenderedMap {
   feeders: { x: number; y: number }[] // Émeraude : mangeoires à blocs du Parc Safari (comportement 0x87)
   warps: WarpEvent[]
   connections: MapConnection[]
+  mapType: number // en-tête +0x17 (5 = sous l'eau)
+  diveTo?: { group: number; index: number } // connexion « plongée » (type 5) de l'en-tête
+  emergeTo?: { group: number; index: number } // connexion « remontée » (type 6)
   objects: ObjectEvent[]
 }
 
@@ -261,6 +266,25 @@ function readConnections(r: Reader, header: number): MapConnection[] {
     const dir = CONN_DIRS[r.u8(c)]
     if (!dir) continue
     out.push({ dir, offset: r.u32(c + 4) | 0, group: r.u8(c + 8), index: r.u8(c + 9) })
+  }
+  return out
+}
+
+// Connexions de plongée (5) et de remontée (6) : même liste que les bords, autres types.
+function readDiveLinks(r: Reader, header: number): { diveTo?: { group: number; index: number }; emergeTo?: { group: number; index: number } } {
+  const ptr = r.u32(header + 12)
+  if (!r.isPtr(ptr)) return {}
+  const o = r.off(ptr)
+  const count = r.u32(o)
+  const listPtr = r.u32(o + 4)
+  if (count < 1 || count > 16 || !r.isPtr(listPtr)) return {}
+  const out: { diveTo?: { group: number; index: number }; emergeTo?: { group: number; index: number } } = {}
+  for (let i = 0; i < count; i++) {
+    const c = r.off(listPtr) + i * 12
+    const t = r.u8(c)
+    const dest = { group: r.u8(c + 8), index: r.u8(c + 9) }
+    if (t === 5) out.diveTo = dest
+    else if (t === 6) out.emergeTo = dest
   }
   return out
 }
@@ -736,6 +760,8 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
     feeders,
     warps,
     connections: readConnections(r, headerOffset),
+    mapType: r.u8(headerOffset + 0x17),
+    ...readDiveLinks(r, headerOffset),
     objects: readObjects(r, headerOffset)
   }
 }

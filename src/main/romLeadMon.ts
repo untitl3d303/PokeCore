@@ -17,7 +17,7 @@ export interface LeadMonRun {
 export function runLeadMonSpecial(r: Reader, id: number, value: number): LeadMonRun | null {
   const f = specialFunc(r, id)
   if (f === null) return null
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   const cpu = new Cpu(mem)
   const calls: LeadMonRun['calls'] = []
   cpu.hook = (addr, c) => {

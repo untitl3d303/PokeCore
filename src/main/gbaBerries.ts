@@ -7,7 +7,7 @@ import { engineOf } from './gbaMaps'
 import { encodePngRgba } from './pngRgba'
 import { decode } from './gbaText'
 import { infosWithImages, paletteByTag } from './gbaSprites'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 import { BERRY_COUNT, BERRY_FRAME_H, BERRY_FRAME_W, BERRY_SHEET_FRAMES, type BerryInfo } from '@shared/berryTree'
 import { EM_SPECIAL_ONLY } from '@shared/specialMap'
 
@@ -19,7 +19,26 @@ export interface BerryRom {
   infos: BerryInfo[]
   oneWord: string // « Baie » (une seule)
   manyWord: string // « Baies »
+  wordFirst: boolean // le mot passe avant le nom (français « BAIE ORAN ») ou après (anglais « ORAN BERRY »)
   sheets: Buffer[] // PNG par baie : 9 images de 16 x 32 (voir shared/berryTree.ts)
+}
+
+export interface BerrySeed {
+  tree: number
+  berry: number
+  stage: number
+}
+
+// Forme écrite dans le cache (berries.json) : images en base64, arbres de départ de la nouvelle partie.
+export interface BerryPack extends Omit<BerryRom, 'sheets'> {
+  sheets: string[]
+  seeds: BerrySeed[]
+}
+
+export const packBerries = (rom: BerryRom, seeds: BerrySeed[]): BerryPack => ({ ...rom, sheets: rom.sheets.map((b) => b.toString('base64')), seeds })
+
+export function unpackBerries({ seeds, sheets, ...rest }: BerryPack): { rom: BerryRom; seeds: BerrySeed[] } {
+  return { rom: { ...rest, sheets: sheets.map((b) => Buffer.from(b, 'base64')) }, seeds }
 }
 
 function validEntry(r: Reader, o: number): boolean {
@@ -94,7 +113,7 @@ const blTarget = (r: Reader, at: number): number => {
 
 // Mots « Baie » / « Baies » : EM46 appelle (dernier appel) GetBerryCountStringByBerryType, dont le 2e appel est GetBerryCountString ;
 // cette dernière charge les deux mots (« pluriel » d'abord, puis « singulier » si la quantité est inférieure à 2).
-export function findBerryWords(r: Reader): { one: string; many: string } | null {
+export function findBerryWords(r: Reader): { one: string; many: string; wordFirst: boolean } | null {
   const f = specialFunc(r, EM_SPECIAL_ONLY + 46)
   if (f === null) return null
   let last = -1
@@ -105,6 +124,13 @@ export function findBerryWords(r: Reader): { one: string; many: string } | null 
   for (let o = byType; o < byType + 0x20; o += 2) if (blTarget(r, o) >= 0) calls.push(o)
   if (calls.length < 2) return null
   const g = blTarget(r, calls[1])
+  // ordre des mots : la fonction recopie d abord le nom de la baie (reçu en r1) si le mot vient après (USA : le nom est copié
+  // sans être gardé) ; si le mot vient avant (FR), elle met le nom de côté (add r4, r1, #0 = 0x1C0C) avant le 1er appel
+  let wordFirst = false
+  for (let o = g; o < g + 0x10; o += 2) {
+    if (blTarget(r, o) >= 0) break
+    if (r.u16(o) === 0x1c0c) wordFirst = true
+  }
   const lits: number[] = []
   for (let o = g; o < g + 0x10; o += 2) {
     const v = literal(r, o)
@@ -113,7 +139,7 @@ export function findBerryWords(r: Reader): { one: string; many: string } | null 
   if (lits.length < 2) return null
   const many = decode(r, r.off(lits[0]))
   const one = decode(r, r.off(lits[1]))
-  return one && many && one.length > 0 && many.length >= one.length ? { one, many } : null
+  return one && many && one.length > 0 && many.length >= one.length ? { one, many, wordFirst } : null
 }
 
 // Images : un arbre = sol (16 x 16), pousse (2 images 16 x 16), arbre (6 images 16 x 32) ; chaque stade a sa case de palette.
@@ -182,5 +208,5 @@ function scan(r: Reader): BerryRom | null {
     if (!png) return null
     sheets.push(png)
   }
-  return { infos, oneWord: words.one, manyWord: words.many, sheets }
+  return { infos, oneWord: words.one, manyWord: words.many, wordFirst: words.wordFirst, sheets }
 }

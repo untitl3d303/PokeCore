@@ -4,7 +4,14 @@ import type { BattleView } from '@shared/battle'
 
 const api: PreloadApi = {
   platform: process.platform,
-  importRom: () => ipcRenderer.invoke(IPC.romImport),
+  importRom: (kind) => ipcRenderer.invoke(IPC.romImport, kind),
+  onRomExtract: (cb) => {
+    const handler = (): void => cb()
+    ipcRenderer.on(IPC.romExtract, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC.romExtract, handler)
+    }
+  },
   listRoms: () => ipcRenderer.invoke(IPC.romList),
   romEntries: () => ipcRenderer.invoke(IPC.romEntries),
   removeRom: (region) => ipcRenderer.invoke(IPC.romRemove, region),
@@ -15,7 +22,7 @@ const api: PreloadApi = {
   getDsTerrain: (terrain) => ipcRenderer.invoke(IPC.dsTerrain, terrain),
   getDsMoveAnim: (req) => ipcRenderer.invoke(IPC.dsMoveAnim, req),
   getMap: (region, group, index) => ipcRenderer.invoke(IPC.mapGet, region, group, index),
-  startTrainerBattle: (id: number) => ipcRenderer.invoke(IPC.trainerStart, id),
+  startTrainerBattle: (id: number, second?: number) => ipcRenderer.invoke(IPC.trainerStart, id, second),
   startWildBattle: (group, index, forced) => ipcRenderer.invoke(IPC.battleStart, group, index, forced),
   battleAct: (action) => ipcRenderer.invoke(IPC.battleAct, action),
   duelCall: (req) => ipcRenderer.invoke(IPC.duelCall, req),
@@ -71,7 +78,13 @@ const api: PreloadApi = {
   blenderGet: () => ipcRenderer.invoke(IPC.blenderGet),
   blenderFinish: (items, rpm, block) => ipcRenderer.invoke(IPC.blenderFinish, items, rpm, block),
   getRoulette: () => ipcRenderer.invoke(IPC.rouletteGet),
-  contestGet: (slot) => ipcRenderer.invoke(IPC.contestGet, slot),
+  contestGet: (slot, fromScript) => ipcRenderer.invoke(IPC.contestGet, slot, fromScript),
+  contestSpecial: (id, v) => ipcRenderer.invoke(IPC.contestSpecial, id, v),
+  contestSession: () => ipcRenderer.invoke(IPC.contestSession),
+  contestOutcome: (o) => ipcRenderer.invoke(IPC.contestOutcome, o),
+  contestResults: () => ipcRenderer.invoke(IPC.contestResults),
+  contestHall: () => ipcRenderer.invoke(IPC.contestHall),
+  contestPainting: (n) => ipcRenderer.invoke(IPC.contestPainting, n),
   contestDev: (req) => ipcRenderer.send(IPC.contestDev, req),
   onContestDev: (cb) => {
     const handler = (_event: IpcRendererEvent, req: Parameters<typeof cb>[0]): void => cb(req)
@@ -151,7 +164,7 @@ const api: PreloadApi = {
   getTrainerPic: (id) => ipcRenderer.invoke(IPC.trainerPic, id),
   getTrainerMusic: (id) => ipcRenderer.invoke(IPC.trainerMusic, id),
   getWildMusic: () => ipcRenderer.invoke(IPC.wildMusic),
-  getPlayerBack: () => ipcRenderer.invoke(IPC.playerBack),
+  getPlayerBack: (who?: 'wally' | 'steven') => ipcRenderer.invoke(IPC.playerBack, who),
   swapTeam: (a, b) => ipcRenderer.invoke(IPC.teamSwap, a, b),
   swapMoves: (slot, a, b) => ipcRenderer.invoke(IPC.teamMoveSwap, slot, a, b),
   giveItem: (slot, key) => ipcRenderer.invoke(IPC.teamGive, slot, key),
@@ -185,6 +198,7 @@ const api: PreloadApi = {
   cyclingResults: (frames, collisions) => ipcRenderer.invoke(IPC.cyclingResults, frames, collisions),
   cyclingRoadState: (from, vars) => ipcRenderer.invoke(IPC.cyclingRoadState, from, vars),
   pokenavTutorial: () => ipcRenderer.invoke(IPC.pokenavTutorial),
+  rematchData: () => ipcRenderer.invoke(IPC.rematchData),
   berryView: () => ipcRenderer.invoke(IPC.berryView),
   berryWater: (tree) => ipcRenderer.invoke(IPC.berryWater, tree),
   blockCaseView: () => ipcRenderer.invoke(IPC.blockCaseView),
@@ -224,8 +238,8 @@ const api: PreloadApi = {
   hofRecord: (entry) => ipcRenderer.invoke(IPC.hofRecord, entry),
   getAudioIndex: () => ipcRenderer.invoke(IPC.audioIndex),
   getBattleTransition: (group, index, trainerId, forcedLevel) => ipcRenderer.invoke(IPC.battleTransition, group, index, trainerId, forcedLevel),
-  getBattleBackground: (group, index, onTallGrass, onWater) =>
-    ipcRenderer.invoke(IPC.battleBackground, group, index, onTallGrass, onWater)
+  getBattleBackground: (group, index, onTallGrass, onWater, trainerId, species, tileBeh) =>
+    ipcRenderer.invoke(IPC.battleBackground, group, index, onTallGrass, onWater, trainerId, species, tileBeh)
 }
 
 contextBridge.exposeInMainWorld('api', api)

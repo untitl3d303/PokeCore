@@ -8,7 +8,8 @@ const shared = { '@shared': resolve('src/shared') }
 const release = { minify: true, sourcemap: false }
 
 export default defineConfig({
-  main: { resolve: { alias: shared }, build: release },
+  // mapCacheWorker : fil séparé qui lit la ROM (src/main/mapCache.ts)
+  main: { resolve: { alias: shared }, build: { ...release, rollupOptions: { input: { index: resolve('src/main/index.ts'), mapCacheWorker: resolve('src/main/mapCacheWorker.ts') } } } },
   preload: { resolve: { alias: shared }, build: release },
   renderer: {
     resolve: { alias: { ...shared, '@renderer': resolve('src/renderer/src') } },

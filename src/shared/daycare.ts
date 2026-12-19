@@ -141,6 +141,7 @@ export interface SpecialResult {
   vars?: Record<number, number> // variables posées par le special (0x8005 = prix)
   str?: Record<number, string> // 0..2 = {STR1}..{STR3}, 3 = gStringVar4 (affiché par le special 141)
   menu?: { options: string[]; values: number[]; cancel: number; target: number } // choix à faire par le joueur
+  bag?: { pocket: number; cancel: number; target: number } // choix d'un objet dans le vrai Sac, bloqué sur une poche (annulé = cancel)
   pick?: { cancel: number; target: number; noEgg?: boolean } // choix d'un monstre dans l'écran Équipe (annulé = cancel)
 }
 

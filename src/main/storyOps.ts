@@ -8,6 +8,7 @@ import { createWithMoves, perfectShiny } from './dex'
 import { getRun, shinyOddsFor } from './runStore'
 import { loadSave, writeSave } from './saveStore'
 import { noteShinyGift } from './shinyHunt'
+import { sizeOp } from './sizeRecordOps'
 import { randomFieldItem, randomStatic } from './randomizer'
 
 // Opérations de l'histoire qui touchent à la partie (équipe, sac) : givemon, additem...
@@ -26,6 +27,8 @@ function speciesOf(num: number): string | null {
   const s = Dex.species.all().find((x) => x.num === num && !x.forme)
   return s ? s.id : null
 }
+
+import { giveDecor, hasDecor } from './secretBaseDeco'
 
 const MAX_COINS = 9999
 
@@ -107,6 +110,12 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       return 1
     case 'checkmoney':
       return save.money >= a[0] ? 1 : 0
+    case 'adddecoration': // AddDecoration : 1 = ajoutée, 0 = trop nombreuses
+      return (await giveDecor(a[0])) ? 1 : 0
+    case 'checkdecor': // possédée ? (oui = 1)
+      return (await hasDecor(a[0])) ? 1 : 0
+    case 'blenderrecord': // ShowBerryBlenderRecordWindow : record de la case a[0]
+      return save.blenderRecords?.[a[0]] ?? 0
     case 'checkcoins':
       return save.coins ?? 0
     case 'addcoins': // AddCoins : refusé au-delà de 9999 (MAX_COINS, voir romEmerald.test : 9950 = 9999 + 1 - 50 dans le script)
@@ -127,6 +136,6 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       return at >= 0 ? at : 6 // indice dans l'équipe, 6 = personne (les scripts comparent avec 6)
     }
     default:
-      return 0
+      return (await sizeOp(op, a)) ?? 0
   }
 }

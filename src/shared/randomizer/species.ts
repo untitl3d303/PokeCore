@@ -61,11 +61,13 @@ export function mapWild(o: RandomOptions, pool: Pool, zone: string, slot: number
 
 // --- Starters ---
 
-export const ORIGINAL_STARTERS: [number, number, number] = [1, 4, 7] // Bulbizarre, Salamèche, Carapuce
+export type Starters = [number, number, number]
+export const ORIGINAL_STARTERS: Starters = [1, 4, 7] // Bulbizarre, Salamèche, Carapuce
+export const HOENN_STARTERS: Starters = [252, 255, 258] // Arcko, Poussifeu, Gobou (vérifié : sac du Prof. Seko)
 
-export function chooseStarters(o: RandomOptions, pool: Pool): [number, number, number] {
+export function chooseStarters(o: RandomOptions, pool: Pool, originals: Starters = ORIGINAL_STARTERS): Starters {
   const s = o.starters
-  if (s.mode === 'unchanged') return ORIGINAL_STARTERS
+  if (s.mode === 'unchanged') return originals
   if (s.mode === 'custom') return s.custom
   const r = rng(o.seed, 'starters')
   const used = new Set<number>()
@@ -79,19 +81,19 @@ export function chooseStarters(o: RandomOptions, pool: Pool): [number, number, n
 }
 
 // Liste du special 354 (ordre de la ROM) avec les starters remplacés.
-export function replaceStarters(romList: number[], chosen: [number, number, number]): number[] {
+export function replaceStarters(romList: number[], chosen: Starters, originals: Starters = ORIGINAL_STARTERS): number[] {
   return romList.map((n) => {
-    const i = ORIGINAL_STARTERS.indexOf(n)
+    const i = originals.indexOf(n)
     return i >= 0 ? chosen[i] : n
   })
 }
 
 // Lignées d'origine (Bulbizarre->Herbizarre->Florizarre...) -> lignées tirées, même stade : pour l'équipe du rival.
-export function starterLineMap(o: RandomOptions, pool: Pool): Map<number, number> {
+export function starterLineMap(o: RandomOptions, pool: Pool, originals: Starters = ORIGINAL_STARTERS): Map<number, number> {
   const out = new Map<number, number>()
   if (o.starters.mode === 'unchanged') return out
-  const chosen = chooseStarters(o, pool)
-  ORIGINAL_STARTERS.forEach((base, i) => {
+  const chosen = chooseStarters(o, pool, originals)
+  originals.forEach((base, i) => {
     const from = [base, base + 1, base + 2]
     const to = evoLine(pool, chosen[i], rng(o.seed, 'starter-line', i))
     from.forEach((f, k) => out.set(f, to[Math.min(k, to.length - 1)]))

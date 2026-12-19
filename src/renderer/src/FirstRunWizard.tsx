@@ -1,11 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { APP_NAME } from '@shared/constants'
-import type { RomEntry } from '@shared/rom'
 import { gpuModesFor, type PerfStatus } from '@shared/perf'
 import { USERNAME_MAX, USERNAME_MIN, isValidUsername, normalizeUsername } from '@shared/coop/netProtocol'
 import type { BattleUi } from '@shared/battleUi'
 import type { BattleMon } from '@shared/battle'
-import { NoticeLine, RomRow, pickRom, type Notice } from './LauncherRoms'
+import RomStep from './RomStep'
+import { markRomsAsked } from './RomsWelcome'
 import { PRESETS, getBindings, saveBindings } from './game/controls'
 import PadSection from './settings/PadSection'
 import CharacterPanel from './CharacterPanel'
@@ -82,51 +82,6 @@ function LangStep() {
           </button>
         ))}
       </div>
-    </div>
-  )
-}
-
-function RomStep({ onOk }: { onOk: (ok: boolean) => void }) {
-  const [list, setList] = useState<RomEntry[]>([])
-  const [notice, setNotice] = useState<Notice>(null)
-  const [busy, setBusy] = useState(false)
-  const refresh = (): void => {
-    void window.api.romEntries().then((l) => {
-      setList(l)
-      onOk(l.some((e) => e.status === 'ok'))
-    })
-  }
-  useEffect(refresh, [])
-  async function choose(): Promise<void> {
-    setBusy(true)
-    const r = await pickRom()
-    setBusy(false)
-    setNotice(r.notice)
-    refresh()
-  }
-  return (
-    <div className="flex flex-col gap-3">
-      <p className="text-sm text-slate-300">
-        {tr('Choisis ta ROM de ', 'Choose your ')}
-        <strong>{tr('{#Mon} Rouge Feu ou Vert Feuille', '{#Mon} FireRed or LeafGreen')}</strong>
-        {tr(
-          " (fichier .gba). Images, sons et histoire sont lus dedans : elle reste chez toi et n'est jamais copiée.",
-          ' ROM (.gba file). Graphics, sounds and story are read from it: it stays on your computer and is never copied.'
-        )}
-      </p>
-      {list.map((e) => (
-        <RomRow key={e.region} e={e} />
-      ))}
-      <button type="button" disabled={busy} onClick={() => void choose()} className="self-start rounded-xl bg-[var(--accent)] px-5 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50">
-        {busy ? tr('Lecture...', 'Reading...') : list.some((e) => e.status === 'ok') ? tr('Ajouter / changer de ROM', 'Add / change ROM') : tr('Choisir ma ROM', 'Choose my ROM')}
-      </button>
-      <NoticeLine notice={notice} />
-      <p className="text-xs text-slate-400">
-        {tr(
-          'Acceptées : Rouge Feu FR/USA (BPRF, BPRE) ou Vert Feuille FR/USA (BPGF, BPGE). Émeraude plus tard.',
-          'Accepted: FireRed FR/USA (BPRF, BPRE) or LeafGreen FR/USA (BPGF, BPGE). Emerald later.'
-        )}
-      </p>
     </div>
   )
 }
@@ -253,6 +208,7 @@ function UiStep() {
 export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0)
   const [romOk, setRomOk] = useState(false)
+  const [romBusy, setRomBusy] = useState(false) // choix ou extraction en cours : on reste sur la page
   const [perf, setPerf] = useState<PerfStatus | null>(null)
   const [savedName, setSavedName] = useState('')
   const [name, setName] = useState('')
@@ -291,13 +247,14 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
       return
     }
     markSetupDone()
+    markRomsAsked() // toutes les ROM déjà proposées sur la page ROM : pas de 2e fenêtre
     if (perf && perf.saved.gpu !== perf.active.gpu) window.api.relaunch()
     else onDone()
   }
 
   const id = STEPS[step]
   const title = stepTitle(id)
-  const canNext = !busy && (id !== 'name' || !!savedName || isValidUsername(normalizeUsername(name)))
+  const canNext = !busy && !romBusy && (id !== 'name' || !!savedName || isValidUsername(normalizeUsername(name)))
 
   return (
     <div className="hud-bg relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-900 p-4 text-slate-100">
@@ -317,7 +274,7 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
         <h2 className="font-semibold">{title}</h2>
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           {id === 'lang' && <LangStep />}
-          {id === 'rom' && <RomStep onOk={setRomOk} />}
+          {id === 'rom' && <RomStep onOk={setRomOk} onBusy={setRomBusy} />}
           {id === 'keys' && <KeysStep />}
           {id === 'gpu' && <GpuStep st={perf} onChange={setPerf} />}
           {id === 'name' && <NameStep saved={savedName} value={name} setValue={(v) => { setName(v); setNameErr('') }} error={nameErr} />}
@@ -326,13 +283,13 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
         </div>
         <div className="flex items-center gap-2">
           {step > 0 && (
-            <button type="button" onClick={() => setStep(step - 1)} className="rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700">
+            <button type="button" disabled={romBusy} onClick={() => setStep(step - 1)} className="rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700 disabled:opacity-40">
               {tr('Retour', 'Back')}
             </button>
           )}
           <span className="flex-1 text-xs text-slate-500">{tr('Tout se change plus tard dans les réglages.', 'Everything can be changed later in the settings.')}</span>
           {id === 'rom' && !romOk && (
-            <button type="button" onClick={() => setStep(step + 1)} className="rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700">
+            <button type="button" disabled={romBusy} onClick={() => setStep(step + 1)} className="rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700 disabled:opacity-40">
               {tr('Plus tard', 'Later')}
             </button>
           )}

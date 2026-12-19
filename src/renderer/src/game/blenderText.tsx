@@ -2,7 +2,7 @@
 // les phrases viennent de la ROM.
 import type { BlenderGame } from '@shared/blender'
 import { blenderMaxRpmText } from '@shared/blender'
-import type { BlenderBerryInfo, BlenderTexts } from '@shared/blenderTypes'
+import { blenderBerryLine, type BlenderBerryInfo, type BlenderTexts } from '@shared/blenderTypes'
 import { blockFeel, blockLevel } from '@shared/pokeblock'
 import { SCREEN_H, SCREEN_W } from './blenderDraw'
 
@@ -59,7 +59,7 @@ export function ResultWindow({ g, texts, infos }: { g: BlenderGame; texts: Blend
       {g.places.map((p, i) => (
         <div key={p}>
           <Row x={8} y={y0 + 16 * i}>{i + 1}. {g.players[p].name}</Row>
-          <Row x={0x54} y={y0 + 16 * i}>{infos[g.players[p].item - 133]?.name ?? ''}{texts.spaceBerry}</Row>
+          <Row x={0x54} y={y0 + 16 * i}>{blenderBerryLine(infos[g.players[p].item - 133]?.name ?? '', texts.spaceBerry)}</Row>
         </div>
       ))}
       <Row x={0} y={0x51}>{texts.maxSpeed}</Row>
@@ -76,7 +76,7 @@ export function ResultWindow({ g, texts, infos }: { g: BlenderGame; texts: Blend
 export function madeText(g: BlenderGame, texts: BlenderTexts, colors: string[]): string {
   const b = g.block
   if (!b) return ''
-  return `${colors[Math.max(1, b.color) - 1] ?? ''}${texts.wasMade}\n${texts.levelIs}${blockLevel(b)}${texts.feelIs}${blockFeel(b)}.`
+  return `${blenderBerryLine(colors[Math.max(1, b.color) - 1] ?? '', texts.wasMade)}\n${texts.levelIs}${blockLevel(b)}${texts.feelIs}${blockFeel(b)}.`
 }
 
 export function MessageBox({ text }: { text: string }): React.JSX.Element {

@@ -1,22 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '@shared/lang/tr'
+import { AnimEngine } from '@shared/animEngine'
+import { POS } from '@shared/contestLayout'
 import { beginRound, chooseMoves, isOver, newContest, playTurn, type PlayerEntry } from '@shared/contest'
 import type { ContestPayload } from '@shared/contestGfxTypes'
 import type { Contest } from '@shared/contestState'
 import { CONTESTANT_COUNT, moveOf } from '@shared/contestTypes'
 import type { ContestSeKey } from '@shared/contestLayout'
-import { CURTAIN_UP, eventBeats, moveHearts, newView, stepBeat, type Beat, type ContestOutcome, type ContestView } from '@shared/contestShow'
+import { CURTAIN_UP, eventBeats, idleStep, moveHearts, newView, stepBeat, type Beat, type ContestOutcome, type ContestView } from '@shared/contestShow'
 import { audio } from '../audio'
 import { buildContestRes, drawContest, SCREEN_H, SCREEN_W, type ContestRes, type Icon } from './contestDraw'
 import { placeStyle } from './blenderText'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
+import MoveAnimation, { canPlayMove, type MoveAnimAssets } from './MoveAnimation'
 
 export interface ContestOpen {
   slot: number // case d'équipe du concurrent
   category: number // 0 sang-froid, 1 beauté, 2 grâce, 3 intelligence, 4 robustesse
   rank: number // 0 normal, 1 super, 2 hyper, 3 maître
   gameCleared?: boolean
+  fromScript?: boolean // inscription faite par le script du Hall : adversaires et jeu fini viennent du concours en cours
 }
 interface Props extends ContestOpen {
   onDone: (outcome: ContestOutcome | null) => void
@@ -44,7 +48,7 @@ const FALLBACK = ['#c02020', '#2050c0', '#208030', '#a06000']
 const css = (c555: number): string => `rgb(${Math.round(((c555 & 31) * 255) / 31)},${Math.round((((c555 >> 5) & 31) * 255) / 31)},${Math.round((((c555 >> 10) & 31) * 255) / 31)})`
 
 // Concours (Émeraude) : choix de l'attaque (haut/bas + A, B revient), puis les 5 appels rejoués avec les textes de la ROM ; rend ses places à l'appelant.
-export default function ContestScreen({ slot, category, rank, gameCleared, onDone }: Props) {
+export default function ContestScreen({ slot, category, rank, gameCleared, fromScript, onDone }: Props) {
   const [data, setData] = useState<ContestPayload | null | undefined>(undefined)
   const [, setTick] = useState(0)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -60,6 +64,41 @@ export default function ContestScreen({ slot, category, rank, gameCleared, onDon
   const dead = useRef(false)
   const payload = useRef<ContestPayload | null>(null)
   const lastMove = useRef(0)
+  const assets = useRef<MoveAnimAssets | null>(null)
+  const animIdle = useRef(true) // vrai : aucune animation d'attaque en cours (le temps « anim » n'attend pas)
+  const [anim, setAnim] = useState<{ id: number; n: number } | null>(null)
+  const animN = useRef(0)
+  const startAnim = (id: number): void => {
+    if (!assets.current || !canPlayMove(assets.current, id)) return
+    animIdle.current = false
+    setAnim({ id, n: ++animN.current })
+  }
+  const endAnim = (): void => {
+    animIdle.current = true
+    setAnim(null)
+  }
+
+  // animations d'attaque de la ROM : préparées en arrière-plan, le concours n'attend jamais après elles
+  useEffect(() => {
+    let alive = true
+    void window.api
+      .getMoveAnim()
+      .then(async (a) => {
+        if (!a || !alive) return
+        let engine: AnimEngine | null = null
+        try {
+          const rom = await window.api.getRomBytes()
+          if (rom) engine = AnimEngine.create(rom, a.data)
+        } catch {
+          engine = null
+        }
+        if (alive) assets.current = { ...a, engine }
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const run = (beats: Beat[]): Promise<void> => new Promise((done) => (queue.current = { beats, i: 0, f: 0, done }))
   const key = (): Promise<'a' | 'b' | 'up' | 'down'> => new Promise((ok) => (waiter.current = ok))
@@ -67,10 +106,10 @@ export default function ContestScreen({ slot, category, rank, gameCleared, onDon
   useEffect(() => {
     dead.current = false
     let cancelled = false
-    void window.api.contestGet(slot).then(async (p) => {
+    void window.api.contestGet(slot, fromScript).then(async (p) => {
       if (cancelled) return
       if (!p) return doneRef.current(null)
-      const c = newContest(p.data, { category: category as 0, rank, player: p.player as PlayerEntry, gameCleared }, Math.random)
+      const c = newContest(p.data, { category: category as 0, rank, player: p.player as PlayerEntry, gameCleared: gameCleared ?? p.gameCleared, opponents: p.opponents }, Math.random)
       game.current = c
       res.current = buildContestRes(p.gfx)
       view.current = newView(c)
@@ -161,13 +200,18 @@ export default function ContestScreen({ slot, category, rank, gameCleared, onDon
             q.done()
           } else {
             if (q.f === 0 && b.se) playRef.current(b.se)
+            if (q.f === 0 && b.anim) startAnim(b.anim)
             stepBeat(v, b, q.f)
             q.f++
-            const skip = b.talk && pressA.current && q.f > 12
-            if (q.f >= b.frames || skip) (q.i++, (q.f = 0), (pressA.current = false))
+            const skip = b.anim ? animIdle.current && q.f > 1 : b.talk && pressA.current && q.f > 12
+            if (q.f >= b.frames || skip) {
+              if (b.anim) endAnim()
+              ;(q.i++, (q.f = 0), (pressA.current = false))
+            }
           }
         }
         if (!q) pressA.current = false
+        idleStep(v)
       }
       if (ctx && img && res.current && view.current && game.current) {
         const v = view.current
@@ -216,6 +260,21 @@ export default function ContestScreen({ slot, category, rank, gameCleared, onDon
     <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-black">
       <div className="relative aspect-[3/2] max-h-[92%] w-full max-w-[min(100%,138vh)]">
         <canvas ref={canvas} width={SCREEN_W} height={SCREEN_H} className="h-full w-full" style={{ imageRendering: 'pixelated' }} />
+        {anim && assets.current && (
+          <MoveAnimation
+            key={anim.n}
+            assets={assets.current}
+            moveId={anim.id}
+            attacker={0}
+            target={1}
+            center={(side) => ({ x: POS[side === 0 ? 'mon' : 'judge'][0], y: POS[side === 0 ? 'mon' : 'judge'][1] })}
+            sceneW={SCREEN_W}
+            sceneH={SCREEN_H}
+            species={[v.curMon >= 0 ? c.mons[v.curMon].species : null, null]}
+            onMons={() => undefined}
+            onDone={endAnim}
+          />
+        )}
         {v.curtain >= 120 &&
           c.mons.map((m, who) => (
             <div key={who} className={`${text} flex items-center`} style={{ ...placeStyle(144 + 4, v.order[who] * 40 + 1, 92, 14), color: textColor(who), fontSize: 'clamp(7px, 1.6vw, 17px)' }}>

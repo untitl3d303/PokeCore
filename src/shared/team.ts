@@ -45,6 +45,8 @@ export interface TeamMonView {
   metLocation?: string // zone de rencontre (capture sauvage)
   hmOnly?: boolean // exception CS du Nuzlocke : ne combat pas
   link?: string // Soul Link : « lié à ... »
+  contestRibbons?: number[] // Émeraude : rubans de concours par catégorie (0 aucun, 1 à 4 = rang gagné)
+  artistRibbon?: boolean // Émeraude : ruban de l'artiste
 }
 
 export const STAT_LABELS = trRecord(

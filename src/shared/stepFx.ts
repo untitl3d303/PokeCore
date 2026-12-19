@@ -8,6 +8,7 @@ import { EM_CRACKED_FLOOR, EM_ONLY } from './gameProfile'
 export interface StepCallbacks {
   ash?: { id: number; grass: number; normal: number; otherNormal: number; delay: number; item: number; var: number }
   crack?: { id: number; cracked: number; hole: number; otherHole: number }
+  ice?: { id: number; cracked: number; broken: number; var: number } // arène d'Atalanopolis (shared/iceGym) : blocs de glace fendue / cassée, compteur de pas
 }
 
 export const EM_ASH_GRASS = EM_ONLY | 0x24 // MB_ASHGRASS
@@ -39,5 +40,6 @@ export function stepBlocks(fx: StepCallbacks, callbacks: number[]): number[] {
   const out: number[] = []
   if (fx.ash && callbacks.includes(fx.ash.id)) out.push(fx.ash.normal, fx.ash.otherNormal)
   if (fx.crack && callbacks.includes(fx.crack.id)) out.push(fx.crack.hole, fx.crack.otherHole)
+  if (fx.ice && callbacks.includes(fx.ice.id)) out.push(fx.ice.cracked, fx.ice.broken)
   return out
 }

@@ -4,11 +4,13 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { IPC } from '@shared/api'
 import { BERRY_COUNT, FIRST_BERRY_ITEM, LAST_BERRY_ITEM, berryOfItem, isBerryItem } from '@shared/berryTree'
+import { improveRecords } from '@shared/blenderRecords'
 import type { BlenderBlock, BlenderFinish, BlenderMeta, BlenderPayload } from '@shared/blenderTypes'
 import type { SaveData } from '@shared/mon'
 import { BLACK_MASKS, BLOCK_MAX, COLOR, addBlock, mixBlock, type BlendBerry } from '@shared/pokeblock'
 import { cacheDirFor } from './mapCache'
-import { extractBerries, type BerryRom } from './gbaBerries'
+import type { BerryRom } from './gbaBerries'
+import { berrySource } from './berryStore'
 import { activeRom } from './romStore'
 import { activeReader } from './romSpecials'
 import { extractPokeblock } from './gbaPokeblock'
@@ -45,6 +47,8 @@ export function finishBlend(save: SaveData, rom: BerryRom, items: number[], rpm:
   if ((save.pokeblocks?.length ?? 0) >= BLOCK_MAX || !blockMatches(rom, items, rpm, block)) return view(false)
   save.pokeblocks ??= []
   if (!addBlock(save.pokeblocks, block)) return view(false)
+  const best = improveRecords(save.blenderRecords, items.length, rpm)
+  if (best) save.blenderRecords = best
   save.items[key]--
   if (save.items[key] <= 0) delete save.items[key]
   return view(true)
@@ -54,7 +58,7 @@ export function registerBlenderIpc(): void {
   ipcMain.handle(IPC.blenderGet, async (): Promise<BlenderPayload | null> => {
     const rom = await activeRom()
     const r = await activeReader()
-    const berries = r ? extractBerries(r) : null
+    const berries = (await berrySource())?.rom
     if (!rom || !berries) return null
     let meta: BlenderMeta
     try {
@@ -74,8 +78,7 @@ export function registerBlenderIpc(): void {
     }
   })
   ipcMain.handle(IPC.blenderFinish, async (_e, items: number[], rpm: number, block: BlenderBlock): Promise<BlenderFinish> => {
-    const r = await activeReader()
-    const berries = r ? extractBerries(r) : null
+    const berries = (await berrySource())?.rom
     const save = await loadSave()
     if (!berries) return { ok: false, bag: bagBerries(save), blockCount: save.pokeblocks?.length ?? 0 }
     const res = finishBlend(save, berries, items, rpm, block)

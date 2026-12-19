@@ -4,7 +4,8 @@ import type { Reader } from './gbaMaps'
 import { encodePng } from './png'
 import { encodePngRgba } from './pngRgba'
 
-const ENTRY_SIZE = 20
+export const ENTRY_SIZE_BG = 20
+const ENTRY_SIZE = ENTRY_SIZE_BG
 const SCREEN_W = 240
 const SCREEN_H = 160
 const SCENE_ROWS = 14 // 240x112 : le reste est caché par la boîte de dialogue
@@ -124,11 +125,16 @@ export interface BgRender {
 }
 
 export function renderBattleBg(r: Reader, p: number): BgRender {
-  const tiles = decompressLz77(r.rom, r.off(r.u32(p)))
-  const map = decompressLz77(r.rom, r.off(r.u32(p + 4)))
-  const entryTiles = decompressLz77(r.rom, r.off(r.u32(p + 8)))
-  const entryMap = decompressLz77(r.rom, r.off(r.u32(p + 12)))
-  const colors = readColors(decompressLz77(r.rom, r.off(r.u32(p + 16))))
+  return renderBattleBgParts(r, r.u32(p), r.u32(p + 4), r.u32(p + 8), r.u32(p + 12), r.u32(p + 16))
+}
+
+// Même rendu à partir des 5 paquets compressés (tuiles, carte, tuiles d entrée, carte d entrée, palette) : décors spéciaux d Émeraude.
+export function renderBattleBgParts(r: Reader, tilesPtr: number, mapPtr: number, entryTilesPtr: number, entryMapPtr: number, palPtr: number): BgRender & { wideW: number } {
+  const tiles = decompressLz77(r.rom, r.off(tilesPtr))
+  const map = decompressLz77(r.rom, r.off(mapPtr))
+  const entryTiles = decompressLz77(r.rom, r.off(entryTilesPtr))
+  const entryMap = decompressLz77(r.rom, r.off(entryMapPtr))
+  const colors = readColors(decompressLz77(r.rom, r.off(palPtr)))
   const base = firstBank(map)
   const blocks = Math.floor(map.length / (MAP_STRIDE * MAP_STRIDE * 2))
   const scene = drawLayer({ tiles, map, block: 0, rows: SCENE_ROWS }, colors, base, false)
@@ -139,7 +145,7 @@ export function renderBattleBg(r: Reader, p: number): BgRender {
   const entryRows = Math.ceil(entryMap.length / 2 / MAP_STRIDE)
   // carte d'entrée : 32 tuiles de large (256 px, elle se répète en défilant) sur 14 rangées (vérifié sur la ROM FR)
   const entry = drawLayer({ tiles: entryTiles, map: entryMap, block: 0, rows: entryRows }, colors, base, true, ENTRY_W, ENTRY_H)
-  return { scene: rgbaToRgb(scene), wide, other: other ? rgbaToRgb(other) : null, entry }
+  return { wideW: WIDE_W, scene: rgbaToRgb(scene), wide, other: other ? rgbaToRgb(other) : null, entry }
 }
 
 export function extractBattleBgs(r: Reader): BattleBgGfx | null {

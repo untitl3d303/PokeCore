@@ -38,7 +38,7 @@ interface Props {
   onLaunch: (slot: string, region: Region) => Promise<void>
   multi: MultiSave[]
   onOpenMulti: (m: MultiSave) => void
-  onCreateRoom: (invite?: string) => void
+  onCreateRoom: (region: Region, invite?: string) => void
   onJoinInvite: (host: string) => void
   onDeleteMulti: (id: string) => void
 }
@@ -99,6 +99,7 @@ export default function Launcher(p: Props) {
   const [rules, setRules] = useState<GameRules | null>(null)
   const [difficulty, setDifficulty] = useState<Difficulty>('normal')
   const [roms, setRoms] = useState<RomList>({})
+  const [romsBusy, setRomsBusy] = useState(true) // ROM en préparation (premier lancement ou mise à jour du jeu)
   const [slots, setSlots] = useState<SlotSummary[]>([])
   const [slot, setSlot] = useState<string>(NEW_SLOT)
   const [busy, setBusy] = useState(false)
@@ -126,7 +127,11 @@ export default function Launcher(p: Props) {
     })
   }, [multiKey])
   const refreshRoms = useCallback((): void => {
-    window.api.listRoms().then(setRoms).catch(() => setRoms({}))
+    window.api
+      .listRoms()
+      .then(setRoms)
+      .catch(() => setRoms({}))
+      .finally(() => setRomsBusy(false))
   }, [])
   useEffect(() => {
     refreshSlots()
@@ -329,7 +334,7 @@ export default function Launcher(p: Props) {
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 py-1">
           {tab === 'arena' && <LauncherArena onOpenRom={() => setPanel('rom')} />}
           {tab === 'multi' && (
-            <LauncherMulti saves={p.multi} slots={slots} onOpen={p.onOpenMulti} onCreate={() => p.onCreateRoom()} onJoin={p.onJoinInvite} onDelete={(id) => { const m = p.multi.find((x) => x.id === id); p.onDeleteMulti(id); if (m?.slotId) void window.api.deleteSlot(m.slotId).then(refreshSlots) }} onToSolo={(id) => { p.onDeleteMulti(id); setTab('solo') }} />
+            <LauncherMulti saves={p.multi} slots={slots} regions={REGIONS.filter((r) => roms[r.id]).map((r) => r.id)} onOpen={p.onOpenMulti} onCreate={(r) => p.onCreateRoom(r)} onJoin={p.onJoinInvite} onDelete={(id) => { const m = p.multi.find((x) => x.id === id); p.onDeleteMulti(id); if (m?.slotId) void window.api.deleteSlot(m.slotId).then(refreshSlots) }} onToSolo={(id) => { p.onDeleteMulti(id); setTab('solo') }} />
           )}
 
           {cur === 'map' && (
@@ -340,7 +345,7 @@ export default function Launcher(p: Props) {
                   <div className="flex items-center gap-2 text-lg font-bold">
                     {r.name}
                     {roms[r.id] && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{tr('ROM prête', 'ROM ready')}</span>}
-                    {r.id === 'hoenn' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('en construction', 'under construction')}</span>}
+                    {r.id === 'hoenn' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
                   </div>
                   <div className="text-sm text-slate-400">{r.game}</div>
                 </Choice>
@@ -369,7 +374,7 @@ export default function Launcher(p: Props) {
           {cur === 'diff' && (
             <>
               <div className="text-sm text-slate-400">{tr('Règles de la partie : le même menu qu’en coop. Difficulté, Shiny et niveau maximum restent modifiables dans Paramètres > Partie ; le Random est figé au début de l’aventure.', 'Game rules: the same menu as in co-op. Difficulty, Shiny and level cap can still be changed in Settings > Game; Random is fixed at the start of the adventure.')}</div>
-              {rules && <RulesPanel value={rules} onChange={changeRules} />}
+              {rules && <RulesPanel region={region} value={rules} onChange={changeRules} />}
             </>
           )}
 
@@ -388,7 +393,8 @@ export default function Launcher(p: Props) {
                 {slotInfo?.random && <div className="text-sm text-slate-300">Random : <strong>{tr(`oui (graine ${slotInfo.random.seed})`, `yes (seed ${slotInfo.random.seed})`)}</strong></div>}
               </div>
               <DsWarning random={isNew ? rules?.random : slotInfo?.random} />
-              {!canPlay && (
+              {!canPlay && romsBusy && <p className="animate-pulse text-sm text-slate-300">{tr('Préparation de la ROM... (une seule fois après une mise à jour)', 'Preparing the ROM... (only once after an update)')}</p>}
+              {!canPlay && !romsBusy && (
                 <div className="flex flex-wrap items-center gap-3">
                   <p className="text-sm text-red-400">
                     {effRegion === 'hoenn'
@@ -428,7 +434,7 @@ export default function Launcher(p: Props) {
           {panel === 'rom' && <LauncherRoms onChange={refreshRoms} />}
           {panel === 'pc' && <LauncherPc onClose={() => setPanel(null)} />}
           {panel === 'char' && <CharacterPanel bare />}
-          {panel === 'online' && <LauncherOnline onRoomWith={(f) => p.onCreateRoom(f)} onJoin={p.onJoinInvite} />}
+          {panel === 'online' && <LauncherOnline onRoomWith={(f) => p.onCreateRoom(roms[region] || !roms.hoenn ? region : 'hoenn', f)} onJoin={p.onJoinInvite} />}
         </Modal>
       )}
       {settingsOpen && (

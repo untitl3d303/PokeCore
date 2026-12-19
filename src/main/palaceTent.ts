@@ -11,9 +11,9 @@ import { loadGameNames } from './frNames'
 const bannedSpecies = (species: string): boolean => BANNED_NATIONAL.includes(gameDex.species.get(species).num)
 
 // CheckPartyIneligibility : moins de 3 monstres admis ? Noms des légendaires déjà capturés qui ne sont pas admis (texte du jeu).
-export async function checkIneligible(save: SaveData): Promise<{ bad: boolean; names: string }> {
+export async function checkIneligible(save: SaveData, need = PARTY): Promise<{ bad: boolean; names: string }> {
   const ok = eligibleSlots(save.party, bannedSpecies)
-  if (ok.length >= PARTY) return { bad: false, names: '' }
+  if (ok.length >= need) return { bad: false, names: '' }
   const names = await loadGameNames()
   const caught = BANNED_NATIONAL.filter((n) => save.dex.caught.includes(n)).map((n) => names?.species[n] ?? '').filter(Boolean)
   return { bad: true, names: caught.join(', ') }
@@ -28,7 +28,7 @@ export function healedCopy(m: StoredMon, uid: string): StoredMon {
 
 // Écran « choisir 3 monstres » : les places choisies (ordre du choix) deviennent l'équipe du défi.
 export function pickOwn(s: TentState, save: SaveData, picks: number[]): boolean {
-  if (!validPicks(save.party, picks, PARTY, bannedSpecies)) return false
+  if ((picks.length !== PARTY && picks.length !== PARTY + 1) || !validPicks(save.party, picks, picks.length, bannedSpecies)) return false // 3 monstres, 4 au double de la Tour
   s.own = picks.map((i, k) => healedCopy(save.party[i], `tent-${k}`))
   return true
 }

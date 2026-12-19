@@ -22,7 +22,10 @@ function textOff(r: Reader, o: number): string {
       i += 4
     } else if (b === 0xfe || b === 0xfa) s += '\n'
     else if (b === 0xfb) s += '\n\n'
-    else s += chr(b) ?? ''
+    else if (b === 0xfd && r.u8(o + i + 1) >= 2 && r.u8(o + i + 1) <= 4) {
+      s += '{STR' + (r.u8(o + i + 1) - 1) + '}' // tampon de texte (français : « BAIE {nom} », le mot passe avant le nom)
+      i++
+    } else s += chr(b) ?? ''
   }
   return s
 }

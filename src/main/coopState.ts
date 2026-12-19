@@ -1,5 +1,5 @@
 import type { SaveData } from '@shared/mon'
-import { countBadges, playerLevelCap, teamLevelCap } from '@shared/coop/levelCap'
+import { countBadges, playerLevelCap, regionLevelCaps, teamLevelCap } from '@shared/coop/levelCap'
 import { boostedCatchRate, boostedShinyChance, friendsNearby, proximityBonus, type PlayerPos, type ProximityBonus } from '@shared/coop/proximity'
 import { NO_XP_POLICY, type XpPolicy } from '@shared/coop/xpPolicy'
 import { getRun } from './runStore'
@@ -36,7 +36,8 @@ export function currentLevelCap(save: SaveData, friendBadges: number[] = friendB
   if (!run.levelCap) return null
   const mine = countBadges((f) => save.story.flags.includes(f), save.region)
   const bonus = difficultyInfo(run.difficulty).levelBonus
-  return run.capRule === 'team' ? teamLevelCap([mine, ...friendBadges], run.levelCaps, bonus) : playerLevelCap(mine, run.levelCaps, bonus)
+  const caps = regionLevelCaps(run.levelCaps, save.region)
+  return run.capRule === 'team' ? teamLevelCap([mine, ...friendBadges], caps, bonus) : playerLevelCap(mine, caps, bonus)
 }
 
 export function xpPolicyFor(save: SaveData): XpPolicy {

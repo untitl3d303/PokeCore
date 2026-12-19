@@ -4,10 +4,11 @@ import { specialFromEmerald } from '@shared/specialMap'
 import { movesFromEmerald } from '@shared/movement'
 import { decodeGraph, type OpInfo } from './gbaScripts'
 import { decode } from './gbaText'
+import { BRAILLE_HEADER, decodeBraille } from '@shared/braille'
 import type { MultiTable } from './gbaMultichoice'
 
 // Opérandes qui pointent vers un texte : (commande -> position de l'opérande).
-const TEXT_ARG: Record<string, number> = { loadword: 1, message: 0, messageautoscroll: 0, bufferstring: 1, braillemessage: 0, messageinstant: 0, pokenavcall: 0 }
+const TEXT_ARG: Record<string, number> = { loadword: 1, message: 0, messageautoscroll: 0, bufferstring: 1, messageinstant: 0, pokenavcall: 0 }
 
 // Décode les scripts accessibles depuis `roots` (pointeurs de la ROM) et les scripts standards.
 export function buildScriptIr(r: Reader, table: OpInfo[], std: number[], roots: number[], multiTable: MultiTable | null = null, stdStrings: Record<number, string> | null = null, listMenus: string[][] | null = null): ScriptIR {
@@ -47,6 +48,12 @@ export function buildScriptIr(r: Reader, table: OpInfo[], std: number[], roots: 
       if (v !== undefined && r.isPtr(v) && texts[String(r.off(v))] === undefined) {
         const t = decode(r, r.off(v))
         if (t) texts[String(r.off(v))] = t
+      }
+      if (emerald && i.op === 'braillemessage' && r.isPtr(i.args[0]) && texts[String(r.off(i.args[0]))] === undefined) {
+        // texte braille (6 octets de mise en page, puis des signes) : relu en lettres
+        const bytes: number[] = []
+        for (let o = r.off(i.args[0]) + BRAILLE_HEADER; bytes.length < 200 && r.u8(o) !== 0xff; o++) bytes.push(r.u8(o))
+        texts[String(r.off(i.args[0]))] = decodeBraille(bytes)
       }
       if (i.op === 'trainerbattle') {
         // textes d'avant et d'après combat : pointeurs écrits en deux demi-mots

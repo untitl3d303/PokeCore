@@ -1,4 +1,4 @@
-import type { Reader } from './gbaMaps'
+import { engineOf, type Reader } from './gbaMaps'
 import { encodePngRgba } from './pngRgba'
 import { FISH_POSE_FRAMES } from '@shared/fishing'
 import { ACRO_SHEET_FRAMES } from '@shared/bike'
@@ -15,6 +15,8 @@ export interface SpriteOut {
 const MAX_FRAMES = 9
 // Héros qui pêche (objets d'événement 4 et 11, table joueur/joueuse 0x8355C64) : 12 images au lieu de 9.
 const FISH_GFX = [4, 11]
+// Émeraude : héros et héroïne qui pêchent = objets 137 et 138 (le 4 est une PNJ, le 11 un autre PNJ)
+const FISH_GFX_EM = [137, 138]
 const INFO_SIZE = 36
 
 // Héros à pied (Red, Leaf) : sa table d'animations (info + 24) contient la course (animations 20-23,
@@ -62,7 +64,13 @@ function validInfo(r: Reader, p: number): boolean {
   return true
 }
 
+// Les deux recherches parcourent toute la ROM (~0,4 s) : une seule fois par lecteur.
+const infoTables = new WeakMap<Reader, { start: number; count: number } | null>()
 export function findInfoTable(r: Reader): { start: number; count: number } | null {
+  if (!infoTables.has(r)) infoTables.set(r, scanInfoTable(r))
+  return infoTables.get(r) ?? null
+}
+function scanInfoTable(r: Reader): { start: number; count: number } | null {
   let bestStart = 0
   let bestLen = 0
   let pos = 0
@@ -84,7 +92,14 @@ function isPalEntry(r: Reader, q: number): boolean {
   return r.isPtr(r.u32(q)) && r.u16(q + 6) === 0 && tag >= 0x1000 && tag < 0x1400
 }
 
+const paletteTables = new WeakMap<Reader, Map<number, Map<number, number> | null>>()
 function findPalettes(r: Reader, firstTag: number): Map<number, number> | null {
+  let byTag = paletteTables.get(r)
+  if (!byTag) paletteTables.set(r, (byTag = new Map()))
+  if (!byTag.has(firstTag)) byTag.set(firstTag, scanPalettes(r, firstTag))
+  return byTag.get(firstTag) ?? null
+}
+function scanPalettes(r: Reader, firstTag: number): Map<number, number> | null {
   for (let p = 0; p + 8 <= r.rom.length; p += 4) {
     if (!r.isPtr(r.u32(p)) || r.u16(p + 4) !== firstTag || r.u16(p + 6) !== 0) continue
     let start = p
@@ -113,7 +128,7 @@ function readIndexed(r: Reader, id: number, info: number, palOff: number): Index
   const imgs = r.off(r.u32(info + 28))
   const need = (w * h) / 2
   const frameOffsets: number[] = []
-  const max = FISH_GFX.includes(id) ? FISH_POSE_FRAMES : hasRunAnims(r, info) ? RUN_SHEET_FRAMES : hasAcroAnims(r, info) ? ACRO_SHEET_FRAMES : MAX_FRAMES
+  const max = (engineOf(r) === 'emerald' ? FISH_GFX_EM : FISH_GFX).includes(id) ? FISH_POSE_FRAMES : hasRunAnims(r, info) ? RUN_SHEET_FRAMES : hasAcroAnims(r, info) ? ACRO_SHEET_FRAMES : MAX_FRAMES
   for (let f = 0; f < max; f++) {
     const ptr = r.u32(imgs + f * 8)
     const size = r.u16(imgs + f * 8 + 4)

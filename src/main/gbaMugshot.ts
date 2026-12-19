@@ -2,6 +2,7 @@ import type { Reader } from './gbaMaps'
 import { encodePngRgba } from './pngRgba'
 import { pictureOf, trainerPicTables } from './gbaOakIntro'
 import { MUG_BG_W, MUG_H, type MugshotMeta } from '@shared/mugshot'
+import { extractMugshotsEm } from './gbaMugshotEm'
 
 // Transition « portrait » du Conseil 4 / Champion, retrouvée par structure dans la ROM :
 //  - table des palettes : 7 pointeurs vers des palettes qui se suivent (0x20 octets) : 5 adversaires puis garçon, fille ;
@@ -9,12 +10,12 @@ import { MUG_BG_W, MUG_H, type MugshotMeta } from '@shared/mugshot'
 //  - la table des étapes (pointeurs de fonctions) qui contient cette fonction est suivie des tables
 //    images (5 octets), échelles (5 x 2 demi-mots) et positions de départ (5 x 2 demi-mots).
 const BASE = 0x08000000
-const isFn = (r: Reader, v: number): boolean => (v & 1) === 1 && r.isPtr(v)
-const fnOff = (v: number): number => (v & ~1) - BASE
+export const isFn = (r: Reader, v: number): boolean => (v & 1) === 1 && r.isPtr(v)
+export const fnOff = (v: number): number => (v & ~1) - BASE
 const OPPONENTS = 5
 const PLAYERS = 2
 
-function palOk(r: Reader, o: number): boolean {
+export function palOk(r: Reader, o: number): boolean {
   for (let i = 0; i < 16; i++) if (r.u16(o + i * 2) >= 0x8000) return false
   return true
 }
@@ -47,7 +48,7 @@ function loadsOf(r: Reader, lit: number): number[] {
   return out
 }
 
-function ldrValue(r: Reader, pc: number): number | null {
+export function ldrValue(r: Reader, pc: number): number | null {
   const ins = r.u16(pc)
   if ((ins & 0xf800) !== 0x4800) return null
   return r.u32(((pc + 4) & ~3) + (ins & 0xff) * 4)
@@ -70,6 +71,8 @@ function rgb(c: number): [number, number, number] {
   return [ch(c), ch(c >> 5), ch(c >> 10)]
 }
 
+export type { RenderIn }
+export { render as renderMugshots }
 export interface MugshotOut {
   meta: MugshotMeta
   files: { name: string; data: Buffer }[]
@@ -80,7 +83,7 @@ export function extractMugshots(r: Reader): MugshotOut | null {
     const out = fromTable(r, table)
     if (out) return out
   }
-  return null
+  return extractMugshotsEm(r) // Émeraude : palettes en tableaux séparés, non consécutifs
 }
 
 function fromTable(r: Reader, table: number): MugshotOut | null {
@@ -150,14 +153,30 @@ function fromTable(r: Reader, table: number): MugshotOut | null {
   // images de face du joueur : fonction (genre, 1) appelée par la création des portraits -> deux octets d'une table
   const playerPics = findPlayerPics(r, coordsAt)
   if (!playerPics) return null
+  const palOffs: number[] = []
+  for (let i = 0; i < OPPONENTS + PLAYERS; i++) palOffs.push(palBase + i * 0x20)
+  return render(r, { palOffs, tiles, tileHalfs, map, playerPics, meta: { pics, coords, scales, playerPics, se } })
+}
+
+interface RenderIn {
+  palOffs: number[] // 5 adversaires puis garçon, fille
+  tiles: number
+  tileHalfs: number
+  map: number
+  playerPics: [number, number]
+  meta: MugshotMeta
+}
+
+function render(r: Reader, inp: RenderIn): MugshotOut {
+  const { palOffs, tiles, tileHalfs, map, playerPics } = inp
   // bandes : une image 256x160 par adversaire et par genre (couleur 0 transparente)
   const files: { name: string; data: Buffer }[] = []
   const tileCount = Math.floor(tileHalfs / 16)
   for (let k = 0; k < OPPONENTS; k++)
     for (let g = 0; g < PLAYERS; g++) {
       const pal: number[] = []
-      for (let i = 0; i < 16; i++) pal.push(r.u16(palBase + k * 0x20 + i * 2))
-      for (let i = 0; i < 6; i++) pal[10 + i] = r.u16(palBase + (OPPONENTS + g) * 0x20 + i * 2)
+      for (let i = 0; i < 16; i++) pal.push(r.u16(palOffs[k] + i * 2))
+      for (let i = 0; i < 6; i++) pal[10 + i] = r.u16(palOffs[OPPONENTS + g] + i * 2)
       const rgba = Buffer.alloc(MUG_BG_W * MUG_H * 4)
       for (let e = 0; e < 32 * 20; e++) {
         const v = r.u16(map + e * 2)
@@ -187,7 +206,7 @@ function fromTable(r: Reader, table: number): MugshotOut | null {
     const png = pictureOf(r, picTable, pals, id)
     if (png) files.push({ name: `tp-${id}.png`, data: png })
   }
-  return { meta: { pics, coords, scales, playerPics, se }, files }
+  return { meta: inp.meta, files }
 }
 
 // La fonction qui crée les portraits lit la table des positions (mot littéral) ; parmi les fonctions qu'elle appelle,

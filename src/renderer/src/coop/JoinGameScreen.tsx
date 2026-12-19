@@ -5,7 +5,7 @@ import { needsTeam, ROOM_ERROR_TEXT, teamsView, type GameRoomState } from '@shar
 import { TEAM_COLORS } from '@shared/coop/teams'
 import { MODES } from '@shared/game'
 import { getTransport } from '../net/session'
-import { getGameRoom, startRoom, useGameRoom } from '../net/gameRoomService'
+import { getGameRoom, leaveRoom, startRoom, useGameRoom } from '../net/gameRoomService'
 import { tr } from '@shared/lang/tr'
 import HudFrame from '../ui/HudFrame'
 
@@ -13,7 +13,7 @@ interface Props {
   host: string
   groupId: string
   me: string
-  prepare: (s: GameRoomState) => Promise<void> // active / crée ma sauvegarde pour ce groupe
+  prepare: (s: GameRoomState) => Promise<string | null> // active / crée ma sauvegarde pour ce groupe (texte = raison du refus)
   onReady: (s: GameRoomState) => void
   onBack: () => void
 }
@@ -32,7 +32,11 @@ export default function JoinGameScreen({ host, groupId, me, prepare, onReady, on
     const r = startRoom(t, me)
     void r.join(host, groupId).then(async (err) => {
       if (err) return setError(ROOM_ERROR_TEXT[err as keyof typeof ROOM_ERROR_TEXT] ?? tr('Impossible de rejoindre la partie.', 'Unable to join the game.'))
-      if (r.state) await prepare(r.state)
+      const why = r.state ? await prepare(r.state) : null
+      if (why) {
+        leaveRoom()
+        return setError(why)
+      }
       setInside(true)
     })
   }, [host, groupId, me, prepare])

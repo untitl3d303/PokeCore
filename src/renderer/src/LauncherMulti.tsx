@@ -4,12 +4,14 @@ import { isHost, type MultiSave } from '@shared/coop/multiSave'
 import { dismissInvite, useNet } from './net/session'
 import Popup from './Popup'
 import { tr, trLang } from '@shared/lang/tr'
+import { REGIONS, type Region } from '@shared/game'
 
 interface Props {
   saves: MultiSave[]
   slots: SlotSummary[]
   onOpen: (m: MultiSave) => void
-  onCreate: () => void
+  regions: Region[] // régions dont la ROM est prête : la région se choisit en créant le salon
+  onCreate: (region: Region) => void
   onJoin: (host: string) => void
   onDelete: (id: string) => void // retire la sauvegarde multi ET sa partie
   onToSolo: (id: string) => void // garde la partie, qui redevient une sauvegarde solo
@@ -30,11 +32,12 @@ const offlineAlert = (): { title: string; text: string } => ({
 })
 
 // Onglet Multi : les sauvegardes déjà jouées à plusieurs. Cliquer ouvre le salon d'attente.
-export default function LauncherMulti({ saves, slots, onOpen, onCreate, onJoin, onDelete, onToSolo }: Props) {
+export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate, onJoin, onDelete, onToSolo }: Props) {
   const net = useNet()
   const [alert, setAlert] = useState<{ title: string; text: string } | null>(null)
   const [del, setDel] = useState<MultiSave | null>(null)
   const [solo, setSolo] = useState<MultiSave | null>(null)
+  const [pickRegion, setPickRegion] = useState(false)
   const online = net.status === 'online'
   // Salon créé mais jamais lancé : pas une vraie sauvegarde, on ne l'affiche pas.
   const sorted = saves.filter((m) => m.started).sort((a, b) => (b.lastPlayedAt ?? b.createdAt).localeCompare(a.lastPlayedAt ?? a.createdAt))
@@ -54,12 +57,23 @@ export default function LauncherMulti({ saves, slots, onOpen, onCreate, onJoin, 
       <button
         type="button"
         tabIndex={-1}
-        onClick={() => (online ? onCreate() : setAlert(offlineAlert()))}
+        onClick={() => (!online ? setAlert(offlineAlert()) : regions.length > 1 ? setPickRegion((v) => !v) : onCreate(regions[0] ?? 'kanto'))}
         className="rounded-2xl border-2 border-[var(--accent)] bg-slate-800 px-4 py-4 text-left shadow-lg hover:bg-slate-700"
       >
         <div className="text-lg font-bold text-[var(--accent)]">{tr('＋ Créer un salon coop', '＋ Create a co-op lobby')}</div>
         <div className="text-sm text-slate-400">{tr('Nouvelle partie à plusieurs : tu es l’hôte, puis tu invites tes amis en un clic.', 'New multiplayer game: you are the host, then invite your friends in one click.')}</div>
       </button>
+
+      {pickRegion && online && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-800/60 px-4 py-3">
+          <span className="text-sm text-slate-300">{tr('Région de la partie, la même pour tous :', 'Region of the game, the same for everyone:')}</span>
+          {REGIONS.filter((r) => regions.includes(r.id)).map((r) => (
+            <button key={r.id} type="button" tabIndex={-1} onClick={() => onCreate(r.id)} className="rounded-xl bg-[var(--accent)] px-4 py-1.5 text-sm font-bold text-slate-950 hover:brightness-110">
+              {r.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       {net.invites.map((h) => (
         <div key={h} className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
@@ -96,7 +110,7 @@ export default function LauncherMulti({ saves, slots, onOpen, onCreate, onJoin, 
                 {m.kicked && <span className="rounded bg-rose-500/20 px-2 py-0.5 text-xs text-rose-300">{tr('Exclu', 'Kicked')}</span>}
               </div>
               <div className="text-xs text-slate-400">
-                {tr('Hôte : ', 'Host: ')}{m.hostName} · {slot ? `${slot.trainerName} · 🏅 ${slot.badges}/8` : tr('nouvelle histoire', 'new story')} · {tr('Dernière partie : ', 'Last played: ')}{when(m.lastPlayedAt)}
+                {REGIONS.length > 1 && `${m.region === 'hoenn' ? 'Hoenn' : 'Kanto'} · `}{tr('Hôte : ', 'Host: ')}{m.hostName} · {slot ? `${slot.trainerName} · 🏅 ${slot.badges}/8` : tr('nouvelle histoire', 'new story')} · {tr('Dernière partie : ', 'Last played: ')}{when(m.lastPlayedAt)}
               </div>
               {m.started && !m.kicked && <div className="text-xs text-slate-500">{tr('Il faut tous les joueurs pour relancer.', 'All players are needed to resume.')}</div>}
               {m.banned.length > 0 && <div className="text-xs text-rose-300">{tr('Exclus : ', 'Kicked: ')}{m.banned.join(', ')}</div>}

@@ -106,7 +106,7 @@ const EM_RANGES: [number, number, number][] = [
   [0x39, 0x57, 0x45], // animation, saut spécial, face au joueur, sauts, visible/invisible, bulles « ! » « ? »
   [0x59, 0x5b, 0x67], // dresseur révélé, Éclate-Roc, Coupe (Rouge Feu a trois bulles de plus avant)
   [0x5c, 0x5f, 0x6a], // priorité, animation affine
-  [0x62, 0x8b, 0x6e] // marche affine vers le bas, Vélo Cross
+  [0x64, 0x8b, 0x70] // Vélo Cross (0x62 / 0x63 : marche affine vers le bas, gardée à part ci-dessous)
 ]
 const EM_HEART = 0x58 // bulle cœur : la bulle « sourire » de Rouge Feu (dessinée en cœur)
 
@@ -126,6 +126,7 @@ function decodeEmeraldOnly(code: number): MoveAct[] {
     const frames = (code < 0x90 ? NORMAL : SLOW) / 2
     return [{ k: 'walk', d: v, frames }, { k: 'walk', d: h, frames }]
   }
+  if (code === 0x62 || code === 0x63) return [{ k: 'walk', d: 'down', frames: NORMAL }] // marche vers le bas (grottes Marine / Terra : le joueur avance vraiment)
   if (code === 0x96) return [{ k: 'walk', d: 'left', frames: NORMAL }] // marche affine (Abysse)
   if (code === 0x97) return [{ k: 'walk', d: 'right', frames: NORMAL }]
   return [{ k: 'ignore', code: EM_MOVE_ONLY + code }] // reflets, lévitation, envol, huit, verrou d'animation

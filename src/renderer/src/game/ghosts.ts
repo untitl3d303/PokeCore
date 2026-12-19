@@ -39,7 +39,8 @@ export class GhostLayer {
     private frames: number,
     private surfSheet: { key: string; frames: number } | null = null,
     private bikeSheet: { key: string; frames: number } | null = null,
-    private blobDirs: BlobDir[] | null = null // monture de Surf sous l'ami assis sur sa planche
+    private blobDirs: BlobDir[] | null = null, // monture de Surf sous l'ami assis sur sa planche
+    private diveSheet: { key: string; frames: number } | null = null // plongeur (image de la ROM) : ami sous l'eau
   ) {
     scene.input?.mouse?.disableContextMenu() // clic droit sur un ami = menu du jeu, pas celui du navigateur
   }
@@ -184,8 +185,8 @@ export class GhostLayer {
   private pose(g: Ghost, s: PlayerState, walk: 0 | 1 | null, run = false): void {
     if (!g.sprite.active) return
     g.sprite.setFlipX(s.dir === 'right')
-    const kind = ghostSheet(s, !!this.surfSheet, !!this.bikeSheet)
-    const ride = kind === 'surf' ? this.surfSheet : kind === 'bike' ? this.bikeSheet : null
+    const kind = ghostSheet(s, !!this.surfSheet, !!this.bikeSheet, !!this.diveSheet)
+    const ride = kind === 'dive' ? this.diveSheet : kind === 'surf' ? this.surfSheet : kind === 'bike' ? this.bikeSheet : null
     const key = s.look && !ride ? ensureAvatarTexture(this.scene, s.look) : null
     if (key) {
       if (g.sprite.texture.key !== key) g.sprite.setTexture(key)
@@ -195,7 +196,7 @@ export class GhostLayer {
     if (!this.sheet) return
     if (ride) {
       if (g.sprite.texture.key !== ride.key) g.sprite.setTexture(ride.key)
-      g.sprite.setFrame(frameFor(ride.frames, s.dir, kind === 'surf' ? null : walk))
+      g.sprite.setFrame(frameFor(ride.frames, s.dir, kind === 'surf' || kind === 'dive' ? null : walk))
     } else {
       if (g.sprite.texture.key !== this.sheet) g.sprite.setTexture(this.sheet)
       g.sprite.setFrame(poseFrame(this.frames, s.dir, walk, run))

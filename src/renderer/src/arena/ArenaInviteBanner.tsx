@@ -1,16 +1,23 @@
 // Invitation à une Arène : bandeau qui clignote en haut du lanceur, quel que soit l'onglet (comme InviteBanner).
 // « Rejoindre » ouvre l'onglet Arène et entre dans la salle (sans ROM Blanc 2 : l'onglet dit quoi charger).
-// Caché pendant qu'une partie coop invite (un bandeau à la fois) et quand je suis déjà dans une arène.
+// Caché pendant qu'une partie coop invite (un bandeau à la fois). Déjà dans une arène : affiché aussi, mais sans
+// raccourci clavier (rejoindre fait quitter la mienne) ; pendant un combat ou un tournoi, on prévient seulement.
 import { useEffect } from 'react'
 import { tr } from '@shared/lang/tr'
+import { cupRunning } from '@shared/arena/room'
 import { joinArenaRoom, useArena } from '../net/arenaService'
+import { useArenaBattle } from '../net/arenaBattle'
 import { dismissArenaInvite, getTransport, useNet } from '../net/session'
 import { getMyLook } from '../game/avatarTexture'
 
 export default function ArenaInviteBanner({ onOpenTab }: { onOpenTab: () => void }) {
   const net = useNet()
   const arena = useArena()
-  const host = net.invites.length === 0 && !arena.state && arena.role !== 'guest' ? net.arenaInvites[0] : undefined
+  const fight = useArenaBattle()
+  const inArena = arena.role !== null
+  const busy = (!!fight.id && (fight.side !== null || fight.watching)) || !!arena.state?.battle || (!!arena.state && cupRunning(arena.state))
+  const invites = net.arenaInvites.filter((h) => h !== arena.host) // l'arène où je suis déjà ne compte pas
+  const host = net.invites.length === 0 ? invites[0] : undefined
 
   const join = async (h: string): Promise<void> => {
     onOpenTab()
@@ -23,7 +30,7 @@ export default function ArenaInviteBanner({ onOpenTab }: { onOpenTab: () => void
 
   // Entrée = rejoindre, Échap = ignorer (sans gêner un champ texte).
   useEffect(() => {
-    if (!host) return
+    if (!host || inArena) return
     const onKey = (e: KeyboardEvent): void => {
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
@@ -40,7 +47,7 @@ export default function ArenaInviteBanner({ onOpenTab }: { onOpenTab: () => void
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [host])
+  }, [host, inArena])
 
   if (!host) return null
   return (
@@ -54,13 +61,24 @@ export default function ArenaInviteBanner({ onOpenTab }: { onOpenTab: () => void
         <span className="text-2xl">⚔</span>
         <span className="text-sm">
           <strong className="text-base">{host}</strong> {tr('t’invite dans son arène !', 'invites you to their arena!')}
-          {net.arenaInvites.length > 1 && <span className="block text-xs text-amber-100">{tr(`+${net.arenaInvites.length - 1} autre(s) invitation(s)`, `+${net.arenaInvites.length - 1} more invitation(s)`)}</span>}
+          {inArena && (
+            <span className="block text-xs text-amber-100">
+              {busy
+                ? tr('Tu pourras la rejoindre après le combat.', 'You can join it after the battle.')
+                : arena.role === 'host'
+                  ? tr('La rejoindre fermera ton arène.', 'Joining will close your arena.')
+                  : tr('La rejoindre te fera quitter l’arène où tu es.', 'Joining will make you leave your current arena.')}
+            </span>
+          )}
+          {invites.length > 1 && <span className="block text-xs text-amber-100">{tr(`+${invites.length - 1} autre(s) invitation(s)`, `+${invites.length - 1} more invitation(s)`)}</span>}
         </span>
-        <button type="button" tabIndex={-1} onClick={(e) => { e.currentTarget.blur(); void join(host) }} className="rounded-xl bg-white px-4 py-1 text-sm font-bold text-amber-800 hover:bg-amber-100">
-          {tr('Rejoindre (Entrée)', 'Join (Enter)')}
-        </button>
+        {!busy && (
+          <button type="button" tabIndex={-1} onClick={(e) => { e.currentTarget.blur(); void join(host) }} className="rounded-xl bg-white px-4 py-1 text-sm font-bold text-amber-800 hover:bg-amber-100">
+            {inArena ? tr('Rejoindre', 'Join') : tr('Rejoindre (Entrée)', 'Join (Enter)')}
+          </button>
+        )}
         <button type="button" tabIndex={-1} onClick={() => dismissArenaInvite(host)} className="rounded-xl bg-amber-950/60 px-3 py-1 text-sm hover:bg-amber-950">
-          {tr('Ignorer (Échap)', 'Ignore (Esc)')}
+          {inArena ? tr('Ignorer', 'Ignore') : tr('Ignorer (Échap)', 'Ignore (Esc)')}
         </button>
       </div>
     </div>

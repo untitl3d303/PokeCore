@@ -47,6 +47,7 @@ export function fishFrame(dir: 'up' | 'down' | 'left' | 'right', k: number): num
 export interface FishTexts {
   hooked: string // « Un monstre a mordu à l'hameçon! »
   nibble: string // « Rien de rien… »
+  bite?: string // « Ça mord! » (Émeraude : texte juste avant « monstre pris » dans la ROM)
   away: string // « Il est reparti… » (jamais affiché en Rouge Feu, gardé pour les autres versions)
 }
 
@@ -54,4 +55,30 @@ export const FISH_TEXT_FALLBACK: FishTexts = {
   hooked: "Un {#MON} a mordu à l'hameçon!",
   nibble: 'Rien de rien…',
   away: 'Il est reparti…'
+}
+
+// --- Pêche d'Émeraude (tâche de field_player_avatar.c : plusieurs tours de points, touche A pour ferrer) ---
+// Tours minimum : 1 + Random() % [1, 3, 6] selon la canne ; points : Random() % 10 + 4 au 1er tour, + 1 ensuite (10 au plus) ;
+// délai pour ferrer après « Ça mord » : 36 / 33 / 30 images ; nouveau tour possible : [Bonne canne 40 % puis 10 %, Super 70 % puis 30 %].
+export const EM_MIN_ROUNDS = [1, 3, 6] as const
+export const EM_REEL_FRAMES = [36, 33, 30] as const
+export const EM_MORE_DOTS = [[0, 0], [40, 10], [70, 30]] as const
+export const EM_FISH_GFX = [137, 138] as const // héros / héroïne qui pêchent (12 images : 4 côté, 4 haut, 4 bas)
+
+export function emMinRounds(rod: Rod, rand: (n: number) => number): number {
+  return 1 + rand(EM_MIN_ROUNDS[rod])
+}
+export function emDotsRequired(round: number, rand: (n: number) => number): number {
+  return Math.min(10, rand(10) + (round === 0 ? 4 : 1))
+}
+// Après ferrage : nouveau tour ? (tours déjà joués, au hasard Random() % 100)
+export function emMoreRounds(rod: Rod, played: number, minRounds: number, rand: (n: number) => number): boolean {
+  if (played < minRounds) return true
+  if (played < 2) return EM_MORE_DOTS[rod][played] > rand(100)
+  return false
+}
+// Remontée de la canne : images dans l'ordre inverse, [image, durée en images] (côté 4 / 4 / 4 / 4, haut et bas 4 / 6 / 6 / 6).
+export function putAwayAnim(dir: 'up' | 'down' | 'left' | 'right'): [number, number][] {
+  const d = dir === 'up' || dir === 'down' ? [4, 6, 6, 6] : [4, 4, 4, 4]
+  return [3, 2, 1, 0].map((k, i) => [fishFrame(dir, k), d[i]] as [number, number])
 }

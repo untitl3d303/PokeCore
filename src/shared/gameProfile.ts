@@ -52,11 +52,13 @@ export interface SysIds {
   // vélo : chanson jouée en montant (RF 282, EM 403 = savebgm du script d'arrivée de la Route 110), lieux sans cette musique,
   // drapeau « Piste Cyclable » (pas de descente ; setflag des entrées : RF 0x830, EM 0x88B, vérifiés dans la ROM)
   bike: { song: number; quiet: number[]; roadFlag: number }
+  ctrlObjDelete?: number // FLAG_SYS_CTRL_OBJ_DELETE (Émeraude) : posé autour d'un combat contre un monstre fixe, comme 0x807 à Rouge Feu
+  camera?: number // numéro local de l'objet « caméra » des scripts (Émeraude 127 : panoramiques sans personnage, ignorés ici)
   safariFlag: number // drapeau « mode Safari » (RF 0x800, EM 0x860 + 0x2C)
 }
 const SYS: Record<Engine, SysIds> = {
-  firered: { monGet: 0x828, dexGet: 0x829, badgeBase: 0x820, runShoes: 0x82f, gameClear: [0x82c, 0x83b], nationalDex: 0x840, starterMon: 0x4031, bike: { song: 282, quiet: [97, 123, 132], roadFlag: 0x830 }, safariFlag: 0x800 },
-  emerald: { monGet: 0x860, dexGet: 0x861, badgeBase: 0x867, runShoes: 0x8c0, gameClear: [0x864], nationalDex: 0x896, starterMon: 0x4023, crackedFloor: { callback: 7, var: 0x4022 }, bike: { song: 403, quiet: [], roadFlag: 0x88b }, safariFlag: 0x88c }
+  firered: { camera: 127, monGet: 0x828, dexGet: 0x829, badgeBase: 0x820, runShoes: 0x82f, gameClear: [0x82c, 0x83b], nationalDex: 0x840, starterMon: 0x4031, bike: { song: 282, quiet: [97, 123, 132], roadFlag: 0x830 }, safariFlag: 0x800 },
+  emerald: { monGet: 0x860, dexGet: 0x861, badgeBase: 0x867, runShoes: 0x8c0, gameClear: [0x864], nationalDex: 0x896, starterMon: 0x4023, crackedFloor: { callback: 7, var: 0x4022 }, camera: 127, ctrlObjDelete: 0x8c1, bike: { song: 403, quiet: [], roadFlag: 0x88b }, safariFlag: 0x88c }
 }
 export function sysIds(region: Region | Engine | undefined): SysIds {
   return SYS[region === 'firered' || region === 'emerald' ? region : engineOfRegion(region)]
@@ -85,6 +87,8 @@ const EM_TO_FR: Record<number, number> = {
   0x15: 0x15, // mer
   0x16: 0x16, // flaque
   0x17: 0x17, // eau peu profonde
+  0x1b: 0x64, // escalier au pied de l'Épave (Route 108) : sortie en appuyant vers le nord (MetatileBehavior_IsNorthArrowWarp)
+  0x1c: 0x65, // entrée de la Grotte Écume : sortie en appuyant vers le sud (MetatileBehavior_IsSouthArrowWarp)
   0x20: 0x23, // glace
   0x21: 0x21, // sable
   0x22: 0x22, // algues

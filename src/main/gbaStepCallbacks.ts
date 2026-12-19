@@ -8,7 +8,7 @@
 import { Cpu, Memory } from '@shared/thumb'
 import { blTargets, romLiterals, thumbCalls } from '@shared/romScan'
 import type { StepCallbacks } from '@shared/stepFx'
-import { findSpecialTable } from './romSpecials'
+import { findSpecialTable } from './romSpecialScan'
 import type { Reader } from './gbaMaps'
 
 const SETSTEPCALLBACK = 0xa6
@@ -88,10 +88,21 @@ function readCrack(r: Reader, f: number): Omit<NonNullable<StepCallbacks['crack'
   return null
 }
 
+// Glace de l'arène d'Atalanopolis (entrée 4) : MapGridSetMetatileIdAt posé d'abord sur le bloc fendu (pas sur glace fine) puis sur le
+// bloc cassé (pas sur glace fendue), compteur de pas = 1re variable citée (VAR_ICE_STEP_COUNT).
+function readIce(r: Reader, f: number): Omit<NonNullable<StepCallbacks['ice']>, 'id'> | null {
+  const { calls } = thumbCalls(r.rom, f & ~1, 600)
+  const blocks = calls.filter((c) => isMeta(c.args[2])).map((c) => c.args[2]!)
+  const v = calls.find((c) => c.args[0] !== null && c.args[0]! >= 0x4000 && c.args[0]! < 0x4100)
+  if (blocks.length < 2 || !v || blocks[0] === blocks[1]) return null
+  return { cracked: blocks[0], broken: blocks[1], var: v.args[0]! }
+}
+
 export function extractStepCallbacks(r: Reader): StepCallbacks | null {
   const t = findStepCallbackTable(r)
   if (!t) return null
   const ash = readAsh(r, t[1])
   const crack = readCrack(r, t[7])
-  return { ...(ash ? { ash: { ...ash, id: 1 } } : {}), ...(crack ? { crack: { ...crack, id: 7 } } : {}) }
+  const ice = readIce(r, t[4])
+  return { ...(ash ? { ash: { ...ash, id: 1 } } : {}), ...(crack ? { crack: { ...crack, id: 7 } } : {}), ...(ice ? { ice: { ...ice, id: 4 } } : {}) }
 }

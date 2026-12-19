@@ -2,11 +2,9 @@
 // - starters : GetStarterSpecies (special 354) lit VAR_STARTER_MON (0x4031) puis une table de 3 espèces (u16) ;
 // - musique du Panthéon : GameClear (special 272) lance CB2_DoHallOfFameScreen, dont l'initialisation fait PlayBGM(N) ;
 // - générique : table d'entrées de 12 octets { titre*, noms*, mise en page 0/1 } (vérifié FR : « Director » / « Junichi Masuda »).
-import { readFile } from 'fs/promises'
-import { createReader, type Reader } from './gbaMaps'
+import type { Reader } from './gbaMaps'
 import { decode } from './gbaText'
-import { specialFunc } from './romSpecials'
-import { activeRomPath } from './romStore'
+import { specialFunc } from './romSpecialScan'
 import { GAME_CLEAR_SPECIAL, STARTER_SPECIAL } from '@shared/ending'
 
 const BASE = 0x08000000
@@ -20,6 +18,7 @@ export interface EndingData {
   starters: number[] // espèces proposées par le Prof. (ordre de VAR_STARTER_MON)
   hofSong: number | null // musique du Panthéon
   credits: CreditsEntry[]
+  creditsSong?: number | null // Émeraude : chanson du générique
 }
 
 function blAt(r: Reader, o: number): number | null {
@@ -126,14 +125,82 @@ export function findCredits(r: Reader): CreditsEntry[] {
   return best.length >= 20 ? best : []
 }
 
-export function extractEnding(r: Reader): EndingData {
-  return { starters: findStarters(r), hofSong: findHofSong(r), credits: findCredits(r) }
+// Générique d'Émeraude : tableau de pages de 5 pointeurs vers { décalage, titre 0/1, 0, 0, texte* } (8 octets) ; une case vide se répète.
+// Les pages sont la plus longue suite de lignes de 5 pointeurs valides ; texte vide = ligne sautée.
+const PAGE_ENTRIES = 5
+type PageEntry = { text: string; isTitle: boolean }
+function entryText(r: Reader, p: number): PageEntry | null {
+  if (!isRom(r, p) || p & 3) return null
+  const o = p - BASE
+  if (r.u8(o + 1) > 1 || r.u16(o + 2) !== 0) return null
+  const t = r.u32(o + 4)
+  if (!isRom(r, t)) return null
+  const text = decode(r, t - BASE) ?? '' // chaîne vide : decode rend null
+  return text.length > 80 ? null : { text, isTitle: r.u8(o + 1) === 1 }
 }
 
-let cached: { path: string; data: EndingData } | null = null
-export async function endingData(): Promise<EndingData | null> {
-  const path = await activeRomPath()
-  if (!path) return null
-  if (cached?.path !== path) cached = { path, data: extractEnding(createReader(await readFile(path))) }
-  return cached.data
+export function findPagedCredits(r: Reader, minPages = 30): { entries: CreditsEntry[]; table: number } | null {
+  const cache = new Map<number, PageEntry | null>()
+  const entry = (p: number): PageEntry | null => {
+    if (!cache.has(p)) cache.set(p, entryText(r, p))
+    return cache.get(p) ?? null
+  }
+  const row = (o: number): PageEntry[] | null => {
+    const out: PageEntry[] = []
+    for (let i = 0; i < PAGE_ENTRIES; i++) {
+      const e = entry(r.u32(o + i * 4))
+      if (!e) return null
+      out.push(e)
+    }
+    return out
+  }
+  let best: { start: number; pages: PageEntry[][] } | null = null
+  for (let o = 0; o + PAGE_ENTRIES * 4 <= r.rom.length; o += 4) {
+    if (!isRom(r, r.u32(o)) || !row(o)) continue
+    if (o >= PAGE_ENTRIES * 4 && row(o - PAGE_ENTRIES * 4)) continue // pas le début de la suite
+    const pages: PageEntry[][] = []
+    for (let p = o; p + PAGE_ENTRIES * 4 <= r.rom.length; p += PAGE_ENTRIES * 4) {
+      const rw = row(p)
+      if (!rw) break
+      pages.push(rw)
+    }
+    if (pages.length >= minPages && (!best || pages.length > best.pages.length)) best = { start: o, pages }
+  }
+  if (!best) return null
+  const entries: CreditsEntry[] = []
+  for (const page of best.pages) {
+    const lines = page.filter((e) => e.text.trim() !== '')
+    const title = lines.filter((e) => e.isTitle).map((e) => e.text.trim()).join('\n')
+    const names = lines.filter((e) => !e.isTitle).map((e) => e.text.trim()).join('\n')
+    if (title || names) entries.push({ title, names })
+  }
+  return { entries, table: best.start }
+}
+
+function functionStartOf(r: Reader, lit: number): number | null {
+  for (let o = lit - 2; o >= 0 && lit - o <= 0x600; o -= 2) if ((r.u16(o) & 0xff00) === 0xb500) return o
+  return null
+}
+
+// Chanson du générique d'Émeraude : la fonction qui lance la tâche des pages (son pointeur est dans son pool) fait
+// m4aSongNumStart(N) juste avant SetMainCallback2 ; N = dernier « ldr r0, =N ; bl » de cette fonction.
+export function findCreditsSong(r: Reader, table: number): number | null {
+  let page: number | null = null // la fonction des pages : celle qui cite le tableau
+  for (let o = 0; o + 4 <= r.rom.length && page === null; o += 4) if (r.u32(o) === BASE + table) page = functionStartOf(r, o)
+  if (page === null) return null
+  let start: number | null = null
+  for (let o = 0; o + 4 <= r.rom.length && start === null; o += 4) if (r.u32(o) === BASE + page + 1) start = functionStartOf(r, o)
+  if (start === null) return null
+  let song: number | null = null
+  for (let o = start; o < start + 0x300; o += 2) {
+    if (blAt(r, o) === null) continue
+    const l = ldrAt(r, o - 2)
+    if (l && l.rd === 0 && l.value >= 0x100 && l.value < 0x400) song = l.value
+  }
+  return song
+}
+
+export function extractEnding(r: Reader): EndingData {
+  const paged = findPagedCredits(r)
+  return { starters: findStarters(r), hofSong: findHofSong(r), credits: paged ? paged.entries : findCredits(r), creditsSong: paged ? findCreditsSong(r, paged.table) : null }
 }

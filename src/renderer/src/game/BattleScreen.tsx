@@ -53,7 +53,9 @@ interface Props {
   index: number
   onTallGrass: boolean
   onWater?: boolean // rencontre en Surf : décor d'eau
+  tileBeh?: number // Émeraude : comportement de la case du joueur (sable, herbe longue, eau profonde...)
   trainerId?: number // combat de dresseur (numéro dans la table de la ROM) ; sinon combat sauvage
+  trainerId2?: number // Émeraude : 2e dresseur (deux dresseurs qui voient le joueur ensemble)
   defeatText?: string // phrase de défaite du dresseur (dite par lui, image revenue, avant l'argent gagné)
   forced?: { species: number; level: number; item: number; legendary: boolean; noCatch?: boolean; firstBattle?: boolean; wally?: boolean } // combat sauvage scripté (légendaire, monstre statique, 1er combat d'Émeraude, capture guidée de Timmy)
   onClose: (result: BattleView['result']) => void
@@ -139,7 +141,7 @@ function ExitFade({ kind, onDone }: { kind: ExitKind; onDone: () => void }) {
   return <div ref={ref} className="pointer-events-none absolute inset-0 z-50 bg-black" style={{ opacity: 0 }} />
 }
 
-export default function BattleScreen({ group, index, onTallGrass, onWater, trainerId, defeatText, forced, onClose, pvp, arena }: Props) {
+export default function BattleScreen({ group, index, onTallGrass, onWater, tileBeh, trainerId, trainerId2, defeatText, forced, onClose, pvp, arena }: Props) {
   const t = UI_MSG[useSyncExternalStore(subscribeLang, getLang)] // langue des messages (réglage Texte)
   const modernHud = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
   const [view, setView] = useState<BattleView | null>(null)
@@ -371,6 +373,12 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
     if (trainerId === undefined) return
     void window.api.getTrainerPic(trainerId).then((b64) => setTrainerPic(b64 ? `data:image/png;base64,${b64}` : null))
   }, [trainerId])
+  // 2e dresseur : image à côté de la 1re (mêmes entrée et sortie) ; le combat reste simple si le jeu ne le retient pas (view.doubles faux)
+  const [trainerPic2, setTrainerPic2] = useState<string | null>(null)
+  useEffect(() => {
+    if (trainerId2 === undefined) return
+    void window.api.getTrainerPic(trainerId2).then((b64) => setTrainerPic2(b64 ? `data:image/png;base64,${b64}` : null))
+  }, [trainerId2])
   useEffect(() => {
     if (picState !== 'in' || !foeMon) return
     setPicState('out')
@@ -386,13 +394,19 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
   }, [stageReady])
   // Red (ou Leaf) vu de dos : debout, puis il lance la balle (cadres 1 à 4 de la ROM) et sort de l'écran à gauche.
   const [playerBack, setPlayerBack] = useState<string | null>(null)
+  const [partnerBack, setPartnerBack] = useState<string | null>(null) // image de dos du dresseur partenaire (Pierre, combat multi)
+  const hasPartner = view?.partner === true
+  useEffect(() => {
+    if (!hasPartner) return
+    void window.api.getPlayerBack('steven').then((b64) => setPartnerBack(b64 ? `data:image/png;base64,${b64}` : null))
+  }, [hasPartner])
   playerBackRef.current = playerBack
   trainerPicRef.current = trainerPic
   const [backState, setBackState] = useState<'in' | 'throw' | 'out' | 'gone'>('in')
   const [backFrame, setBackFrame] = useState(0)
   useEffect(() => {
-    if (forced?.wally) return // capture guidée : c'est Timmy qui combat, pas le joueur (dos de Timmy pas encore lu)
-    void window.api.getPlayerBack().then((b64) => setPlayerBack(b64 ? `data:image/png;base64,${b64}` : null))
+    // capture guidée : c'est Timmy qui combat, on voit son dos (pas celui du joueur)
+    void window.api.getPlayerBack(forced?.wally ? 'wally' : undefined).then((b64) => setPlayerBack(b64 ? `data:image/png;base64,${b64}` : null))
   }, [])
   // Envois de monstre : la balle est lancée puis s'ouvre ; le monstre n'est affiché qu'à l'ouverture.
   const [sendP, setSendP] = useState<'idle' | 'run' | 'done'>('idle')
@@ -464,7 +478,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
     const off = window.api.onBattleUpdate((v) => {
       if (alive) setView(v)
     })
-    const starting = trainerId !== undefined ? window.api.startTrainerBattle(trainerId) : window.api.startWildBattle(
+    const starting = trainerId !== undefined ? window.api.startTrainerBattle(trainerId, trainerId2) : window.api.startWildBattle(
             group,
             index,
             // seulement des nombres : l'objet reçu peut porter une fonction (resolve), non transmissible par IPC
@@ -544,7 +558,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
       }
     }
     void window.api
-      .getBattleBackground(group, index, onTallGrass, onWater === true)
+      .getBattleBackground(group, index, onTallGrass, onWater === true, trainerId, forced?.species, tileBeh)
       .then((b) => {
         if (!alive) return
         setBackground(b.image)
@@ -569,7 +583,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
     return () => {
       alive = false
     }
-  }, [group, index, onTallGrass, onWater, arena])
+  }, [group, index, onTallGrass, onWater, tileBeh, arena])
 
   useEffect(() => {
     const dex = foeMon?.dexNum
@@ -785,19 +799,20 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
         {!dsScene && <canvas ref={dsBgBack} className="pointer-events-none absolute left-0 top-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />}
         <canvas ref={animBack} width={SCENE_W} height={SCENE_H} className="pointer-events-none absolute left-0 top-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
         {entryLayer && !dsScene && <GrassSlide src={entryLayer} sceneW={SCENE_W} sceneH={SCENE_H} />}
-        {trainerPic && picState !== 'gone' && (
+        {(trainerPic2 ? [trainerPic, trainerPic2] : [trainerPic]).map((pic, k) => pic && picState !== 'gone' && (
           <img
-            src={trainerPic}
+            key={k}
+            src={pic}
             alt=""
             className="absolute"
             style={{
-              ...spriteStyle({ x: FOE_BASE.x, y: FOE_BASE.y + DEFAULT_FRONT_Y }),
+              ...spriteStyle({ x: FOE_BASE.x + (trainerPic2 ? (k === 0 ? -34 : 34) : 0), y: FOE_BASE.y + DEFAULT_FRONT_Y }),
               // entrée : de -240 px à sa place, 2 px par image ; sortie : vers x = 280 en 35 images (ROM), sans fondu
               transition: picState === 'out' ? 'transform 583ms linear' : picState === 'back0' ? 'none' : `transform ${(TRAINER_SLIDE_FRAMES * 1000) / 60}ms linear`,
               transform: picState === 'out' || picState === 'back0' ? 'translateX(165%)' : picState === 'back' || entered ? 'none' : 'translateX(-375%)'
             }}
           />
-        )}
+        ))}
         {playerBack && backState !== 'gone' && (
           <div
             className="absolute"
@@ -809,6 +824,20 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, train
               backgroundPosition: `${backFrame * 25}% 0`,
               transition: backState === 'out' ? 'transform 600ms ease-in' : isTrainer ? `transform ${(TRAINER_SLIDE_FRAMES * 1000) / 60}ms linear` : 'transform 600ms ease-out',
               transform: backState === 'out' ? 'translateX(-260%)' : entered ? 'none' : isTrainer ? 'translateX(375%)' : 'translateX(260%)'
+            }}
+          />
+        )}
+        {partnerBack && hasPartner && backState !== 'gone' && (
+          <div
+            className="absolute"
+            style={{
+              ...spriteStyle({ x: DOUBLE_POS.player[1].x, y: DOUBLE_POS.player[1].y + DEFAULT_BACK_Y }),
+              aspectRatio: '1 / 1',
+              backgroundImage: `url(${partnerBack})`,
+              backgroundSize: '500% 100%',
+              backgroundPosition: `${backFrame * 25}% 0`,
+              transition: backState === 'out' ? 'transform 600ms ease-in' : `transform ${(TRAINER_SLIDE_FRAMES * 1000) / 60}ms linear`,
+              transform: backState === 'out' ? 'translateX(-260%)' : entered ? 'none' : 'translateX(375%)'
             }}
           />
         )}

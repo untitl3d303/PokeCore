@@ -4,22 +4,28 @@ import { Dex } from '@pkmn/dex'
 import type { BattleView } from '@shared/battle'
 import type { GameNames } from '@shared/names'
 import { cacheDirFor } from './mapCache'
+import { cacheGen } from './cacheGen'
 import { activeRom } from './romStore'
 import { dsKey, dsNames } from './nds/dsStore'
 import { withDsNames } from './nds/dsMerge'
-import { setRomWords } from '@shared/lang/words'
+import { setRomWords, withWords } from '@shared/lang/words'
+import { berryTextsOf } from './berryTexts'
+import { normalizePockets } from './gbaNames'
 
 let loaded: { key: string; names: GameNames } | null = null
 
 export async function loadGameNames(): Promise<GameNames | null> {
   const rom = await activeRom()
   if (!rom) return null
-  const key = `${rom.sha1}:${await dsKey()}`
+  const key = `${rom.sha1}:${await dsKey()}:${cacheGen()}`
   if (loaded?.key === key) return loaded.names
   try {
     const names = withDsNames(JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'names.json'), 'utf-8')) as GameNames, await dsNames())
+    if (names.itemPockets) names.itemPockets = normalizePockets(names.itemPockets) // caches faits avant la correction : sans effet si déjà ramené
+    names.berryTexts = await berryTextsOf()
     loaded = { key, names }
     setRomWords({ ...names.words, ball: names.items?.[4] }) // objet 4 = première Ball du jeu
+    if (names.items) names.items = names.items.map((n) => withWords(n)) // jetons de mots du jeu dans les noms (Coffret à blocs)
     return names
   } catch {
     return null

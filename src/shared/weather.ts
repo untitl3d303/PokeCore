@@ -279,3 +279,13 @@ export function ashFrame(durations: number[], frames: number): number {
   }
   return 0
 }
+
+// Météo « anormale » (numéro 15, conflit Groudon / Kyogre : routes marines, Atalanopolis) : averse puis soleil ardent,
+// chacun 600 images (10 s), en commençant par l'averse comme le jeu.
+export const WEATHER_ABNORMAL = 15
+export const ABNORMAL_PHASE_FRAMES = 600
+export function abnormalPhase(frames: number): number {
+  return Math.floor(frames / ABNORMAL_PHASE_FRAMES) % 2 === 0 ? WEATHER.downpour : WEATHER.drought
+}
+// Météo réellement dessinée pour le numéro courant (15 = la phase du moment).
+export const shownWeather = (n: number, abnormalFrames: number): number => (n === WEATHER_ABNORMAL ? abnormalPhase(abnormalFrames) : n)

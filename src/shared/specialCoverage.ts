@@ -3,21 +3,32 @@
 // un special atteint par les scripts d'un tronçon doit être géré, sans effet voulu, ou prévu pour une étape nommée.
 import { BOX_MON_NICKNAME, MAIN_SPECIALS, ROM_SPECIALS, SHOW_STRING_VAR4 } from './daycare'
 import { GAME_CLEAR_SPECIAL, STARTER_SPECIAL } from './ending'
+import { LEAGUE_SPECIALS } from './leagueSpecials'
 import { EM_SPECIAL_ONLY, specialFromEmerald } from './specialMap'
 import { WALLCLOCK_EM } from './wallClock'
 import { PC_OFF_SPECIALS, PC_ON_SPECIALS, PLAYER_PC_SPECIALS } from './pcAnim'
 import { ROCK_SMASH_WILD, STATE_SPECIALS } from './stateSpecials'
-import { EM_ABNORMAL_WEATHER, EM_CABLE_CAR, EM_RESET_HEAL_DEWFORD, EM_SET_ROUTE119_WEATHER, EM_SET_ROUTE123_WEATHER, SCENE_NO_EFFECT, SHAKE_SPECIALS, TRAINER_ID_DIGIT } from './hoennScenes'
+import { SIZE_SPECIALS } from './sizeRecord'
+import { EM_DRAW_ICE_CRACKS } from './iceGym'
+import { CAMERA_SPECIALS, EM_RAYQUAZA_SCENE, EM_STORE_PLAYER_COORDS, EM_LEGENDARY_BATTLE, EM_CABLE_CAR, EM_RESET_HEAL_DEWFORD, EM_SET_ROUTE119_WEATHER, EM_SET_ROUTE123_WEATHER, ORB_SPECIALS, SCENE_NO_EFFECT, SHAKE_SPECIALS, TRAINER_ID_DIGIT } from './hoennScenes'
 import { EM_POKENAV_START_MENU, EM_POKENAV_TUTORIAL } from './pokenav'
+import { REMATCH_SPECIALS } from './emRematch'
 import { DEWFORD_SPECIALS } from './dewfordTrend'
+import { SB_HOST_SPECIALS, SB_NO_EFFECT } from './secretBase'
 import { DEPT_STORE_NO_EFFECT, DEPT_STORE_SPECIALS } from './deptStore'
 import { BERRY_NO_EFFECT, BERRY_SPECIALS } from './berryTree'
 import { EM_NAME_RATER_SHOW, PARTY_SPECIALS } from './partySpecials'
 import { EM_SAVE_GAME, TENT_SPECIALS } from './battleTent'
-import { BLENDER_SPECIALS } from './blenderSpecials'
+import { FRONTIER_LATER, FRONTIER_NO_EFFECT, FRONTIER_SPECIALS } from './frontier'
+import { STEVEN_SPECIALS } from './stevenBattle'
+import { BLENDER_RECORD_SPECIALS, BLENDER_SPECIALS } from './blenderSpecials'
 import { RELEARNER_SPECIALS } from './relearner'
 import { EM_FEEDER_FRONT, EM_FEEDER_PLACE } from './safari'
+import { CH, LINK_NO_EFFECT, LINK_REFUSED, SESSION_SPECIALS } from './contestHall'
 import { CYCLING_SPECIALS, EM_CURRENT_MAUVILLE_MAN, EM_BARD_SONG_CHANGED, EM_PLAY_BARD_SONG, EM_PLAY_ROULETTE, EM_SLOT_MACHINE_ID, GRID_SPECIALS, OTHER_MAUVILLE_MEN } from './mauville'
+import { EM_START_REGI_BATTLE, POST_LEAGUE_HOST, POST_LEAGUE_NO_EFFECT, ROAMER_API } from './postLeague'
+import { LILYCOVE_SPECIALS } from './lilycove'
+import { EM_GET_WEEK_COUNT, EM_POKEBLOCK_BY_NATURE, EM_UPDATE_SHOAL_TIDE } from './hoennRepaires'
 
 const em = (n: number): number => EM_SPECIAL_ONLY + n
 
@@ -36,12 +47,15 @@ export const ENABLE_NATIONAL_DEX = 367 // EnableNational{#Dex} (Émeraude 499) :
 export const GENDER_STRING_SPECIALS = [EM_PLAYER_BIG_GUY_GIRL, EM_RIVAL_SON_DAUGHTER]
 
 // Gérés par la machine à scripts elle-même (scriptVm.ts).
-export const VM_SPECIALS = [EM_CABLE_CAR, 287, 312, 342, GAME_CLEAR_SPECIAL, 391, 379, SHOW_STRING_VAR4, 180, ENABLE_NATIONAL_DEX, EM_WALDA_NAMING, ROCK_SMASH_WILD]
+export const VM_SPECIALS = [...SIZE_SPECIALS, ...CAMERA_SPECIALS.spawn, ...CAMERA_SPECIALS.remove, EM_STORE_PLAYER_COORDS, EM_LEGENDARY_BATTLE, EM_START_REGI_BATTLE, CH.hallWarp, CH.multiplayerId, CH.rand, ...LINK_REFUSED, EM_CABLE_CAR, 287, 312, 342, GAME_CLEAR_SPECIAL, ...BLENDER_RECORD_SPECIALS, 391, 379, SHOW_STRING_VAR4, 180, ENABLE_NATIONAL_DEX, EM_WALDA_NAMING, ROCK_SMASH_WILD, ...LEAGUE_SPECIALS]
 
 // Gérés par l'hôte (GameView.tsx) ou le processus principal.
 export const HOST_SPECIALS = [
   ...MAIN_SPECIALS,
+  EM_RAYQUAZA_SCENE,
   ...ROM_SPECIALS,
+  ...SB_HOST_SPECIALS, // bases secrètes : entrée, base du joueur, décorations (renderer secretBaseHost, main/secretBase)
+  ...REMATCH_SPECIALS, // revanches des dresseurs d'Émeraude et Match Call (shared/emRematchHost, hôte du renderer)
   STARTER_SPECIAL,
   344, 345, // menus déroulants de la ROM
   158, // ChangeMonNickname
@@ -63,6 +77,8 @@ export const HOST_SPECIALS = [
   ...PARTY_SPECIALS, // Notateur, ruban d'effort, Fan Club de Poivressel : monstre de l'équipe (processus principal, seuils de la ROM)
   MOVE_TUTOR, // donneurs de capacités (Vantardise du Fan Club de Poivressel ; Kanto aussi)
   EM_NAME_RATER_SHOW, // Notateur : surnom changé ? (l'émission de télé viendra avec l'étape Télévision)
+  ...STEVEN_SPECIALS, // combat multi avec Pierre (Centre spatial d'Algatia, src/main/stevenBattle.ts)
+  ...FRONTIER_SPECIALS, // Tour de Combat : Points de Combat, apprenti (shared/frontier)
   ...TENT_SPECIALS, // Tente de combat de Poivressel (sous-fonctions : TENT_SUBFUNCS, le reste pour la Zone de Combat)
   EM_SAVE_GAME, // SaveGame : sauvegarde à l'endroit du joueur, VAR_RESULT = 1
   ...CYCLING_SPECIALS, // vélos Course / Cross (Rydel), défi et record de la Piste Cyclable (textes et note de la ROM)
@@ -71,8 +87,13 @@ export const HOST_SPECIALS = [
   EM_PLAY_ROULETTE, // PlayRoulette : écran de la roulette (règles, images et textes de la ROM ; jetons du joueur)
   ...BLENDER_SPECIALS, // mixeur à baies du hall des concours : case libre du Coffret, écran du mixeur (renderer BlenderScreen, main/blenderIpc)
   EM_CURRENT_MAUVILLE_MAN, // vieil homme du Centre de Lavandia : toujours le barde (pas d'échange de sauvegardes)
+  EM_UPDATE_SHOAL_TIDE, // marée de la Grotte Tréfonds (renderer GameView)
+  EM_GET_WEEK_COUNT, // semaines (main/hoennSpecials)
+  EM_POKEBLOCK_BY_NATURE, // saveur aimée du 1er monstre (main/hoennSpecials)
+  ...ORB_SPECIALS, // lueur de l'orbe (EM284/285 : Repaire Magma, Caverne Fondmer)
   ...SHAKE_SPECIALS, // secousse de l'écran (ShakeCamera, tremblement de la Tour Mirage)
   ...RELEARNER_SPECIALS, // maître des attaques d'Autéquia (et de Rouge Feu) : choix du monstre, attaque, oubli (main/moveRelearner)
+  EM_DRAW_ICE_CRACKS, // glace fendue de l'arène d'Atalanopolis (renderer GameView, shared/iceGym)
   EM_SET_ROUTE119_WEATHER, // cycle météo de la Route 119 (renderer weatherFx)
   EM_SET_ROUTE123_WEATHER, // et de la Route 123
   ...DEPT_STORE_SPECIALS, // ascenseur du grand magasin de Nénucrique : étage actuel, curseur, secousse (shared/deptStore)
@@ -81,11 +102,19 @@ export const HOST_SPECIALS = [
   EM_FEEDER_FRONT, // mangeoires à blocs du Parc Safari de Hoenn (renderer safariHost, main/safari)
   EM_FEEDER_PLACE,
   ...BERRY_SPECIALS, // arbres à baies : état en temps réel dans la sauvegarde (main/berries, shared/berryTree)
-  EM_BARD_SONG_CHANGED // chanson du barde jamais changée (pas d'écran de mots : EASY_CHAT)
+  EM_BARD_SONG_CHANGED, // chanson du barde jamais changée (pas d'écran de mots : EASY_CHAT)
+  ...SESSION_SPECIALS, // concours : inscription, adversaires, résultats, rubans, tableaux du musée (main/contestSpecials, shared/contestHall)
+  ...LILYCOVE_SPECIALS, // Nénucrique : loterie, Fan Club, dames du Centre (renderer lilycoveHost, shared/lilycove, main/lilycoveSpecials)
+  ...POST_LEAGUE_HOST, // Régis (énigmes, secousses, équipe), errant, dex de Hoenn, météo anormale, menu du ferry (renderer postLeagueHost, main/postLeague)
+  ...Object.values(ROAMER_API),
+  CH.showPic, CH.hidePic // image du monstre qui entre en salle (renderer contestHost)
 ]
 
 // Sans effet voulu chez nous (le special renvoie 0 et le script continue comme dans le jeu).
 export const NO_EFFECT: Record<number, string> = {
+  ...FRONTIER_NO_EFFECT, // Zone de Combat : fenêtres, réseau, reporter (shared/frontier)
+  ...Object.fromEntries(SB_NO_EFFECT.map((n) => [n, 'bases secrètes : registre, dresseur de la base, combats entre bases (pas chez nous)'])),
+  ...LINK_NO_EFFECT, // concours : réseau, debug et code mort (shared/contestHall)
   ...SCENE_NO_EFFECT, // effets visuels de la Tour Mirage
   ...DEPT_STORE_NO_EFFECT, // cadre de l'ascenseur du grand magasin
   ...Object.fromEntries(BERRY_NO_EFFECT.map((n) => [n, 'baies : animation de l arrosoir, compteurs de la télé (sans effet ici)'])),
@@ -108,53 +137,38 @@ export const NO_EFFECT: Record<number, string> = {
   50: 'IsEnigmaBerryValid : pas de Baie Enigma (0)',
   [em(198)]: 'CheckDaycareMonReceivedMail : pas de courrier tenu par les monstres de la Pension (0, pas de message « amical avec les dresseurs »)',
   [em(408)]: 'ShouldTryGetTrainerScript : 0 = jamais deux dresseurs en vue a la fois (arene de Vermilava), gotobeatenscript jamais atteint',
+  ...Object.fromEntries(POST_LEAGUE_NO_EFFECT.map((n) => [n, 'GetLilycoveSSTidalSelection : le menu a déjà rangé le choix dans VAR_RESULT'])),
   [em(512)]: 'TryBufferWaldaPhrase : 0 = Walda n\'a pas encore de phrase (saisie : EM513)',
   [em(514)]: 'TryGetWallpaperWithWaldaPhrase : jamais atteint, la saisie de EM513 est toujours abandonnée'
 }
 
 const CABLE_CLUB = 'Club Câble du Centre 2F (étape 4, échange et combat entre joueurs)'
 const BERRIES = 'arbres à baies (étape Baies)'
-const POKENAV = 'Match Call / revanches (étape PokéNav)'
 const TV = 'émissions et interviews de télé (étape Télévision)'
 const BERRY_POWDER = 'poudre de baies du Croque-Baies (étape Baies : sans poudre, le vendeur du marché de Poivressel explique seulement)'
 const EASY_CHAT = 'mots choisis (profil, interviews, Walda : étape Easy Chat)'
 const MAUVILLE_MAN = 'vieil homme du Centre de Lavandia (étape Télévision : barde chanté, autres personnages reçus par échange de sauvegardes)'
-const LILYCOVE_FAN_CLUB = 'Fan Club des dresseurs de Nénucrique (étape B7a-2 : fans du joueur, état gardé dans la sauvegarde ; émissions : ' + TV + ')'
-const LILYCOVE_LOTTERY = 'Loterie du grand magasin de Nénucrique (étape B7a-2 : numéro du jour, numéros de dresseur des monstres, lots de la ROM)'
-const LILYCOVE_LADIES = 'dames de Nénucrique (étape B7a-2 : Dame aux services, Dame au quiz ; mots choisis ' + EASY_CHAT + ')'
-const CONTESTS = 'concours (étape B7d : Hall de Nénucrique)'
-const BLENDER = 'mixeur de baies en réseau (phase C : plusieurs joueurs) / records de vitesse du hall (étape B7c-3)'
-const MUSEUM = 'musée d\'art de Nénucrique : tableaux des concours (étape B7e)'
+const BLENDER = 'mixeur en réseau : se joue par les mixeurs du hall, choix « Avec mes amis » (shared/coop/blendNet)'
 const GABBY_TY = `reporters de télé de la Route 111 (Gabby et Ty) : ${TV} ; 0 = 1re apparition, combat double joué, interview abandonnée (95)`
 
 // Pas encore gérés : l'étape qui s'en charge (la sonde les liste, le test ne casse pas).
 export const LATER: Record<number, string> = {
-  297: 'InitRoamer : Latios/Latias errant, après la Ligue (B10)',
-  [em(337)]: 'HasAllHoennMons : dex national après la Ligue (B10)',
-  [em(243)]: 'CallBattlePyramidFunction : Zone de Combat (B10)',
+  ...Object.fromEntries([285, 322, em(238)].map((n) => [n, 'e-Carte : lecteur de la maison Mystère (Pacifiville), plus tard'])),
+  ...Object.fromEntries([402, 398, 438, 405, 422].map((n) => [n, 'Coin jeux d\'Algatia (Corner de jeu 1F) : mini-jeux en réseau, plus tard'])),
+  ...FRONTIER_LATER,
   [em(70)]: `InterviewBefore : ${TV} ; 0 = pas encore interviewé, puis l'écran de mots est abandonné (95)`,
   [em(71)]: `InterviewAfter : ${TV}`,
   ...Object.fromEntries([412, 413, 416, 418, em(465), em(466)].map((n) => [n, BERRY_POWDER])),
-  [em(18)]: 'InitSecretBaseDecorationSprites : poupées de la chambre (bases secrètes, B4)',
-  57: `ShouldTryRematchBattle : ${POKENAV}`,
-  [em(489)]: `SetMatchCallRegisteredFlag : ${POKENAV}`,
-  [em(497)]: `IsTrainerRegistered : ${POKENAV}`,
-  58: `IsTrainerReadyForRematch : ${POKENAV}`,
-  ...Object.fromEntries(EM_ABNORMAL_WEATHER.map((n) => [n, 'météo anormale (Institut météo, seulement après la Ligue : Kyogre / Groudon, Grotte Terra / Marine, B10)'])),
   [EASY_CHAT_SCREEN]: `ShowEasyChatScreen : ${EASY_CHAT}`,
   [em(99)]: `ShowEasyChatProfile : ${EASY_CHAT}`,
   [EM_PLAY_BARD_SONG]: `PlayBardSong : ${MAUVILLE_MAN} ; l'hôte rend la main tout de suite`,
   ...Object.fromEntries(OTHER_MAUVILLE_MEN.map((n) => [n, `${MAUVILLE_MAN} ; jamais atteint, EM100 rend le barde`])),
   ...Object.fromEntries([1, 2, 28, 29, 30, 31, 61, 386, 295, 296, 331, 362, 363, 364, 365, 387, 411, 435, em(31), em(34), em(473)].map((n) => [n, CABLE_CLUB])),
   ...Object.fromEntries([175, 176, 177, 180, 181, 182].map((n) => [em(n), GABBY_TY])),
-  ...Object.fromEntries([166, 167, 168, 170, 346, 347, 349].map((n) => [em(n), LILYCOVE_FAN_CLUB])),
-  ...Object.fromEntries([260, 261, 339, 220, 221, 345].map((n) => [em(n), LILYCOVE_LOTTERY])),
-  ...Object.fromEntries([364, ...Array.from({ length: 41 }, (_, i) => 365 + i)].map((n) => [em(n), LILYCOVE_LADIES])),
-  ...Object.fromEntries([73, 80, 83, 86, 87, 89, 93, 94, 302, 443, 444, 445, 95].map((n) => [em(n), CONTESTS])),
-  ...Object.fromEntries([37, 38, 39, 262, 524].map((n) => [em(n), BLENDER])),
-  ...Object.fromEntries([138, 140].map((n) => [em(n), MUSEUM])),
-  [em(267)]: 'Special_ShowDiploma : diplôme du motel de Nénucrique (étape B7a-2, après la collection complète)',
-  ...Object.fromEntries([500, 501].map((n) => [em(n), 'ferry de Nénucrique : étape B10 (îles lointaines, hors histoire)'])),
+  [em(73)]: `SetContestCategoryStringVarForInterview : ${TV} (interview du vainqueur)`,
+  ...Object.fromEntries([37, 38, 39].map((n) => [em(n), BLENDER])),
+  [em(507)]: 'CallTrainerHillFunction : Butte d\'entraînement (défi chronométré, étages générés par le code) ; rend 0 : l\'accueil parle, aucun étage n\'est jouable, la sortie reste libre',
+  [em(518)]: 'ShowTrainerHillRecords : tableau des records de la Butte d\'entraînement',
   ...Object.fromEntries([94].map((n) => [n, BERRIES]))
 }
 

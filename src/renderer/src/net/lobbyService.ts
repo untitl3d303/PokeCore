@@ -1,6 +1,7 @@
 import { createLobby, reduce, type LobbyMessage, type LobbySettings, type LobbyState } from '@shared/coop/lobby'
 import { isValidUsername, normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
 import type { Transport } from './transport'
+import type { Region } from '@shared/game'
 
 export type LobbyNetError = 'host-offline' | 'not-invited' | 'closed' | 'kicked' | string
 
@@ -13,7 +14,7 @@ export class LobbyHost {
   private offs: (() => void)[] = []
   closed = false
 
-  constructor(private t: Transport, public me: string, settings: Partial<LobbySettings> = {}, group: { groupId?: string; required?: string[]; banned?: string[] } = {}) {
+  constructor(private t: Transport, public me: string, settings: Partial<LobbySettings> = {}, group: { groupId?: string; required?: string[]; banned?: string[]; region?: Region } = {}) {
     this.state = createLobby(me, me, settings, undefined, undefined, group)
     this.offs.push(t.onMessage((from, msg) => this.handle(from, msg)))
     this.offs.push(t.onPeerClose((p) => this.playerGone(p)))

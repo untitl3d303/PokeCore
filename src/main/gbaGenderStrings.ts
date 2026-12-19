@@ -18,7 +18,7 @@ export function genderStringsOf(r: Reader, id: number): [string, string] | null 
   if (f === null) return null
   const out: string[] = []
   for (const gender of [0, 1]) {
-    const mem = new Memory(new Uint8Array(r.rom))
+    const mem = new Memory(r.rom)
     // pointeurs vers la RAM du pool littéral (gSaveBlock2Ptr, gStringVar1) : tous pointent vers le bloc factice
     for (let o = (f + 2) & ~3; o < f + 0x40; o += 4) {
       const w = r.u32(o)

@@ -4,8 +4,8 @@ import Launcher from './Launcher'
 import GameView from './game/GameView'
 import LobbyScreen from './coop/LobbyScreen'
 import type { CoopLaunch } from './game/GameView'
-import type { Region } from '@shared/game'
-import { addPlayer, markStarted, newMulti, setHost, type MultiSave } from '@shared/coop/multiSave'
+import { REGIONS, type Region } from '@shared/game'
+import { addPlayer, markStarted, newMulti, sameRegion, setHost, type MultiSave } from '@shared/coop/multiSave'
 import { DEFAULT_START, teamMap, type LobbyState } from '@shared/coop/lobby'
 import { fromLobby, soloRoom, teamsOf, type GameRoomState } from '@shared/coop/gameRoom'
 import { dismissInvite, getTransport, useNet } from './net/session'
@@ -19,7 +19,7 @@ import { NEW_SLOT } from './SlotPicker'
 import InviteBanner from './coop/InviteBanner'
 import RomWelcome from './RomWelcome'
 import FirstRunWizard, { isSetupDone } from './FirstRunWizard'
-import DsWelcome, { isDsAsked } from './DsWelcome'
+import RomsWelcome, { isRomsAsked } from './RomsWelcome'
 import FpsCounter from './game/FpsCounter'
 import type { RomEntry } from '@shared/rom'
 import { DEV_MOVE_KEYS, toggleDevMove } from './dev/devMove'
@@ -57,8 +57,8 @@ export default function App() {
   const [romGate, setRomGate] = useState<'checking' | 'done' | RomEntry[]>('checking')
   // Premier lancement : assistant (ROM, contrôles, graphismes, nom en ligne, personnage, interface).
   const [setup, setSetup] = useState(isSetupDone)
-  // Version 0.5 : ROM DS Blanc 2 demandée une fois à tout le monde.
-  const [dsAsked, setDsAsked] = useState(isDsAsked)
+  // Version 0.7 : Émeraude et Blanc 2 demandées une fois à ceux qui jouaient déjà, si elles manquent (les nouveaux les choisissent dans l'assistant).
+  const [romsAsked, setRomsAsked] = useState(isRomsAsked)
   useEffect(() => {
     window.api
       .romEntries()
@@ -126,7 +126,7 @@ export default function App() {
       await window.api.selectSlot(m.slotId)
       return m
     }
-    const st = await window.api.selectSlot(null)
+    const st = await window.api.selectSlot(null, m.region ?? 'kanto')
     const next = { ...m, slotId: st.slotId }
     upsert(next)
     return next
@@ -142,9 +142,22 @@ export default function App() {
     setRoom({ multi: ready })
     setLobbyOpen(true)
   }
-  async function createRoom(invite?: string): Promise<void> {
-    const st = await window.api.selectSlot(null)
-    const m = newMulti(crypto.randomUUID(), st.slotId, username)
+  // Ma sauvegarde pour une partie de cette région : celle choisie si elle est de la même région, sinon une nouvelle histoire.
+  async function slotForRegion(region: Region): Promise<string> {
+    const wanted = takeSlot()
+    const same = wanted && (await window.api.listSlots()).some((s) => s.id === wanted && sameRegion(s.region, region))
+    return (await window.api.selectSlot(same ? wanted : null, region)).slotId
+  }
+  // Raison de ne pas entrer (ROM de la région absente chez moi), ou null.
+  async function regionRefusal(region: Region): Promise<string | null> {
+    if (REGIONS.some((r) => r.id === region) && (await window.api.listRoms())[region]) return null
+    return region === 'hoenn'
+      ? tr('Cette partie se joue à Hoenn : il te faut la ROM Émeraude (bouton ROM du lanceur).', 'This game takes place in Hoenn: you need the Emerald ROM (ROM button in the launcher).')
+      : tr('Cette partie se joue à Kanto : il te faut la ROM Rouge Feu ou Vert Feuille (bouton ROM du lanceur).', 'This game takes place in Kanto: you need the FireRed or LeafGreen ROM (ROM button in the launcher).')
+  }
+  async function createRoom(region: Region, invite?: string): Promise<void> {
+    const st = await window.api.selectSlot(null, region)
+    const m = newMulti(crypto.randomUUID(), st.slotId, username, new Date(), region)
     upsert(m)
     setRoom({ multi: m, invite: invite ? [invite] : [] })
     setLobbyOpen(true)
@@ -171,7 +184,7 @@ export default function App() {
     const run = await window.api.getRun()
     const rnd = st.introDone ? st.random : run.random
     await window.api.setRun({ random: rnd ? { ...rnd, seed: seed ?? rnd.seed } : null })
-    const next = await window.api.selectSlot(null)
+    const next = await window.api.selectSlot(null, st.region)
     const m = multiRef.current.find((x) => x.slotId === st.slotId)
     if (m) upsert({ ...m, slotId: next.slotId, lastPlayedAt: new Date().toISOString() })
     if (coop) setCoop({ ...coop, keepRun: true })
@@ -188,11 +201,15 @@ export default function App() {
     }
   }
   // Rejoindre en cours : ma sauvegarde de ce groupe (ou une nouvelle histoire), avec ses membres et ses règles.
-  const prepareJoin = useCallback(async (s: GameRoomState): Promise<void> => {
+  const prepareJoin = useCallback(async (s: GameRoomState): Promise<string | null> => {
+    const region = s.region ?? 'kanto'
+    const no = await regionRefusal(region)
+    if (no) return no
     const known = multiRef.current.find((m) => m.id === s.groupId)
-    const base = known ? await activateSlot(known) : newMulti(s.groupId, (await window.api.selectSlot(takeSlot())).slotId, s.host)
+    const base = known ? await activateSlot(known) : newMulti(s.groupId, await slotForRegion(region), s.host, new Date(), region)
     const withAll = s.members.reduce((acc, n) => addPlayer(acc, n), setHost(base, s.host))
     upsert({ ...withAll, started: true, settings: s.settings, lastPlayedAt: new Date().toISOString() })
+    return null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const enterJoined = useCallback((s: GameRoomState): void => {
@@ -209,10 +226,10 @@ export default function App() {
       const st = await window.api.getSaveStatus()
       const settings = { ...(await window.api.getRun()), random: st.random }
       const old = multiRef.current.find((x) => x.slotId === st.slotId)
-      const m: MultiSave = { ...(old ?? newMulti(crypto.randomUUID(), st.slotId, username)), hostName: username, started: true, lastPlayedAt: new Date().toISOString(), settings }
+      const m: MultiSave = { ...(old ?? newMulti(crypto.randomUUID(), st.slotId, username)), region: st.region, hostName: username, started: true, lastPlayedAt: new Date().toISOString(), settings }
       upsert(m)
       r = startRoom(t, username)
-      r.host({ ...soloRoom(username, m.id, settings, DEFAULT_START), members: m.players, banned: m.banned })
+      r.host({ ...soloRoom(username, m.id, settings, DEFAULT_START, st.region), members: m.players, banned: m.banned })
       setCoop({ me: username, players: [username], start: DEFAULT_START, settings, keepRun: true })
     }
     if (!r.state) return tr('Pas de partie en cours.', 'No game in progress.')
@@ -240,24 +257,27 @@ export default function App() {
     })
   }
   // Invité : première fois dans ce groupe -> nouvelle histoire à moi, retenue dans mes sauvegardes multi.
-  async function guestGroup(state: LobbyState, host: string): Promise<void> {
-    if (!state.groupId) return
+  async function guestGroup(state: LobbyState, host: string): Promise<string | null> {
+    if (!state.groupId) return null
+    const region = state.region ?? 'kanto'
+    const no = await regionRefusal(region)
+    if (no) return no
     const known = multiRef.current.find((m) => m.id === state.groupId)
     if (known) {
       upsert(setHost(await activateSlot(known), host))
-      return
+      return null
     }
-    const st = await window.api.selectSlot(takeSlot())
-    upsert({ ...newMulti(state.groupId, st.slotId, host), players: [host, username.toLowerCase()] })
+    upsert({ ...newMulti(state.groupId, await slotForRegion(region), host, new Date(), region), players: [host, username.toLowerCase()] })
+    return null
   }
   function kicked(groupId: string): void {
     setMulti(multiRef.current.map((m) => (m.id === groupId ? { ...m, kicked: true } : m)))
   }
 
-  if (!setup) return <FirstRunWizard onDone={() => { setSetup(true); setRomGate('done') }} />
+  if (!setup) return <FirstRunWizard onDone={() => { setSetup(true); setRomGate('done'); setRomsAsked(true) }} />
   if (romGate === 'checking') return <div className="h-full w-full bg-slate-900" />
   if (romGate !== 'done') return <RomWelcome broken={romGate} onDone={() => setRomGate('done')} />
-  if (!dsAsked) return <DsWelcome onDone={() => setDsAsked(true)} />
+  if (!romsAsked) return <RomsWelcome onDone={() => setRomsAsked(true)} />
   if (playing) {
     return (
       <>
@@ -348,7 +368,7 @@ export default function App() {
       onLaunch={launch}
       multi={multi}
       onOpenMulti={(m) => void openMulti(m)}
-      onCreateRoom={(f) => void createRoom(f)}
+      onCreateRoom={(r, f) => void createRoom(r, f)}
       onJoinInvite={joinInvite}
       onDeleteMulti={(id) => setMulti(multiRef.current.filter((m) => m.id !== id))}
     />

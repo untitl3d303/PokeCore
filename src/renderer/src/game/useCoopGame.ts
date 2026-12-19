@@ -1,3 +1,4 @@
+import { isDiving } from './MapScene'
 import { useEffect, useRef, useState } from 'react'
 import type { LobbySettings, StartPosition } from '@shared/coop/lobby'
 import { countBadges } from '@shared/coop/levelCap'
@@ -6,6 +7,7 @@ import { friendBadgeCounts, toPlayerPos, type Dir, type PresenceTable } from '@s
 import { getCoop, startCoop, stopCoop, type CoopSync } from '../net/coopSync'
 import { getTransport } from '../net/session'
 import { setRoom, setSpectator } from '../net/coopRoom'
+import { baseOwnerHere } from '../net/secretBaseService'
 import { setPvpSpectator } from '../net/pvpAuto'
 import { clearChat, pushNotice, startChat } from '../net/chatService'
 import { getGameRoom, noticesFor } from '../net/gameRoomService'
@@ -116,7 +118,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     sync: getCoop(),
     moved: (group, map, x, y, dir, flags, surf, bike, run) => {
       const badges = countBadges((f) => flags.includes(f - 0x820 + badgeBase()))
-      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(run ? { run: true } : {}), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined })
+      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(isDiving() ? { dive: true } : {}), ...(run ? { run: true } : {}), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined, ...(baseOwnerHere() ? { base: baseOwnerHere() } : {}) })
     }
   }
 }

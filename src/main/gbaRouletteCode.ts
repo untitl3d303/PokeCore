@@ -14,7 +14,7 @@ import type { Reader } from './gbaMaps'
 import { engineOf } from './gbaMaps'
 import { textAt } from './gbaOakIntro'
 import { BASE, isRom } from './gbaSpriteKit'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 
 export interface RouletteCode {
   entry: number
@@ -47,7 +47,7 @@ export interface RouletteRun {
 const isRam = (v: number): boolean => v >>> 24 === 2 || v >>> 24 === 3
 
 export function lzBytes(r: Reader, ptr: number): Uint8Array {
-  const m = new Memory(new Uint8Array(r.rom))
+  const m = new Memory(r.rom)
   lz77(m, ptr, 0x02000000)
   const n = m.r32(ptr) >>> 8
   return Uint8Array.from({ length: n }, (_, i) => m.r8(0x02000000 + i))
@@ -55,7 +55,7 @@ export function lzBytes(r: Reader, ptr: number): Uint8Array {
 
 // Exécute les 9 pas de la fonction de chargement.
 export function runRouletteSetup(r: Reader, code: RouletteCode): RouletteRun | null {
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   const cpu = new Cpu(mem)
   const recs: Rec[] = []
   let grid: RouletteRun['grid'] = null

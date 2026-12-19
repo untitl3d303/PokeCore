@@ -15,9 +15,18 @@ type Scripts = Record<string, unknown[][]> | undefined
 
 export const isBerryObject = (o: ObjectEvent, scripts: Scripts): boolean => !!scripts?.[String(o.script - ROM_BASE)]?.some((i) => i[0] === 'special' && i[1] === EM_BERRY_DATA)
 
+// Une carte et ses voisines demandent la vue des arbres presque en même temps : une seule demande au processus principal
+// (et pas une par carte, qui s'attendaient l'une l'autre pendant le passage d'un bord).
+let lastView: { at: number; p: ReturnType<typeof window.api.berryView> } | null = null
+const viewNow = (): ReturnType<typeof window.api.berryView> => {
+  const now = Date.now()
+  if (!lastView || now - lastView.at > 1500) lastView = { at: now, p: window.api.berryView() }
+  return lastView.p
+}
+
 export async function loadBerryField(objects: ObjectEvent[], scripts: Scripts): Promise<BerryField | null> {
   if (!objects.some((o) => isBerryObject(o, scripts))) return null
-  const v = await window.api.berryView()
+  const v = await viewNow()
   if (!v) return null
   const sprites: Record<number, SpriteImage> = {}
   await Promise.all(

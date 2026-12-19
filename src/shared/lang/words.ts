@@ -27,17 +27,18 @@ export function getRomWords(): RomWords {
 
 const gbaUpper = (s: string): string => s.toUpperCase().replace(/É/g, 'é')
 
-function title(k: 'Mon' | 'Dex' | 'Ball'): string {
+function title(k: 'Mon' | 'Dex' | 'Ball' | 'Block'): string {
+  if (k === 'Block') return words.mon ? words.mon.slice(0, 4) + (trLang() === 'en' ? 'block' : 'bloc') : 'Block' // début du mot des monstres + bloc / block
   const v = k === 'Mon' ? words.mon : k === 'Dex' ? words.dex : words.ball
   return v || FALLBACK[trLang() === 'en' ? 'en' : 'fr'][k]
 }
 
-export function word(token: 'Mon' | 'MON' | 'Dex' | 'DEX' | 'Ball' | 'BALL'): string {
-  const k = (token[0] + token.slice(1).toLowerCase()) as 'Mon' | 'Dex' | 'Ball'
+export function word(token: 'Mon' | 'MON' | 'Dex' | 'DEX' | 'Ball' | 'BALL' | 'Block' | 'BLOCK'): string {
+  const k = (token[0] + token.slice(1).toLowerCase()) as 'Mon' | 'Dex' | 'Ball' | 'Block'
   return token === k ? title(k) : gbaUpper(title(k))
 }
 
-const TOKEN = /{#(Mon|MON|Dex|DEX|Ball|BALL)}/g
+const TOKEN = /{#(Mon|MON|Dex|DEX|Ball|BALL|Block|BLOCK)}/g
 
 export function withWords(s: string): string {
   return s.includes("{#") ? s.replace(TOKEN, (_, t) => word(t)) : s

@@ -1,3 +1,4 @@
+import { secretBaseEntryScript } from './gbaSecretBase'
 import type { BgEvent, CoordEvent, MapEvents, TableScript } from '@shared/mapEvents'
 import type { Reader } from './gbaMaps'
 
@@ -42,6 +43,9 @@ export function readMapEvents(r: Reader, header: number): MapEvents {
         if (kind === 7) {
           bg.item = r.u16(o + 8)
           bg.flag = r.u8(o + 10)
+        } else if (kind === 8) {
+          bg.secretBase = r.u32(o + 8) // numéro de base (pas un script) ; le script d'entrée est trouvé par sa forme
+          bg.script = secretBaseEntryScript(r)
         } else {
           bg.script = r.u32(o + 8)
         }
@@ -61,9 +65,35 @@ export function readMapEvents(r: Reader, header: number): MapEvents {
       else if (type === 3) events.scripts.transition = ptr
       else if (type === 4) events.scripts.warp = readTable(r, ptr)
       else if (type === 5) events.scripts.resume = ptr
+      else if (type === 6) events.scripts.diveWarp = ptr
     }
   }
+  if (events.coords.length + events.bgs.length > 0) {
+    const near = findCruiseEnd(r, [...events.coords.map((c) => c.script), ...events.bgs.map((b) => b.script)])
+    if (near) events.scripts.cruiseEnd = near
+  }
   return events
+}
+
+// Script de fin de traversee (CountSSTidalStep -> SSTidalCorridor_EventScript_ReachedStepCount) : appele par le code, il n'est dans aucune table.
+// Trouve par sa forme (comparaison de VAR_SS_TIDAL_STATE 0x40B4 a 2 = depart de Port-Marine, puis a 7 = mi-chemin, 2 sauts conditionnels)
+// et gardee seulement pour la carte dont les propres scripts suivent de moins de 0x100 octets (le couloir du bateau : la source les place apres).
+const cruiseHits = new WeakMap<Buffer, number[]>()
+function findCruiseEnd(r: Reader, roots: number[]): number | undefined {
+  let hits = cruiseHits.get(r.rom)
+  if (!hits) {
+    hits = []
+    if (r.rom.toString('latin1', 0xac, 0xaf) === 'BPE') {
+      const pat = Buffer.from([0x21, 0xb4, 0x40, 2, 0, 0x06, 1])
+      for (let o = r.rom.indexOf(pat); o >= 0; o = r.rom.indexOf(pat, o + 1)) {
+        if (r.rom[o + 11] === 0x21 && r.rom[o + 12] === 0xb4 && r.rom[o + 13] === 0x40 && r.rom[o + 14] === 7) hits.push(o)
+      }
+    }
+    cruiseHits.set(r.rom, hits)
+  }
+  const first = hits[0]
+  if (first === undefined) return undefined
+  return roots.some((p) => r.isPtr(p) && r.off(p) - first >= 0 && r.off(p) - first < 0x100) ? 0x08000000 + first : undefined
 }
 
 // Tous les pointeurs de scripts d'une carte (racines pour le décodeur).
@@ -72,6 +102,8 @@ export function eventScriptRoots(e: MapEvents): number[] {
   const s = e.scripts
   if (s.transition) out.push(s.transition)
   if (s.load) out.push(s.load)
+  if (s.diveWarp) out.push(s.diveWarp)
+  if (s.cruiseEnd) out.push(s.cruiseEnd)
   if (s.resume) out.push(s.resume) // ON_RESUME (sols fendus de la Grotte Granite, Piste Cyclable) : joué à l'arrivée
   out.push(...s.frame.map((t) => t.script), ...s.warp.map((t) => t.script))
   return out.filter((p) => p !== 0)

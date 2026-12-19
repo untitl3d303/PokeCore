@@ -3,7 +3,7 @@
 // Les images viennent de la ROM (contest-gfx.json) ; le texte est posé par l'écran (cases HTML).
 import type { ContestGfx } from '@shared/contestGfxTypes'
 import { BANK_BASE, CATEGORY_TILE, MAP_W, MOVE_HEARTS, PANEL_ROWS, POS, SELECT_SCROLL, TILE, slotY } from '@shared/contestLayout'
-import type { ContestView } from '@shared/contestShow'
+import { BLINK_FRAMES, type ContestView } from '@shared/contestShow'
 
 export const SCREEN_W = 240
 export const SCREEN_H = 160
@@ -147,7 +147,48 @@ function interfaceMap(res: ContestRes, v: ContestView): Uint16Array {
   return m
 }
 
-export function drawContest(out: Uint8ClampedArray, v: ContestView, res: ContestRes, mons: (Icon | null)[], sel: SelectInfo | null): void {
+// Oeil du juge : les 2 couleurs 6 et 7 de la palette du cadre se mélangent à un jaune pâle (31, 31, 18), comme le jeu
+const mix = (c: number, k: number, level: number): number => {
+  const a = (c >> k) & 31
+  const t = k === 10 ? 18 : 31
+  return Math.round(a + ((t - a) * level) / 16) << k
+}
+function eyePalette(res: ContestRes, v: ContestView): ContestRes {
+  if (!v.eye.some((e) => e >= 0)) return res
+  const pal = res.pal.slice()
+  for (let who = 0; who < 4; who++) {
+    if (v.eye[who] < 0) continue
+    for (const i of [6, 7]) {
+      const o = (BANK_BASE + who) * 16 + i
+      const c = pal[o] ?? 0
+      pal[o] = mix(c, 0, v.eye[who]) | mix(c, 5, v.eye[who]) | mix(c, 10, v.eye[who])
+    }
+  }
+  return { ...res, pal }
+}
+
+// Clignotement du cadre du concurrent dont c'est le tour : un liseré clair qui s'élargit en s'effaçant
+function blinkFrame(out: Uint8ClampedArray, v: ContestView): void {
+  if (v.blinkT <= 0 || v.blink < 0) return
+  const t = v.blinkT / BLINK_FRAMES
+  const grow = Math.round((1 - t) * 6)
+  const x0 = 146 - grow
+  const x1 = 238 + grow
+  const y0 = v.order[v.blink] * 40 + 1 - grow
+  const y1 = v.order[v.blink] * 40 + 39 + grow
+  for (let y = Math.max(0, y0); y <= Math.min(SCREEN_H - 1, y1); y++)
+    for (let x = Math.max(0, x0); x <= Math.min(SCREEN_W - 1, x1); x++) {
+      if (x > x0 + 1 && x < x1 - 1 && y > y0 + 1 && y < y1 - 1) continue
+      const o = (y * SCREEN_W + x) * 4
+      const a = 0.85 * t
+      out[o] = out[o] + (255 - out[o]) * a
+      out[o + 1] = out[o + 1] + (255 - out[o + 1]) * a
+      out[o + 2] = out[o + 2] + (200 - out[o + 2]) * a
+    }
+}
+
+export function drawContest(out: Uint8ClampedArray, v: ContestView, res0: ContestRes, mons: (Icon | null)[], sel: SelectInfo | null): void {
+  const res = eyePalette(res0, v)
   for (let i = 0; i < SCREEN_W * SCREEN_H; i++) put(out, i % SCREEN_W, Math.floor(i / SCREEN_W), res.pal[0] ?? 0)
   drawMap(out, res, res.audMap, 0, v.order, 32)
   drawSprite(out, res.sheets.judge, res.pals.judge, 0, 64, 64, POS.judge[0], POS.judge[1])
@@ -171,4 +212,5 @@ export function drawContest(out: Uint8ClampedArray, v: ContestView, res: Contest
   }
   if (v.applauseShown) drawSprite(out, res.applause[Math.max(0, Math.min(5, v.applause))], res.pals.misc, 0, 64, 32, POS.applause[0] + v.applauseX, POS.applause[1])
   if (v.bubble >= 0) drawSprite(out, res.sheets.symbols, res.pals.symbols, v.bubble * 4, 16, 16, POS.bubble[0], POS.bubble[1])
+  blinkFrame(out, v)
 }

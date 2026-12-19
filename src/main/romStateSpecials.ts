@@ -54,7 +54,7 @@ export function runStateSpecial(r: Reader, id: number, st: StoryStateIn): StateS
   const loc: number[] = []
   let out: StateSpecialOut | null = null
   for (let pass = 0; pass < 4; pass++) {
-    const mem = new Memory(new Uint8Array(r.rom))
+    const mem = new Memory(r.rom)
     const cpu = new Cpu(mem)
     for (const l of literals) mem.w32(l, SAVE1)
     loc.forEach((k, i) => mem.w8(SAVE1 + k, i === 0 ? st.group : st.map))

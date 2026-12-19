@@ -1,0 +1,121 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { romTitle, type RomEntry } from '@shared/rom'
+import type { RomKind } from '@shared/romKinds'
+import { HOENN_PLAYABLE } from '@shared/hoennGate'
+import { tr } from '@shared/lang/tr'
+import ExtractLog from './ExtractLog'
+import { NoticeLine, pickRom, type Notice } from './LauncherRoms'
+import { useDsRom } from './settings/DsWarning'
+
+interface RomCardProps {
+  title: string
+  tag: string
+  required?: boolean
+  picked?: string // titre de la ROM déjà choisie
+  busy: boolean
+  onPick: () => void
+  children: ReactNode
+}
+
+function RomCard({ title, tag, required, picked, busy, onPick, children }: RomCardProps) {
+  return (
+    <div className={`flex flex-col gap-2 rounded-xl border-2 p-3 ${picked ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-slate-700 bg-slate-900'}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold">{title}</span>
+        <span className={`rounded px-2 py-0.5 text-xs ${required ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-700/60 text-slate-300'}`}>{tag}</span>
+      </div>
+      <p className="text-xs text-slate-300">{children}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onPick}
+          className={`rounded-xl px-4 py-1.5 text-sm font-semibold disabled:opacity-50 ${picked ? 'bg-slate-800 hover:bg-slate-700' : 'bg-[var(--accent)] text-slate-950'}`}
+        >
+          {picked ? tr('Changer', 'Change') : tr('Choisir le fichier', 'Choose file')}
+        </button>
+        {picked && <span className="text-xs text-emerald-300">✓ {picked}</span>}
+      </div>
+    </div>
+  )
+}
+
+// Noms des jeux sans {#Mon} : ce mot est lu dans la ROM, pas encore choisie ici.
+// Page « ROM » du premier lancement : toutes les ROM au même endroit (Rouge Feu obligatoire, Émeraude et Blanc 2 en plus).
+// `only` : seulement celles-là (RomsWelcome, pour ceux qui jouaient déjà).
+export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk: (ok: boolean) => void; onBusy: (busy: boolean) => void }) {
+  const show = (k: RomKind): boolean => (!only || only.includes(k)) && (k !== 'hoenn' || HOENN_PLAYABLE)
+  const [gba, setGba] = useState<RomEntry | null>(null)
+  const [emerald, setEmerald] = useState<RomEntry | null>(null)
+  const { ds, refresh: refreshDs } = useDsRom()
+  const [notice, setNotice] = useState<Notice>(null)
+  const [busy, setBusy] = useState(false)
+  const refresh = (): void => {
+    refreshDs()
+    void window.api.romEntries().then((l) => {
+      const kanto = l.find((e) => e.region === 'kanto' && e.status === 'ok') ?? null
+      setGba(kanto)
+      setEmerald(l.find((e) => e.region === 'hoenn' && e.status === 'ok') ?? null)
+      onOk(!!kanto)
+    })
+  }
+  useEffect(refresh, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function choose(kind: 'gba' | 'ds'): Promise<void> {
+    setBusy(true)
+    onBusy(true)
+    setNotice(null)
+    const r = await pickRom(kind)
+    setBusy(false)
+    onBusy(false)
+    setNotice(r.notice)
+    refresh()
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-slate-400">
+        {tr(
+          'Le jeu lit seulement tes fichiers : ils restent chez toi, jamais copiés.',
+          'The game only reads your files: they stay on your computer, never copied.'
+        )}
+      </p>
+      {show('kanto') && <RomCard
+        title={tr('Rouge Feu ou Vert Feuille (.gba)', 'FireRed or LeafGreen (.gba)')}
+        tag={tr('Nécessaire', 'Required')}
+        required
+        picked={gba ? romTitle(gba.info) : undefined}
+        busy={busy}
+        onPick={() => void choose('gba')}
+      >
+        {tr('Sans elle, le jeu ne peut pas se lancer. Versions française et USA acceptées.', 'The game cannot start without it. French and USA versions accepted.')}
+      </RomCard>}
+      {show('hoenn') && <RomCard
+        title={tr('Émeraude (.gba)', 'Emerald (.gba)')}
+        tag={tr('Région de Hoenn', 'Hoenn region')}
+        picked={emerald ? romTitle(emerald.info) : undefined}
+        busy={busy}
+        onPick={() => void choose('gba')}
+      >
+        {tr(
+          'Nécessaire pour jouer à Hoenn (bêta), seul ou avec tes amis. Versions française et USA acceptées.',
+          'Required to play in Hoenn (beta), alone or with friends. French and USA versions accepted.'
+        )}
+      </RomCard>}
+      {show('ds') && <RomCard
+        title={tr('Blanc 2 ou Noir 2 (.nds)', 'White 2 or Black 2 (.nds)')}
+        tag={tr('Random et Arène', 'Random and Arena')}
+        picked={ds?.status === 'ok' ? ds.title : undefined}
+        busy={busy}
+        onPick={() => void choose('ds')}
+      >
+        {tr(
+          "Nécessaire pour le Random (gén. 4 et 5) et les combats d'Arène. Ajout possible plus tard.",
+          'Required for Random (gen 4 and 5) and Arena battles. Can be added later.'
+        )}
+      </RomCard>}
+      <ExtractLog busy={busy} />
+      <NoticeLine notice={notice} />
+    </div>
+  )
+}

@@ -11,7 +11,7 @@ import { EM_DO_BERRY_BLENDING } from '@shared/blenderSpecials'
 import { engineOf, type Reader } from './gbaMaps'
 import { lzBytes } from './gbaRouletteCode'
 import { BASE, isRom } from './gbaSpriteKit'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 import { readBlenderSounds, readBlenderTexts } from './gbaBlenderText'
 
 

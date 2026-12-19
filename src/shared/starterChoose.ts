@@ -20,5 +20,6 @@ export interface StarterChooseMeta {
 }
 
 export interface StarterChooseView extends StarterChooseMeta {
+  original: number[] // starters de la ROM (`starters` = ceux tirés par le Random, montrés à l'écran)
   images: Record<string, string> // nom de fichier -> data URL
 }

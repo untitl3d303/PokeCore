@@ -10,6 +10,8 @@ import { createMon, createWithMoves } from './dex'
 import { coverageMoveset } from './trainerMoveset'
 import { cacheDirFor } from './mapCache'
 import { randomRivalSpecies, randomTrainerTeam } from './randomizer'
+import { getActiveRegion } from './romStore'
+import { HOENN_STARTERS } from '@shared/randomizer/species'
 
 // Noms des classes de dresseurs (ROM) : repérer Champions d'arène, Conseil 4 et Maître.
 async function classNames(sha1: string): Promise<string[]> {
@@ -54,8 +56,10 @@ export async function loadTrainer(sha1: string, id: number, rivalName: string, r
   const t = table[id]
   if (!t || t.party.length === 0) return null
   // les dresseurs « rival » (même nom ROM que celui des 3 combats du labo, toutes classes) portent le nom choisi par le joueur
-  const rivalRom = table[326]?.name.trim()
-  const isRival = !!rivalRom && t.name.trim() === rivalRom
+  // Émeraude : Brice et Flora (repérés par leur 1er combat, un seul starter) gardent leur nom de la ROM
+  const hoenn = getActiveRegion() === 'hoenn'
+  const rivals = hoenn ? table.filter((x) => x?.party.length === 1 && HOENN_STARTERS.includes(x.party[0].species)).map((x) => x.name.trim()) : [table[326]?.name.trim()]
+  const isRival = !!t.name.trim() && rivals.includes(t.name.trim())
   // Random : équipe tirée ; la lignée du starter du rival suit toujours les starters tirés
   const team = randomTrainerTeam(table, await classNames(sha1), id)
   const foes: StoredMon[] = []
@@ -82,5 +86,5 @@ export async function loadTrainer(sha1: string, id: number, rivalName: string, r
     // pas de table : multiplicateur par défaut
   }
   const prize = prizeMoney(money, t.cls, t.party[t.party.length - 1].level)
-  return { name: isRival ? rivalName : t.name.trim(), foes, prize, ai: t.ai ?? 0, cls: t.cls, items: [...(t.items ?? [])], double: !!t.double && foes.length >= 2 }
+  return { name: isRival && !hoenn ? rivalName : t.name.trim(), foes, prize, ai: t.ai ?? 0, cls: t.cls, items: [...(t.items ?? [])], double: !!t.double && foes.length >= 2 }
 }

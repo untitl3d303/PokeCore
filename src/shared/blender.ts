@@ -53,6 +53,9 @@ export interface BlenderGame {
   again: boolean
   message: 'noBerries' | 'caseFull' | null
   events: string[]
+  remote: boolean // adversaires = des amis en ligne : leurs gestes arrivent dans inbox, les miens partent par outbox
+  inbox: { player: number; s: Score }[]
+  outbox: Score[]
 }
 
 export function newBlender(player: BlenderPlayer, opponentNames: string[], rivals: BlendBerry[], rivalItems: number[], master: boolean): BlenderGame {
@@ -68,7 +71,7 @@ export function newBlender(player: BlenderPlayer, opponentNames: string[], rival
     players: [player, ...opponentNames.map((name, i) => ({ name, item: rivalItems[i], berry: rivals[i] }))],
     arrowPos: 0, speed: 0, maxRpm: 0, rpm: 0, progress: 0, maxProgress: 0, scale: 80, bgX: 0, bgY: 0, frames: 0, slowdown: 0,
     scores: [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], cmd: [null, null, null, null], sent: null, didInput: [false, false, false, false], missTasks: [],
-    lit: [false, false, false, false], flash: [-1, -1, -1, -1], throwIdx: 0, fx: [], places: [], block: null, again: false, message: null, events: []
+    lit: [false, false, false, false], flash: [-1, -1, -1, -1], throwIdx: 0, fx: [], places: [], block: null, again: false, message: null, events: [], remote: false, inbox: [], outbox: []
   }
 }
 
@@ -216,12 +219,18 @@ export function stepBlender(g: BlenderGame, a: boolean, rnd: () => number): void
       if (a) {
         g.sent = proximity(g, 0)
         g.flash[g.slotOf[0]] = 0
+        if (g.remote) g.outbox.push(g.sent)
       }
       if (++g.slowdown > 5) {
         if (g.speed > MIN_SPEED) g.speed--
         g.slowdown = 0
       }
       if (g.sent) (g.cmd[0] = g.sent), (g.sent = null)
+      for (const h of g.inbox.splice(0)) {
+        if (h.player < 1 || h.player >= n) continue
+        g.flash[g.slotOf[h.player]] = 0
+        applyScore(g, h.player, h.s, rnd)
+      }
       for (let p = 0; p < n; p++) {
         const s = g.cmd[p]
         g.cmd[p] = null
@@ -230,7 +239,7 @@ export function stepBlender(g: BlenderGame, a: boolean, rnd: () => number): void
       if (g.maxProgress < g.progress) g.maxProgress += 2
       updateRpm(g)
       restoreBg(g)
-      opponentsAct(g, rnd)
+      if (!g.remote) opponentsAct(g, rnd)
       if (g.maxProgress >= MAX_PROGRESS) {
         g.progress = MAX_PROGRESS
         g.missTasks = []

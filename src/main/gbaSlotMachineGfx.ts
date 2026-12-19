@@ -39,7 +39,7 @@ function runSetup(r: Reader, code: SlotCode): SetupRun | null {
   const task = romLiterals(r.rom, code.entry, 60).find((v) => isThumb(r, v) && inCluster(code.cluster, v))
   const cb2 = task === undefined ? null : thumbCalls(r.rom, task & ~1, 120).calls.find((k) => isThumb(r, k.args[0]) && inCluster(code.cluster, k.args[0]!))
   if (!cb2) return null
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   const cpu = new Cpu(mem)
   const recs: Rec[] = []
   let heap = 0x02000000 // comme le tas du jeu : début de l EWRAM, sous les variables du code

@@ -12,6 +12,8 @@ interface Props {
 
 const W = 240
 const H = 160
+const SW = Math.ceil((H * 16) / 9) // écran 16/9 : la scène 240 x 160 au centre, décor prolongé par ses colonnes de bord
+const EX = Math.floor((SW - W) / 2)
 const CENTER = { x: 120, y: 64 } // le cercle et le monstre choisi viennent au centre (comme le jeu)
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -21,6 +23,11 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     im.onerror = ko
     im.src = src
   })
+}
+
+// Trajet du cercle et du monstre choisis, de la Ball vers le centre : 4 px par image en x, 2 en y (comme le jeu).
+function travelFrames(from: readonly number[]): number {
+  return Math.max(Math.ceil(Math.abs(from[0] - CENTER.x) / 4), Math.ceil(Math.abs(from[1] - CENTER.y) / 2), 1)
 }
 
 // Image de l'animation `anim` à l'instant `frames` (en images GBA) : indice dans la bande du sprite.
@@ -43,6 +50,8 @@ export default function StarterChooseScreen({ onChosen }: Props) {
   const [sel, setSel] = useState(1) // la main commence au-dessus de la balle du milieu
   const [asking, setAsking] = useState(false)
   const [cursor, setCursor] = useState(0) // 0 = oui, 1 = non
+  const [arrived, setArrived] = useState(false) // le cercle et le monstre sont au centre : la question peut s'afficher
+  const [monImg, setMonImg] = useState<HTMLImageElement | null>(null)
   const [fronts, setFronts] = useState<(string | null)[]>([])
   const [names, setNames] = useState<string[]>([])
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -80,12 +89,17 @@ export default function StarterChooseScreen({ onChosen }: Props) {
     const ctx = cv?.getContext('2d')
     if (!ctx || !data || !imgs) return
     ctx.imageSmoothingEnabled = false
+    const bgImg = imgs['starter-bg.png']
     let raf = 0
     const t0 = performance.now()
     const draw = (): void => {
       const frames = Math.floor((performance.now() - t0) / GBA_FRAME_MS)
-      ctx.clearRect(0, 0, W, H)
-      ctx.drawImage(imgs['starter-bg.png'], 0, 0)
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, SW, H)
+      for (let x = 0; x < EX; x++) ctx.drawImage(bgImg, 0, 0, 1, H, x, 0, 1, H)
+      for (let x = EX + W; x < SW; x++) ctx.drawImage(bgImg, W - 1, 0, 1, H, x, 0, 1, H)
+      ctx.translate(EX, 0)
+      ctx.drawImage(bgImg, 0, 0)
       const ball = data.sprites.ball
       data.balls.forEach(([x, y], i) => {
         const f = frameAt(ball, i === sel && !asking ? 1 : 0, frames)
@@ -98,13 +112,39 @@ export default function StarterChooseScreen({ onChosen }: Props) {
         ctx.drawImage(imgs[hand.file], frameAt(hand, 0, frames) * hand.w, 0, hand.w, hand.h, bx - hand.w / 2, by + dy - hand.h / 2, hand.w, hand.h)
       } else {
         const c = data.sprites.circle
-        ctx.drawImage(imgs[c.file], 0, 0, c.w, c.h, CENTER.x - c.w / 2, CENTER.y - c.h / 2, c.w, c.h)
+        const from = data.balls[sel]
+        const n = travelFrames(from)
+        const k = Math.min(1, frames / n)
+        const cx = from[0] + (CENTER.x - from[0]) * k
+        const cy = from[1] + (CENTER.y - from[1]) * k
+        const sc = 0.2 + 0.8 * k // le cercle et le monstre grossissent en route
+        ctx.drawImage(imgs[c.file], 0, 0, c.w, c.h, cx - (c.w * sc) / 2, cy - (c.h * sc) / 2, c.w * sc, c.h * sc)
+        if (monImg) ctx.drawImage(monImg, cx - (64 * sc) / 2, cy - (64 * sc) / 2, 64 * sc, 64 * sc)
       }
       raf = requestAnimationFrame(draw)
     }
     draw()
     return () => cancelAnimationFrame(raf)
-  }, [data, imgs, sel, asking])
+  }, [data, imgs, sel, asking, monImg])
+
+  // monstre choisi : image chargée, puis cri et question à l'arrivée au centre (Task_AskConfirmStarter)
+  useEffect(() => {
+    setArrived(false)
+    setMonImg(null)
+    if (!asking || !data) return
+    let alive = true
+    const src = fronts[sel]
+    if (src) void loadImage(src).then((im) => alive && setMonImg(im), () => undefined)
+    const t = window.setTimeout(() => {
+      if (!alive) return
+      void audio.playCry(data.starters[sel])
+      setArrived(true)
+    }, travelFrames(data.balls[sel]) * GBA_FRAME_MS)
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+    }
+  }, [asking, sel, data, fronts])
 
   useEffect(() => {
     if (!data || !imgs) return
@@ -118,12 +158,12 @@ export default function StarterChooseScreen({ onChosen }: Props) {
           audio.se('select')
         } else if (ok) {
           audio.se('select')
-          void audio.playCry(data.starters[sel])
           setCursor(0)
           setAsking(true)
         }
         return
       }
+      if (!arrived) return // le monstre n'est pas encore au centre
       if (d === 'up' || d === 'down') setCursor((c) => 1 - c)
       else if (back || (ok && cursor === 1)) {
         audio.se('select')
@@ -135,34 +175,26 @@ export default function StarterChooseScreen({ onChosen }: Props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [data, imgs, asking, cursor, sel])
+  }, [data, imgs, asking, arrived, cursor, sel])
 
   if (!data || !imgs) return <div className="absolute inset-0 z-40 bg-black" />
   const pct = (v: number, of: number): string => `${(v / of) * 100}%`
   const box = 'absolute rounded border-4 border-slate-600 bg-white px-[2%] font-semibold text-slate-900'
-  const font = { fontSize: 'clamp(10px, 2.6vw, 28px)' }
+  const font = { fontSize: `clamp(10px, calc(100cqw * ${(W / SW).toFixed(3)} * 0.026), 28px)` }
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black">
-      <div className="relative aspect-[3/2] max-h-full w-full max-w-[min(100%,150vh)]">
-        <canvas ref={canvas} width={W} height={H} className="h-full w-full" style={{ imageRendering: 'pixelated' }} />
-        {asking && fronts[sel] && (
-          <img
-            src={fronts[sel] as string}
-            alt=""
-            draggable={false}
-            className="absolute"
-            style={{ left: pct(CENTER.x - 32, W), top: pct(CENTER.y - 32, H), width: pct(64, W), height: pct(64, H), imageRendering: 'pixelated' }}
-          />
-        )}
-        {asking && names[sel] && (
+    <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black">
+      <div className="relative" style={{ aspectRatio: '16 / 9', width: 'min(100%, calc(100vh * 16 / 9))', containerType: 'inline-size' }}>
+        <canvas ref={canvas} width={SW} height={H} className="absolute inset-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
+        <div className="absolute inset-y-0" style={{ left: `${(EX / SW) * 100}%`, width: `${(W / SW) * 100}%` }}>
+        {asking && arrived && names[sel] && (
           <div className={`${box} flex items-center justify-center`} style={{ left: pct(CENTER.x - 44, W), top: pct(8, H), width: pct(88, W), height: pct(20, H), ...font }}>
             {names[sel]}
           </div>
         )}
         <div className={`${box} flex items-center whitespace-pre-line`} style={{ left: pct(4, W), top: pct(118, H), width: pct(232, W), height: pct(38, H), ...font }}>
-          {asking ? data.texts[1] : data.texts[0]}
+          {asking ? (arrived ? data.texts[1] : '') : data.texts[0]}
         </div>
-        {asking && (
+        {asking && arrived && (
           <div className={`${box} flex flex-col justify-center px-[1%]`} style={{ left: pct(186, W), top: pct(70, H), width: pct(50, W), height: pct(40, H), ...font }}>
             {[tr('OUI', 'YES'), tr('NON', 'NO')].map((label, i) => (
               <button
@@ -182,6 +214,7 @@ export default function StarterChooseScreen({ onChosen }: Props) {
             ))}
           </div>
         )}
+        </div>
       </div>
     </div>
   )

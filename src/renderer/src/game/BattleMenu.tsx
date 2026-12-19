@@ -149,13 +149,14 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
     ].map((e, i) => ({ key: e.key, label: `${i + 1}. ${e.name}`, sub: `x${e.count}`, run: e.run }))
   } else {
     const picking = current === 'target' ? using : null
-    entries = view.party.map((p, i) => ({
+    let rank = 0
+    entries = view.party.map((p, i) => ({ p, i, n: p.ally ? 0 : ++rank })).filter((x) => !x.p.ally).map(({ p, i, n }) => ({
       key: `${p.name}-${i}`,
       label: (
         <span className="flex items-center gap-2">
           {glass && p.dexNum ? <PartyIcon dex={p.dexNum} shiny={Boolean(p.shiny)} /> : null}
           <span>
-            {i + 1}. {p.name} {tr('Nv', 'Lv')}{p.level}
+            {n}. {p.name} {tr('Nv', 'Lv')}{p.level}
             {p.status ? <span className="ml-2 rounded-full bg-slate-600 px-2 text-xs text-white">{t.status[p.status]}</span> : null}
           </span>
         </span>

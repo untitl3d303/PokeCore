@@ -1,6 +1,6 @@
 import { decompressLz77 } from '@shared/lz77'
 import { findRuns, lzSize } from './gbaBattle'
-import type { Reader } from './gbaMaps'
+import { engineOf, type Reader } from './gbaMaps'
 import { encodePngRgba } from './pngRgba'
 
 // Images de dos du joueur (Red et Leaf), lues dans la ROM de l'utilisateur et gardées dans son cache.
@@ -8,6 +8,9 @@ import { encodePngRgba } from './pngRgba'
 // pointeurs espacés de 0x800) et un petit tableau de palettes compressées (pointeur LZ77 de 0x20 octets, étiquette
 // 0, 1, 2...). Vérifié visuellement sur la ROM FR : cadres 0 à 4 = Red, 5 à 9 = Leaf ; palette 0 = Red, 1 = Leaf.
 // Cadre 0 = debout, cadres 1 à 4 = lancer de la balle.
+// Émeraude : même tableau de cadres, mais 4 cadres par personnage (Brice, Flora, Red, Leaf, Brice RS, Flora RS, Timmy, Pierre
+// = 4, 4, 5, 5, 4, 4, 4, 4, à la suite) ; cadre 3 = debout, cadres 0, 1, 2 = lancer (animation « 0, 1, 2, 0, 3 » du jeu).
+// On range chaque personnage en une bande de 5 cadres au même format que Red : [debout, lancer 1, 2, 3, debout].
 export const BACK_FRAMES = 5
 const FRAME_BYTES = 0x800
 
@@ -35,15 +38,15 @@ function palettesTable(r: Reader): number | null {
   return runs.length === 1 ? runs[0].start : null
 }
 
-// Une bande de 5 cadres (320x64) pour un joueur : who 0 = Red, 1 = Leaf.
-function strip(r: Reader, frames: number, pals: number, who: 0 | 1): Buffer {
-  const pb = decompressLz77(r.rom, r.off(r.u32(pals + who * 8)))
+// Une bande de 5 cadres (320x64) : `order` = numéros (dans le grand tableau de cadres) des 5 cadres rangés, pal = entrée de palette.
+function strip(r: Reader, frames: number, pals: number, pal: number, order: number[]): Buffer {
+  const pb = decompressLz77(r.rom, r.off(r.u32(pals + pal * 8)))
   const colors: number[] = []
   for (let c = 0; c < 16; c++) colors.push(pb[c * 2] | (pb[c * 2 + 1] << 8))
   const W = 64 * BACK_FRAMES
   const rgba = Buffer.alloc(W * 64 * 4)
   for (let f = 0; f < BACK_FRAMES; f++) {
-    const base = r.off(r.u32(frames + (who * BACK_FRAMES + f) * 8))
+    const base = r.off(r.u32(frames + order[f] * 8))
     for (let t = 0; t < 64; t++)
       for (let y = 0; y < 8; y++)
         for (let x = 0; x < 8; x++) {
@@ -66,8 +69,18 @@ export function extractPlayerBack(r: Reader): { name: string; data: Buffer }[] {
   const frames = framesTable(r)
   const pals = palettesTable(r)
   if (frames === null || pals === null) return []
+  if (engineOf(r) === 'emerald') {
+    const em = (first: number, pal: number): Buffer => strip(r, frames, pals, pal, [3, 0, 1, 2, 3].map((k) => first + k))
+    return [
+      { name: 'player-back-0.png', data: em(0, 0) }, // Brice
+      { name: 'player-back-1.png', data: em(4, 1) }, // Flora
+      { name: 'wally-back.png', data: em(26, 6) }, // Timmy (capture guidée)
+      { name: 'steven-back.png', data: em(30, 7) } // Pierre (combat double de la Zone de Combat)
+    ]
+  }
+  const fr = (who: number): Buffer => strip(r, frames, pals, who, [0, 1, 2, 3, 4].map((k) => who * BACK_FRAMES + k))
   return [
-    { name: 'player-back-0.png', data: strip(r, frames, pals, 0) },
-    { name: 'player-back-1.png', data: strip(r, frames, pals, 1) }
+    { name: 'player-back-0.png', data: fr(0) },
+    { name: 'player-back-1.png', data: fr(1) }
   ]
 }

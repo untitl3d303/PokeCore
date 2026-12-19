@@ -42,7 +42,7 @@ export function runFlagSpecial(r: Reader, id: number, st: StoryStateIn, rand: ()
   const getVarPointer = probe === null ? null : firstBl(r, probe)
   const getFlagPointer = flagGet === null ? null : firstBl(r, flagGet - BASE)
   if (f === null || flagGet === null || getVarPointer === null || getFlagPointer === null) return null
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   const cpu = new Cpu(mem)
   const maxFlag = 0x900
   const before = new Set(st.flags.filter((x) => x > 0 && x < maxFlag))

@@ -20,13 +20,18 @@ export interface MugshotMeta {
   scales: [number, number][] // échelle (0x200 = 2x)
   playerPics: [number, number] // image de face du joueur : garçon, fille
   se: number | null // son joué quand l'adversaire arrive
+  byPic?: boolean // Émeraude : membre reconnu par son image seule (les numéros de classe diffèrent)
 }
 
 /** Portrait utilisé pour un dresseur (classe et image de sa fiche) ; null = transition normale.
  *  ROM : classe 87 (Conseil 4) -> un portrait par membre, autre -> dernier ; classe 90 (Champion) -> dernier.
  *  Les membres sont reconnus par leur image (mêmes images dans la fiche et dans la table des portraits). */
-export function mugshotIndex(cls: number, pic: number, pics: number[]): number | null {
+export function mugshotIndex(cls: number, pic: number, pics: number[], byPic = false): number | null {
   if (pics.length === 0) return null
+  if (byPic) {
+    const j = pics.indexOf(pic)
+    return j >= 0 ? j : null
+  }
   const last = pics.length - 1
   if (cls === MUGSHOT_CLASS_CHAMPION) return last
   if (cls !== MUGSHOT_CLASS_E4) return null

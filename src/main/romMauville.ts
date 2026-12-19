@@ -11,7 +11,7 @@ import { EM_SPECIAL_ONLY } from '@shared/specialMap'
 import { GRID_SPECIALS, MAUVILLE_GYM_SPECIALS, PETALBURG_GYM_SPECIALS } from '@shared/mauville'
 import type { Reader } from './gbaMaps'
 import { chr } from './gbaText'
-import { activeReader, firstBl, specialFunc } from './romSpecials'
+import { firstBl, specialFunc } from './romSpecialScan'
 
 const BASE = 0x08000000
 const MAP_OFFSET = 7 // bord ajouté autour de la carte dans la grille du jeu (gBackupMapLayout)
@@ -52,7 +52,7 @@ export function runGridSpecial(r: Reader, id: number, grid: Grid, v8004: number)
   const get = gf === null ? null : firstBl(r, gf)
   const set = sf === null ? null : firstBl(r, sf)
   if (f === null || get === null || set === null || get === set) return null
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   const v4 = specialVarAddr(r, mem, 0x8004)
   if (v4 === null) return null
   mem.w16(v4, v8004)
@@ -79,16 +79,6 @@ export function runGridSpecial(r: Reader, id: number, grid: Grid, v8004: number)
   }
   cpu.call(f + BASE + 1, [], 400000)
   return out
-}
-
-export async function gridSpecial(id: number, grid: Grid, v8004: number): Promise<MetaSet[] | null> {
-  const r = await activeReader()
-  if (!r) return null
-  try {
-    return runGridSpecial(r, id, grid, v8004)
-  } catch {
-    return null
-  }
 }
 
 // Blocs de la carte (grille de l'en-tête : largeur, hauteur, bordure, cases u16).
@@ -159,7 +149,7 @@ export function runCyclingResults(r: Reader, frames: number, collisions: number)
   const f = specialFunc(r, CYCLING_RECORD)
   const varGet = f === null ? null : firstBl(r, f)
   if (f === null || varGet === null) return null
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   const res = specialVarAddr(r, mem, VAR_RESULT)
   if (res === null) return null
   const asked: number[] = []
@@ -188,16 +178,6 @@ export function runCyclingResults(r: Reader, frames: number, collisions: number)
   return { result: mem.r16(res), str1: ramText(mem, s1), str2: ramText(mem, s2), vars: [asked[0], asked[1], asked[2]] }
 }
 
-export async function cyclingResults(frames: number, collisions: number): Promise<CyclingResults | null> {
-  const r = await activeReader()
-  if (!r) return null
-  try {
-    return runCyclingResults(r, frames, collisions)
-  } catch {
-    return null
-  }
-}
-
 // EM232 UpdateCyclingRoadState (script d'arrivée de la Route 110) : sauf en venant de l'entrée nord de la Piste Cyclable
 // (gLastUsedWarp comparé dans la fonction), un défi commencé (état 2 ou 3) repart à 0. La carte d'où l'on vient est posée
 // dans les mots EWRAM du pool de la fonction (gLastUsedWarp : groupe puis numéro), GetVarPointer rend une case par variable.
@@ -206,7 +186,7 @@ export function runCyclingRoadState(r: Reader, from: { group: number; index: num
   const probe = specialFunc(r, VAR_PROBE)
   const getVarPointer = probe === null ? null : firstBl(r, probe)
   if (f === null || getVarPointer === null) return null
-  const mem = new Memory(new Uint8Array(r.rom))
+  const mem = new Memory(r.rom)
   for (let o = f & ~3; o < f + 0x60; o += 4) {
     const w = r.u32(o)
     if (w >>> 24 === 2 && !(w & 1)) {
@@ -235,14 +215,4 @@ export function runCyclingRoadState(r: Reader, from: { group: number; index: num
   const out: Record<number, number> = {}
   for (const [v, a] of cells) if (mem.r16(a) !== (vars[v] ?? 0)) out[v] = mem.r16(a)
   return out
-}
-
-export async function cyclingRoadState(from: { group: number; index: number }, vars: Record<number, number>): Promise<Record<number, number> | null> {
-  const r = await activeReader()
-  if (!r) return null
-  try {
-    return runCyclingRoadState(r, from, vars)
-  } catch {
-    return null
-  }
 }

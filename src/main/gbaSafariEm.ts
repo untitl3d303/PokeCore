@@ -5,7 +5,7 @@ import { SAFARI_ENTER } from '@shared/safari'
 import { template, stringTable } from './gbaBattleText'
 import { type Reader } from './gbaMaps'
 import { chr } from './gbaText'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 
 const BASE = 0x08000000
 export const EM_FEEDER_SPECIAL = 210 // GetPokeblockFeederInFront (numéro dans la table gSpecials d'Émeraude)
@@ -96,7 +96,7 @@ export function extractSafariEm(r: Reader): SafariEmData | null {
       curious: at(PLACE.curious),
       enthralled: at(PLACE.enthralled),
       ignored: at(PLACE.ignored),
-      threw: at(PLACE.threw).replace(/ {2}/, ` ${blockWord(r)} `), // le mot du jeu (glyphes) tombe entre deux espaces
+      threw: at(PLACE.threw).replace(/ {2}|{#BLOCK}/, (m) => (m === '{#BLOCK}' ? blockWord(r) : ` ${blockWord(r)} `)), // le mot du jeu (glyphes) tombe entre deux espaces
       noBalls: at(PLACE.noBalls)
     }
   }

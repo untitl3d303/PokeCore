@@ -13,7 +13,7 @@ import { decode } from './gbaText'
 const FORCED_START_MENU = 86 // MULTI_FORCED_START_MENU : numéro de la liste lue par le special EM472
 const NONE = 0xffff
 
-function readTexts(r: Reader, at: number): MatchCallText[] | null {
+export function readTexts(r: Reader, at: number): MatchCallText[] | null {
   const out: MatchCallText[] = []
   for (let i = 0; i < 16; i++) {
     const o = at + i * 8

@@ -9,10 +9,10 @@ import { clearRomCaches } from './game/neighbors'
 
 export type Notice = { kind: 'ok' | 'error'; text: string } | null
 
-// Ouvre le sélecteur de fichier et renvoie un message prêt à afficher (ROM acceptée ou refusée).
-export async function pickRom(): Promise<{ rom?: RomInfo; notice: Notice }> {
+// Ouvre le sélecteur de fichier et renvoie un message prêt à afficher (ROM acceptée ou refusée). `kind` : un seul type de fichier proposé.
+export async function pickRom(kind?: 'gba' | 'ds'): Promise<{ rom?: RomInfo; notice: Notice }> {
   try {
-    const result = await window.api.importRom()
+    const result = await window.api.importRom(kind)
     reloadLang() // langue auto : suit la nouvelle ROM
     if (result.status === 'ok') {
       return { rom: result.rom, notice: { kind: 'ok', text: tr('ROM valide : ', 'Valid ROM: ') + `${romTitle(result.rom)}${result.extra ? ' · ' + result.extra : ''}` } }

@@ -47,7 +47,8 @@ export interface StoredMon {
   dead?: true // mort (Mode K.O. / Nuzlocke) : reste au PC (cimetière), jamais retirable
   hmOnly?: true // capturé grâce à l'exception CS du Nuzlocke : ne combat jamais
   linkZone?: string // Soul Link : zone de la 1re rencontre, lie ce monstre aux captures des autres joueurs dans la même zone
-  ribbons?: string[] // rubans reçus hors concours ('effort' : Poivressel)
+  ribbons?: string[] // rubans reçus hors concours ('effort' : Poivressel ; 'artist' : peintre de Nénucrique)
+  contestRibbons?: number[] // rubans de concours par catégorie (sang-froid, beauté, grâce, intelligence, robustesse) : 0 aucun, 1 à 4 = Normal, Super, Hyper, Maître
   tradedIn?: true // reçu par échange : ne compte pas pour le dex Shiny (sauf évolution par échange)
   shinyOdds?: number // Shiny : taux réel de son tirage (1 sur N) ; absent = Shiny d'avant le step 501
   candyMode?: true // né ou monté dans une partie en mode Super Bonbon : pas légitime en Arène
@@ -56,6 +57,8 @@ export interface StoredMon {
 
 export interface SaveData {
   money: number // PROVISOIRE : 3000 au départ
+  contestWinners?: (import('./contestHall').ContestWinnerSave | null)[] // gagnants des concours (13 places, voir contestHall) : tableaux du Hall et du Musée de Nénucrique
+  blenderRecords?: number[] // records de vitesse du mixeur à baies (2, 3, 4 joueurs), en centièmes de tour par minute
   coins?: number // jetons de la salle de jeux (Boîte Jetons), 9999 au plus ; absent = 0
   quickItem?: string // objet assigné au bouton rapide (clé du sac)
   flute?: 'black' | 'white' // Flûte Noire (moins de rencontres) ou Blanche (plus) jouée
@@ -93,7 +96,10 @@ export interface SaveData {
   playSeconds?: number // temps de jeu cumulé (secondes), mis à jour à chaque sauvegarde
   steps?: number // nombre de pas faits sur la carte (carte Dresseur)
   intro?: { gender: 0 | 1; rivalName: string } // présent = le discours d'ouverture du Prof. a été fait
+  roamer?: import('./postLeague').RoamerState // Latios / Latias errant (Émeraude, après la Ligue)
   trainerId?: number // numéro de dresseur (0-65535), tiré à la 1re lecture par un special de Hoenn (baie de la Route 120)
+  secretBase?: import('./secretBase').SecretBaseSave // base secrète du joueur (Émeraude) ; absent = pas de base
+  decorInv?: Record<number, number> // décorations possédées (numéro -> quantité, posées comprises)
   dewfordTrend?: import('./dewfordTrend').DewfordTrend // phrase à la mode de Myokara (Émeraude), tirée à la 1re lecture
   tent?: import('./battleTent').TentState // Tente de combat de Poivressel : défi en cours, monstres loués, récompense
   daycare?: DaycareData // monstre gardés à la pension et oeuf en attente

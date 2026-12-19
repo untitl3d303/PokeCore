@@ -1,3 +1,4 @@
+import { legendaryKind } from '@shared/battleBg'
 import { NATIONAL_COUNT } from '@shared/dexOrder'
 import { cryIndex, type AudioIndex } from '@shared/m4a/index'
 import { TRAY_SE, TRAY_SE_EMERALD } from '@shared/battleIntro'
@@ -37,6 +38,7 @@ export const SE = {
   // Portes : GetDoorSoundEffect (0x805B424) rend 241 pour une porte normale, 18 pour une coulissante (8 = ancienne porte de Rubis/Saphir).
   door: 241,
   exit: 9,
+  warpIn: 45, // dalles de teleportation d'Emeraude (SE_WARP_IN de la decompilation, DoTeleportTileWarp) ; seulement joue la-bas
   ledge: 10,
   bikeHop: 34, // saut / sautillé du Vélo Cross (Émeraude : SE_BIKE_HOP de la décompilation ; chanson 34 vérifiée dans les deux ROM)
   fall: 37, // rocher qui tombe dans un trou (PlaySE 37 dans 0x806DE4C)
@@ -249,9 +251,13 @@ class GameAudio {
 
   /** Musique de combat : sauvage, ou dresseur (selon sa classe). La carte reprend sa musique à la fin (restoreMapMusic). */
   private battleToken = 0
-  async battleMusic(trainerId?: number): Promise<void> {
+  async battleMusic(trainerId?: number, legendaryDex?: number): Promise<void> {
     this.battleToken++ // un nouveau combat annule toute remise de la musique de carte en attente
-    let id: number = (await romWildMusic())?.wild ?? BATTLE_BGM.wild
+    const wildM = await romWildMusic()
+    let id: number = wildM?.wild ?? BATTLE_BGM.wild
+    const kind = legendaryDex === undefined ? null : legendaryKind(legendaryDex) // Kyogre / Groudon, Regi : musique propre
+    if (kind === 'regi') id = wildM?.regi ?? id
+    else if (kind) id = wildM?.kyogreGroudon ?? id // Rayquaza : même morceau que Kyogre / Groudon
     if (trainerId !== undefined) {
       const m = await window.api.getTrainerMusic(trainerId).catch(() => null)
       id = m?.battle ?? BATTLE_BGM.trainer

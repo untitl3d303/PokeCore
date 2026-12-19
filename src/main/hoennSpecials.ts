@@ -13,7 +13,19 @@ import { partySpecial } from './partySpecials'
 import { EM_SWAP_REGISTERED_BIKE } from '@shared/mauville'
 import { swappedBikeKey } from '@shared/bike'
 import { EM_RESET_HEAL_DEWFORD, TRAINER_ID_DIGIT } from '@shared/hoennScenes'
+import { gameTime } from '@shared/gameClock'
+import { EM_GET_WEEK_COUNT, EM_POKEBLOCK_BY_NATURE } from '@shared/hoennRepaires'
+import { FLAVOR_COUNT, type Pokeblock } from '@shared/pokeblock'
+import { blockGain } from '@shared/safariEm'
+import { natureIndex } from './pokeblockCase'
+import { extractPokeblock } from './gbaPokeblock'
+import { activeReader } from './romSpecials'
 import { deleterSpecial } from './moveDeleter'
+import { postLeagueSpecial } from './postLeague'
+import { randomStarters } from './randomizer'
+import { secretBaseApi } from './secretBase'
+import { SB_API_ALL } from '@shared/secretBase'
+import { lilycoveMain } from './lilycoveSpecials'
 import { DEWFORD_SPECIALS, newTrend, trendSpecial, type EasyChatWords } from '@shared/dewfordTrend'
 
 // EM304 IsStarterInParty : 1 si le starter choisi (v8004 = VAR_STARTER_MON, posé par l'hôte) est dans l'équipe
@@ -23,7 +35,7 @@ async function starterInParty(choice: number): Promise<number> {
   if (!rom) return 0
   try {
     const meta = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'starter-choose.json'), 'utf-8')) as StarterChooseMeta
-    const starter = starterOf(meta.starters, choice)
+    const starter = starterOf(randomStarters(meta.starters), choice)
     const save = await loadSave()
     return save.party.some((p) => !p.egg && gameDex.species.get(p.species).num === starter) ? 1 : 0
   } catch {
@@ -86,13 +98,42 @@ async function trainerIdDigit(): Promise<SpecialResult> {
   return { result: save.trainerId % 10 }
 }
 
+// EM259 GetWeekCount : semaines depuis le réglage de l'horloge (Centre spatial d'Algatia : « n-ième lancement »), 9999 au plus.
+async function weekCount(): Promise<SpecialResult> {
+  const save = await loadSave()
+  return { result: Math.min(9999, Math.floor(gameTime(new Date(), save.clockStart).days / 7)) }
+}
+
+// EM280 GetPokeblockNameByMonNature : saveur aimée du 1er monstre (nom du bloc dans {STR_VAR_1}), 0 = nature neutre.
+async function pokeblockByNature(): Promise<SpecialResult> {
+  const save = await loadSave()
+  const lead = save.party.find((p) => !p.egg) ?? save.party[0]
+  const reader = await activeReader()
+  if (!lead || !reader) return { result: 0 }
+  const nature = natureIndex(lead.nature)
+  const colors = extractPokeblock(reader)?.colors ?? []
+  for (let i = 0; i < FLAVOR_COUNT; i++) {
+    const flavors = [0, 0, 0, 0, 0]
+    flavors[i] = 20 // bloc favori n° i : un seul goût à 20 (couleurs 1 à 5 de la ROM)
+    if (blockGain(nature, { color: i + 1, flavors, feel: 20 } as Pokeblock) > 0) return { result: 1, str: { 0: colors[i] ?? "" } }
+  }
+  return { result: 0 }
+}
+
 export async function hoennSpecial(id: number, v8004: number, v8005 = 0): Promise<SpecialResult | null> {
   const deleter = await deleterSpecial(id, v8004, v8005) // marchand d'oubli de Nénucrique
   if (deleter) return deleter
+  const lilycove = await lilycoveMain(id) // Nénucrique : loterie, dames, Fan Club (données de la ROM)
+  if (lilycove) return lilycove
   if (id === TRAINER_ID_DIGIT) return trainerIdDigit()
   if (id === EM_RESET_HEAL_DEWFORD) return resetHealFromDewford()
   if (id === EM_SWAP_REGISTERED_BIKE) return swapRegisteredBike()
   if (id === EM_STARTER_IN_PARTY) return { result: await starterInParty(v8004) }
+  if (id === EM_GET_WEEK_COUNT) return weekCount()
+  if (id === EM_POKEBLOCK_BY_NATURE) return pokeblockByNature()
   if (DEWFORD_SPECIALS.includes(id)) return dewfordSpecial(id)
+  if (SB_API_ALL.includes(id)) return secretBaseApi(id, v8004, v8005) // bases secrètes : sauvegarde de la base et des décorations
+  const late = await postLeagueSpecial(id, v8004, v8005) // Régis (équipe), errant, dex de Hoenn
+  if (late) return late
   return partySpecial(id, v8004) // Notateur, ruban d'effort, Fan Club : monstre de l'équipe
 }

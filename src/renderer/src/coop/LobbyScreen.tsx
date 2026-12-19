@@ -4,7 +4,7 @@ import { dismissInvite, getFriends, getTransport, useNet } from '../net/session'
 import { LobbyClient, LobbyHost } from '../net/lobbyService'
 import { shinyLabel } from '@shared/rules'
 import RulesPanel from '../settings/RulesPanel'
-import { MODES } from '@shared/game'
+import { MODES, REGIONS } from '@shared/game'
 import { canLaunch, canLaunchWithout, createLobby, missingPlayers, reduce, type LobbyError, type LobbyMessage, type LobbyState } from '@shared/coop/lobby'
 import { normalizeUsername } from '@shared/coop/netProtocol'
 import { banPlayer, isHost, markStarted, requiredPlayers, setHost, type MultiSave } from '@shared/coop/multiSave'
@@ -85,7 +85,7 @@ interface Props {
   join?: string | null // hôte à rejoindre tout de suite (invitation)
   autoInvite?: string[] // amis à inviter dès la création du salon
   onMulti?: (m: MultiSave) => void // la sauvegarde multi a changé (lancée, joueur exclu)
-  onGuestGroup?: (state: LobbyState, host: string) => Promise<void> // invité : enregistre la sauvegarde multi
+  onGuestGroup?: (state: LobbyState, host: string) => Promise<string | null> // invité : enregistre la sauvegarde multi
   onKicked?: (groupId: string) => void
   onBack: () => void
   onLaunch: (lobby?: LobbyState, me?: string) => void
@@ -146,7 +146,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
     const t = getTransport()
     if (!t) return
     const m = multiRef.current
-    const h = new LobbyHost(t, net.username, m?.settings ?? {}, m ? { groupId: m.id, required: requiredPlayers(m), banned: m.banned } : {})
+    const h = new LobbyHost(t, net.username, m?.settings ?? {}, m ? { groupId: m.id, required: requiredPlayers(m), banned: m.banned, region: m.region } : {})
     host.current = h
     setRole('host')
     setLobby(h.current)
@@ -166,7 +166,9 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
       setLobby(c.state)
       if (c.state && !registered.current) {
         registered.current = true
-        void onGuestGroup?.(c.state, hostName)
+        void onGuestGroup?.(c.state, hostName).then((why) => {
+          if (why) setAlert({ title: tr('Impossible de rejoindre', 'Unable to join'), text: why, leave: true })
+        })
       }
       if (c.error) {
         const text = netErrors()[c.error] ?? tr('Erreur : ', 'Error: ') + c.error
@@ -290,7 +292,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
         {multi.settings && (
           <>
             <div className="text-sm font-semibold text-slate-300">{tr('Réglages (hôte)', 'Settings (host)')}</div>
-            <RulesPanel value={multi.settings} onChange={() => undefined} coop readOnly modeLocked randomLocked={!!multi.settings.random} />
+            <RulesPanel region={multi.region} value={multi.settings} onChange={() => undefined} coop readOnly modeLocked randomLocked={!!multi.settings.random} />
           </>
         )}
         {popup}
@@ -402,7 +404,12 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
           {tr('Fixées au premier lancement : elles ne changent que par un vote en jeu (Paramètres > Partie). Ceux qui rejoignent les reçoivent d’office.', 'Set at the first launch: they only change through an in-game vote (Settings > Game). Players who join get them automatically.')}
         </p>
       )}
-      <RulesPanel value={lobby.settings} onChange={set} coop readOnly={role === 'client' || frozen} modeLocked={frozen} randomLocked={randomLocked} />
+      {REGIONS.length > 1 && (
+        <p className="text-sm text-slate-300">
+          {tr('Région : ', 'Region: ')}<strong>{(REGIONS.find((r) => r.id === (lobby.region ?? 'kanto')) ?? REGIONS[0]).name}</strong>{tr(' (la même pour tous les joueurs)', ' (the same for all players)')}
+        </p>
+      )}
+      <RulesPanel region={lobby.region} value={lobby.settings} onChange={set} coop readOnly={role === 'client' || frozen} modeLocked={frozen} randomLocked={randomLocked} />
 
       <div className="text-sm font-semibold text-slate-300">
         {tr('Joueurs', 'Players')} ({lobby.players.length}/{lobby.capacity})

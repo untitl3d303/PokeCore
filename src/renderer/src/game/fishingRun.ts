@@ -1,5 +1,6 @@
 import type { Direction } from '@shared/maps'
 import { bites, DOT_FRAMES, dotsRequired, FISH_WAIT_FRAMES, fishFrame, type FishTexts, type Rod } from '@shared/fishing'
+import { runFishingEmerald } from './fishingEm'
 import { withWords } from '@shared/lang/words'
 
 // Ce dont la pêche a besoin sur la carte (fourni par MapScene).
@@ -11,6 +12,7 @@ export interface FishHost {
   sayAuto: (text: string) => Promise<void> // texte écrit puis enchaîné sans touche
   fish: (rod: Rod, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts }>
   encounter: () => void
+  waitOrA?: (frames: number) => Promise<boolean> // Émeraude : attend n images ; vrai si la touche A est pressée avant
 }
 
 // Point affiché par la tâche de pêche (0x8355D08 : 0xAF 0xFF).
@@ -20,6 +22,7 @@ const CAST_TICK = 4 // RECONSTITUTION : images par étape du lancer (dans l'atte
 // Déroulé de la ROM FR (étapes 0x8355CBC) : canne sortie, 60 images, points toutes les 20 images,
 // une chance sur deux que ça morde (si l'eau de la carte a des monstres), puis « monstre pris » et combat.
 export async function runFishing(host: FishHost, dir: Direction, rod: Rod, rand: (n: number) => number): Promise<void> {
+  if (host.waitOrA) return runFishingEmerald({ ...host, waitOrA: host.waitOrA }, dir, rod, rand)
   const first = await host.fish(rod, false)
   for (let k = 0; k < 4; k++) {
     host.pose(fishFrame(dir, k))

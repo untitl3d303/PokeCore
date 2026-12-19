@@ -3,6 +3,15 @@ import { decode } from './gbaText'
 import { titleCase } from './gbaNames'
 import type { FishTexts } from '@shared/fishing'
 
+// Chaîne rangée juste avant l'offset donné (les textes d'un même fichier sont contigus) : en Émeraude, « ça mord » précède « monstre pris ».
+function stringBefore(r: Reader, at: number): string | undefined {
+  if (at < 2 || r.u8(at - 1) !== 0xff) return undefined
+  let start = at - 1
+  while (start > 0 && r.u8(start - 1) !== 0xff && at - start < 40) start--
+  const s = decode(r, start)
+  return s && s.length < 40 && /[A-Za-z]{3}/.test(s) ? s : undefined
+}
+
 // Textes de pêche, retrouvés par la structure du code : la tâche de pêche copie le tableau {36, 33, 30} (délais de touche)
 // puis, quelques fonctions plus loin, cite « monstre pris », « rien de rien » et « reparti » dans cet ordre
 // (FR : tableau 0x8355D0A cité en 0x805D680, textes 0x841564C / 0x841566E / 0x841567E).
@@ -14,13 +23,17 @@ export function extractFishTexts(r: Reader): FishTexts | null {
   for (let o = 0; o + 4 < r.rom.length && o < 0x1000000; o += 4) {
     if (r.u32(o) !== ptr) continue
     const texts: string[] = []
+    let first = -1
     for (let p = o + 4; p < o + 0x400 && texts.length < 3; p += 4) {
       const v = r.u32(p)
       if (!r.isPtr(v)) continue
       const s = decode(r, r.off(v))
-      if (s && s.length < 60 && /[A-Za-z]{3}/.test(s) && !texts.includes(s)) texts.push(s) // pas les tableaux pris pour du texte
+      if (s && s.length < 60 && /[A-Za-z]{3}/.test(s) && !texts.includes(s)) {
+        if (texts.length === 0) first = r.off(v)
+        texts.push(s) // pas les tableaux pris pour du texte
+      }
     }
-    if (texts.length === 3) return { hooked: texts[0], nibble: texts[1], away: texts[2] }
+    if (texts.length === 3) return { hooked: texts[0], nibble: texts[1], away: texts[2], bite: stringBefore(r, first) }
   }
   return null
 }
@@ -74,11 +87,31 @@ export function extractMenuWords(r: Reader): { dex: string; mon: string } | null
 export function extractPocketNames(r: Reader): Record<number, string> | null {
   const tx = (v: number): string => (r.isPtr(v) ? (decode(r, r.off(v)) ?? '') : '')
   for (let o = 0; o + 20 < r.rom.length; o += 4) {
-    const t = [0, 1, 2, 3, 4].map((k) => tx(r.u32(o + k * 4)))
-    if (t.some((s) => s.length === 0 || s.length > 30)) continue
+    const t: string[] = []
+    for (let k = 0; k < 5; k++) {
+      const s = tx(r.u32(o + k * 4))
+      if (s.length === 0 || s.length > 30) break // un texte impossible : inutile de lire les suivants
+      t.push(s)
+    }
+    if (t.length < 5) continue
     if (/OBJET|ITEM/i.test(t[0]) && /BALL/i.test(t[2]) && /CT|TM/i.test(t[3])) {
       return { 24: titleCase(t[0]), 25: titleCase(t[1]), 26: titleCase(t[2]), 27: titleCase(t[3]), 28: titleCase(t[4]) }
     }
   }
   return null
+}
+
+// Nom du detenteur par defaut du record de taille (Emeraude : gText_Marco, « MARCO » USA, autre nom en francais), retrouve par la forme
+// du code : la fonction de format du record range [table des tailles][gStringVar2][pointeur du nom] cote a cote dans sa mare de constantes.
+// On cherche l'adresse RAM de gStringVar2 (0x2021DC4, meme dans les deux ROM d'Emeraude), precedee d'un pointeur ROM et suivie d'un
+// pointeur vers un nom tout en majuscules de 3 a 8 lettres : un seul candidat dans chacune des deux ROM.
+export function extractSizeHolder(r: Reader): string | null {
+  if (r.rom.toString('latin1', 0xac, 0xaf) !== 'BPE') return null
+  const found: string[] = []
+  for (let o = 4; o + 8 < Math.min(r.rom.length, 0x400000); o += 4) {
+    if (r.u32(o) !== 0x2021dc4 || !r.isPtr(r.u32(o - 4)) || !r.isPtr(r.u32(o + 4))) continue
+    const t = decode(r, r.off(r.u32(o + 4)))
+    if (t && /^[A-Z]{3,8}$/.test(t)) found.push(t)
+  }
+  return found.length === 1 ? titleCase(found[0]) : null
 }

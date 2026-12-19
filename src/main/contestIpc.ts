@@ -1,53 +1,37 @@
 // Concours (Émeraude) : données de la ROM (cache contest.json) + le monstre choisi dans l'équipe. Règles : shared/contest.ts, écran : renderer/game/ContestScreen.
+// Le script du Hall passe par le même état (contestSpecials : adversaires tirés à l'inscription, places à la fin).
 import { BrowserWindow, ipcMain } from 'electron'
-import { readFile } from 'fs/promises'
-import { join } from 'path'
 import { IPC } from '@shared/api'
-import type { PlayerEntry } from '@shared/contest'
 import type { ContestPayload } from '@shared/contestGfxTypes'
-import { ROM_MOVE_COUNT } from '@shared/contestTypes'
-import { conditionsOf } from '@shared/pokeblock'
-import type { StoredMon } from '@shared/mon'
-import { gameDex } from './gameData'
-import { loadGameNames, speciesName } from './frNames'
-import { cacheDirFor } from './mapCache'
-import { activeRom } from './romStore'
+import type { ContestOutcome } from '@shared/contestShow'
+import { sysIds } from '@shared/gameProfile'
+import { beginResults, contestSpecial, currentSession, hallPayload, loadContestFile, nicknameOf, paintingInfo, scarfOf, setOutcome, type ContestVars } from './contestSpecials'
+import { playerEntry } from './contestEntry'
 import { loadSave } from './saveStore'
 
-// Le monstre d'équipe devient un concurrent : numéro national, surnom, 4 attaques (numéros de la ROM, 0 = vide), conditions des blocs
-export function playerEntry(mon: StoredMon, trainer: string, nickname: string): { entry: PlayerEntry; extra: Record<number, string> } {
-  const cond = conditionsOf(mon)
-  const extra: Record<number, string> = {}
-  const moves = [0, 1, 2, 3].map((i) => {
-    const id = mon.moves[i]
-    if (!id) return 0
-    const m = gameDex.moves.get(id)
-    if (m.num >= ROM_MOVE_COUNT) extra[m.num] = m.name
-    return m.num
-  })
-  return { entry: { species: gameDex.species.get(mon.species).num, nickname, trainer, moves, cool: cond.cool, beauty: cond.beauty, cute: cond.cute, smart: cond.smart, tough: cond.tough, sheen: cond.sheen }, extra }
-}
+export { playerEntry }
 
 export function registerContestIpc(): void {
-  ipcMain.handle(IPC.contestGet, async (_e, slot: number): Promise<ContestPayload | null> => {
-    const rom = await activeRom()
-    if (!rom) return null
-    let file: { data: ContestPayload['data']; gfx: ContestPayload['gfx']; moveNames: string[] }
-    try {
-      file = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'contest.json'), 'utf-8'))
-    } catch {
-      return null
-    }
+  ipcMain.handle(IPC.contestGet, async (_e, slot: number, fromScript?: boolean): Promise<ContestPayload | null> => {
+    const file = await loadContestFile()
+    if (!file) return null
     const save = await loadSave()
     const mon = save.party[slot]
     if (!mon || mon.egg !== undefined) return null
-    const names = await loadGameNames()
-    const nickname = (mon.nickname || speciesName(names, mon.species) || mon.species).toUpperCase().slice(0, 10)
-    const { entry, extra } = playerEntry(mon, save.trainerName, nickname)
-    return { ...file, extraNames: extra, player: entry, shiny: mon.shiny }
+    const { entry, extra } = playerEntry(mon, save.trainerName, await nicknameOf(mon), await scarfOf(mon))
+    const s = fromScript ? currentSession() : null
+    const flags = new Set(save.story.flags)
+    return { ...file, extraNames: extra, player: entry, shiny: mon.shiny, opponents: s?.opponents, gameCleared: sysIds('emerald').gameClear.some((f) => flags.has(f)) }
   })
   // Menu développeur : demande à la fenêtre du jeu d'ouvrir un concours d'essai
   ipcMain.on(IPC.contestDev, (_e, req: { category: number; rank: number }) => {
     for (const w of BrowserWindow.getAllWindows()) w.webContents.send(IPC.contestDev, req)
   })
+  // Script du Hall : specials de l'accueil / de la salle, session du concours, places rendues par l'écran
+  ipcMain.handle(IPC.contestSpecial, (_e, id: number, v: ContestVars) => (Number.isInteger(id) && v ? contestSpecial(id, v) : null))
+  ipcMain.handle(IPC.contestSession, () => currentSession())
+  ipcMain.handle(IPC.contestOutcome, (_e, o: ContestOutcome | null) => setOutcome(o))
+  ipcMain.handle(IPC.contestResults, () => beginResults())
+  ipcMain.handle(IPC.contestHall, () => hallPayload())
+  ipcMain.handle(IPC.contestPainting, (_e, n: number) => (Number.isInteger(n) && n >= 0 && n <= 13 ? paintingInfo(n) : null))
 }

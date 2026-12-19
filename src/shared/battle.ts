@@ -65,6 +65,7 @@ export interface PartyMember {
   fainted: boolean
   dexNum?: number // pour l'icône dans la liste (cadres modernes)
   shiny?: boolean
+  ally?: boolean // combat multi : monstre du partenaire (jamais proposé au joueur)
 }
 
 // Un événement de combat à jouer dans l'ordre : texte + effet visuel.
@@ -119,6 +120,7 @@ export interface BattleView {
   askSwitch?: { trainer: string; next: string; picking: boolean } // dresseur : « Voulez-vous changer de monstre ? » avant qu'il envoie le suivant
   // Combat double : deux monstres de chaque côté (player/foe = place 0, player2/foe2 = place 1).
   doubles?: boolean
+  partner?: boolean // combat multi : un dresseur partenaire (Pierre) se bat avec le joueur
   player2?: BattleMon | null
   foe2?: BattleMon | null
   choosing?: 0 | 1 // place du monstre du joueur qui choisit son action

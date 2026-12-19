@@ -3,7 +3,7 @@ import { tr } from '@shared/lang/tr'
 import { word } from '@shared/lang/words'
 import { TEAM_COLORS, TEAM_NAMES } from '@shared/coop/teams'
 import { shinyLabel } from '@shared/rules'
-import { coopSummary, mergedLog, ownedDex, ranking, SHINY_DEX_SIZE } from '@shared/shinyHunt'
+import { coopSummary, mergedLog, ownedDex, ranking, KANTO_SHINY_DEX } from '@shared/shinyHunt'
 import { getRoom, teamMode } from '../net/coopRoom'
 import MonIcon from './MonIcon'
 import { clearShinyHunt, hunters, startShinyHunt, useShinyBoard } from '../net/shinyHuntService'
@@ -48,6 +48,10 @@ export default function ShinyHuntPanel({ hidden }: { hidden: boolean }) {
   const names = useSpeciesNames()
   const [open, setOpen] = useState(false)
   const [missingOnly, setMissingOnly] = useState(false)
+  const [hunt, setHunt] = useState<readonly number[]>(KANTO_SHINY_DEX) // dex régional de la ROM jouée (202 à Hoenn)
+  useEffect(() => {
+    void window.api.getRegionalDex().then((l) => l.length > 0 && setHunt(l)).catch(() => undefined)
+  }, [])
 
   useEffect(() => {
     const stop = startShinyHunt()
@@ -66,12 +70,12 @@ export default function ShinyHuntPanel({ hidden }: { hidden: boolean }) {
   const teams = teamMode() ? room?.teams : undefined
   const coop = rules.style === 'coop'
   const owned = ownedDex(list, rules.style, list[0].name, teams)
-  const ranks = coop ? [] : ranking(list, teams, (t) => tr(`Équipe ${TEAM_NAMES[t]}`, `Team ${TEAM_NAMES[t]}`))
-  const sum = coopSummary(list)
+  const ranks = coop ? [] : ranking(list, teams, (t) => tr(`Équipe ${TEAM_NAMES[t]}`, `Team ${TEAM_NAMES[t]}`), hunt)
+  const sum = coopSummary(list, hunt)
   const recent = mergedLog(list, 8)
   const nameOf = (n: number): string => names[n] || `${tr('n°', 'No.')}${n}`
-  const dex = Array.from({ length: SHINY_DEX_SIZE }, (_, i) => i + 1).filter((n) => !missingOnly || !owned.has(n))
-  const mineCount = [...owned].filter((n) => n <= SHINY_DEX_SIZE).length
+  const dex = hunt.filter((n) => !missingOnly || !owned.has(n))
+  const mineCount = hunt.filter((n) => owned.has(n)).length
 
   return (
     <>
@@ -85,7 +89,7 @@ export default function ShinyHuntPanel({ hidden }: { hidden: boolean }) {
         className={`absolute top-1/2 z-20 -translate-y-1/2 rounded-l-lg border border-r-0 border-emerald-500/60 bg-slate-900/90 px-1.5 py-3 text-xs font-semibold text-emerald-300 hover:bg-slate-800 [writing-mode:vertical-rl] ${open ? 'right-80' : 'right-0'}`}
         title={tr('Shiny Hunt', 'Shiny Hunt')}
       >
-        ✨ Shiny {mineCount}/{SHINY_DEX_SIZE}
+        ✨ Shiny {mineCount}/{hunt.length}
       </button>
       {open && (
         <aside className="absolute bottom-10 right-0 top-14 z-20 flex w-80 flex-col gap-3 overflow-y-auto rounded-l-xl border border-r-0 border-slate-700 bg-slate-950/95 p-3 text-xs text-slate-100">
@@ -96,7 +100,7 @@ export default function ShinyHuntPanel({ hidden }: { hidden: boolean }) {
           {coop ? (
             <section className="flex flex-col gap-1">
               <p className="text-sm">
-                <strong className="text-emerald-300">{sum.caught}</strong> / {SHINY_DEX_SIZE} {tr('espèces', 'species')} · <strong>{sum.missing}</strong> {tr('manquantes', 'missing')}
+                <strong className="text-emerald-300">{sum.caught}</strong> / {hunt.length} {tr('espèces', 'species')} · <strong>{sum.missing}</strong> {tr('manquantes', 'missing')}
               </p>
               {list.length > 1 && (
                 <ul className="flex flex-wrap gap-x-3 text-slate-300">
@@ -142,7 +146,7 @@ export default function ShinyHuntPanel({ hidden }: { hidden: boolean }) {
           <section className="flex flex-col gap-1">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold uppercase tracking-wide text-slate-400">
-                {word('Dex')} Shiny · {mineCount}/{SHINY_DEX_SIZE}
+                {word('Dex')} Shiny · {mineCount}/{hunt.length}
               </h3>
               <button
                 type="button"

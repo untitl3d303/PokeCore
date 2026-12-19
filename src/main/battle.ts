@@ -35,6 +35,10 @@ import { DS_FX, dsFxFor, statAnimArg, statusAnimFor } from '@shared/battleAnims'
 import { collectSide, orderParty, restoreSide, toSet } from './battleSetup'
 import { battleFormat, doublesFormat, gameDex } from './gameData'
 import type { SimMon } from './simTypes'
+import { tr } from '@shared/lang/tr'
+import { ownerOfUid, type Owner } from '@shared/twoTrainers'
+import { installTwoTrainers } from './battleTwo'
+import { partnerPick } from './battlePartner'
 import { ChoiceQueue, defaultLoc, foeDoublesCommand, needsTarget, orderPartyDoubles, targetOptions, type Slot, type TargetOption } from './battleDoubles'
 
 const PLAYER_NAME = 'Joueur'
@@ -105,6 +109,7 @@ interface Meta {
   gender?: 'M' | 'F'
   expPct: number
   rate: number // courbe de croissance
+  ally?: boolean
 }
 
 // lignes Showdown qui indiquent que l'attaque qui vient d'être annoncée n'a rien fait
@@ -125,7 +130,8 @@ function parseMember(m: RequestMon, label: (uid: string) => string, meta?: Map<s
     active: m.active,
     fainted,
     dexNum: meta?.get(uid)?.dexNum,
-    shiny: meta?.get(uid)?.shiny
+    shiny: meta?.get(uid)?.shiny,
+    ...(meta?.get(uid)?.ally ? { ally: true } : {})
   }
 }
 
@@ -187,6 +193,11 @@ export class BattleSession {
   trainer = ''
   aiSkill = 0 // IA de secours (sans données de la ROM) : chance que l'adversaire joue sa meilleure attaque
   trainerLabel = '' // « Classe Nom » du dresseur adverse (textes de la ROM)
+  // Émeraude : deux dresseurs simples voient le joueur ensemble. Chaque monstre adverse garde son dresseur (owners : uid -> 0 gauche / 1 droite).
+  two: { owners: Map<string, Owner>; labels: [string, string]; aiB: AiSetup | null } | null = null
+  // Combat multi avec un partenaire (Pierre, Centre spatial d'Algatia) : ses monstres sont dans l'équipe du simulateur à la 2e place
+  // du terrain, choisis par l'IA ; jamais d'expérience ni de sauvegarde pour eux.
+  partner: { mons: StoredMon[]; name: string } | null = null
   texts: BattleTexts | null = null // phrases de combat de dresseur lues dans la ROM
   aiSetup: AiSetup | null = null // IA d'origine du jeu (scripts de la ROM) : null = IA de secours
   rng: () => number = Math.random
@@ -461,7 +472,9 @@ export class BattleSession {
   }
 
   private translate(parts: string[]): string | null {
-    return translateLine(parts, (tag) => this.labelOfTag(tag), this.trainerLabel || this.trainerName || undefined, this.texts?.sendsOut, msg(), this.texts, this.trail)
+    // deux dresseurs : « X envoie... » nomme le dresseur du monstre concerné
+    const who = this.two && parts[2]?.startsWith('p2') ? this.two.labels[ownerOfUid(this.two.owners, parts[2].slice(parts[2].indexOf(':') + 2))] : this.trainerLabel || this.trainerName || undefined
+    return translateLine(parts, (tag) => this.labelOfTag(tag), who, this.texts?.sendsOut, msg(), this.texts, this.trail)
   }
 
   private trail = new AbilityTrail() // messages des talents qui dépendent des lignes d'avant (Intimidation, Torche...)
@@ -662,11 +675,19 @@ export class BattleSession {
     const team = req.side?.pokemon ?? []
     const force = req.forceSwitch
     let need: Slot[]
+    const ally = this.partner && this.core.battle ? this.core.battle.sides : null
     if (force) {
       const bench = team.filter((m) => !m.active && !m.condition.endsWith('fnt')).length
       need = ([0, 1] as const).filter((s) => force[s]).slice(0, bench)
     } else need = ([0, 1] as const).filter((s) => req.active?.[s] && team[s] && !team[s].condition.endsWith('fnt'))
-    this.queue.reset(need)
+    if (ally && this.partner) {
+      // le partenaire choisit seul (place 2) : commande posée d'avance, le joueur ne décide que de sa place
+      const mine = new Set(this.partner.mons.map((m) => m.uid))
+      need = need.filter((s) => s !== 1)
+      this.queue.reset(need)
+      const cmd = foeDoublesCommand(req, ally[0], ally[1], (foe, target, moves) => partnerPick(foe, target, moves, this.rng), this.rng, undefined, (uid) => (mine.has(uid) ? 1 : 0))
+      this.queue.preset(1, cmd.split(', ')[1] ?? 'pass')
+    } else this.queue.reset(need)
     this.pendingMove = null
     this.view.targetPrompt = undefined
     this.view.mustSwitch = !!force
@@ -796,7 +817,8 @@ export class BattleSession {
         const smart = this.smartAi()
         // Difficile / Hardcore : cible = celle où sa meilleure attaque est la mieux notée
         const target = smart ? (foe: SimMon, moves: RequestMove[], opts: SimMon[]): SimMon | null => this.bestSmartTarget(foe, moves, opts, smart === 'perfect') : undefined
-        void this.streams.p2.write(foeDoublesCommand(req, sides[1], sides[0], (foe, target, moves) => this.pickFoeMove(foe, target, moves), this.rng, target))
+        const two = this.two
+        void this.streams.p2.write(foeDoublesCommand(req, sides[1], sides[0], (foe, target, moves) => this.pickFoeMove(foe, target, moves), this.rng, target, two ? (uid) => ownerOfUid(two.owners, uid) : undefined))
         continue
       }
       if (req.forceSwitch?.[0]) {
@@ -878,9 +900,10 @@ export class BattleSession {
         pick = -1 // état inattendu : IA de la ROM
       }
     }
-    if (pick < 0 && this.aiSetup && sides) {
+    const aiSetup = this.two && this.two.owners.get(foe.name) === 1 && this.two.aiB ? this.two.aiB : this.aiSetup // 2 dresseurs : l'IA de chacun
+    if (pick < 0 && aiSetup && sides) {
       try {
-        pick = chooseAiMove(this.aiSetup, foe, sides[1], me, sides[0], moves.map(moveUsable), this.view.turn)
+        pick = chooseAiMove(aiSetup, foe, sides[1], me, sides[0], moves.map(moveUsable), this.view.turn)
       } catch {
         pick = -1 // état inattendu : on retombe sur l'IA de secours
       }
@@ -903,11 +926,19 @@ export class BattleSession {
     const foes = Array.isArray(foeOrTeam) ? foeOrTeam : [foeOrTeam]
     // double seulement si chaque côté a 2 monstres en état de se battre (sinon combat simple, comme avant)
     this.view.doubles = this.doubles && this.trainerName !== '' && foes.length >= 2 && party.filter((p) => p.currentHp > 0).length >= 2
-    const ordered = this.view.doubles ? orderPartyDoubles(party) : orderParty(party)
+    const partner = this.partner && foes.length >= 2 && this.trainerName !== '' ? this.partner : null
+    if (partner) {
+      this.view.doubles = true
+      this.view.partner = true // dresseur partenaire : son image de dos entre avec celle du joueur
+    }
+    else this.partner = null
+    const ordered = partner ? orderParty(party) : this.view.doubles ? orderPartyDoubles(party) : orderParty(party)
+    // équipe du simulateur : monstre du joueur, monstre du partenaire, puis les réserves
+    const side0 = partner ? [ordered[0], partner.mons[0], ...ordered.slice(1), ...partner.mons.slice(1)] : ordered
     const foe = foes[0]
     this.foes = foes
     this.view.wild = this.trainerName === ''
-    for (const p of [...ordered, ...foes]) {
+    for (const p of [...side0, ...foes]) {
       const sp = gameDex.species.get(p.species)
       const rate = growth?.growthRate[sp.num] ?? 0
       this.meta.set(p.uid, {
@@ -916,7 +947,8 @@ export class BattleSession {
         shiny: p.shiny,
         gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined,
         expPct: expProgress(rate, p.level, p.exp),
-        rate
+        rate,
+        ...(partner?.mons.includes(p) ? { ally: true } : {})
       })
     }
     this.party = ordered
@@ -929,20 +961,23 @@ export class BattleSession {
     }
     if (this.trainerName && this.texts) {
       // « {Dresseur} veut se battre ! » (texte de la ROM) avant l'entrée des monstres
-      const text = fillTrainerText(this.texts.wants, this.trainerLabel || this.trainerName)
+      const text = this.two && this.view.doubles ? tr(`${this.two.labels[0]} et ${this.two.labels[1]} veulent se battre !`, `${this.two.labels[0]} and ${this.two.labels[1]} want to battle!`) : fillTrainerText(this.texts.wants, this.trainerLabel || this.trainerName)
       this.pushLog(text)
       this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 1, text })
     }
     void this.watchAll()
     void this.watchPlayer()
     void this.playFoe()
-    const t1 = Teams.pack(ordered.map(toSet))
+    const t1 = Teams.pack(side0.map(toSet))
     const t2 = Teams.pack(foes.map(toSet))
     await this.streams.omniscient.write(
       `>start ${JSON.stringify({ formatid: this.view.doubles ? doublesFormat : battleFormat })}\n` +
         `>player p1 ${JSON.stringify({ name: PLAYER_NAME, team: t1 })}`
     )
-    if (this.core.battle) restoreSide(this.core.battle, 0, ordered)
+    if (this.core.battle) restoreSide(this.core.battle, 0, side0)
+    if (this.core.battle && partner) installTwoTrainers(this.core.battle, (uid) => (partner.mons.some((m) => m.uid === uid) ? 1 : 0), 0)
+    if (this.core.battle && this.two && this.view.doubles) installTwoTrainers(this.core.battle, (uid) => ownerOfUid(this.two!.owners, uid))
+    else this.two = null // simple (moins de 2 monstres en forme) : un seul dresseur
     // 1er combat d'Émeraude : jamais de coup critique (CriticalHit refusé pour ce combat seulement)
     if ((this.firstBattle || this.wally) && this.core.battle) this.core.battle.onEvent('CriticalHit', this.core.battle.format, () => false)
     if (this.arena && this.core.battle) installArena(this.core.battle) // avant la 1re demande d'attaque (arrivée du 2e joueur)
@@ -1174,7 +1209,7 @@ export class BattleSession {
 
   private chooseSwitch(index: number): void {
     const m = this.view.party[index]
-    if (!m || m.active || m.fainted || this.queue.switched.has(index)) return
+    if (!m || m.ally || m.active || m.fainted || this.queue.switched.has(index)) return
     if ((this.view.trapped || this.arena) && !this.view.mustSwitch) {
       const who = this.view.doubles && this.curSlot === 1 ? this.view.player2 : this.view.player
       this.pushLog(msg().cantRecall(who?.name ?? msg().yourMon))

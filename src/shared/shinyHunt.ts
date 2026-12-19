@@ -19,7 +19,8 @@ export function cleanShinyHunt(v: unknown): ShinyHuntRules {
   return out
 }
 
-export const SHINY_DEX_SIZE = 151 // dex de Kanto pour l'instant
+export const SHINY_DEX_SIZE = 151 // dex de Kanto
+export const KANTO_SHINY_DEX: readonly number[] = Array.from({ length: SHINY_DEX_SIZE }, (_, i) => i + 1)
 export const MAX_DEX_NUM = 649
 export const LOG_SIZE = 20
 
@@ -154,7 +155,8 @@ export interface HunterInfo {
   log: ShinyLogEntry[]
 }
 
-const inRange = (dex: number[], size: number): number[] => [...new Set(dex.filter((n) => n >= 1 && n <= size))]
+// Espèces à chasser (numéros nationaux) : dex régional de la ROM jouée (151 à Kanto, 202 à Hoenn).
+const inRange = (dex: number[], list: readonly number[]): number[] => [...new Set(dex.filter((n) => list.includes(n)))]
 
 export interface ScoreEntry {
   label: string // nom du joueur, ou de l'équipe (team > 0)
@@ -166,7 +168,7 @@ export interface ScoreEntry {
 }
 
 // Rival : classement des joueurs, ou des équipes si teams est donné (un joueur sans équipe reste seul).
-export function ranking(players: HunterInfo[], teams: TeamMap | undefined, teamName: (t: number) => string, size = SHINY_DEX_SIZE): ScoreEntry[] {
+export function ranking(players: HunterInfo[], teams: TeamMap | undefined, teamName: (t: number) => string, hunt: readonly number[] = KANTO_SHINY_DEX): ScoreEntry[] {
   const groups = new Map<string, { team: number; members: HunterInfo[] }>()
   for (const p of players) {
     const t = teams ? teamOf(teams, p.name) : 0
@@ -177,14 +179,14 @@ export function ranking(players: HunterInfo[], teams: TeamMap | undefined, teamN
   }
   const out: ScoreEntry[] = []
   for (const g of groups.values()) {
-    const caught = inRange(g.members.flatMap((m) => m.dex), size).length
+    const caught = inRange(g.members.flatMap((m) => m.dex), hunt).length
     out.push({
       label: g.team > 0 ? teamName(g.team) : g.members[0].name,
       team: g.team,
       members: g.members.map((m) => m.name),
       caught,
       total: g.members.reduce((a, m) => a + m.total, 0),
-      missing: size - caught
+      missing: hunt.length - caught
     })
   }
   return out.sort((a, b) => b.caught - a.caught || b.total - a.total || a.label.localeCompare(b.label))
@@ -197,9 +199,9 @@ export function ownedDex(players: HunterInfo[], style: ShinyHuntStyle, me: strin
 }
 
 // Coop : résumé commun.
-export function coopSummary(players: HunterInfo[], size = SHINY_DEX_SIZE): { caught: number; missing: number; total: number } {
-  const caught = inRange(players.flatMap((p) => p.dex), size).length
-  return { caught, missing: size - caught, total: players.reduce((a, p) => a + p.total, 0) }
+export function coopSummary(players: HunterInfo[], hunt: readonly number[] = KANTO_SHINY_DEX): { caught: number; missing: number; total: number } {
+  const caught = inRange(players.flatMap((p) => p.dex), hunt).length
+  return { caught, missing: hunt.length - caught, total: players.reduce((a, p) => a + p.total, 0) }
 }
 
 // Historique commun : captures de tous les joueurs, la plus récente en premier.

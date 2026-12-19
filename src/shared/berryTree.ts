@@ -3,6 +3,7 @@
 import { EM_SPECIAL_ONLY } from './specialMap'
 
 export const BERRY_TREES_COUNT = 128 // arbres par partie (numéro d'arbre = champ « portée / arbre » de l'objet de carte)
+export const BAG_POCKET_BERRIES = 5 // poche « Baies » du Sac (numéros de Rouge Feu)
 export const FIRST_BERRY_ITEM = 133 // Émeraude : numéro d'objet de la 1re baie (43 baies consécutives, la dernière est la baie Enigma)
 export const BERRY_COUNT = 43
 export const LAST_BERRY_ITEM = FIRST_BERRY_ITEM + BERRY_COUNT - 1
@@ -181,3 +182,15 @@ export function viewOf(s: BerrySave): TreesView {
   for (const [id, t] of Object.entries(s.trees)) if (t.berry && t.stage) v[Number(id)] = { berry: t.berry, stage: t.stage }
   return v
 }
+
+// « BAIE ORAN » / « ORAN BERRY » : l'ordre des mots dépend de la langue de la ROM (lu dans la fonction du jeu, main/gbaBerries.ts)
+export const berryCountText = (name: string, word: string, wordFirst: boolean): string => (wordFirst ? `${word} ${name}` : `${name} ${word}`)
+// Mots de la ROM pour les phrases : pluriel dès 2 baies
+export interface BerryTexts {
+  names: string[] // nom de chaque baie (1 à 43 -> indice 0 à 42)
+  one: string
+  many: string
+  wordFirst: boolean
+}
+export const berryItemText = (t: BerryTexts, item: number, quantity: number): string =>
+  berryCountText(t.names[berryOfItem(item) - 1] ?? '', quantity < 2 ? t.one : t.many, t.wordFirst)

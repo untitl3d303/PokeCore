@@ -21,7 +21,8 @@ export function ghostUsesSurf(surf: boolean | undefined, hasSurfSheet: boolean):
 }
 
 // Planche de l'ami : Surf d'abord, puis vélo, sinon à pied (planche absente : à pied).
-export function ghostSheet(s: { surf?: boolean; bike?: boolean }, hasSurfSheet: boolean, hasBikeSheet: boolean): 'surf' | 'bike' | 'foot' {
+export function ghostSheet(s: { surf?: boolean; bike?: boolean; dive?: boolean }, hasSurfSheet: boolean, hasBikeSheet: boolean, hasDiveSheet = false): 'dive' | 'surf' | 'bike' | 'foot' {
+  if (s.dive && hasDiveSheet) return 'dive'
   if (ghostUsesSurf(s.surf, hasSurfSheet)) return 'surf'
   if (!s.surf && s.bike && hasBikeSheet) return 'bike'
   return 'foot'

@@ -83,6 +83,11 @@ export class ChoiceQueue {
     return this.current() === null
   }
 
+  // monstre du partenaire piloté par l'IA : sa commande est posée d'avance (après reset)
+  preset(slot: Slot, cmd: string): void {
+    this.cmds[slot] = cmd
+  }
+
   command(): string {
     return this.cmds.map((c) => c ?? 'pass').join(', ')
   }
@@ -104,7 +109,7 @@ interface ReqMove {
 interface FoeRequest {
   forceSwitch?: boolean[]
   active?: { moves: ReqMove[] }[]
-  side?: { pokemon: { active: boolean; condition: string }[] }
+  side?: { pokemon: { active: boolean; condition: string; ident?: string }[] }
 }
 
 // Cible préférée de l'IA : le monstre du joueur sur lequel sa meilleure attaque fait le plus de dégâts (hasard en cas d'égalité).
@@ -137,14 +142,19 @@ export function foeDoublesCommand(
   mine: Side,
   pick: (foe: SimMon, target: SimMon, moves: ReqMove[]) => number,
   rng: () => number = Math.random,
-  chooseTarget?: (foe: SimMon, moves: ReqMove[], opts: SimMon[]) => SimMon | null
+  chooseTarget?: (foe: SimMon, moves: ReqMove[], opts: SimMon[]) => SimMon | null,
+  ownerOf?: (uid: string) => 0 | 1 // deux dresseurs adverses : chaque place n'accepte que les monstres de son dresseur
 ): string {
   const cmds: string[] = []
   if (req.forceSwitch) {
     const team = req.side?.pokemon ?? []
     const bench = team.map((m, i) => ({ m, i })).filter(({ m }) => !m.active && !m.condition.endsWith('fnt')).map(({ i }) => i)
     for (let s = 0; s < 2; s++) {
-      const next = req.forceSwitch[s] ? bench.shift() : undefined
+      let next: number | undefined
+      if (req.forceSwitch[s]) {
+        const k = ownerOf ? bench.findIndex((i) => ownerOf((team[i].ident ?? '').slice((team[i].ident ?? '').indexOf(': ') + 2)) === s) : 0
+        next = k >= 0 ? bench.splice(k, 1)[0] : undefined
+      }
       cmds.push(next === undefined ? 'pass' : `switch ${next + 1}`)
     }
     return cmds.join(', ')

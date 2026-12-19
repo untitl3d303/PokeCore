@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { GameRules } from '@shared/rules'
 import type { SaveStatus } from '@shared/mon'
+import type { Region } from '@shared/game'
 import { cleanVotePatch, votesNeeded } from '@shared/coop/rulesVote'
 import RulesPanel from './RulesPanel'
 import RestartPanel, { type RestartFn } from './RestartPanel'
@@ -27,11 +28,15 @@ function applied(run: GameRules, st: SaveStatus): GameRules {
 
 export default function RunTab({ onRestart }: { onRestart?: RestartFn }) {
   const [rules, setRules] = useState<GameRules | null>(null)
+  const [region, setRegion] = useState<Region>('kanto')
   const [capNow, setCapNow] = useState<number | null>(null)
   const [draft, setDraft] = useState<Partial<GameRules>>({}) // coop : changements à proposer au vote
   const room = useGameRoom().state
   useEffect(() => {
-    void Promise.all([window.api.getRun(), window.api.getSaveStatus()]).then(([r, st]) => setRules(applied(r, st)))
+    void Promise.all([window.api.getRun(), window.api.getSaveStatus()]).then(([r, st]) => {
+      setRules(applied(r, st))
+      setRegion(st.region)
+    })
   }, [room?.settings])
   useEffect(() => {
     void window.api.levelCapNow().then(setCapNow)
@@ -71,7 +76,7 @@ export default function RunTab({ onRestart }: { onRestart?: RestartFn }) {
             </div>
           </div>
         )}
-        <RulesPanel value={shown} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} coop readOnly={!!v} modeLocked randomLocked capNow={capNow} />
+        <RulesPanel region={region} value={shown} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} coop readOnly={!!v} modeLocked randomLocked capNow={capNow} />
         {!v && Object.keys(patch).length > 0 && (
           <div className="mt-3 flex gap-2">
             <button
@@ -117,7 +122,7 @@ export default function RunTab({ onRestart }: { onRestart?: RestartFn }) {
     <div>
       <p className="mb-3 text-xs text-slate-400">{tr('S’appliquent aux prochains combats et rencontres.', 'They apply to the next battles and encounters.')}</p>
       {dev && <p className="mb-3 text-xs text-amber-300">{tr('Mode développement : mode, Mode K.O., Nuzlocke et Random modifiables en cours de partie (la partie devient non certifiable).', 'Development mode: mode, Faint mode, Nuzlocke and Random can be changed mid-game (the game becomes not certifiable).')}</p>}
-      <RulesPanel value={rules} onChange={change} modeLocked={!dev} randomLocked={!dev} capNow={capNow} />
+      <RulesPanel region={region} value={rules} onChange={change} modeLocked={!dev} randomLocked={!dev} capNow={capNow} />
       {onRestart && <RestartPanel onRestart={onRestart} />}
     </div>
   )

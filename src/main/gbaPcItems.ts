@@ -36,7 +36,7 @@ export function extractPcItems(r: Reader): PcItemsInfo | null {
     if (fn === null) continue
     const start = fn & ~1
     const calls: { a0: number; a1: number; addr: number }[] = []
-    const cpu = new Cpu(new Memory(new Uint8Array(rom)))
+    const cpu = new Cpu(new Memory(rom))
     cpu.hook = (addr, c) => {
       if (addr === start) return false
       calls.push({ a0: c.r[0] & 0xffff, a1: c.r[1] & 0xffff, addr })

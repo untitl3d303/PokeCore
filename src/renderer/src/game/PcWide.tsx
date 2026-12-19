@@ -4,7 +4,7 @@ import { typeId, type PcSortKey } from '@shared/pcSort'
 import { STAT_IDS } from '@shared/mon'
 import { STAT_LABELS, type TeamMonView } from '@shared/team'
 import ItemIcon from './ItemIcon'
-import { eggHint, IvHexagon, ivColor, MonSprite } from './MonSummary'
+import { eggHint, IvHexagon, ivColor, MonSprite, RibbonList } from './MonSummary'
 import { tr } from '@shared/lang/tr'
 
 // Pièces communes aux deux PC (jeu et lanceur) : cadre en largeur, cases, boutons de tri, fiche.
@@ -237,6 +237,7 @@ export function PcSummary({ mon, tags, footer }: { mon: TeamMonView | null | und
               </table>
               <div className="flex min-w-0 flex-1 justify-center">
                 <IvHexagon ivs={mon.ivs} className="h-[160px] w-[160px]" />
+                <RibbonList ribbons={mon.contestRibbons} artist={mon.artistRibbon} />
               </div>
             </div>
           </>

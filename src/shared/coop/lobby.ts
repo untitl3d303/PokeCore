@@ -1,5 +1,6 @@
 // Salon d'attente coop : machine à états pure, messages sérialisables (JSON).
 import { tr } from '../lang/tr'
+import type { Region } from '../game'
 import { cleanRulesPatch, DEFAULT_RULES, type GameRules } from '../rules'
 
 export const MIN_PLAYERS = 2
@@ -52,6 +53,7 @@ export interface LobbyState {
   players: LobbyPlayer[]
   start: StartPosition // position de départ unique, la même pour tous
   groupId: string // sauvegarde multi ('' = salon libre)
+  region?: Region // région de la partie, la même pour tous (absente = Kanto)
   required: string[] // noms des joueurs de la sauvegarde multi : tous doivent être là pour lancer ([] = libre)
   banned: string[] // noms exclus : ne peuvent plus rejoindre
   lastError: LobbyError | null
@@ -88,7 +90,7 @@ export function createLobby(
   settings: Partial<LobbySettings> = {},
   capacity = MAX_PLAYERS,
   start: StartPosition = DEFAULT_START,
-  group: { groupId?: string; required?: string[]; banned?: string[] } = {}
+  group: { groupId?: string; required?: string[]; banned?: string[]; region?: Region } = {}
 ): LobbyState {
   return {
     phase: 'waiting',
@@ -98,6 +100,7 @@ export function createLobby(
     players: [{ id: hostId, name: cleanName(hostName) || tr('Hôte', 'Host'), ready: false, team: 0 }],
     start: { ...start },
     groupId: group.groupId ?? '',
+    region: group.region ?? 'kanto',
     required: [...(group.required ?? [])],
     banned: [...(group.banned ?? [])],
     lastError: null

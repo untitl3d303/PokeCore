@@ -5,7 +5,7 @@ import { EGG_DEX, STAT_LABELS, type TeamMonView } from '@shared/team'
 import { TYPE_COLOR, TYPE_FR as BATTLE_TYPE_FR } from '@shared/battle'
 import { isConfirmKey, menuDirection } from './menuNav'
 import ItemIcon from './ItemIcon'
-import { eggHint, IvHexagon, ivColor, MonSprite } from './MonSummary'
+import { eggHint, IvHexagon, ivColor, MonSprite, RibbonList } from './MonSummary'
 import MenuFrame from './MenuFrame'
 import { monCardFrom } from '@shared/coop/chat'
 import { MON_DRAG_TYPE } from './chat/monDrag'
@@ -29,7 +29,7 @@ const MENU_ITEMS: { action: MenuAction; label: string }[] = [
   { action: 'swap', get label() { return tr('Échanger de place', 'Swap places') } }
 ]
 
-const FIELD_MOVES =new Set(['flash']) // attaques utilisables hors combat depuis l'équipe
+const FIELD_MOVES = new Set(['flash', 'rocksmash', 'dig']) // attaques utilisables hors combat depuis l'équipe
 
 interface Props {
   pick?: { noEgg: boolean; exclude?: number[]; hint?: string } // mode « choisir un monstre » (pension, échanges, tente) : Entrée choisit, Échap annule ; exclude = places déjà prises
@@ -489,6 +489,7 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
               </tbody>
             </table>
             <IvHexagon ivs={mon.ivs} />
+            <RibbonList ribbons={mon.contestRibbons} artist={mon.artistRibbon} />
             </div>
             <div className="text-sm text-slate-300">
               {tr('Puissance Cachée', 'Hidden Power')}: <TypeBadge type={mon.hiddenPower.type} /> {mon.hiddenPower.power}

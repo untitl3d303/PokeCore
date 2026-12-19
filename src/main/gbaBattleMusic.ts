@@ -10,7 +10,7 @@
 import { Cpu, Memory } from '@shared/thumb'
 import { functionStart, romLiterals } from '@shared/romScan'
 import type { Reader } from './gbaMaps'
-import { specialFunc } from './romSpecials'
+import { specialFunc } from './romSpecialScan'
 import { findTrainerTable, TRAINER_SIZE, type TrainerData } from './gbaTrainers'
 
 export interface BattleMusic {
@@ -20,10 +20,14 @@ export interface BattleMusic {
   victory: number[] // par numéro de dresseur
   encounter: number[] // par numéro de musique de rencontre (octet 2 de la fiche & 0x7F)
   caught: number | null
+  kyogreGroudon?: number // combat contre Kyogre / Groudon (GetBattleBGM, drapeau 1<<12)
+  regi?: number // combat contre un Regi (drapeau 1<<14)
 }
 
 const BASE = 0x08000000
 const TRAINER_FLAG = 8
+const KYOGRE_GROUDON_FLAG = 1 << 12 // BATTLE_TYPE_KYOGRE_GROUDON
+const REGI_FLAG = 1 << 14 // BATTLE_TYPE_REGI
 const STEPS = 3000
 const MAX_SONG = 1000
 const ENCOUNTER_PLAY_TRAINER = 56 // PlayTrainerEncounterMusic
@@ -39,7 +43,7 @@ function blAt(rom: Uint8Array, o: number): number | null {
 
 function makeRun(rom: Uint8Array, fn: number, a: number, b: number, mode: 'ret' | 'last', calls?: number[]): (flags: number, id: number) => number {
   return (flags, id) => {
-    const mem = new Memory(new Uint8Array(rom))
+    const mem = new Memory(rom)
     mem.w32(a, flags)
     mem.w16(b, id)
     const cpu = new Cpu(mem)
@@ -62,7 +66,7 @@ function makeRun(rom: Uint8Array, fn: number, a: number, b: number, mode: 'ret' 
 
 const isSong = (n: number): boolean => n > 0 && n < MAX_SONG
 
-function findMusicFns(r: Reader, trainers: TrainerData[]): { bgm: Run; wild: number; win: Run; winCalls: number[] } | null {
+function findMusicFns(r: Reader, trainers: TrainerData[]): { bgm: Run; flags: (f: number) => number; wild: number; win: Run; winCalls: number[] } | null {
   const rom = r.rom
   const table = findTrainerTable(r)
   if (!table) return null
@@ -77,7 +81,7 @@ function findMusicFns(r: Reader, trainers: TrainerData[]): { bgm: Run; wild: num
     const s = functionStart(rom, BASE + at - 2, 0x300)
     if (s !== null) fns.add(s & ~1)
   }
-  let bgm: { run: Run; wild: number } | null = null
+  let bgm: { run: Run; flags: (f: number) => number; wild: number } | null = null
   let win: { run: Run; calls: number[] } | null = null
   for (const fn of fns) {
     if (bgm && win) break
@@ -91,7 +95,7 @@ function findMusicFns(r: Reader, trainers: TrainerData[]): { bgm: Run; wild: num
           const probe = [ids[0], ids[ids.length - 1]].map((id) => run(TRAINER_FLAG, id))
           if (probe.every(isSong) && !probe.includes(zero)) {
             const all = new Set(ids.map((id) => run(TRAINER_FLAG, id)))
-            if (all.size >= 2 && all.size <= 16 && [...all].every(isSong) && !all.has(zero)) bgm = { run: (id) => run(TRAINER_FLAG, id), wild: zero }
+            if (all.size >= 2 && all.size <= 16 && [...all].every(isSong) && !all.has(zero)) bgm = { run: (id) => run(TRAINER_FLAG, id), flags: (f) => run(f, 0), wild: zero }
           }
         }
         if (!win) {
@@ -108,7 +112,7 @@ function findMusicFns(r: Reader, trainers: TrainerData[]): { bgm: Run; wild: num
         }
       }
   }
-  return bgm && win ? { bgm: bgm.run, wild: bgm.wild, win: win.run, winCalls: win.calls } : null
+  return bgm && win ? { bgm: bgm.run, flags: bgm.flags, wild: bgm.wild, win: win.run, winCalls: win.calls } : null
 }
 
 // PlayBGM(constante) juste après BattleStopLowHpSound ; la chanson la plus fréquente hors victoires dresseur.
@@ -119,7 +123,7 @@ function findWildVictory(rom: Uint8Array, stop: number, play: number, trainerWin
     for (let k = 4; k <= 16; k += 2) {
       if (blAt(rom, o + k) !== play) continue
       const start = BASE + o + 4
-      const cpu = new Cpu(new Memory(new Uint8Array(rom)))
+      const cpu = new Cpu(new Memory(rom))
       let song = -1
       cpu.hook = (addr, c) => {
         if (addr === start) return false
@@ -147,7 +151,7 @@ function findEncounter(r: Reader): number[] {
   if (f === null) return []
   const out: number[] = []
   for (let m = 0; m < 16; m++) {
-    const cpu = new Cpu(new Memory(new Uint8Array(r.rom)))
+    const cpu = new Cpu(new Memory(r.rom))
     let n = 0
     let last = -1
     cpu.hook = (addr, c) => {
@@ -185,5 +189,9 @@ export function extractBattleMusic(r: Reader, trainers: TrainerData[]): BattleMu
   const play = fns.winCalls[fns.winCalls.length - 1]
   const wins = new Set(victory.filter(isSong))
   const victoryWild = stop !== undefined && play !== undefined && stop !== play ? findWildVictory(r.rom, stop, play, wins) : null
-  return { wild: fns.wild, victoryWild, battle, victory, encounter: findEncounter(r), caught: findCaught(r.rom) }
+  const legend = (flag: number): number | undefined => {
+    const n = fns.flags(flag)
+    return isSong(n) && n !== fns.wild ? n : undefined
+  }
+  return { wild: fns.wild, victoryWild, kyogreGroudon: legend(KYOGRE_GROUDON_FLAG), regi: legend(REGI_FLAG), battle, victory, encounter: findEncounter(r), caught: findCaught(r.rom) }
 }

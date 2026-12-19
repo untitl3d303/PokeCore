@@ -7,16 +7,19 @@ import { FIRST_BERRY_ITEM } from '@shared/berryTree'
 import { audio } from '../audio'
 import { buildBlenderRes, drawBlender, SCREEN_H, SCREEN_W, type BlenderRes, type Icon } from './blenderDraw'
 import { madeText, MessageBox, PlayerNames, placeStyle, ResultWindow, YesNo } from './blenderText'
+import { BlendTable } from '../net/blendService'
+import type { BlendSeat } from '@shared/coop/blendNet'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
 
 interface Props {
   opponents: number // VAR_0x8004 : 1 à 3 adversaires
   master: boolean // le Maître du mixeur joue (1 adversaire seulement)
+  friends: string[] // coop : amis présents dans le hall (mélange à plusieurs proposé)
   onDone: () => void
 }
 
-type Stage = 'intro' | 'pick' | 'play'
+type Stage = 'intro' | 'pick' | 'with' | 'wait' | 'play'
 const FRAME = 1000 / 60
 const rnd = (): number => Math.floor(Math.random() * 0x10000)
 const bareText = (t: string): string => t.replace(/\n\n+$/, '')
@@ -36,7 +39,7 @@ async function loadIcon(item: number): Promise<Icon | null> {
 
 // Mixeur à baies du hall des concours (Émeraude) : images, textes et sons de la ROM, règles et adversaires du jeu.
 // Touches : A = mélanger au bon moment / continuer, flèches = choisir, B = revenir.
-export default function BlenderScreen({ opponents, master, onDone }: Props) {
+export default function BlenderScreen({ opponents, master, friends, onDone }: Props) {
   const [data, setData] = useState<BlenderPayload | null | undefined>(undefined)
   const [res, setRes] = useState<BlenderRes | null>(null)
   const [stage, setStage] = useState<Stage>('intro')
@@ -52,6 +55,21 @@ export default function BlenderScreen({ opponents, master, onDone }: Props) {
   const items = useRef<number[]>([])
   const doneRef = useRef(onDone)
   doneRef.current = onDone
+  const table = useRef<BlendTable | null>(null)
+  const mates = useRef<string[]>([]) // amis de ce mélange, dans l'ordre des joueurs 2 à 4
+  const beginRef = useRef<(r: BlendSeat[]) => void>(() => undefined)
+  useEffect(() => {
+    const t = new BlendTable({
+      change: () => setTick((k) => k + 1),
+      go: (r) => beginRef.current(r),
+      hit: (name, s) => {
+        const i = mates.current.indexOf(name)
+        if (i >= 0 && game.current?.remote) game.current.inbox.push({ player: i + 1, s })
+      }
+    })
+    table.current = t
+    return () => t.close()
+  }, [])
 
   useEffect(() => {
     void window.api.blenderGet().then(async (p) => {
@@ -80,6 +98,17 @@ export default function BlenderScreen({ opponents, master, onDone }: Props) {
     game.current = newBlender({ name: d.player, item, berry: { id: item, flavors: mine.flavors, smoothness: mine.smoothness } }, names(), rivalIdx.map(info), rivalIdx.map((b) => FIRST_BERRY_ITEM + b), master)
     setStage('play')
   }
+  // Départ avec des amis : mêmes règles, leurs gestes viennent du réseau
+  beginRef.current = (rivals) => {
+    const d = data!
+    const item = list[sel]
+    const info = (it: number) => ({ id: it, flavors: d.infos[it - FIRST_BERRY_ITEM].flavors, smoothness: d.infos[it - FIRST_BERRY_ITEM].smoothness })
+    items.current = [item, ...rivals.map((r) => r.item)]
+    mates.current = rivals.map((r) => r.name)
+    game.current = newBlender({ name: d.player, item, berry: info(item) }, mates.current, rivals.map((r) => info(r.item)), rivals.map((r) => r.item), false)
+    game.current.remote = true
+    setStage('play')
+  }
   const list = Object.keys(bag.current).map(Number)
 
   // boucle à 60 images par seconde
@@ -103,6 +132,7 @@ export default function BlenderScreen({ opponents, master, onDone }: Props) {
         const a = pressA.current
         pressA.current = false
         stepBlender(g, a, rnd)
+        for (const s of g.outbox.splice(0)) table.current?.hit(s, mates.current)
         for (const ev of g.events) if (sound[ev] != null) void audio.playSe(sound[ev]!)
         if (g.phase === 'made' && !finishing && g.block) {
           finishing = true
@@ -148,8 +178,22 @@ export default function BlenderScreen({ opponents, master, onDone }: Props) {
         } else if (b) doneRef.current()
       } else if (stage === 'pick') {
         if (dir === 'up' || dir === 'down') setSel((s) => Math.max(0, Math.min(list.length - 1, s + (dir === 'up' ? -1 : 1))))
-        else if (a && list[sel] !== undefined) start(list[sel])
+        else if (a && list[sel] !== undefined) friends.length > 0 ? (setYes(0), setStage('with')) : start(list[sel])
         else if (b) doneRef.current()
+      } else if (stage === 'with') {
+        if (dir === 'up' || dir === 'down') setYes(dir === 'up' ? 0 : 1)
+        else if (b) setStage('pick')
+        else if (a && yes === 1) start(list[sel])
+        else if (a) {
+          table.current?.join(list[sel])
+          setStage('wait')
+        }
+      } else if (stage === 'wait') {
+        if (a) table.current?.start()
+        else if (b) {
+          table.current?.leave()
+          setStage('pick')
+        }
       } else {
         const g = game.current
         if (!g) return
@@ -182,6 +226,30 @@ export default function BlenderScreen({ opponents, master, onDone }: Props) {
         )}
         {msg !== null && <MessageBox text={msg} />}
         {playing && g.phase === 'again' && <YesNo cursor={yes} yes={tr('OUI', 'YES')} no={tr('NON', 'NO')} />}
+        {stage === 'with' && (
+          <div className="absolute rounded border-4 border-slate-600 bg-white p-2 font-semibold text-slate-900" style={placeStyle(104, 40, 128, 40)}>
+            <div>{yes === 0 ? '▶' : '\u00a0\u00a0'} {tr('Avec mes amis', 'With my friends')}</div>
+            <div>{yes === 1 ? '▶' : '\u00a0\u00a0'} {tr('Avec les gens du hall', 'With people here')}</div>
+          </div>
+        )}
+        {stage === 'wait' && (
+          <div className="absolute rounded border-4 border-slate-600 bg-white p-2 font-semibold text-slate-900" style={placeStyle(24, 32, 192, 88)}>
+            <div>{tr('Prêts à mélanger :', 'Ready to blend:')}</div>
+            {table.current?.seats().map((s) => (
+              <div key={s.name} className="flex justify-between">
+                <span>{s.name}</span>
+                <span>{data.infos[s.item - FIRST_BERRY_ITEM]?.name}</span>
+              </div>
+            ))}
+            <div className="mt-1 text-sm text-slate-600">
+              {table.current?.canStart()
+                ? tr('A : lancer la machine', 'A: start the machine')
+                : (table.current?.seats().length ?? 0) > 1
+                  ? tr(`${table.current?.seats()[0].name} lance la machine`, `${table.current?.seats()[0].name} starts the machine`)
+                  : tr('Tes amis doivent parler à quelqu’un d’un mixeur et choisir « Avec mes amis ».', 'Your friends must talk to someone at a blender and pick “With my friends”.')}
+            </div>
+          </div>
+        )}
         {stage === 'pick' && (
           <div className="absolute rounded border-4 border-slate-600 bg-white p-2 font-semibold text-slate-900" style={placeStyle(120, 8, 112, 104)}>
             {list.map((item, i) => (

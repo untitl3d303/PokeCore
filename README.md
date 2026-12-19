@@ -150,7 +150,7 @@ In co-op, everyone can share one seed, or each player can get their own draw. Yo
 
 ## Generations 4 and 5 visuals (optional)
 
-At first launch, PokeCore asks once if you have a **Black 2 / White 2** ROM. It's optional ("Later" works fine), but it unlocks:
+At first launch, PokeCore asks once for the ROMs you are missing: **Emerald** (for Hoenn) and **Black 2 / White 2**. Black 2 / White 2 is optional ("Later" works fine), but it unlocks:
 
 - the 494 monsters of generations 4 and 5 in the randomizer and the Arena;
 - **animated battle sprites** in the style of the DS games;
@@ -176,12 +176,12 @@ Like the GBA ROM, it is read on your computer and nothing from it is ever saved 
 | FireRed | `BPRF` (French), `BPRE` (English) | ✅ Playable (beta) |
 | LeafGreen | `BPGF` (French), `BPGE` (English) | ✅ Playable (beta) |
 | Black 2 / White 2 | `.nds` | ✅ Used for generations 4-5 monsters and visuals |
-| Emerald | `BPEF` (French), `BPEE` (English) | 🛠️ In progress (Hoenn region, town by town) |
+| Emerald | `BPEF` (French), `BPEE` (English) | ✅ Playable (beta): Hoenn up to the League and beyond; most of the Battle Frontier is still closed |
 | Platinum | | 🔜 Planned |
 | HeartGold / SoulSilver | | 🔜 Planned |
 | Black / White | | 🔜 Planned |
 
-Kanto is just the first region. PokeCore finds the data it needs by recognizing its structure in the ROM, not by jumping to hard-coded addresses. A new language or version of a supported game usually works without any change, and adding a new game mostly means teaching the readers the few structures that differ. That is how LeafGreen came almost for free after FireRed, how Black 2 brought generations 4 and 5, and it is the path for Emerald, Platinum, HeartGold / SoulSilver, Black / White and more. See the [roadmap](ROADMAP.md).
+Kanto was just the first region, Hoenn is the second. PokeCore finds the data it needs by recognizing its structure in the ROM, not by jumping to hard-coded addresses. A new language or version of a supported game usually works without any change, and adding a new game mostly means teaching the readers the few structures that differ. That is how LeafGreen came almost for free after FireRed, how Black 2 brought generations 4 and 5, how Emerald opened Hoenn, and it is the path for Platinum, HeartGold / SoulSilver, Black / White and more. See the [roadmap](ROADMAP.md).
 
 ## Not an emulator
 
@@ -259,7 +259,7 @@ Your Windows user name and personal folder are already masked in the log. It nev
 ## Common problems
 
 - **"Windows protected your PC" on install.** The installer is not code-signed yet: **More info → Run anyway**. See [Is it safe?](#is-it-safe)
-- **"Game not supported" when importing.** FireRed (`BPRF` / `BPRE`) and LeafGreen (`BPGF` / `BPGE`) are playable; Emerald is still in progress. Hacked or patched ROMs are not supported.
+- **"Game not supported" when importing.** FireRed (`BPRF` / `BPRE`) and LeafGreen (`BPGF` / `BPGE`) unlock Kanto, Emerald (`BPEF` / `BPEE`) unlocks Hoenn. Hacked or patched ROMs are not supported.
 - **Generations 4 and 5 are greyed out in the randomizer.** Add a Black 2 / White 2 ROM first (Launcher → ROM).
 - **Can't connect to a friend.** Check you are both on the same version, then try again from the lobby. Some strict company or school networks block peer-to-peer connections.
 - **A PvP battle says "team not certified".** One of the teams has stats or moves that can't exist in a normal game (edited save, cheat tool). The battle can still be played for fun, but nothing is at stake.
