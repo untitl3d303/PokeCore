@@ -52,12 +52,31 @@ export function findFieldEffectTable(r: Reader): { start: number; count: number 
 }
 
 // Fonction C appelée par le script d'effet n°i (première commande 3, ou 5-7).
-function nativeOf(r: Reader, table: { start: number; count: number }, i: number): number | null {
+export function nativeOf(r: Reader, table: { start: number; count: number }, i: number): number | null {
   if (i >= table.count) return null
   const o = r.off(r.u32(table.start + i * 4))
   const c = r.u8(o)
   const v = c === 3 ? r.u32(o + 1) : c >= 5 && c <= 7 ? r.u32(o + 5) : 0
   return isFn(r, v) ? fnOff(v) : null
+}
+
+// Palettes de sprites {données, étiquette} chargées par le script d'effet n°i (commandes 1 et 2 : palette ; 5 : image puis palette ; 7 : palette puis fonction).
+export function scriptPalettes(r: Reader, table: { start: number; count: number }, i: number): { tag: number; colors: number[] }[] {
+  const out: { tag: number; colors: number[] }[] = []
+  if (i >= table.count) return out
+  let o = r.off(r.u32(table.start + i * 4))
+  for (let k = 0; k < 6; k++) {
+    const c = r.u8(o)
+    if (c === 4) break
+    const ptr = c === 1 || c === 2 || c === 7 ? r.u32(o + 1) : c === 5 ? r.u32(o + 5) : 0
+    if (isData(r, ptr) && isData(r, r.u32(r.off(ptr)))) {
+      const tag = r.u16(r.off(ptr) + 4)
+      const d = r.off(r.u32(r.off(ptr)))
+      out.push({ tag, colors: Array.from({ length: 16 }, (_, j) => r.u16(d + j * 2) & 0x7fff) })
+    }
+    o += c <= 3 ? 5 : c === 5 ? 13 : 9
+  }
+  return out
 }
 
 // ldr rX,[pc,#imm] des `len` premiers octets d'une fonction : (adresse de l'instruction, valeur chargée), dans l'ordre.

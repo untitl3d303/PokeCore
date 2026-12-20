@@ -30,6 +30,7 @@ export async function loadFrontier(): Promise<FrontierData | null> {
   const file = join(cacheDirFor(rom.sha1), 'battle-frontier.json')
   try {
     const data = JSON.parse(await readFile(file, 'utf-8')) as FrontierData
+    if (!data.brainTeams || !data.brains || !data.brainGfxAll || !data.factory || !data.pike) throw new Error('ancien fichier : maîtres, tables de l\'Usine, et de la Fosse à relire dans la ROM')
     cache = { sha1: rom.sha1, data }
     return data
   } catch {
@@ -134,7 +135,7 @@ export async function towerCall(id: number, c: TowerCall): Promise<boolean> {
 }
 
 // Niveau 50 : monstre ramené / remonté au niveau 50 ; niveau ouvert : tel quel.
-function scaled(m: StoredMon, lvl: number, uid: string): StoredMon {
+export function scaled(m: StoredMon, lvl: number, uid: string): StoredMon {
   const c = healedCopy(m, uid)
   if (lvl === LVL_50) {
     c.level = LEVEL_50
@@ -144,7 +145,7 @@ function scaled(m: StoredMon, lvl: number, uid: string): StoredMon {
   return c
 }
 
-function brainMon(b: BrainMon, level: number, uid: string): StoredMon | null {
+export function brainMon(b: BrainMon, level: number, uid: string): StoredMon | null {
   const wrap = { mons: [{ species: b.species, moves: b.moves, item: b.item, evSpread: 0, nature: b.nature }] }
   const m = rentalMon(wrap, { id: 0, ability: 0, female: true }, uid, level)
   if (!m) return null

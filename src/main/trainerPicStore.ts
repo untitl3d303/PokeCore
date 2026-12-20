@@ -7,6 +7,8 @@ import { loadSave } from './saveStore'
 import { mugshotIndex, type MugshotMeta } from '@shared/mugshot'
 import type { MugshotView } from '@shared/api'
 import { TENT_TRAINER, tentOpponent } from './battleTent'
+import { hillTrainerOf } from '@shared/trainerHill'
+import { hillOpponent } from './trainerHill'
 
 // Dos du joueur (bande de 5 cadres 320x64, PNG en base64) selon le genre choisi dans l'intro ; null si absent.
 // who : dos d'un partenaire (Émeraude : Timmy pour la capture guidée, Pierre) au lieu du joueur.
@@ -29,7 +31,7 @@ export async function getTrainerPic(trainerId: number): Promise<string | null> {
   const dir = cacheDirFor(rom.sha1)
   try {
     const table = JSON.parse(await readFile(join(dir, 'trainers.json'), 'utf-8')) as { pic: number }[]
-    const pic = trainerId === TENT_TRAINER ? (await tentOpponent())?.pic : table[trainerId]?.pic
+    const pic = trainerId === TENT_TRAINER ? (await tentOpponent())?.pic : hillTrainerOf(trainerId) ? (await hillOpponent(trainerId))?.pic : table[trainerId]?.pic
     if (pic === undefined) return null
     return (await readFile(join(dir, `tp-${pic}.png`))).toString('base64')
   } catch {
@@ -52,9 +54,9 @@ export async function getTrainerMusic(trainerId: number): Promise<{ encounter: n
   if (!rom || !Number.isInteger(trainerId) || trainerId < 0) return null
   try {
     const table = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'trainers.json'), 'utf-8')) as { cls: number; mus?: number }[]
-    if (trainerId === TENT_TRAINER) {
-      // Tente : musique d'un dresseur de la ROM de la même classe (le jeu la choisit par classe, GetBattleBGM)
-      const o = await tentOpponent()
+    if (trainerId === TENT_TRAINER || hillTrainerOf(trainerId)) {
+      // Tente / Butte : musique d'un dresseur de la ROM de la même classe (le jeu la choisit par classe, GetBattleBGM)
+      const o = trainerId === TENT_TRAINER ? await tentOpponent() : await hillOpponent(trainerId)
       const same = o ? table.findIndex((t) => t.cls === o.cls) : -1
       return same >= 0 ? getTrainerMusic(same) : null
     }

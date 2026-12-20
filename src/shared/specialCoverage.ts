@@ -20,7 +20,9 @@ import { BERRY_NO_EFFECT, BERRY_SPECIALS } from './berryTree'
 import { EM_NAME_RATER_SHOW, PARTY_SPECIALS } from './partySpecials'
 import { EM_SAVE_GAME, TENT_SPECIALS } from './battleTent'
 import { FRONTIER_LATER, FRONTIER_NO_EFFECT, FRONTIER_SPECIALS } from './frontier'
+import { HALL_SPECIALS } from './frontierHalls'
 import { STEVEN_SPECIALS } from './stevenBattle'
+import { HILL_SPECIALS } from './trainerHill'
 import { BLENDER_RECORD_SPECIALS, BLENDER_SPECIALS } from './blenderSpecials'
 import { RELEARNER_SPECIALS } from './relearner'
 import { EM_FEEDER_FRONT, EM_FEEDER_PLACE } from './safari'
@@ -77,8 +79,10 @@ export const HOST_SPECIALS = [
   ...PARTY_SPECIALS, // Notateur, ruban d'effort, Fan Club de Poivressel : monstre de l'équipe (processus principal, seuils de la ROM)
   MOVE_TUTOR, // donneurs de capacités (Vantardise du Fan Club de Poivressel ; Kanto aussi)
   EM_NAME_RATER_SHOW, // Notateur : surnom changé ? (l'émission de télé viendra avec l'étape Télévision)
+  ...HILL_SPECIALS, // Butte d'entraînement (src/main/trainerHill.ts, hôte renderer/game/hillHost.ts)
   ...STEVEN_SPECIALS, // combat multi avec Pierre (Centre spatial d'Algatia, src/main/stevenBattle.ts)
   ...FRONTIER_SPECIALS, // Tour de Combat : Points de Combat, apprenti (shared/frontier)
+  ...HALL_SPECIALS, // Palais, Arène, Usine et Fosse de la Zone de Combat : CallBattle...Function (main/frontierHall, frontierPalace, frontierArena, frontierPike)
   ...TENT_SPECIALS, // Tente de combat de Poivressel (sous-fonctions : TENT_SUBFUNCS, le reste pour la Zone de Combat)
   EM_SAVE_GAME, // SaveGame : sauvegarde à l'endroit du joueur, VAR_RESULT = 1
   ...CYCLING_SPECIALS, // vélos Course / Cross (Rydel), défi et record de la Piste Cyclable (textes et note de la ROM)
@@ -118,7 +122,6 @@ export const NO_EFFECT: Record<number, string> = {
   ...SCENE_NO_EFFECT, // effets visuels de la Tour Mirage
   ...DEPT_STORE_NO_EFFECT, // cadre de l'ascenseur du grand magasin
   ...Object.fromEntries(BERRY_NO_EFFECT.map((n) => [n, 'baies : animation de l arrosoir, compteurs de la télé (sans effet ici)'])),
-  [em(240)]: 'CallBattleArenaFunction : série de victoires de l\'Arène, bloc de la Tente d\'Autéquia jamais atteint (code mort du jeu)',
   385: 'SetUnlocked{#Dex}Flags : options du {#Dex} débloquées, le nôtre les a toujours',
   357: 'ShouldShowBoxWasFullMessage : 0 = pas de message « boîte pleine »',
   [em(65)]: 'TurnOffTVScreen : écran de télé (décor seul)',
@@ -167,8 +170,6 @@ export const LATER: Record<number, string> = {
   ...Object.fromEntries([175, 176, 177, 180, 181, 182].map((n) => [em(n), GABBY_TY])),
   [em(73)]: `SetContestCategoryStringVarForInterview : ${TV} (interview du vainqueur)`,
   ...Object.fromEntries([37, 38, 39].map((n) => [em(n), BLENDER])),
-  [em(507)]: 'CallTrainerHillFunction : Butte d\'entraînement (défi chronométré, étages générés par le code) ; rend 0 : l\'accueil parle, aucun étage n\'est jouable, la sortie reste libre',
-  [em(518)]: 'ShowTrainerHillRecords : tableau des records de la Butte d\'entraînement',
   ...Object.fromEntries([94].map((n) => [n, BERRIES]))
 }
 

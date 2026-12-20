@@ -13,6 +13,8 @@ import { findDexOrder } from './gbaDexOrder'
 import { findEasyChatTable } from './gbaEasyChat'
 import { MON_SIZE, TRAINER_SIZE, readMon, readTrainer, tentHeldTable } from './gbaBattleTent'
 import { extractTrainers } from './gbaTrainers'
+import { extractFactoryTables } from './gbaFactory'
+import { extractPikeTables } from './gbaPike'
 
 export const FRONTIER_TRAINERS = 300
 export const FRONTIER_MONS = 882
@@ -86,38 +88,50 @@ export function findPoints(r: Reader): number[] | null {
   return out.length >= 28 * 8 ? out : null
 }
 
+// Équipes des maîtres : fiches de 20 octets {espèce, objet, IV, nature, PE, attaques}. Renvoie [symbole][monstre] pour la Tour (6 fiches
+// valides) et, quand les 42 fiches qui suivent (installation, symbole argent / or, 3 monstres) sont valides, [installation][symbole][monstre].
 export function findBrainMons(r: Reader, order: number[] | null): BrainMon[][] | null {
+  return findBrainTeams(r, order)?.tower ?? null
+}
+export function findBrainTeams(r: Reader, order: number[] | null): { tower: BrainMon[][]; all: BrainMon[][][] | null } | null {
   const rom = r.rom
-  const one = (o: number): BrainMon | null => {
+  const one = (o: number, loose = false): BrainMon | null => {
     const species = nationalOf(order, r.u16(o))
     const item = r.u16(o + 2)
     const moves = [0, 1, 2, 3].map((k) => r.u16(o + 12 + k * 2)).filter((m) => m > 0)
     const evs = Array.from(rom.subarray(o + 6, o + 12))
-    if (species < 1 || item > 376 || r.u8(o + 4) < 20 || r.u8(o + 4) > 31 || r.u8(o + 5) > 24 || moves.length === 0 || moves.some((m) => m > 354)) return null
-    if (evs.reduce((a, b) => a + b, 0) > 510) return null
+    if (species < 1 || item > 376 || r.u8(o + 4) < (loose ? 0 : 20) || r.u8(o + 4) > 31 || r.u8(o + 5) > 24 || moves.length === 0 || moves.some((m) => m > 354)) return null
+    if (evs.reduce((a, b) => a + b, 0) > (loose ? 612 : 510)) return null // certains maîtres ont plus de 510 points d'effort
     return { species, item, iv: r.u8(o + 4), nature: r.u8(o + 5), evs, moves }
   }
   for (let p = 0; p + 6 * BRAIN_SIZE < rom.length; p += 2) {
     const a = one(p)
     if (!a || !one(p + BRAIN_SIZE) || !one(p + 5 * BRAIN_SIZE)) continue
     const list = Array.from({ length: 6 }, (_, i) => one(p + i * BRAIN_SIZE))
-    if (list.every((x): x is BrainMon => x !== null)) return [list.slice(0, 3), list.slice(3, 6)]
+    if (!list.every((x): x is BrainMon => x !== null)) continue
+    const tower = [list.slice(0, 3), list.slice(3, 6)]
+    const more = Array.from({ length: FACILITIES * 6 }, (_, i) => one(p + i * BRAIN_SIZE, true)) // les autres maîtres ont parfois des IV de 16
+    const all = more.every((x): x is BrainMon => x !== null)
+      ? Array.from({ length: FACILITIES }, (_, f) => [0, 1].map((k) => more.slice(f * 6 + k * 3, f * 6 + k * 3 + 3) as BrainMon[]))
+      : null
+    return { tower, all }
   }
   return null
 }
 
 // Image des maîtres en salle : 7 couples (image, drapeau 1/0/0/1/0/1/0 = femme ?), images toutes différentes ; les six premières se suivent
 // (personnages voisins dans la table des images).
-export function findBrainGfx(r: Reader): number | null {
+export function findBrainGfxAll(r: Reader): number[] | null {
   const flags = [1, 0, 0, 1, 0, 1, 0]
   const rom = r.rom
   for (let p = 0; p + 14 < rom.length; p += 2) {
     const ids = flags.map((_, i) => rom[p + i * 2])
     if (!flags.every((f, i) => rom[p + i * 2 + 1] === f) || ids.some((x) => x === 0 || x >= 240) || new Set(ids).size !== 7 || Math.max(...ids.slice(0, 6)) - Math.min(...ids.slice(0, 6)) > 8) continue
-    return ids[0]
+    return ids
   }
   return null
 }
+export const findBrainGfx = (r: Reader): number | null => findBrainGfxAll(r)?.[0] ?? null
 
 export function extractFrontier(r: Reader, tent: TentData): FrontierData | null {
   const held = tentHeldTable(r)
@@ -128,13 +142,24 @@ export function extractFrontier(r: Reader, tent: TentData): FrontierData | null 
   const ranges = findRanges(r)
   const bp = findPoints(r)
   const streakAt = find(r.rom, [35, 70, 35, 1, 4, 9, 5, 0, 21, 42, 21, 1, 28, 56, 28, 1, 21, 42, 21, 1, 28, 140, 56, 1, 21, 70, 35, 0])
-  const brainMons = findBrainMons(r, order)
-  const brainGfx = findBrainGfx(r)
+  const teams = findBrainTeams(r, order)
+  const brainMons = teams?.tower ?? null
+  const gfxAll = findBrainGfxAll(r)
+  const brainGfx = gfxAll?.[0] ?? null
   const cls = tent.trainerClass[FACILITY_CLASS_ANABEL]
   const pic = tent.trainerPic[FACILITY_CLASS_ANABEL]
-  const raw = extractTrainers(r)?.find((t) => t.cls === cls && t.pic === pic)
-  if (!blocks || !ranges || !bp || streakAt < 0 || !brainMons || brainGfx === null || cls === undefined || pic === undefined || !raw) return null
+  const trainers = extractTrainers(r)
+  const factory = extractFactoryTables(r)
+  const pike = extractPikeTables(r, order, ec)
+  const raw = trainers?.find((t) => t.cls === cls && t.pic === pic)
+  if (!blocks || !ranges || !bp || streakAt < 0 || !brainMons || brainGfx === null || !gfxAll || !teams?.all || !factory || !pike || cls === undefined || pic === undefined || !raw) return null
   const streaks = Array.from({ length: FACILITIES }, (_, i) => Array.from(r.rom.subarray(streakAt + i * STREAK_ROW, streakAt + (i + 1) * STREAK_ROW)))
-  return { ...blocks, ranges: ranges.ranges, hardRanges: ranges.hard, bp, streaks, brainMons, brainGfx, brain: { cls, pic, name: raw.name } }
+  // les sept maîtres se suivent dans la table des dresseurs (Tour, Dôme, Palais, Arène, Usine, Fosse, Pyramide), à partir de celui de la Tour
+  const brains = Array.from({ length: FACILITIES }, (_, i) => trainers?.[raw.id + i]).map((t) => (t && t.name.trim() !== '' && t.cls > 0 ? { cls: t.cls, pic: t.pic, name: t.name } : null))
+  if (brains.some((b) => b === null)) return null
+  return {
+    ...blocks, ranges: ranges.ranges, hardRanges: ranges.hard, bp, streaks, brainMons, brainGfx, brain: { cls, pic, name: raw.name },
+    brainTeams: teams.all, brainGfxAll: gfxAll, brains: brains as { cls: number; pic: number; name: string }[], factory, pike
+  }
 }
 

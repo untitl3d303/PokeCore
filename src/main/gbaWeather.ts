@@ -17,6 +17,9 @@ import { colors, drawSprite, readTemplate } from './gbaSpriteKit'
 import type { Reader } from './gbaMaps'
 import { readSandstorm } from './gbaSandstorm'
 import { readAsh } from './gbaAsh'
+import { readClouds } from './gbaClouds'
+import { readBubbles } from './gbaBubbles'
+import { readDrought } from './gbaDrought'
 import { rainEffects, readRain, readThunder } from './gbaRain'
 
 const BASE = 0x08000000
@@ -329,6 +332,26 @@ export function extractWeather(r: Reader): { data: WeatherData; files: { name: s
   if (rain && rainFx && thunder) {
     files.push({ name: rain.sheet.png, data: encodePngRgba(rain.png.w, rain.png.h, rain.png.data) })
     for (const [k, v] of Object.entries(rainFx)) effects[Number(k)] = { ...(effects[Number(k)] ?? { gammaTarget: 0, stepDelay: 0 }), rain: v }
+  }
+  // nuages (1), bulles (14), sécheresse (12) : lus dans la ROM, chacun indépendant (un illisible = sans effet, jamais d'échec global)
+  const extra = (n: number, e: Partial<WeatherEffect>): void => void (effects[n] = { ...(effects[n] ?? { gammaTarget: 0, stepDelay: 0 }), ...e })
+  try {
+    const clouds = readClouds(r, t.funcs[WEATHER.sunnyClouds][1], codeRange(t))
+    if (clouds) {
+      const { data, ...meta } = clouds
+      files.push({ name: meta.png, data: encodePngRgba(64, 64, data) })
+      extra(WEATHER.sunnyClouds, { clouds: meta })
+    }
+    const bubbles = readBubbles(r, t.funcs[WEATHER.bubbles], codeRange(t), raw)
+    if (bubbles) {
+      const { data, ...meta } = bubbles
+      files.push({ name: meta.png, data: encodePngRgba(8, 8 * meta.frames.length, data) })
+      extra(WEATHER.bubbles, { bubbles: meta })
+    }
+    const drought = readDrought(r)
+    if (drought) extra(WEATHER.drought, { drought })
+  } catch {
+    // effets de Hoenn illisibles : terrain sans eux
   }
   return { data: { palTypes: Array.from(r.rom.subarray(t.palTypes, t.palTypes + 32)), gamma: g.gamma, altGamma: g.alt, effects, coordWeather: coordWeather(r, t), cycles: weatherCycles(r), ...(rain && rainFx && thunder ? { rain: rain.sheet, thunder } : {}) }, files }
 }

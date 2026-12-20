@@ -83,6 +83,7 @@ export interface VmHost {
   turnObject?: (target: number, dir: Dir) => void
   warp?: (w: { kind: string; group: number; map: number; warpId: number; x: number; y: number }) => Promise<void>
   ending?: () => Promise<void> // special 272 GameClear : Panthéon + générique (le script reprend après)
+  cableCarScene?: (towardRoute: boolean) => Promise<boolean> // scène du trajet (décors, cabine, musique de la ROM) ; false = pas jouée (cache ancien, erreur) : fondu simple
   cableCar?: (towardRoute: boolean) => Promise<{ group: number; map: number; x: number; y: number } | null> // special CableCar (Émeraude 155) : trajet du téléphérique, rend la gare d'arrivée
   ferry?: (port: number) => Promise<{ group: number; map: number; x: number; y: number } | null> // special 379 : port d'arrivée du bateau
   setDynamicWarp?: (w:{ group: number; map: number; warpId: number; x: number; y: number }) => void // sortie d'ascenseur
@@ -109,6 +110,7 @@ export interface VmHost {
   nationalOf?: (internal: number) => number // numéro d'espèce des scripts (interne ROM) -> numéro national du reste du jeu
   trainerSight?: (trainerId: number) => void // le dresseur vous repère : musique de rencontre
   trainerBattle?: (trainerId: number, second?: number) => Promise<boolean> // combat de dresseur ; vrai = victoire ; second = 2e dresseur (combat double à deux adversaires)
+  hillBattle?: () => Promise<boolean> // Butte d'entraînement (trainerbattle de type 12) : texte, combat, suite ; faux = défi perdu, le script s'arrête
   pairWith?: (trainerId: number) => number[] | null // Émeraude : arguments du trainerbattle de l'autre dresseur qui voit le joueur en même temps (null = combat seul)
   canDouble?: () => Promise<boolean> // au moins 2 monstres en forme (combat double) ; absent = on suppose que oui
   rematch?: (trainerId: number, type: number, flags: Set<number>) => number // réglage « Dresseurs reset » : dresseur à affronter (0 = pas de revanche)
@@ -394,6 +396,10 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'createvobject': host.vobject?.('create', a[1], a[0], getVar(a[2]), getVar(a[3]), FACING[a[5]] ?? 'down'); break
         case 'turnvobject': host.vobject?.('turn', a[0], 0, 0, 0, FACING[a[1]] ?? 'down'); break // tourne le figurant (a[0] = numéro du script)
         case 'trainerbattle': {
+          if (a[0] === 12 && host.hillBattle) {
+            if (await host.hillBattle()) break
+            return
+          }
           // a = [type, numéro du dresseur, 0, ...pointeurs en deux demi-mots]
           const ptr = (i: number): number => ((a[i] | (a[i + 1] << 16)) >>> 0)
           const id = a[1]
@@ -620,8 +626,16 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
             // CableCar : fondu au noir pendant le trajet, puis arrivée à la gare d'en face (VAR_0x8004 non nul = vers la Route 112)
             const dest = await host.cableCar?.((vars[0x8004] ?? 0) !== 0)
             if (dest) {
-              await host.fade?.(1)
-              await host.pause?.(CABLE_RIDE_MS)
+              let shown = false
+              try {
+                shown = (await host.cableCarScene?.((vars[0x8004] ?? 0) !== 0)) === true
+              } catch {
+                shown = false // la scène ne doit jamais bloquer le trajet
+              }
+              if (!shown) {
+                await host.fade?.(1)
+                await host.pause?.(CABLE_RIDE_MS)
+              }
               await warpTo({ kind: 'cablecar', group: dest.group, map: dest.map, warpId: 255, x: dest.x, y: dest.y })
               return
             }

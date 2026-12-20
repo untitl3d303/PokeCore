@@ -28,6 +28,9 @@ import {
 import { SandFx } from './sandFx'
 import { AshFx } from './ashFx'
 import { RainFx } from './rainFx'
+import { CloudFx } from './cloudFx'
+import { BubbleFx } from './bubbleFx'
+import { DroughtFx } from './droughtFx'
 import { newThunder, stepThunder, type ThunderState } from '@shared/thunder'
 import { audio } from '../audio'
 
@@ -108,6 +111,9 @@ export class WeatherFx {
   private sand: SandFx | null = null
   private ash: AshFx | null = null
   private rain: RainFx | null = null
+  private clouds: CloudFx | null = null
+  private bubbles: BubbleFx | null = null
+  private drought: DroughtFx | null = null
   private thunder: ThunderState | null = null
   private thunderReady = false
   private shown = 0 // météo dessinée (la phase en cours si la météo est anormale)
@@ -134,6 +140,12 @@ export class WeatherFx {
     this.ash = null
     this.rain?.destroy()
     this.rain = null
+    this.clouds?.destroy()
+    this.clouds = null
+    this.bubbles?.destroy()
+    this.bubbles = null
+    this.drought?.destroy()
+    this.drought = null
     this.setFlash(1)
   }
 
@@ -141,7 +153,7 @@ export class WeatherFx {
   private setFlash(gain: number): void {
     const cam = this.scene.cameras.main
     if (gain <= 1) {
-      if (this.flashFx) cam.postFX?.clear()
+      if (this.flashFx) cam.postFX?.remove(this.flashFx as unknown as Phaser.FX.Controller)
       this.flashFx = null
       return
     }
@@ -185,6 +197,22 @@ export class WeatherFx {
       if (this.rain && !this.rain.dead) this.rain.resume(rainEff)
       else this.rain = new RainFx(this.scene, payload.rain, d.rain, rainEff, !animate)
     } else this.rain?.stop(animate)
+    // nuages (Route 120), bulles (fonds marins), sécheresse (soleil ardent) : sprites et teintes de la ROM
+    const cl = eff?.clouds
+    if (cl && payload?.clouds) {
+      if (this.clouds && !this.clouds.dead) this.clouds.resume()
+      else this.clouds = new CloudFx(this.scene, payload.clouds, cl, !animate)
+    } else this.clouds?.stop(animate)
+    const bu = eff?.bubbles
+    if (bu && payload?.bubbles) {
+      if (this.bubbles && !this.bubbles.dead) this.bubbles.resume()
+      else this.bubbles = new BubbleFx(this.scene, payload.bubbles, bu)
+    } else this.bubbles?.stop(animate)
+    const dr = eff?.drought
+    if (dr) {
+      if (this.drought && !this.drought.dead) this.drought.resume()
+      else this.drought = new DroughtFx(this.scene, dr, !animate)
+    } else this.drought?.stop(animate)
     this.thunder = rainEff?.thunder && d?.thunder ? (this.thunder ?? newThunder()) : null
     this.thunderReady = false
     this.refreshTint()
@@ -287,6 +315,9 @@ export class WeatherFx {
       }
       this.sand?.frame()
       this.ash?.frame()
+      this.clouds?.frame()
+      this.bubbles?.frame(this.scene.cameras.main.worldView)
+      this.drought?.frame()
       this.rain?.frame(Math.floor(this.scene.cameras.main.worldView.x), Math.floor(this.scene.cameras.main.worldView.y))
       const g = stepGamma(this.gamma)
       if (g.index !== this.gamma.index) changed = true
@@ -318,6 +349,8 @@ export class WeatherFx {
     this.updateFog()
     this.sand?.place()
     this.ash?.place()
+    this.clouds?.place()
+    this.bubbles?.place(this.scene.cameras.main.worldView)
     this.rain?.place(Math.floor(this.scene.cameras.main.worldView.x), Math.floor(this.scene.cameras.main.worldView.y))
   }
 }

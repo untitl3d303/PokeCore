@@ -19,6 +19,8 @@ export const WEATHER = {
   bubbles: 14
 } as const
 
+import type { WeatherBubbles, WeatherClouds, WeatherDrought } from './weatherMore'
+
 // Cycles du jeu : la météo de la Route 119 (20) et de la Route 123 (21) change chaque jour (4 jours, table de la ROM).
 export const WEATHER_ROUTE119_CYCLE = 20
 export const WEATHER_ROUTE123_CYCLE = 21
@@ -53,6 +55,9 @@ export interface WeatherEffect {
   sand?: WeatherSand // tempête de sable (météo 8)
   ash?: WeatherAsh // nuage de cendres (météo 7)
   rain?: WeatherRain // pluie (3), orage (5), averse (13)
+  clouds?: WeatherClouds // nuages (1)
+  bubbles?: WeatherBubbles // bulles des fonds marins (14)
+  drought?: WeatherDrought // sécheresse (12)
 }
 
 // Pluie : nombre de gouttes visibles (une de plus toutes les delay + 1 images), averse = gouttes plus rapides ; orage et averse
@@ -121,6 +126,8 @@ export interface WeatherPayload {
   sand?: string | null // feuille de la tempête de sable (data URL)
   ash?: string | null // feuille des cendres (data URL)
   rain?: string | null // feuille de la pluie (data URL)
+  clouds?: string | null // feuille des nuages (data URL)
+  bubbles?: string | null // feuille des bulles (data URL)
 }
 
 // Météo de la sauvegarde : setweather la change, doweather l'applique, resetweather reprend celle de la carte.

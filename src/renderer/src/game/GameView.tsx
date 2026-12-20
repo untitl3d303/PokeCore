@@ -78,6 +78,8 @@ import { contestHostOp, contestHostSpecial, isContestHostSpecial, type ContestHo
 import type { ContestOutcome } from '@shared/contestShow'
 import { EM_DO_BERRY_BLENDING, EM_FIRST_FREE_BLOCK, FLAG_BLEND_MASTER_GONE } from '@shared/blenderSpecials'
 import { isTentSpecial, tentHostSpecial } from './tentHost'
+import { hillApplyFloor, hillBattleFlow, hillCanPair, hillCanSpot, hillHostSpecial, isHillSpecial, type HillDeps } from './hillHost'
+import { HillTimer } from './HillTimer'
 import { STEVEN_FOE_A, STEVEN_FOE_B } from '@shared/stevenBattle'
 import { relearnSpecial } from './relearnHost'
 import { EM_UPDATE_SHOAL_TIDE, SHOAL_TIDE_FLAG, isHighTide } from '@shared/hoennRepaires'
@@ -102,7 +104,10 @@ import { isConfirmKey, menuDirection, yesNoCursor } from './menuNav'
 import BadgeScreen, { BADGES } from './BadgeScreen'
 import { tr } from '@shared/lang/tr'
 import { isBaseMap, MB_SB_PC, SB_HOST_SPECIALS } from '@shared/secretBase'
-import { sbDecorMart, sbDecorState, sbDecoClick, sbDrawAll, sbPcMenu, type SbPcDeps, type SbUi } from './secretBasePc'
+import { MB_SAND_ORNAMENT, MB_TV_SHIELD, showKind } from '@shared/secretBaseFx'
+import { showText } from './secretBaseShow'
+import { setDecorSpriteSpots } from './decorSprites'
+import { sbDecorMart, sbDecorState, sbDecoClick, sbDrawAll, sbPcMenu, sbRoomDraw, sbRoomMenu, roomHoldsDolls, type SbPcDeps, type SbUi } from './secretBasePc'
 import { sbBase, sbMoveOut, sbBegin, sbEnterFriend, sbEnterOwned, sbOnMapEnter, secretBaseHostSpecial, type SbDeps } from './secretBaseHost'
 import ChoiceMenu from './ChoiceMenu'
 import DialogChoice from './DialogChoice'
@@ -471,13 +476,27 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     return {
       grid: () => {
         const m = res0.current
-        return m?.width && m.height && m.collision ? { width: m.width, height: m.height, blocks: m.blocks, attr: m.wildAttr, coll: m.collision, exit: m.warps?.[0] } : null
+        const mt = m?.scriptIr?.meta
+        const tileBehavior = mt?.beh ? (tile: number): number | undefined => mt.beh?.[mt.ids.indexOf(tile & 0x3ff)] : undefined
+        return m?.width && m.height && m.collision ? { width: m.width, height: m.height, blocks: m.blocks, attr: m.wildAttr, coll: m.collision, exit: m.warps?.[0], tileBehavior } : null
       },
       setMetatile: (x, y, id, imp) => putMetatile(silent, x, y, id, imp),
       moveOut: () => sbMoveOut(sbDeps(false))
     }
   }
 
+  // Butte d'entraînement (hillHost.ts) : étage du défi en cours sur la carte affichée, chronomètre à l'écran
+  const hillMap = useRef(false)
+  const [hillClock, setHillClock] = useState(false)
+  const hillDeps = (silent: boolean): HillDeps => ({
+    silent,
+    here: () => (destRef.current ? { group: destRef.current.group, index: destRef.current.index } : null),
+    say: (text) => new Promise<void>((done) => openDialog(text, done)),
+    fight: (a, b, defeat) => new Promise<boolean>((resolve) => setTrainerFight({ id: a, id2: b, tent: true, defeat, resolve })), // tent : pas de retour au Centre, le script ramène à l'accueil
+    warpTo: async (group, index, x, y) => void (await sceneRef.current?.scriptWarp({ kind: 'pos', group, index, x, y })),
+    hasTwo: hasTwoFighters,
+    modeNames: () => res0.current?.scriptIr?.multi?.['113'] ?? []
+  })
   // setmetatile (script ou special de la ROM) : grille du moment tenue à jour, dessin sur la scène (en silence : différé)
   function putMetatile(silent: boolean, x: number, y: number, id: number, imp: boolean, attr?: number, coll?: number): void {
     const g = gridRef.current
@@ -589,6 +608,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       ending: () => (silent ? Promise.resolve() : (void recordLeagueWin(), new Promise<void>((resolve) => setEnding({ resolve })))), // coop : 1re victoire annoncée au salon (Panthéon)
       trainerBattle: (id, second) => (silent ? Promise.resolve(true) : new Promise<boolean>((resolve) => setTrainerFight({ id, id2: second, resolve }))),
       pairWith: () => pairArgs.current,
+      hillBattle: () => (silent ? Promise.resolve(true) : hillBattleFlow(hillDeps(false), talked, pairArgs.current !== null)),
       canDouble: () => (silent ? Promise.resolve(true) : hasTwoFighters()),
       // revanche seulement en parlant au dresseur (pas quand il vous repère), réglage « Dresseurs reset » coché
       // équipe de revanche : la suivante de la table du Cherche VS quand la ROM en a une, sinon la même
@@ -673,6 +693,18 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         await sc.scriptWarp(req)
       },
       pause: (ms) => (silent ? Promise.resolve() : new Promise((res) => setTimeout(res, ms))),
+      cableCarScene: async (down) => {
+        const sc = sceneRef.current
+        if (silent || !sc) return false
+        try {
+          const d = await window.api.getCableCarScene()
+          if (!d) return false
+          await capWait(sc.cableCarScene(d, down), 30000, 'cablecar')
+          return true
+        } catch {
+          return false
+        }
+      },
       cableCar: (towardRoute) => (silent ? Promise.resolve(null) : window.api.getCableCarDest(towardRoute)),
       ferry: (port) => (silent ? Promise.resolve(null) : window.api.getFerryDest(port)),
       setDynamicWarp: (w) => saveDynamic(w),
@@ -794,9 +826,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             say: (text) => new Promise<void>((done) => openDialog(text, done))
           })
         }
+        if (isHillSpecial(id)) return hillHostSpecial(id, ctx, talked, hillDeps(silent)) // Butte d'entraînement
         if (isTentSpecial(id)) {
           // Tente de combat de Poivressel : écrans de location / d'échange, combat des monstres loués (src/main/battleTent.ts)
-          return tentHostSpecial(id, ctx, {
+          const tentOut = await tentHostSpecial(id, ctx, {
             silent,
             here: currentLocation,
             save: () => window.api.saveGame(currentLocation()),
@@ -823,8 +856,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             stevenBattle: () => new Promise<boolean>((resolve) => setTrainerFight({ id: STEVEN_FOE_A, id2: STEVEN_FOE_B, tent: true, resolve })),
             whiteOut: async () => blackout(true),
             say: (text) => new Promise<void>((done) => openDialog(text, done)),
+            flash: async () => {
+              await sceneRef.current?.fadeScreen(2) // éclair blanc de la Fosse (statut infligé), puis retour à l'image
+              await sceneRef.current?.fadeScreen(0)
+            },
             quit: onExit
           })
+          return tentOut
         }
         if (id === STARTER_SPECIAL) {
           // GetStarterSpecies : espèce du starter choisi (VAR_STARTER_MON), table de la ROM
@@ -1032,6 +1070,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         if (PLAYER_PC_SPECIALS.includes(id)) {
           // BedroomPC / PlayerPC : stockage d'objets ; le script reprend (et éteint l'écran) à la fermeture
           if (silent) return 0
+          const roomAt = destRef.current && sys.current === sysIds('emerald') && !isBaseMap(destRef.current.group, destRef.current.index) && roomHoldsDolls(res0.current?.wildAttr) ? destRef.current : null
+          if (roomAt) {
+            // chambre d'Émeraude : objets ou décorations (poupées et coussins), comme le jeu
+            const choice = await sbRoomMenu(sbUi())
+            if (choice !== 'items') return 0
+          }
           await new Promise<void>((done) => setPcItems({ done }))
           return 0
         }
@@ -1653,7 +1697,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         const doorData = m.doors && doorImg ? { info: m.doors, image: doorImg } : null
         const rotPay = await loadRotGate(here.group, here.index) // portes tournantes (Émeraude) ; null hors de leurs cartes
         const rotPuzzle = rotGateOf(rotPay, here.group, here.index)
-        const metaData = mt && metaImg ? { image: metaImg, ids: mt.ids, coll: mt.coll } : null
+        const metaData = mt && metaImg ? { image: metaImg, ids: mt.ids, coll: mt.coll, beh: mt.beh } : null
         const sprites: Record<number, SpriteImage> = {}
         spriteList.forEach(([key, s], i) => {
           sprites[Number(key)] = { image: spriteImgs[i], width: s.width, height: s.height, frames: s.frames, still: s.still }
@@ -1717,12 +1761,17 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         }
         arrivalTile.current = null
         if (sys.current === sysIds('emerald')) {
+          const hillNow = (await window.api.hillCall('enter', destRef.current ? { group: destRef.current.group, index: destRef.current.index } : null)) as { running: boolean } // défi quitté sans la sortie : abandonné
+          hillMap.current = await hillApplyFloor(destRef.current ? { group: destRef.current.group, index: destRef.current.index } : null, (x, y, id, imp) => putMetatile(true, x, y, id, imp)) // plan de l'étage
+          setHillClock(hillNow.running)
+          setDecorSpriteSpots([]) // poupées et coussins : seulement ceux de la base où l'on entre (sbDrawAll)
           const friends = friendBases()
           await sbOnMapEnter(res.map.width, res.map.wildAttr, sbDeps(true), Object.values(friends))
           const inBase = isBaseMap(here.group, here.index)
           const owner = inBase ? baseOwner(loadDynamic(), await sbBase(), friends) : null
           setBaseOwnerHere(owner)
           if (inBase) await sbDrawAll(sbPcDeps(true), owner === '' ? undefined : owner ? (friends[owner]?.deco ?? []) : [])
+          else if (roomHoldsDolls(res.map.wildAttr)) await sbRoomDraw({ group: here.group, index: here.index }) // chambre : poupées et coussins posés
         } // entrée de la base ouverte, sortie des bases toujours connue
         showSavedWeather() // météo choisie par les scripts d'arrivée (setweather sans doweather compris)
         // lus avant l'échange des scènes : entre l'ancienne et la nouvelle carte, plus aucune attente
@@ -1749,6 +1798,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           doors: doorData,
           gates: rotPay && rotPuzzle ? { pay: rotPay, puzzle: rotPuzzle } : null,
           meta: metaData,
+          blocks: res.map.blocks,
           neighbors,
           pcs: res.map.pcs,
           pcFx: await pcEffect(),
@@ -1764,6 +1814,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           truck,
           playTruck,
           canSpot: async (o: ObjectEvent): Promise<boolean> => {
+            if (hillMap.current && o.trainer) return hillCanSpot(destRef.current, o.localId)
             const first = res.map.scriptIr?.scripts[String(o.script - ROM_BASE)]?.[0]
             if (!first || first[0] !== 'trainerbattle') return false
             // dresseur double (types 4, 6, 7, 8) : il ne vous repère pas sans 2 monstres en forme (comme la ROM)
@@ -1773,6 +1824,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           },
           // Émeraude : deux dresseurs simples non battus qui voient le joueur ensemble (2 monstres en forme) = un combat double
           canPair: async (a: ObjectEvent, b: ObjectEvent): Promise<boolean> => {
+            if (hillMap.current && b.trainer) return hillCanPair(destRef.current, a.localId, b.localId, hillDeps(false))
             if (sys.current !== sysIds('emerald')) return false
             const flags = (await loadStory()).flags
             const spot = (o: ObjectEvent): Spotter | null => {
@@ -1822,6 +1874,18 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               // base secrète : ordinateur, pose et retrait de décorations
               const beh = (res.map.wildAttr?.[y * res.map.width + x] ?? 0) & 0x1ff
               const owner = baseOwner(loadDynamic(), await sbBase(), friendBases())
+              // décorations qui réagissent à A (chez soi comme chez un ami) : ornement de sable, télévisions et trophées
+              const tile = sceneRef.current?.tileNow(x, y)
+              if (tile?.beh === MB_SAND_ORNAMENT) {
+                await sceneRef.current?.sandOrnament(x, y)
+                return true
+              }
+              if (tile?.beh === MB_TV_SHIELD) {
+                const k = showKind(tile.block)
+                const text = k ? await showText(k) : null
+                if (text) openDialog(text)
+                return true
+              }
               if (owner !== '') {
                 // chez un ami : on regarde, on ne touche à rien
                 if (beh !== MB_SB_PC) return false
@@ -1838,6 +1902,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
                 return true
               }
             }
+            if (sys.current === sysIds('emerald') && hereMap && !isBaseMap(hereMap.group, hereMap.index) && roomHoldsDolls(res.map.wildAttr) && (await sbDecoClick(x, y, sbPcDeps(false), sbUi(), { group: hereMap.group, index: hereMap.index }))) return true // chambre : poser ou retirer une poupée
             const ptr = signScriptAt(events, x, y, facing)
             if (ptr === null && res.map.feeders?.some((f) => f.x === x && f.y === y)) {
               // mangeoire à blocs (comportement de case, pas un panneau) : script de la ROM, extrait avec les données du Parc
@@ -2749,6 +2814,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         />
       )}
       {/* échange entre joueurs : menu du clic droit sur un ami (+ « Proposer un combat »), fenêtre d'échange */}
+      <HillTimer on={hillClock} />
       <TradeLayer coop={coop} blocked={inBattle || evoQueue.length > 0 || ending !== null} onOpenChange={setTradeOpen} onEvolve={(e) => setEvoQueue((q) => [...q, e])} />
       <DuelLayer group={dest?.group ?? 3} index={dest?.index ?? 0} blocked={battleOpen || !!trainerFight || !!scriptedWild || evoQueue.length > 0 || ending !== null || tradeOpen} onOpenChange={setDuelOpen} />
       {evoQueue.length > 0 && !inBattle && (

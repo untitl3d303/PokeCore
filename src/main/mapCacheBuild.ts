@@ -19,6 +19,10 @@ import { extractBirchIntro } from './gbaBirchIntro'
 import { extractMoney, extractTrainers } from './gbaTrainers'
 import { extractBattleMusic } from './gbaBattleMusic'
 import { extractWeather } from './gbaWeather'
+import { readCableCarScene } from './gbaCableCarScene'
+import { readLavaFx } from './gbaLavaFx'
+import { readSparkle } from './gbaSbSparkle'
+import { FX_BLOCKS } from '@shared/secretBaseFx'
 import { extractRotGate } from './gbaRotGate'
 import { findFlashRadii } from './gbaFlash'
 import { extractEasyChat } from './gbaEasyChat'
@@ -71,6 +75,7 @@ import { trickDoorEvents } from './gbaTrickHouse'
 import { arrowCells } from '@shared/rotatingTiles'
 import { isBaseMap, isSbBehavior } from '@shared/secretBase'
 import { decorTileBlocks } from './gbaDecor'
+import { BALLOON_POP_TILES, MB_BALLOON } from '@shared/secretBaseMats'
 import { readScriptText } from './gbaText'
 import { encodePng } from './png'
 import { findPickupTable } from './gbaPickup'
@@ -88,6 +93,7 @@ import { extractWallyBattle } from './gbaWallyBattle'
 import { extractPokenavTutorial } from './gbaPokenav'
 import { extractBattleTent } from './gbaBattleTent'
 import { extractFrontier } from './gbaFrontier'
+import { extractTrainerHill } from './gbaTrainerHill'
 import { gridSpecialIds, layoutBlocks } from './romMauville'
 import { GRID_SPECIALS } from '@shared/mauville'
 import { extractStepCallbacks } from './gbaStepCallbacks'
@@ -165,6 +171,7 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
           const baseMap = prof.engine === 'emerald' && isBaseMap(g, i) // cartes des bases secrètes : décorations posées et retirées, blocs d'origine
           if (baseMap) {
             for (const b of decorTileBlocks(reader)) metaIds.add(b)
+            for (const b of FX_BLOCKS) metaIds.add(b) // porte ouverte, ornement de sable écroulé
             for (const b of layoutBlocks(reader, table.groups[g][i]).blocks) metaIds.add(b & 0x3ff)
           }
           if (events.bgs.some((b) => b.kind === 8)) for (const b of SECRET_BASE_OPEN_BLOCKS) metaIds.add(b) // emplacements de bases secrètes : entrée ouverte
@@ -193,6 +200,15 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
               }
           for (const cells of Object.values(layouts)) for (const c of cells) metaIds.add(c.id)
           if (metaIds.size > 0) m = renderMap(reader, table.groups[g][i], [...metaIds].sort((a, b) => a - b)) ?? m
+          if (baseMap && m.meta) {
+            // ballons : les images « éclaté » sont les 3 blocs qui suivent (reconnus au comportement du bloc)
+            const mm = m.meta
+            const pops = mm.ids.flatMap((id, k) => (mm.beh[k] === MB_BALLOON ? Array.from({ length: BALLOON_POP_TILES }, (_, n) => id + 1 + n) : [])).filter((id) => !metaIds.has(id))
+            if (pops.length > 0) {
+              for (const id of pops) metaIds.add(id)
+              m = renderMap(reader, table.groups[g][i], [...metaIds].sort((a, b) => a - b)) ?? m
+            }
+          }
           if (m.meta) await writeFile(join(dir, `${g}-${i}-meta.png`), encodePngRgba(m.meta.width, m.meta.height, m.meta.pixels))
           await writeFile(join(dir, `${g}-${i}.png`), encodePng(m.width * 16, m.height * 16, m.pixels))
           if (m.top) await writeFile(join(dir, `${g}-${i}-top.png`), encodePngRgba(m.width * 16, m.height * 16, m.top))
@@ -216,7 +232,7 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
               elevations: new Set(m.elevations).size > 1 ? m.elevations : undefined, // une seule hauteur : rien ne bloque
               walls: m.walls.some((v) => v > 0) ? m.walls : undefined,
               wildAttr: m.wildAttr.some((v) => v >> 9 !== 0 || spinDir(v & 0x1ff) || (v & 0x1ff) === SPIN_STOP || ARROW_WARP[v & 0x1ff] || isSbBehavior(v & 0x1ff)) ? m.wildAttr : undefined, // rencontres, cases flèche ou tapis de sortie
-              script: m.meta ? { ...script, meta: { ids: m.meta.ids, coll: m.meta.coll } } : script,
+              script: m.meta ? { ...script, meta: { ids: m.meta.ids, coll: m.meta.coll, ...(baseMap ? { beh: m.meta.beh } : {}) } } : script,
               events,
               doors: m.doors ? { cells: m.doors.cells, open: m.doors.open, close: m.doors.close } : undefined,
               anim: m.anim ? { cells: m.anim.cells, phases: m.anim.phases, cols: m.anim.cols, tickMs: m.anim.tickMs, slot: m.anim.slot } : null,
@@ -371,6 +387,33 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
       // météo illisible : terrain toujours sans effet
     }
     try {
+      const cc = prof.engine === 'emerald' ? readCableCarScene(reader) : null // scène du téléphérique (décors, cabine, musique)
+      if (cc) {
+        for (const f of cc.files) await writeFile(join(dir, f.name), f.data)
+        await writeFile(join(dir, 'cablecar.json'), JSON.stringify(cc.meta))
+      }
+    } catch {
+      // scène illisible : le trajet se fait sans elle
+    }
+    try {
+      const lava = prof.engine === 'emerald' ? readLavaFx(reader) : null // nuage de cendre et geyser de l'arène de Vermilava
+      if (lava) {
+        for (const f of lava.files) await writeFile(join(dir, f.name), f.data)
+        await writeFile(join(dir, 'lavafx.json'), JSON.stringify(lava.meta))
+      }
+    } catch {
+      // images illisibles : l'arène de Vermilava garde le passage simple
+    }
+    try {
+      const sparkle = prof.engine === 'emerald' ? readSparkle(reader) : null // paillettes du tapis brillant des bases secrètes
+      if (sparkle) {
+        await writeFile(join(dir, sparkle.sheet.png), sparkle.png)
+        await writeFile(join(dir, 'sbsparkle.json'), JSON.stringify(sparkle.sheet))
+      }
+    } catch {
+      // image illisible : le tapis brillant reste sans paillettes (la clochette sonne quand même)
+    }
+    try {
       const gates = prof.engine === 'emerald' ? extractRotGate(reader) : null // portes tournantes (Cimetronelle, Maison des Pièges)
       if (gates) {
         await writeFile(join(dir, gates.data.png), gates.png)
@@ -490,6 +533,12 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
       if (frontier) await writeFile(join(dir, 'battle-frontier.json'), JSON.stringify(frontier))
     } catch {
       // Tente de combat de Poivressel illisible (Émeraude) : l'accueil refuse le défi
+    }
+    try {
+      const hill = prof.engine === 'emerald' ? extractTrainerHill(reader, table) : null // Butte d'entraînement : défis, étages, prix
+      if (hill) await writeFile(join(dir, 'trainer-hill.json'), JSON.stringify(hill))
+    } catch {
+      // Butte d'entraînement illisible (Émeraude) : lue dans la ROM au premier défi
     }
     try {
       const slot = prof.engine === 'emerald' ? extractSlotMachine(reader) : null

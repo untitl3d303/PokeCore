@@ -28,6 +28,7 @@ import { loadRegionalDex } from './regionalDex'
 import { loadTms } from './tmStore'
 import { TM_FIRST_ITEM } from './gbaTms'
 import { healParty } from './heal'
+import { healRun } from './frontierRun'
 import { safariSpecial } from './safari'
 import { hoennSpecial } from './hoennSpecials'
 import { berrySpecial } from './berries'
@@ -198,7 +199,8 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
   switch (id) {
     // HealPlayerParty (maman, lits, zone sanctuaire...). Défi de la Tente en cours (statut 1) : le jeu soigne les monstres
     // loués, l'équipe gardée par SavePlayerParty revient telle quelle -> la vraie équipe n'est pas soignée.
-    case HEAL_PARTY_SPECIAL: if (save.tent?.status !== 1) healParty(save); return done({ result: 0 })
+    // Fosse de Combat : les soins du défi soignent les COPIES (save.tent.run), jamais la vraie équipe.
+    case HEAL_PARTY_SPECIAL: if (save.tent?.run) healRun(save.tent.run); else if (save.tent?.status !== 1) healParty(save); return done({ result: 0 })
     case OAK_RATING_SPECIAL: { // GetProfOaksRatingMessage : 0x8004 = nombre pris ; texte et VAR_RESULT (complet) de la ROM
       const r = await oakRating(v8004, save.dex.caught.includes(151))
       return r ? { result: r.result, vars: { 0x800d: r.result }, str: { 3: r.text } } : { result: 0 }

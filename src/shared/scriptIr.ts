@@ -13,7 +13,7 @@ export interface ScriptIR {
   multi?: Record<string, string[]> // numéro d'une liste de choix (multichoice) -> textes des choix
   listMenus?: string[][] // menu déroulant de la ROM (special 344, VAR_0x8004 = numéro de liste) : étages des ascenseurs, badges...
   marts?: Record<string, number[]> // décalage d'une liste de boutique (boutique) -> numéros d'objets
-  meta?: { ids: number[]; coll: number[]; pngBase64?: string } // blocs posés par setmetatile : numéros, collision si passable, image (16 px par bloc : décor puis couche « dessus »)
+  meta?: { ids: number[]; coll: number[]; beh?: number[]; pngBase64?: string } // blocs posés par setmetatile : numéros, collision si passable, image (16 px par bloc : décor puis couche « dessus »)
   rotArrows?: RotArrows // Maison Piège 7 : cases fléchées de la carte (shared/rotatingTiles)
   moves?: Record<string, number[]> // décalage d'une suite de mouvements (applymovement) -> octets, sans le 0xFE final
 }

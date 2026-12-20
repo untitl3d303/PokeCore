@@ -23,6 +23,8 @@ export interface ProfileData {
   nameColor: number // couleur du pseudo en coop (-1 = au hasard, 0-7 = coop/nameColor.ts)
 }
 import type { TownMapData } from './townMap'
+import type { CableCarMeta } from './cableCarScene'
+import type { LavaFxMeta, LavaSheet } from './lavaFx'
 import type { BattleAction, BattleSprites, BattleView } from './battle'
 import type { BattleBackground } from './battleBg'
 import type { BattleUi } from './battleUi'
@@ -266,6 +268,9 @@ export const IPC = {
   townMap: 'town:map',
   ferryDest: 'ferry:dest',
   cableCarDest: 'cablecar:dest',
+  cableCarScene: 'cablecar:scene',
+  lavaFx: 'lavafx:get',
+  sbSparkle: 'sbsparkle:get',
   mapLabels: 'map:labels',
   townVisit: 'town:visit',
   trainerPic: 'trainer:pic',
@@ -293,6 +298,7 @@ export const IPC = {
   daycareSpecial: 'daycare:special',
   tentSpecial: 'tent:special',
   tentView: 'tent:view',
+  hillCall: 'hill:call',
   tentPick: 'tent:pick',
   stateSpecial: 'special:state',
   gridSpecial: 'special:grid',
@@ -463,6 +469,9 @@ export interface PreloadApi {
   getTownMap: (here: { group: number; index: number; x: number; y: number } | null) => Promise<TownMapData | null>
   getFerryDest: (port: number) => Promise<{ group: number; map: number; x: number; y: number } | null>
   getCableCarDest: (towardRoute: boolean) => Promise<{ group: number; map: number; x: number; y: number } | null>
+  getSbSparkle: () => Promise<{ sheet: LavaSheet; png: string } | null> // paillettes du tapis brillant (cache) ; null = pas d'image
+  getLavaFx: () => Promise<{ meta: LavaFxMeta; puff: string; launch: string } | null> // nuage et geyser de l'arène de Vermilava (cache) ; null = passage simple
+  getCableCarScene: () => Promise<{ meta: CableCarMeta; tiles: string; sprites: string } | null> // images et tables du trajet du téléphérique (cache) ; null = sauter la scène
   getMapLabels: () => Promise<Record<string, string>>
   visitMap: (group: number, index: number) => Promise<void>
   getTrainerPic: (trainerId: number) => Promise<string | null>
@@ -500,6 +509,7 @@ export interface PreloadApi {
   daycareSpecial: (id: number, v8004: number, v8005: number) => Promise<SpecialResult | null> // specials de la pension (MAIN_SPECIALS)
   tentSpecial: (id: number, v: [number, number, number], here: SaveLocation | null) => Promise<SpecialResult | null> // Tente de Poivressel (VAR_0x8004-0x8006)
   tentView: () => Promise<TentView | null> // écran de location / d'échange
+  hillCall: (op: string, ...args: unknown[]) => Promise<unknown> // Butte d'entraînement (src/main/trainerHillIpc.ts)
   tentPick: (mode: 'rent' | 'swap' | 'own', picks: number[]) => Promise<boolean>
   stateSpecial: (id: number, st: StoryStateIn) => Promise<StateSpecialReply | null> // specials Émeraude qui lisent drapeaux / variables / carte (STATE_SPECIALS)
   gridSpecial: (id: number, grid: { width: number; height: number; blocks: number[] }, v8004: number) => Promise<{ x: number; y: number; id: number; imp: boolean }[] | null> // arène de Voltère : blocs posés par la ROM

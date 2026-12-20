@@ -99,8 +99,10 @@ export interface SaveData {
   roamer?: import('./postLeague').RoamerState // Latios / Latias errant (Émeraude, après la Ligue)
   trainerId?: number // numéro de dresseur (0-65535), tiré à la 1re lecture par un special de Hoenn (baie de la Route 120)
   secretBase?: import('./secretBase').SecretBaseSave // base secrète du joueur (Émeraude) ; absent = pas de base
+  roomDeco?: { group: number; index: number; deco: import('./secretBase').PlacedDeco[] } // poupées et coussins de la chambre (carte où l'on a utilisé l'ordinateur) ; absent = rien
   decorInv?: Record<number, number> // décorations possédées (numéro -> quantité, posées comprises)
   dewfordTrend?: import('./dewfordTrend').DewfordTrend // phrase à la mode de Myokara (Émeraude), tirée à la 1re lecture
+  hill?: import('./trainerHill').HillState // Butte d'entraînement d'Émeraude : défi en cours, chronomètre, meilleurs temps
   tent?: import('./battleTent').TentState // Tente de combat de Poivressel : défi en cours, monstres loués, récompense
   daycare?: DaycareData // monstre gardés à la pension et oeuf en attente
   berries?: import('./berryTree').BerrySave // arbres à baies (Émeraude) : états et heure de la dernière mise à jour ; absent = pas encore lus

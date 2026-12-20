@@ -1,4 +1,5 @@
 import type { TruckInfo } from '@shared/truckScene'
+import { PIKE_MAPS } from '@shared/frontierPike'
 import { tr } from '@shared/lang/tr'
 import { readFile } from 'fs/promises'
 import { SURF_BLOB_ID, type BlobDir, type FieldFxMeta } from '@shared/fieldFx'
@@ -23,10 +24,24 @@ import { listRoms } from './romStore'
 import { ACRO_BIKE_SHEET, ACRO_BIKE_SHEET_GIRL } from '@shared/bike'
 import { EM_FISH_GFX } from '@shared/fishing'
 import { ROM_VAR_SPECIALS } from '@shared/daycare'
-import { romSpecial } from './romSpecials'
+import { activeReader, romSpecial } from './romSpecials'
+import { decorSpriteGfx } from './gbaDecor'
+import { isBaseMap } from '@shared/secretBase'
+import { roomHoldsDolls } from '@shared/decorations'
 import { warmBerries } from './berries'
 import { lilycoveRom } from './lilycoveSpecials'
 import { S as LADY } from '@shared/lilycoveLady'
+import { hillMapInject } from './trainerHillMap'
+
+// Images d'objet des poupées et coussins (lues dans la table des décorations de la ROM) ; rien si la ROM est illisible.
+async function decorSprites(): Promise<number[]> {
+  try {
+    const r = await activeReader()
+    return r ? decorSpriteGfx(r) : []
+  } catch {
+    return []
+  }
+}
 
 export async function getMapData(
   region: Region,
@@ -75,6 +90,7 @@ export async function getMapData(
       stepFx?: import('@shared/stepFx').StepCallbacks
     }
     const objects = meta.objects ?? []
+    if (region === 'hoenn') await hillMapInject(group, index, meta, objects) // Butte d'entraînement : dresseurs, blocs et script de l'étage
     let animInfo: MapAnimInfo | null = null
     if (meta.anim) {
       try {
@@ -129,6 +145,7 @@ export async function getMapData(
     const ids = new Set<number>([0, 1, 2, 3, 4, SURF_BLOB_ID])
     if (region === 'hoenn') ids.add(ACRO_BIKE_SHEET).add(ACRO_BIKE_SHEET_GIRL).add(EM_FISH_GFX[0]).add(EM_FISH_GFX[1]).add(111).add(112) // pêche : 137 / 138 ; Émeraude : héros et héroïne sur le vélo Cross
     for (const o of objects) ids.add(o.graphicsId)
+    if (region === 'hoenn' && (isBaseMap(group, index) || roomHoldsDolls(meta.wildAttr))) for (const g of await decorSprites()) ids.add(g) // poupées et coussins posés dans la base
     // objets à image variable (240 à 255 = variables 0x4010 à 0x401F) : on charge les images que les scripts de la carte leur donnent
     const contestHall = Object.values(meta.script?.scripts ?? {}).some((code) => code.some((ins) => ins[0] === 'startcontest'))
     let contestDone = false
@@ -194,6 +211,15 @@ export async function getMapData(
       if (t) wildRates = { land: t.land?.rate, water: t.water?.rate }
     } catch {
       // pas de table sauvage dans le cache : aucune rencontre
+    }
+    if (!wildRates && group === 26 && index === PIKE_MAPS.wild) {
+      // salle sauvage de la Fosse de Combat : sa table est à part (taux lu dans la ROM, extraction de la Zone de Combat)
+      try {
+        const rate = (JSON.parse(await readFile(join(dir, 'battle-frontier.json'), 'utf-8')) as { pike?: { rate: number } }).pike?.rate
+        if (rate) wildRates = { land: rate }
+      } catch {
+        // pas encore extraite : lue au premier défi
+      }
     }
 
     return {

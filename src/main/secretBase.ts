@@ -2,7 +2,10 @@
 import type { SpecialResult } from '@shared/daycare'
 import { SB_API, type SecretBaseSave } from '@shared/secretBase'
 import { loadSave, writeSave } from './saveStore'
+import { SHOW_KINDS } from '@shared/secretBaseFx'
 import { decoApi } from './secretBaseDeco'
+import { showText } from './gbaSbShow'
+import { activeReader } from './romSpecials'
 
 // a, b : voir shared/secretBase (set : a = base | groupe << 8 | carte << 16, b = x | y << 16)
 export async function secretBaseApi(id: number, a: number, b: number): Promise<SpecialResult | null> {
@@ -30,6 +33,12 @@ export async function secretBaseApi(id: number, a: number, b: number): Promise<S
       await writeSave(save)
     }
     return { result: 1 }
+  }
+  if (id === SB_API.show) {
+    // texte d'une télévision ou d'un trophée (a = rang dans SHOW_KINDS) ; absent = rien à afficher
+    const r = await activeReader()
+    const text = r ? showText(r, SHOW_KINDS[a]) : null
+    return { result: text ? 1 : 0, str: { 0: text ?? '' } }
   }
   return decoApi(id, a, b)
 }

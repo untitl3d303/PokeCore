@@ -2,6 +2,8 @@
 // Données lues dans la ROM par structure (src/main/gbaFrontier.ts -> battle-frontier.json) ; état dans save.tent.tower.
 import { EM_SPECIAL_ONLY } from './specialMap'
 import type { RentalMon, TentMon, TentState, TentTrainer } from './battleTent'
+import type { FactoryTables } from './frontierFactory'
+import type { PikeTables } from './frontierPike'
 
 export const STAGES = 7 // FRONTIER_STAGES_PER_CHALLENGE
 export const LVL_50 = 0
@@ -48,6 +50,12 @@ export interface FrontierData {
   brainMons: BrainMon[][] // Tour : [symbole 0 argent, 1 or][3 monstres]
   brainGfx: number // image du maître de la Tour (Anabel) en salle de combat
   brain: { cls: number; pic: number; name: string } // classe et image de combat (nom lu dans la table des dresseurs)
+  // Palais, Arène (et les autres installations) : absents d'un ancien fichier du cache, relus dans la ROM alors
+  brainTeams?: BrainMon[][][] // [installation][0 argent, 1 or][3 monstres]
+  brainGfxAll?: number[] // image de personnage du maître de chaque installation
+  brains?: { cls: number; pic: number; name: string }[] // classe, image de combat et nom du maître de chaque installation
+  pike?: PikeTables // Fosse de Combat : monstres sauvages, personnages, indices, soins avant la Reine (absent d'un ancien fichier : relu dans la ROM)
+  factory?: FactoryTables // Usine de combat : tranches de fiches, IV, styles de combat (absent d'un ancien fichier : relu dans la ROM)
 }
 
 export interface TowerState {
@@ -56,6 +64,7 @@ export interface TowerState {
   outcome: number // résultat du dernier combat (1 gagné, 2 perdu)
   heardBrain: number
   bp: number // Points de Combat
+  records?: number[] // plus longue série par [mode * 2 + niveau] (Salon des records ; absent des anciennes parties)
   brain?: boolean // le prochain adversaire est le maître de la Tour
   brainSymbol?: number // 0 équipe d'argent, 1 équipe d'or
   mode: number // 0 simple, 1 double
@@ -65,7 +74,12 @@ export const newTower = (): TowerState => ({ streaks: [0, 0, 0, 0, 0, 0, 0, 0], 
 const slot = (mode: number, lvl: number): number => Math.min(3, Math.max(0, mode)) * 2 + (lvl ? 1 : 0)
 export const towerOf = (s: TentState): TowerState => (s.tower ??= newTower())
 export const streakOf = (t: TowerState, mode: number, lvl: number): number => t.streaks[slot(mode, lvl)] ?? 0
-export const setStreak = (t: TowerState, mode: number, lvl: number, v: number): void => void (t.streaks[slot(mode, lvl)] = Math.max(0, Math.min(MAX_STREAK, v)))
+export function setStreak(t: TowerState, mode: number, lvl: number, v: number): void {
+  const k = slot(mode, lvl)
+  const n = Math.max(0, Math.min(MAX_STREAK, v))
+  t.streaks[k] = n
+  if (n > 0) (t.records ??= [])[k] = Math.max(t.records?.[k] ?? 0, n) // plus longue série jamais faite (Salon des records)
+}
 export const isActive = (t: TowerState, mode: number, lvl: number): boolean => (t.active & (1 << slot(mode, lvl))) !== 0
 export function setActive(t: TowerState, mode: number, lvl: number, on: boolean): void {
   t.active = on ? t.active | (1 << slot(mode, lvl)) : t.active & ~(1 << slot(mode, lvl))
@@ -98,7 +112,12 @@ const rental = (id: number, rng: () => number): RentalMon => ({ id, ability: rng
 // (ni espèce ni objet tenu en double, pas de fiche « haut niveau » au niveau 50).
 export function pickTowerOpponent(d: FrontierData, s: TentState, lvl: number, count: number, rng: () => number): void {
   const t = towerOf(s)
-  const challengeNum = Math.floor(streakOf(t, t.mode, lvl) / STAGES)
+  pickFacilityOpponent(d, s, lvl, count, streakOf(t, t.mode, lvl), rng)
+  t.brain = false
+}
+// `streak` : série en cours de l'installation (le numéro de défi, donc la tranche de dresseurs, en dépend).
+export function pickFacilityOpponent(d: FrontierData, s: TentState, lvl: number, count: number, streak: number, rng: () => number): void {
+  const challengeNum = Math.floor(streak / STAGES)
   let id = 0
   for (let guard = 0; guard < 10000; guard++) {
     id = scaledTrainerId(d, challengeNum, s.battleNum, rng)
@@ -106,7 +125,10 @@ export function pickTowerOpponent(d: FrontierData, s: TentState, lvl: number, co
   }
   if (s.battleNum + 1 < STAGES) s.trainerIds[s.battleNum] = id
   s.opponent = id
-  t.brain = false
+  s.foes = pickTrainerMons(d, id, lvl, count, rng)
+}
+// Monstres d'un dresseur de la Zone : `count` fiches de son ensemble (ni espèce ni objet tenu en double, pas de fiche « haut niveau » au niveau 50).
+export function pickTrainerMons(d: Pick<FrontierData, 'mons' | 'trainers'>, id: number, lvl: number, count: number, rng: () => number): RentalMon[] {
   const set = d.trainers[id]?.mons ?? []
   const foes: RentalMon[] = []
   for (let guard = 0; foes.length < count && set.length > 0 && guard < 10000; guard++) {
@@ -116,7 +138,7 @@ export function pickTowerOpponent(d: FrontierData, s: TentState, lvl: number, co
     if (foes.some((r) => d.mons[r.id].species === m.species || (m.item !== 0 && d.mons[r.id].item === m.item))) continue
     foes.push(rental(monId, rng))
   }
-  s.foes = foes
+  return foes
 }
 
 // GiveBattlePoints : table [série][installation][mode], dernière ligne répétée ; Anabel : 10 de plus.
@@ -162,19 +184,20 @@ const NO_WINDOW = 'fenêtre des Points de Combat / des objets : décor seul, pas
 export const FRONTIER_NO_EFFECT: Record<number, string> = {
   ...Object.fromEntries([455, 456, 457, 461, 462].map((n) => [emn(n), NO_WINDOW])),
   [emn(243)]: 'CallBattlePyramidFunction : appelé par les scripts communs de la Zone ; valeur neutre hors Pyramide (0)',
+  [emn(406)]: 'CloseBattlePikeCurtain : rideau de l\'accueil de la Fosse (décor seul, pas animé)',
   [emn(340)]: 'TryHideBattleTowerReporter : pas de reporter',
   [emn(448)]: 'BufferBattleTowerElevatorFloors : affichage des étages de l\'ascenseur seul',
   [emn(494)]: 'SaveForBattleTowerLink : réseau, refusé avant (choix du défi en équipe)',
   [emn(526)]: 'TrySetBattleTowerLinkType : réseau, refusé avant',
   [emn(524)]: 'RemoveRecordsWindow : fenêtre des records seule'
 }
-const LATER_ZONE = 'Zone de Combat, autres bâtiments (partie 2 : Salon des records, salons, Maître des capacités, Dôme, Palais, Arène, Usine, Fosse, Pyramide)'
+const LATER_ZONE = 'Zone de Combat, autres bâtiments (partie 2 : Salon des records, salons, Maître des capacités, Dôme, Pyramide ; Palais, Arène, Usine et Fosse sont jouables)'
 const LATER_MULTI = 'Tour de Combat en équipe (partenaire) ou en réseau : plus tard, le hall refuse proprement'
 export const FRONTIER_LATER: Record<number, string> = {
   ...Object.fromEntries([440, 441, 434, 442, 454, 468, 469, 474, 475, 478].map((n) => [emn(n), LATER_ZONE])),
   ...Object.fromEntries([432, 453, 505, 506].map((n) => [emn(n), LATER_MULTI]))
 }
 
-// Bâtiments de la Zone pas encore jouables (Dôme, Palais, Pyramide, Arène, Usine, Serpent) : la porte reste fermée, avec un message.
-const CLOSED_LOBBIES = [18, 22, 25, 28, 31, 34]
+// Bâtiments de la Zone pas encore jouables (Dôme 18, Pyramide 25 ; le Palais 22, l'Arène 28, l'Usine 31 et la Fosse 34 sont ouverts) : la porte reste fermée, avec un message.
+const CLOSED_LOBBIES = [18, 25]
 export const isClosedFacility = (w: { group: number; index: number }): boolean => w.group === 26 && CLOSED_LOBBIES.includes(w.index)

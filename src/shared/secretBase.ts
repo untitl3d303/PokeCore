@@ -52,7 +52,7 @@ export interface PlacedDeco {
 }
 
 // Appels internes (pas des specials du jeu) : l'hôte parle au processus principal
-export const SB_API = { has: 0x1f10, set: 0x1f11, clear: 0x1f12, pos: 0x1f13, map: 0x1f14, deco: 0x1f15, buy: 0x1f16, put: 0x1f17, take: 0x1f18, stock: 0x1f19 }
+export const SB_API = { has: 0x1f10, set: 0x1f11, clear: 0x1f12, pos: 0x1f13, map: 0x1f14, deco: 0x1f15, buy: 0x1f16, put: 0x1f17, take: 0x1f18, stock: 0x1f19, roomPut: 0x1f1a, roomTake: 0x1f1b, show: 0x1f1c }
 export const SB_API_ALL = Object.values(SB_API)
 
 // Specials du jeu (index dans la table des specials d'Émeraude)

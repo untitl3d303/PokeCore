@@ -41,6 +41,8 @@ export const SE = {
   warpIn: 45, // dalles de teleportation d'Emeraude (SE_WARP_IN de la decompilation, DoTeleportTileWarp) ; seulement joue la-bas
   ledge: 10,
   bikeHop: 34, // saut / sautillé du Vélo Cross (Émeraude : SE_BIKE_HOP de la décompilation ; chanson 34 vérifiée dans les deux ROM)
+  lavaFall: 39, // piétinement sur la case trou de l'arène de Vermilava (SE_LAVARIDGE_FALL_WARP de la décompilation) ; seulement joué là-bas
+  explosion: 178, // jaillissement du geyser de Vermilava (SE_M_EXPLOSION)
   fall: 37, // rocher qui tombe dans un trou (PlaySE 37 dans 0x806DE4C)
   notEffective: 12,
   effective: 13,

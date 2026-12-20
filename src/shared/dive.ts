@@ -15,6 +15,7 @@ const SEAWEED_NO_SURFACING = EM_ONLY | 0x2a
 const ICE = 0x23 // glace (0x20 d'Émeraude ramené au numéro commun)
 const TRICK_FLOOR = 0x48 // sol glissant de la Maison Piège 8 (MB_TRICK_HOUSE_PUZZLE_8_FLOOR) : glisse comme sur la glace
 const CURRENT_FIRST = 0x50
+const SLIDE_FIRST = 0x44 // glissades (toboggan des bases secrètes) : est, ouest, nord, sud
 
 // Eau profonde (intérieure, profonde, de Atalanopolis) : on peut y plonger.
 export function isDiveable(b: number): boolean {
@@ -44,10 +45,11 @@ export function diveDestination(kind: 'dive' | 'emerge', links: DiveLinks, x: nu
 }
 
 // Glissade imposée par la case sous les pieds : courant (0x50 est, 51 ouest, 52 nord, 53 sud), glace (on garde le sens),
-// cascade (on retombe, ou on monte pendant l'usage de CASCADE).
+// glissade (Émeraude seulement : toboggan, on file jusqu'au bout), cascade (on retombe, ou on monte pendant l'usage de CASCADE).
 export type SlideKind = 'current' | 'ice' | 'waterfall'
-export function forcedSlide(b: number, facing: 'up' | 'down' | 'left' | 'right', climbing: boolean): { dir: 'up' | 'down' | 'left' | 'right'; kind: SlideKind } | null {
+export function forcedSlide(b: number, facing: 'up' | 'down' | 'left' | 'right', climbing: boolean, slides = false): { dir: 'up' | 'down' | 'left' | 'right'; kind: SlideKind } | null {
   if (b >= CURRENT_FIRST && b <= CURRENT_FIRST + 3) return { dir: (['right', 'left', 'up', 'down'] as const)[b - CURRENT_FIRST], kind: 'current' }
+  if (slides && b >= SLIDE_FIRST && b <= SLIDE_FIRST + 3) return { dir: (['right', 'left', 'up', 'down'] as const)[b - SLIDE_FIRST], kind: 'current' }
   if (b === ICE || b === TRICK_FLOOR) return { dir: facing, kind: 'ice' }
   if (b === WATERFALL) return { dir: climbing ? 'up' : 'down', kind: 'waterfall' }
   return null

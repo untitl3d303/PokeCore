@@ -19,6 +19,7 @@ import { applyItem, BATTLE_ITEMS, ITEM_EFFECTS, itemNumber } from '@shared/itemU
 import { FOE_ITEMS,bestReplacement, decideFoeAction, itemCures } from '@shared/trainerAi'
 import { buildFoeContext } from './battleFoe'
 import { PalaceFlags, palaceMove } from './battlePalace'
+import { palaceDoublesCommand } from './battlePalaceDoubles'
 import { installArena } from './battleArena'
 import type { PalaceTable } from '@shared/palace'
 import { chooseAiMove, type AiSetup } from './battleAi'
@@ -687,6 +688,14 @@ export class BattleSession {
       this.queue.reset(need)
       const cmd = foeDoublesCommand(req, ally[0], ally[1], (foe, target, moves) => partnerPick(foe, target, moves, this.rng), this.rng, undefined, (uid) => (mine.has(uid) ? 1 : 0))
       this.queue.preset(1, cmd.split(', ')[1] ?? 'pass')
+    } else if (this.palace && !force && this.core.battle) {
+      // Palais en double : les deux monstres choisissent seuls leur attaque et leur cible (battlePalaceDoubles.ts)
+      const sd = this.core.battle.sides
+      const p = palaceDoublesCommand(req.active, sd[0], sd[1], this.palace, this.palaceFlags, (m) => moveUsable(m as RequestMove), this.rng, 1)
+      const parts = p.cmd.split(', ')
+      this.queue.reset([])
+      this.queue.preset(0, parts[0] ?? 'pass')
+      this.queue.preset(1, parts[1] ?? 'pass')
     } else this.queue.reset(need)
     this.pendingMove = null
     this.view.targetPrompt = undefined
@@ -812,6 +821,13 @@ export class BattleSession {
       await this.settleExp() // le dresseur envoie le suivant après les messages d'expérience
       if (this.finished) continue
       const sides = this.core.battle?.sides
+      if (this.view.doubles && sides && this.palace && !req.forceSwitch) {
+        // Palais en double : chaque monstre choisit seul selon sa nature (battlePalaceDoubles.ts)
+        const p = palaceDoublesCommand(req.active, sides[1], sides[0], this.palace, this.palaceFlags, (m) => moveUsable(m as RequestMove), this.rng, 1)
+        if (p.unable.length > 0) this.suppressRecharge = true
+        void this.streams.p2.write(p.cmd)
+        continue
+      }
       if (this.view.doubles && sides) {
         // double : chaque monstre du dresseur choisit sa cible et son attaque (pas d'objet ni de changement volontaire)
         const smart = this.smartAi()

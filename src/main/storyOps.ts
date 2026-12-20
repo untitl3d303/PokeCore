@@ -28,7 +28,7 @@ function speciesOf(num: number): string | null {
   return s ? s.id : null
 }
 
-import { giveDecor, hasDecor } from './secretBaseDeco'
+import { decorRoom, giveDecor } from './secretBaseDeco'
 
 const MAX_COINS = 9999
 
@@ -112,8 +112,8 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       return save.money >= a[0] ? 1 : 0
     case 'adddecoration': // AddDecoration : 1 = ajoutée, 0 = trop nombreuses
       return (await giveDecor(a[0])) ? 1 : 0
-    case 'checkdecor': // possédée ? (oui = 1)
-      return (await hasDecor(a[0])) ? 1 : 0
+    case 'checkdecor': // dans notre table Émeraude la commande 0x4e (checkdecorspace, la seule utilisée par les scripts) porte ce nom : 1 = il reste de la place
+      return (await decorRoom(a[0])) ? 1 : 0
     case 'blenderrecord': // ShowBerryBlenderRecordWindow : record de la case a[0]
       return save.blenderRecords?.[a[0]] ?? 0
     case 'checkcoins':

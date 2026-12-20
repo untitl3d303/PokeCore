@@ -13,6 +13,11 @@ import { getBindings, isPaused, isRunHeld, runKeyPressed } from './controls'
 import { onInputReset } from '../input/inputReset'
 import { EMOTE_GLYPHS } from './emoteGlyphs'
 import { DoorFx } from './doorFx'
+import { playLavaPopOut, playLavaWarp } from './lavaFx'
+import { decorSpriteSpots, onDecorSpriteChange } from './decorSprites'
+import { matAt, runMat, runSandOrnament, type MatHost } from './secretBaseMatFx'
+import { playSparkle } from './secretBaseSparkle'
+import { LAVA_GEYSER, LAVA_HOLE } from '@shared/lavaFx'
 import { playHealFx } from './healFx'
 import { TICK_MS, type DoorInfo } from '@shared/doorAnim'
 import { PC_FLASH_STATES, PC_FLASH_TICKS, pcBlocks, pcFlashBlock, pcPairs, pcScriptTile, type PcEffect } from '@shared/pcAnim'
@@ -25,11 +30,18 @@ import { FALL_WARP, STRENGTH_BUTTON, doorEnterable, isStepWarp } from '@shared/w
 import { moveIntent, newTurnState, releaseTurn, TURN_HOLD_MS } from '@shared/turnInPlace'
 import { latestDirection, pushKey, removeKey } from '@shared/heldDirection'
 const TELEPORT_TILES = [0x67, EM_ONLY | 0x0e] // comportements : dalle d'Aqua, dalle de l'arene d'Algatia (shared/gameProfile)
+// Comportement de case -> départ animé de l'arène de Vermilava (numéros d'Émeraude : geyser 41 = EM_ONLY | 0x29, trou 104 = 0x68).
+let lavaArrival = false // le départ en geyser vient de se faire : la carte suivante montre la sortie du nuage
+function lavaKind(tile: number): 'geyser' | 'hole' | null {
+  if (tile === (EM_ONLY | LAVA_GEYSER)) return 'geyser'
+  return tile === LAVA_HOLE ? 'hole' : null
+}
 const SPIN_TURN = ['down', 'left', 'up', 'right'] as const
 import { WATERFALL_BEHAVIOR, type FishTexts, type Rod } from '@shared/fishing'
 
 import type { MoveAct } from '@shared/movement'
 import { playRayquazaScene } from './raySceneFx'
+import { playCableCar, type CableCarData } from './cableCarFx'
 import { VOBJ_BASE, type StageOp } from '@shared/scriptVm'
 import type { TruckInfo } from '@shared/truckScene'
 import { startTruck } from './truckRun'
@@ -248,7 +260,8 @@ export interface MapSceneData {
   topImage?: HTMLImageElement | null // décor par-dessus le joueur (toits, cimes d'arbres)
   borderImage?: HTMLImageElement | null // blocs de bordure de la ROM, répétés hors de la carte (sinon fond noir)
   anim?: { image: HTMLImageElement; cells: { x: number; y: number }[]; phases: number; cols: number; slot?: number[]; tickMs?: number } | null // décor animé
-  meta?: { image: HTMLImageElement; ids: number[]; coll: number[] } | null // blocs que les scripts peuvent poser (setmetatile)
+  blocks?: number[] // blocs d'origine de la carte (bases secrètes : tapis et ballons)
+  meta?: { image: HTMLImageElement; ids: number[]; coll: number[]; beh?: number[] } | null // blocs que les scripts peuvent poser (setmetatile)
   doors?: { info: DoorInfo; image: HTMLImageElement } | null // portes animées (ROM)
   stageOps?: StageOp[] // positions et apparitions décidées par les scripts de chargement de la carte
   onVoyage?: (v: VoyageReq) => Promise<void> // trajet scripté qui sort de la carte : carte d'arrivée, puis rend la main (absent = on s'arrête au bord)
@@ -532,6 +545,11 @@ export default class MapScene extends Phaser.Scene {
     }
     this.arriveByDoor()
     this.arriveByStairs()
+    this.arriveFromGeyser()
+    this.syncDecorSprites()
+    const onDecor = (): void => this.syncDecorSprites()
+    onDecorSpriteChange(onDecor)
+    this.events.once('shutdown', () => onDecorSpriteChange(null, onDecor))
     const vc = takeVoyageCarry()
     if (vc) this.startVoyage(vc)
     const cam = this.cameras.main
@@ -791,6 +809,17 @@ export default class MapScene extends Phaser.Scene {
       await fx.play(dx, dy, false)
       this.locked = false
     })()
+  }
+
+  // Arrivée en haut du geyser de Vermilava : le joueur sort d'un nuage de cendre (la carte précédente l'a demandé).
+  private arriveFromGeyser(): void {
+    if (!lavaArrival) return
+    lavaArrival = false
+    if (!this.mapData.emerald || !this.mapData.warpArrival || this.locked) return
+    this.locked = true
+    void playLavaPopOut(this, this.tx * TILE + TILE / 2, this.ty * TILE + TILE / 2, this.player.depth + 0.0005, (hidden) => this.player.setVisible(!hidden && !this.playerHidden)).finally(() => {
+      this.locked = false
+    })
   }
 
   // Émeraude : arrivée sur une porte sans animation (escalier de maison, sortie de grotte) : le jeu fait faire un pas vers le sud
@@ -1355,6 +1384,7 @@ export default class MapScene extends Phaser.Scene {
     if (!meta || k < 0 || this.isOutside(x, y) || !this.mapCv || !this.topCv) return
     const px = x * TILE
     const py = y * TILE
+    this.curBlocks.set(y * this.mapData.width + x, id & 0x3ff)
     this.mapCv.context.drawImage(meta.image, k * 16, 0, 16, 16, px, py, 16, 16)
     this.topCv.context.clearRect(px, py, 16, 16)
     this.topCv.context.drawImage(meta.image, k * 16, 16, 16, 16, px, py, 16, 16)
@@ -1362,8 +1392,70 @@ export default class MapScene extends Phaser.Scene {
     this.topCv.refresh()
     this.mapData.collision[y * this.mapData.width + x] = coll ?? (impassable ? 1 : meta.coll[k])
     if (attr !== undefined && this.mapData.wildAttr) this.mapData.wildAttr[y * this.mapData.width + x] = attr
+    else if (meta.beh && this.mapData.wildAttr) {
+      // cartes de bases : la case prend le comportement du nouveau bloc (tapis, bureau, ballon...)
+      const i = y * this.mapData.width + x
+      this.mapData.wildAttr[i] = (this.mapData.wildAttr[i] & ~0x1ff) | meta.beh[k]
+    }
     const a = this.animSprites.get(y * this.mapData.width + x)
     if (a) a.setVisible(false) // l'ancien bloc animé laisse la place au nouveau
+  }
+
+  // Tapis et ballons des bases secrètes : réaction à l'arrivée sur la case (shared/secretBaseMats).
+  private curBlocks = new Map<number, number>()
+  private matHost(): MatHost {
+    const baseY = this.player.y
+    return {
+      active: () => this.sys.isActive(),
+      frames: (n) => this.sleep((Math.max(1, n) * 1000) / 60),
+      blockAt: (bx, by) => this.curBlocks.get(by * this.mapData.width + bx) ?? this.mapData.blocks?.[by * this.mapData.width + bx],
+      setBlock: (bx, by, id, imp) => this.setMetatile(bx, by, id, imp ?? false),
+      sparkle: (sx, sy, frames) => void playSparkle(this, sx * TILE + TILE / 2, sy * TILE + 4, this.player.depth + 0.001, frames),
+      here: (hx, hy) => this.tx === hx && this.ty === hy && !this.moving && this.player.y === baseY,
+      locked: () => this.locked,
+      se: (n) => void audio.playSe(n),
+      lock: (on) => {
+        this.locked = on
+      },
+      pose: (dir) => this.setPose(dir, null),
+      lift: (dy) => this.player.setY(baseY + dy),
+      facing: () => this.facing
+    }
+  }
+  private matStep(x: number, y: number): void {
+    const attr = this.mapData.wildAttr?.[y * this.mapData.width + x]
+    const kind = attr === undefined || !this.mapData.emerald ? null : matAt(attr & 0x1ff)
+    if (!kind) return
+    void runMat(kind, x, y, this.matHost())
+  }
+  // Comportement et bloc de la case à cet instant (décorations posées comprises).
+  tileNow(x: number, y: number): { beh: number; block: number | undefined } {
+    const i = y * this.mapData.width + x
+    return { beh: (this.mapData.wildAttr?.[i] ?? 0) & 0x1ff, block: this.curBlocks.get(i) ?? this.mapData.blocks?.[i] }
+  }
+  // Ornement de sable de la base : A devant le pied de l'ornement (case x, y).
+  sandOrnament(x: number, y: number): Promise<void> {
+    return runSandOrnament(x, y, this.matHost())
+  }
+
+  // Poupées et coussins de la base (decorSprites) : redessinés d'après la liste du moment ; chacun bloque sa case comme un objet.
+  private decorSprites: Phaser.GameObjects.Sprite[] = []
+  private decorBlocked = new Map<number, number>()
+  syncDecorSprites(): void {
+    for (const s of this.decorSprites) s.destroy()
+    this.decorSprites = []
+    const w = this.mapData.width
+    for (const [i, prev] of this.decorBlocked) this.mapData.collision[i] = prev
+    this.decorBlocked.clear()
+    for (const d of decorSpriteSpots()) {
+      const key = `spr-${d.gfx}`
+      if (!this.mapData.sprites[d.gfx] || !this.textures.exists(key) || this.isOutside(d.x, d.y)) continue
+      const feetY = d.y * TILE + TILE
+      this.decorSprites.push(this.add.sprite(d.x * TILE + TILE / 2, feetY, key, 0).setOrigin(0.5, 1).setDepth(feetY / 1000))
+      const i = d.y * w + d.x
+      if (!this.decorBlocked.has(i)) this.decorBlocked.set(i, this.mapData.collision[i])
+      this.mapData.collision[i] = 1
+    }
   }
 
   setObjectPos(localId: number, x: number, y: number): void {
@@ -1466,6 +1558,11 @@ export default class MapScene extends Phaser.Scene {
 
   // DoOrbEffect / FadeOutOrbEffect : lueur colorée qui envahit l'écran (rouge = Groudon, bleu = Kyogre) puis s'éteint.
   private orbGlow: Phaser.GameObjects.Rectangle | null = null
+  // Trajet du téléphérique : scène de la ROM plein écran, puis écran noir tenu pour le changement de carte.
+  cableCarScene(d: { meta: CableCarData['meta']; tiles: string; sprites: string }, down: boolean): Promise<void> {
+    return playCableCar(this, d, down)
+  }
+
   rayquazaScene(withRayquaza: boolean): Promise<void> {
     return playRayquazaScene(this, withRayquaza, (ms, i) => this.shakeScreen(ms, i))
   }
@@ -1640,6 +1737,37 @@ export default class MapScene extends Phaser.Scene {
     for (let i = 0; i < 12 && this.sys.isActive(); i++) {
       this.setPose(SPIN_TURN[i % 4], null)
       await this.sleep(1000 / 15)
+    }
+  }
+
+  // Départ animé de l'arène de Vermilava ; le changement de carte suit toujours (images absentes ou erreur : passage simple).
+  private async lavaWarp(kind: 'geyser' | 'hole', w: WarpEvent): Promise<void> {
+    this.locked = true
+    const p = this.player
+    const baseY = p.y
+    const reachPx = (): number => Math.max(32, baseY - this.cameras.main.worldView.y + 8)
+    try {
+      await playLavaWarp(this, kind, {
+        x: this.tx * TILE + TILE / 2,
+        y: this.ty * TILE + TILE / 2,
+        depth: p.depth + 0.0005,
+        reach: reachPx(),
+        playerDy: (dy) => p.setY(baseY + dy),
+        hide: (hidden) => p.setVisible(!hidden && !this.playerHidden),
+        stamp: (f) => this.setPose(this.facing, (Math.floor(f / 4) % 2) as 0 | 1),
+        pan: (y) => this.setPan(0, y),
+        se: (name) => audio.se(name)
+      })
+    } catch {
+      // effet raté : passage simple
+    }
+    this.setPan(0, 0)
+    await this.go(this.warpRequest(w))
+    if (!this.warping && this.sys.isActive()) {
+      p.setY(baseY)
+      p.setVisible(!this.playerHidden)
+      this.setPose(this.facing, null)
+      this.locked = false
     }
   }
 
@@ -2714,6 +2842,7 @@ export default class MapScene extends Phaser.Scene {
           return
         }
         this.mapData.onMoved?.(this.tx, this.ty, this.facing, this.gait === 'run')
+        this.matStep(this.tx, this.ty)
         // tapis : pas en marchant dessus ; case d'arrivée ordinaire (sous un trou...) : inerte comme dans la ROM
         const w = this.arrowAt(this.tx, this.ty) || !isStepWarp(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx]) ? undefined : this.warpAt(this.tx, this.ty)
         if (w) {
@@ -2738,6 +2867,13 @@ export default class MapScene extends Phaser.Scene {
             void this.spinAway().then(() => this.go(this.warpRequest(w)))
             return
           }
+          // arène de Vermilava : geyser (sous-sol) ou trou (rez-de-chaussée) animés avant le changement de carte
+          const lava = this.mapData.emerald ? lavaKind(tileB) : null
+          if (lava) {
+            lavaArrival = lava === 'geyser'
+            void this.lavaWarp(lava, w)
+            return
+          }
           audio.se('exit') // passage sans porte animée (sortie de bâtiment, escalier, grotte) : bruit de sortie de la ROM
           void this.go(this.warpRequest(w))
           return
@@ -2745,7 +2881,7 @@ export default class MapScene extends Phaser.Scene {
         // Case flèche (repère Rocket) : le joueur glisse d'office dans son sens jusqu'à une case d'arrêt ou un mur
         // (la glissade continue sur le sol normal ; une autre flèche change le sens)
         const beh = behaviorOfAttr(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx])
-        const slide = forcedSlide(beh, this.facing, this.climbing)
+        const slide = forcedSlide(beh, this.facing, this.climbing, !!this.mapData.emerald)
         if (!slide && this.slideKind) this.spinning = null // la case n'impose plus rien : fin de la glissade
         if (!slide && this.climbing) this.climbing = false
         this.slideKind = slide?.kind ?? null

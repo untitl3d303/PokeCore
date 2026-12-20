@@ -131,7 +131,7 @@ export function buildTable(engine: 'firered' | 'emerald' = 'firered'): OpInfo[] 
 const TERMINATORS = new Set(['end', 'return', 'goto', 'gotoram', 'killscript', 'gotonative', 'gotostd'])
 const JUMPS = new Set(['call', 'goto', 'goto_if', 'call_if'])
 // Longueur (octets après l'octet de type) des commandes trainerbattle selon leur type.
-const TRAINER_LEN: Record<number, number> = { 0: 12, 1: 16, 2: 16, 3: 8, 4: 16, 5: 12, 6: 20, 7: 16, 8: 20, 9: 12 }
+const TRAINER_LEN: Record<number, number> = { 0: 12, 1: 16, 2: 16, 3: 8, 4: 16, 5: 12, 6: 20, 7: 16, 8: 20, 9: 12, 12: 12 }
 
 export interface Instr {
   at: number // décalage dans la ROM

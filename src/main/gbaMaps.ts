@@ -187,6 +187,7 @@ export interface RenderedDoors {
 export interface RenderedMeta {
   ids: number[] // numéros de blocs (10 bits) rangés dans l'image, dans l'ordre
   coll: number[] // collision du bloc s'il est passable (0 libre, 2 eau, 3 herbe haute)
+  beh: number[] // comportement du bloc (numéros du jeu, comme wildAttr)
   pixels: Buffer // RGBA, 16 px de haut par bloc : rangée 0 = décor, rangée 1 = couche « dessus »
   width: number
   height: number
@@ -607,7 +608,7 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
       const b = behaviorOf(id)
       return isWater(b) ? 2 : b === GRASS_BEHAVIOR ? 3 : 0
     })
-    return { ids: extraIds, coll, pixels: rgba, width: w, height: 32 }
+    return { ids: extraIds, coll, beh: extraIds.map((id) => behaviorOf(id)), pixels: rgba, width: w, height: 32 }
   }
 
   // Blocs de bordure : ce que le jeu affiche hors de la carte (arbres, eau, noir des intérieurs). Mise en page + 8 = blocs,

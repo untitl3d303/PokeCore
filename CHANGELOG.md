@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.8.0
+- Palais et Arène ouverts
+- Usine et Serpent ouverts
+- Butte d'entraînement ouverte
+- Téléphérique et nouvelles météos
+- Bases secrètes finies
+- Décorations dans la chambre
+
 ## 0.7.0
 - Émeraude jouable (bêta)
 - Coop à Hoenn
