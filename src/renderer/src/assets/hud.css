@@ -460,3 +460,60 @@ html.hud[data-hud-color='green'] {
   background: linear-gradient(rgb(var(--hud-rgb) / 0.08), rgb(var(--hud-rgb) / 0.42));
   box-shadow: inset 0 -3px 0 var(--hud-line); text-shadow: 0 0 8px rgb(var(--hud-rgb) / 0.9);
 }
+
+/* Pied du salon coop (step 574) : Prêt = case du milieu collée à Lancer (côtés penchés qui se suivent, trait du cadre à gauche) */
+.hud .hud-ear-m {
+  width: 240px; min-width: 0; margin-right: -16px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  border-radius: 0; box-shadow: none; background: transparent; padding: 0 16px;
+  font-size: 0.8rem; letter-spacing: 0.2em; text-transform: uppercase; white-space: nowrap;
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+.hud .hud-ear-r.is-off { background: rgb(var(--hud-rgb) / 0.05); box-shadow: none; color: #64748b; text-shadow: none; }
+.hud .hud-ear-r.is-off:hover { color: #94a3b8; }
+/* Prêt : vert léger, voyant éteint ; une fois prêt, vert vif + barre verte + voyant allumé */
+.hud .hud-ready { gap: 10px; color: #a7f3d0; background: linear-gradient(rgb(52 211 153 / 0.04), rgb(52 211 153 / 0.18)); box-shadow: none; text-shadow: none; }
+.hud .hud-ready:not(:disabled):hover { background: linear-gradient(rgb(52 211 153 / 0.08), rgb(52 211 153 / 0.3)); color: #fff; }
+.hud .hud-ready[aria-pressed='true'] { color: #ecfdf5; background: linear-gradient(rgb(52 211 153 / 0.1), rgb(52 211 153 / 0.42)); box-shadow: inset 0 -3px 0 rgb(52 211 153); text-shadow: 0 0 8px rgb(52 211 153 / 0.9); }
+.hud .hud-led { width: 11px; height: 11px; flex-shrink: 0; border: 1px solid #34d399; }
+.hud .hud-ready[aria-pressed='true'] .hud-led { border-color: #fff; background: #34d399; box-shadow: 0 0 6px 1px #34d399; }
+
+/* Zone à barre de défilement du {#Dex} (ui/HudScroll, step 574) : rail fin gradué, poignée néon à coins coupés */
+.hud-scroll { display: flex; gap: 6px; min-height: 0; }
+.hud-scroll-box { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.hud-scroll-box::-webkit-scrollbar { display: none; }
+.hud-scroll-rail {
+  position: relative; width: 14px; flex-shrink: 0; margin: 4px 0; cursor: pointer; touch-action: none;
+  background:
+    repeating-linear-gradient(rgb(var(--hud-rgb) / 0.22) 0 1px, transparent 1px 12px) center / 6px 100% no-repeat,
+    linear-gradient(rgb(var(--hud-rgb) / 0.22), rgb(var(--hud-rgb) / 0.22)) center / 2px 100% no-repeat;
+}
+.hud-scroll-thumb {
+  position: absolute; left: 2px; right: 2px;
+  background: linear-gradient(rgb(var(--hud-rgb) / 0.55), rgb(var(--hud-rgb)));
+  clip-path: polygon(0 4px, 4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%);
+  filter: drop-shadow(0 0 4px rgb(var(--hud-rgb) / 0.9));
+}
+.hud-scroll-rail:hover .hud-scroll-thumb { background: rgb(var(--hud-soft-rgb)); }
+
+/* Toutes les autres barres de défilement (Paramètres, Sac, listes...) au look du {#Dex} en style HUD (step 574) :
+   rail fin gradué, poignée néon. scrollbar-width/color à auto, sinon Chromium ignore les ::-webkit-scrollbar. */
+.hud,
+.hud * { scrollbar-width: auto; scrollbar-color: auto; }
+.hud ::-webkit-scrollbar { width: 14px; height: 14px; }
+.hud ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.hud ::-webkit-scrollbar-track {
+  margin: 4px 0;
+  background:
+    repeating-linear-gradient(rgb(var(--hud-rgb) / 0.22) 0 1px, transparent 1px 12px) center / 6px 100% no-repeat,
+    linear-gradient(rgb(var(--hud-rgb) / 0.22), rgb(var(--hud-rgb) / 0.22)) center / 2px 100% no-repeat;
+}
+.hud ::-webkit-scrollbar-track:horizontal {
+  margin: 0 4px;
+  background:
+    repeating-linear-gradient(90deg, rgb(var(--hud-rgb) / 0.22) 0 1px, transparent 1px 12px) center / 100% 6px no-repeat,
+    linear-gradient(rgb(var(--hud-rgb) / 0.22), rgb(var(--hud-rgb) / 0.22)) center / 100% 2px no-repeat;
+}
+.hud ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 0; background: linear-gradient(rgb(var(--hud-rgb) / 0.55), rgb(var(--hud-rgb))) padding-box; }
+.hud ::-webkit-scrollbar-thumb:horizontal { background: linear-gradient(90deg, rgb(var(--hud-rgb) / 0.55), rgb(var(--hud-rgb))) padding-box; }
+.hud ::-webkit-scrollbar-thumb:hover { background: rgb(var(--hud-soft-rgb)) padding-box; }
+.hud ::-webkit-scrollbar-corner { background: transparent; }

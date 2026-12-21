@@ -19,7 +19,7 @@ const G = 8 // écart entre un bouton du bas ordinaire et son trait
 interface Box { l: number; t: number; r: number; b: number }
 interface Layout {
   w: number; h: number; band: Box | null; cells: Box[]; title: Box | null
-  tabs: Box[]; pressed: number; foot: Box | null; feet: Box[]; ears: boolean
+  tabs: Box[]; pressed: number; foot: Box | null; feet: Box[]; ears: boolean; mids: Box[]
 }
 
 function measure(root: HTMLElement): Layout {
@@ -51,6 +51,7 @@ function measure(root: HTMLElement): Layout {
     foot: shown(footEl) ? box(footEl) : null,
     feet,
     ears,
+    mids: footEl ? [...footEl.querySelectorAll('.hud-ear-m')].filter(shown).map(box) : [],
   }
 }
 
@@ -85,7 +86,7 @@ export default function HudFrame() {
   const dim: { d: string; s: string; w: number }[] = []
   const bright: { d: string; w: number }[] = []
   if (lay) {
-    const { w, h, band, cells, title, tabs, pressed, foot, feet, ears } = lay
+    const { w, h, band, cells, title, tabs, pressed, foot, feet, ears, mids } = lay
     const R = w - E
     const B = h - E
     dim.push({ d: `M${E} ${E} H${R} V${B} H${E} Z`, s: c(0.45), w: 1.5 })
@@ -131,6 +132,8 @@ export default function HudFrame() {
           bright.push({ d: `M${right.l - g + TS} ${ft} L${right.l - g} ${B}`, w: 2 })
         }
       }
+      // case du milieu (Prêt du salon) : même trait penché à sa gauche
+      for (const m of mids) bright.push({ d: `M${m.l + TS} ${ft} L${m.l} ${B}`, w: 2 })
     }
     // équerres aux coins réels (écrans sans bande ni pied)
     if (!band && !foot) {

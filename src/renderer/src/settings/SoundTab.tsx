@@ -6,7 +6,17 @@ import { tr } from '@shared/lang/tr'
 // Barre en segments (style HUD) ; un curseur invisible par-dessus garde le glisser et les flèches du clavier.
 const SEGS = 24
 
-function VolumeBar({ icon, label, help, value, onChange }: { icon: string; label: string; help: string; value: number; onChange: (v: number) => void }) {
+// Haut-parleur en traits (couleur du texte) à la place des emojis (step 574) ; coupé = croix
+function Speaker({ muted }: { muted: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+      <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />
+      {muted ? <path d="M16 9.5l5 5M21 9.5l-5 5" /> : <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />}
+    </svg>
+  )
+}
+
+function VolumeBar({ label, help, value, onChange }: { label: string; help: string; value: number; onChange: (v: number) => void }) {
   const pct = Math.round(value * 100)
   const lit = Math.round(value * SEGS)
   const [before, setBefore] = useState(0.7) // volume rendu par le bouton muet
@@ -27,7 +37,7 @@ function VolumeBar({ icon, label, help, value, onChange }: { icon: string; label
             }
           }}
         >
-          {pct === 0 ? '🔇' : icon}
+          <Speaker muted={pct === 0} />
         </button>
         <div className="min-w-0 flex-1">
           <div className="set-h text-sm font-semibold">{label}</div>
@@ -77,9 +87,9 @@ export default function SoundTab() {
   }
   return (
     <div className="space-y-3">
-      <VolumeBar icon="🔊" label={tr('Volume général', 'Master volume')} help={tr('Tout le son du jeu', 'All game sound')} value={vol.master} onChange={(v) => set({ master: v })} />
-      <VolumeBar icon="🎵" label={tr('Musique', 'Music')} help={tr('Musiques de la ROM', 'Music from the ROM')} value={vol.music} onChange={(v) => set({ music: v })} />
-      <VolumeBar icon="💥" label={tr('Effets et cris', 'Effects and cries')} help={tr('Bruitages, attaques, cris des {#Mon}', 'Sound effects, moves, {#Mon} cries')} value={vol.effects} onChange={(v) => set({ effects: v })} />
+      <VolumeBar label={tr('Volume général', 'Master volume')} help={tr('Tout le son du jeu', 'All game sound')} value={vol.master} onChange={(v) => set({ master: v })} />
+      <VolumeBar label={tr('Musique', 'Music')} help={tr('Musiques de la ROM', 'Music from the ROM')} value={vol.music} onChange={(v) => set({ music: v })} />
+      <VolumeBar label={tr('Effets et cris', 'Effects and cries')} help={tr('Bruitages, attaques, cris des {#Mon}', 'Sound effects, moves, {#Mon} cries')} value={vol.effects} onChange={(v) => set({ effects: v })} />
     </div>
   )
 }

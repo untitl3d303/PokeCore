@@ -288,10 +288,11 @@ interface Props {
   initialTab?: Tab
   onRestart?: RestartFn // en jeu : recommencer la run (Partie)
   onInvite?: (name: string) => Promise<string> // en jeu : inviter un ami dans la partie (Amis)
+  inGame?: boolean // Partie et Sauvegarde seulement en jeu (cachées au lanceur et au salon, step 574)
 }
 
 // Menu Paramètres : touches, affichage (fenêtre et échelle), texte des dialogues, thème de l'interface.
-export default function SettingsMenu({ onClose, initialTab = 'keys', onRestart, onInvite }: Props) {
+export default function SettingsMenu({ onClose, initialTab = 'keys', onRestart, onInvite, inGame = false }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab)
 
   // Clavier : flèches = bouton voisin, Entrée = cliquer, Échap / X / Retour arrière = fermer.
@@ -299,7 +300,10 @@ export default function SettingsMenu({ onClose, initialTab = 'keys', onRestart, 
   const ref = useRef<HTMLDivElement>(null)
   useMenuNav(ref, { priority: 5, onBack: onClose })
 
-  const all = groups().flatMap((g) => g.tabs)
+  const shown = groups()
+    .map((g) => ({ ...g, tabs: g.tabs.filter((t) => inGame || (t.id !== 'run' && t.id !== 'save')) }))
+    .filter((g) => g.tabs.length > 0)
+  const all = shown.flatMap((g) => g.tabs)
   const curTab = all.find((t) => t.id === tab) ?? all[0]
   const tabBtn = (t: { id: Tab; label: string }) => (
     <button
@@ -328,7 +332,7 @@ export default function SettingsMenu({ onClose, initialTab = 'keys', onRestart, 
             </span>
             {tr('Paramètres', 'Settings')}
           </h2>
-          {groups().map((g) => (
+          {shown.map((g) => (
             <div key={g.name} className="mb-2 flex flex-col gap-1">
               <div className="set-h px-1 text-[10px] font-semibold text-slate-500">{g.name}</div>
               {g.tabs.map(tabBtn)}

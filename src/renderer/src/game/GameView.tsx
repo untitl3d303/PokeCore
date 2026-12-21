@@ -2596,7 +2596,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           }}
         />
       )}
-      {settingsOpen && <SettingsMenu onClose={() => setSettingsOpen(false)} onRestart={onRestart} onInvite={onInvite} />}
+      {settingsOpen && <SettingsMenu inGame onClose={() => setSettingsOpen(false)} onRestart={onRestart} onInvite={onInvite} />}
       {choice && (
         <DialogChoice
           options={[tr('OUI', 'YES'), tr('NON', 'NO')]}

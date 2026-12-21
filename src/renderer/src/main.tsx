@@ -1,6 +1,7 @@
 import './assets/main.css'
 import './assets/hud.css'
 import './assets/hudMulti.css'
+import './assets/hudRules.css'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'

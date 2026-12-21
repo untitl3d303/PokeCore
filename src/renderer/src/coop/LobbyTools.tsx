@@ -46,34 +46,43 @@ export function RegionPicker({ value, canEdit, onPick }: { value: Region; canEdi
     return () => romsChanged.removeEventListener('change', load)
   }, [])
   if (REGIONS.length < 2) return null
-  const cur = REGIONS.find((r) => r.id === value) ?? REGIONS[0]
-  if (!canEdit) {
-    return (
-      <p className="text-sm text-slate-300">
-        {tr('Région : ', 'Region: ')}<strong>{cur.name}</strong>{tr(' (la même pour tous les joueurs)', ' (the same for all players)')}
-      </p>
-    )
-  }
+  // Même présentation que l'étape Réglages du Solo (Launcher, Choice) ; l'invité voit les cases sans pouvoir cliquer
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm text-slate-300">{tr('Région (la même pour tous) :', 'Region (the same for everyone):')}</span>
-      {REGIONS.map((r) => {
-        const on = r.id === value
-        const ok = !!roms[r.id]
-        return (
-          <button
-            key={r.id}
-            type="button"
-            tabIndex={-1}
-            disabled={!ok}
-            title={ok ? r.game : tr('ROM manquante (bouton ROM en haut)', 'ROM missing (ROM button at the top)')}
-            onClick={(e) => { e.currentTarget.blur(); if (!on) onPick(r.id) }}
-            className={`rounded-xl px-4 py-1.5 text-sm font-bold ${on ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'} disabled:cursor-not-allowed disabled:opacity-40`}
-          >
-            {r.name}
-          </button>
-        )
-      })}
+    <div className="flex flex-col gap-2">
+      <div className="text-sm text-slate-400">
+        {canEdit ? tr('Région de la partie (la même pour tous) :', 'Region of the game (the same for everyone):') : tr('Région de la partie, choisie par l’hôte :', 'Region of the game, chosen by the host:')}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {REGIONS.map((r) => {
+          const on = r.id === value
+          const ok = !!roms[r.id]
+          return (
+            <button
+              key={r.id}
+              type="button"
+              tabIndex={-1}
+              aria-pressed={on}
+              disabled={!canEdit || !ok}
+              title={ok ? r.game : tr('ROM manquante (bouton ROM en haut)', 'ROM missing (ROM button at the top)')}
+              onClick={(e) => { e.currentTarget.blur(); if (!on) onPick(r.id) }}
+              className={`hud-choice flex w-full flex-col gap-0.5 rounded-xl border-2 px-4 py-3 text-left disabled:cursor-default ${
+                on ? 'border-[var(--accent)] bg-slate-800 shadow-lg' : `border-transparent bg-slate-800/50 text-slate-300 ${canEdit && ok ? 'hover:bg-slate-800' : 'opacity-50'}`
+              }`}
+            >
+              <div className="flex items-center gap-2 text-lg font-bold">
+                {r.name}
+                {ok ? (
+                  <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{tr('ROM prête', 'ROM ready')}</span>
+                ) : (
+                  <span className="rounded bg-rose-500/20 px-2 py-0.5 text-xs text-rose-300">{tr('ROM manquante', 'ROM missing')}</span>
+                )}
+                {r.id === 'hoenn' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
+              </div>
+              <div className="text-sm text-slate-400">{r.game}</div>
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

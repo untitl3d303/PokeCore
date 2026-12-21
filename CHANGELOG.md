@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.8.3
+- Règles en fiches HUD
+- Salon coop refait
+- Invitations plus visibles
+- Barres de défilement HUD
+- Son sans emojis
+
 ## 0.8.2
 - Lanceur collé aux bords
 - Logo animé

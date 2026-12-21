@@ -9,7 +9,10 @@ import { canLaunch, canLaunchWithout, createLobby, missingPlayers, reduce, type 
 import { normalizeUsername } from '@shared/coop/netProtocol'
 import { banPlayer, isHost, markStarted, requiredPlayers, setHost, type MultiSave } from '@shared/coop/multiSave'
 import Popup from '../Popup'
-import { NetCell } from '../NetBadge'
+import { GearIcon, NetCell } from '../NetBadge'
+import HudOrb from '../ui/HudOrb'
+import HudScroll from '../ui/HudScroll'
+import SettingsMenu from '../settings/SettingsMenu'
 import { useMapLabels } from '../useMapLabels'
 import { useMenuNav } from '../ui/useMenuNav'
 import { tr } from '@shared/lang/tr'
@@ -49,24 +52,36 @@ const netErrors = (): Record<string, string> => ({
   kicked: tr('L’hôte t’a exclu de cette sauvegarde : tu ne pourras plus la rejoindre.', 'The host kicked you from this save: you will no longer be able to join it.')
 })
 
-const BTN = 'rounded-xl bg-slate-800 px-5 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-30'
-const BTN_MAIN = 'rounded-xl bg-[var(--accent)] px-6 py-2 text-sm font-semibold text-slate-950'
+// Boutons du pied collés aux coins (assets/hud.css .hud-ear-*, step 574)
+const EAR_L = 'hud-ear-l font-semibold disabled:opacity-30'
+const EAR_R = 'hud-ear-r font-semibold'
 const CARD = 'rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-800 to-slate-900 p-4'
 
 // Même cadre que le lanceur : en-tête, onglets (Multi actif), zone défilante, boutons en bas.
 // Clavier : flèches = bouton voisin, Entrée / Espace = cliquer, Échap / X / Retour arrière = onBack.
 function Shell({ title, footer, children, onBack, onInvite }: { title: string; footer?: React.ReactNode; children: React.ReactNode; onBack?: () => void; onInvite?: (friend: string) => Promise<string> }) {
   const ref = useRef<HTMLDivElement>(null)
-  useMenuNav(ref, { onBack })
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  useMenuNav(ref, { onBack, enabled: !settingsOpen })
   return (
     <div ref={ref} className="hud-bg relative h-full w-full overflow-hidden bg-slate-950">
       <HudFrame />
       <div className="hud-inner relative flex h-full w-full flex-col gap-3 overflow-y-auto overflow-x-hidden bg-slate-900 p-5 text-slate-100">
         <div className="hud-band">
-          <h1 className="hud-title text-xl font-semibold tracking-wide text-[var(--accent)]">{title}</h1>
+          {/* Logo animé comme le lanceur (step 574) ; la case vide garde la place du titre */}
+          <h1 className="hud-title flex items-center gap-2 text-xl font-semibold tracking-wide text-[var(--accent)]">
+            <HudOrb />
+            <span className="hud-logo-wrap">
+              <span className="hud-logo block h-9 w-9 shrink-0 rounded-full" />
+            </span>
+            <span className="hud-title-text">{title}</span>
+          </h1>
           <div className="hud-cells">
             <LobbyMenu onInvite={onInvite} />
             <NetCell />
+            <button type="button" tabIndex={-1} title={tr('Paramètres', 'Settings')} onClick={() => setSettingsOpen(true)} className="hud-cell">
+              <GearIcon />
+            </button>
           </div>
         </div>
         <div className="hud-tabs hud-tabrow flex gap-2 pb-1">
@@ -76,9 +91,14 @@ function Shell({ title, footer, children, onBack, onInvite }: { title: string; f
             </span>
           ))}
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden px-1 py-1">{children}</div>
+        <HudScroll className="min-h-0 flex-1" inner="flex flex-col gap-3 px-1 py-1">{children}</HudScroll>
         {footer && <div className="hud-foot gap-3">{footer}</div>}
       </div>
+      {settingsOpen && (
+        <div className="fixed inset-0 z-30">
+          <SettingsMenu onClose={() => setSettingsOpen(false)} onInvite={onInvite} />
+        </div>
+      )}
     </div>
   )
 }
@@ -296,7 +316,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
   if (!lobby && multi) {
     const hostMe = isHost(multi, net.username)
     return (
-      <Shell title={tr('Salon d’attente', 'Waiting room')} onBack={onBack} footer={<button type="button" tabIndex={-1} onClick={onBack} className={BTN}>{tr('← Retour', '← Back')}</button>}>
+      <Shell title={tr('Salon d’attente', 'Waiting room')} onBack={onBack} footer={<button type="button" tabIndex={-1} onClick={onBack} className={EAR_L}>{tr('← Retour', '← Back')}</button>}>
         {net.status !== 'online' ? (
           <p className="text-sm text-red-400">{tr('Hors ligne : reconnexion automatique, le salon s’ouvrira dès que la connexion revient.', 'Offline: reconnecting automatically, the lobby will open as soon as the connection is back.')}</p>
         ) : hostMe ? (
@@ -328,7 +348,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
 
   if (!lobby && join) {
     return (
-      <Shell title={tr('Salon coop', 'Co-op lobby')} onBack={onBack} footer={<button type="button" tabIndex={-1} onClick={onBack} className={BTN}>{tr('← Retour', '← Back')}</button>}>
+      <Shell title={tr('Salon coop', 'Co-op lobby')} onBack={onBack} footer={<button type="button" tabIndex={-1} onClick={onBack} className={EAR_L}>{tr('← Retour', '← Back')}</button>}>
         <p className="text-sm text-slate-300">{tr(`Connexion au salon de ${join}…`, `Connecting to ${join}'s lobby…`)}</p>
         {netError && <p className="text-sm text-red-400">{netError}</p>}
         {popup}
@@ -343,8 +363,8 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
         onBack={onBack}
         footer={
           <>
-            <button type="button" tabIndex={-1} onClick={onBack} className={BTN}>{tr('← Retour', '← Back')}</button>
-            <button type="button" tabIndex={-1} onClick={() => { setRole('demo'); setLobby(createLobby(DEMO_ME, playerName || tr('Joueur', 'Player'))) }} className={BTN}>{tr('Démo locale', 'Local demo')}</button>
+            <button type="button" tabIndex={-1} onClick={onBack} className={EAR_L}>{tr('← Retour', '← Back')}</button>
+            <button type="button" tabIndex={-1} onClick={() => { setRole('demo'); setLobby(createLobby(DEMO_ME, playerName || tr('Joueur', 'Player'))) }} className={EAR_R}>{tr('Démo locale', 'Local demo')}</button>
           </>
         }
       >
@@ -383,8 +403,8 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
         onBack={onBack}
         footer={
           <>
-            <button type="button" tabIndex={-1} onClick={onBack} className={BTN}>{tr('Quitter', 'Quit')}</button>
-            <button type="button" tabIndex={-1} data-nav-default onClick={() => onLaunch()} className={BTN_MAIN}>{tr('Entrer dans le jeu (solo pour l’instant)', 'Enter the game (solo for now)')}</button>
+            <button type="button" tabIndex={-1} onClick={onBack} className={EAR_L}>{tr('Quitter', 'Quit')}</button>
+            <button type="button" tabIndex={-1} data-nav-default onClick={() => onLaunch()} className={EAR_R} style={{ width: 'auto', padding: '0 32px 0 48px' }}>{tr('Entrer dans le jeu (solo pour l’instant)', 'Enter the game (solo for now)')}</button>
           </>
         }
       >
@@ -409,17 +429,20 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
       onInvite={role !== 'demo' ? invite : undefined}
       footer={
         <>
-          <button type="button" tabIndex={-1} onClick={quit} className={BTN}>{tr('← Retour', '← Back')}</button>
-          <div className="flex items-center gap-3">
+          <button type="button" tabIndex={-1} onClick={quit} className={EAR_L}>{tr('← Retour', '← Back')}</button>
+          <div className="flex items-stretch">
             <button
               type="button"
               tabIndex={-1}
               data-nav-default={role === 'client' ? true : undefined}
               disabled={!!regionBlock && !me?.ready}
               onClick={(e) => { e.currentTarget.blur(); send({ type: 'ready', id: ME, ready: !me?.ready }) }}
-              className={`rounded-xl border-2 px-8 py-3 text-base font-bold shadow-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${me?.ready ? 'border-emerald-400 bg-emerald-500 text-slate-950 hover:bg-emerald-400' : 'animate-pulse border-emerald-400 bg-slate-800 text-emerald-300 hover:bg-slate-700'}`}
+              aria-pressed={!!me?.ready}
+              title={me?.ready ? tr('Cliquer pour annuler', 'Click to cancel') : undefined}
+              className={`hud-ready font-bold disabled:cursor-not-allowed disabled:opacity-40 ${role === 'client' ? 'hud-ear-r' : 'hud-ear-m'}`}
             >
-              {me?.ready ? tr('✓ Prêt (annuler)', '✓ Ready (cancel)') : tr('Je suis prêt', 'I am ready')}
+              <i className="hud-led" />
+              {me?.ready ? tr('Prêt ✓', 'Ready ✓') : tr('Je suis prêt', 'I am ready')}
             </button>
             {role !== 'client' && (
               <button
@@ -427,91 +450,155 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
                 tabIndex={-1}
                 data-nav-default
                 onClick={() => (without ? setGoWithout(true) : send({ type: 'launch', id: ME }))}
-                className={`${BTN_MAIN} px-8 py-3 text-base ${canGo ? '' : 'opacity-40'}`}
+                className={`hud-ear-r font-bold ${canGo ? '' : 'is-off'}`}
               >
-                {tr('Lancer', 'Launch')}
+                {tr('Lancer ▸', 'Launch ▸')}
               </button>
             )}
           </div>
         </>
       }
     >
-      {lobby.lastError && <p className="text-sm text-red-400">{errors()[lobby.lastError]}</p>}
-      {netError && <p className="text-sm text-red-400">{netError}</p>}
+      <div className="lb-split">
+        <HudScroll className="lb-col" inner="lb-left">
+        {lobby.lastError && <p className="text-sm text-red-400">{errors()[lobby.lastError]}</p>}
+        {netError && <p className="text-sm text-red-400">{netError}</p>}
 
-      <div className="text-sm font-semibold text-slate-300">{frozen ? tr('Règles de la partie', 'Game rules') : tr('Réglages (hôte)', 'Settings (host)')}</div>
-      {frozen && (
-        <p className="text-xs text-slate-400">
-          {tr('Fixées au premier lancement : elles ne changent que par un vote en jeu (Paramètres > Partie). Ceux qui rejoignent les reçoivent d’office.', 'Set at the first launch: they only change through an in-game vote (Settings > Game). Players who join get them automatically.')}
-        </p>
-      )}
-      <RegionPicker value={lobby.region ?? 'kanto'} canEdit={role !== 'client' && !frozen && lobby.required.length === 0} onPick={pickRegion} />
-      {regionBlock && <p className="text-sm text-red-400">{regionBlock}</p>}
-      <RulesPanel region={lobby.region} value={lobby.settings} onChange={set} coop readOnly={role === 'client' || frozen} modeLocked={frozen} randomLocked={randomLocked} />
-
-      <div className="text-sm font-semibold text-slate-300">
-        {tr('Joueurs', 'Players')} ({lobby.players.length}/{lobby.capacity})
-      </div>
-      {lobby.players.map((p) => (
-        <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/60 px-4 py-3">
-          <div className="flex flex-wrap items-baseline gap-x-3">
-            <span className="text-base font-bold">{p.name}</span>
-            {p.id === lobby.hostId && <span className="rounded bg-amber-400/20 px-2 py-0.5 text-xs text-amber-300">{tr('Hôte', 'Host')}</span>}
-            <span className={`rounded px-2 py-0.5 text-xs ${p.ready ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-600/40 text-slate-300'}`}>{p.ready ? tr('Prêt', 'Ready') : tr('En attente', 'Waiting')}</span>
-            {lobby.settings.teams && (
-              <span className="flex gap-1">
-                {[1, 2, 3, 4].map((t) => {
-                  const mine = p.id === ME || role !== 'client'
-                  const on = p.team === t
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      tabIndex={-1}
-                      disabled={!mine}
-                      title={tr(`Équipe ${TEAM_NAMES[t]}`, `Team ${TEAM_NAMES[t]}`)}
-                      onClick={(e) => { e.currentTarget.blur(); send({ type: 'team', id: ME, target: p.id, team: on ? 0 : t }) }}
-                      className={`h-6 w-6 rounded-full border-2 text-[10px] font-bold ${on ? 'border-white' : 'border-transparent opacity-40'} ${mine ? 'hover:opacity-100' : 'cursor-default'}`}
-                      style={{ background: TEAM_COLORS[t] }}
-                    >
-                      {t}
+        <div className="rp-title">{frozen ? tr('Règles de la partie', 'Game rules') : tr('Réglages (hôte)', 'Settings (host)')}</div>
+        {frozen && (
+          <p className="text-xs text-slate-400">
+            {tr('Fixées au premier lancement : elles ne changent que par un vote en jeu (Paramètres > Partie). Ceux qui rejoignent les reçoivent d’office.', 'Set at the first launch: they only change through an in-game vote (Settings > Game). Players who join get them automatically.')}
+          </p>
+        )}
+        <RegionPicker value={lobby.region ?? 'kanto'} canEdit={role !== 'client' && !frozen && lobby.required.length === 0} onPick={pickRegion} />
+        {regionBlock && <p className="text-sm text-red-400">{regionBlock}</p>}
+        <RulesPanel region={lobby.region} value={lobby.settings} onChange={set} coop readOnly={role === 'client' || frozen} modeLocked={frozen} randomLocked={randomLocked} />
+        <details className="lb-log">
+          <summary>{tr('Messages (prêts pour le réseau)', 'Messages (network-ready)')}</summary>
+          <pre className="mt-1 whitespace-pre-wrap">{log.map((m) => JSON.stringify(m)).join('\n')}</pre>
+        </details>
+        </HudScroll>
+        <HudScroll className="lb-col" inner="lb-right">
+          <section className="rp-card lb-card">
+            <h4>
+              {tr('Joueurs', 'Players')}
+              <em>{lobby.players.length} / {lobby.capacity}</em>
+            </h4>
+            <div className="lb-list">
+              {lobby.players.map((p) => (
+                <div key={p.id} className={`lb-row ${p.id === ME ? 'is-me' : ''} ${p.ready ? 'is-ok' : ''}`}>
+                  <span className="lb-name">{p.name}</span>
+                  {p.id === lobby.hostId && <span className="lb-role">{tr('Hôte', 'Host')}</span>}
+                  <span className={`lb-st ${p.ready ? 'is-ok' : ''}`}>
+                    <i />
+                    {p.ready ? tr('Prêt', 'Ready') : tr('En attente', 'Waiting')}
+                  </span>
+                  {role === 'host' && p.id !== lobby.hostId && (
+                    <button type="button" tabIndex={-1} onClick={() => setKickAsk(p.id)} className="lb-kick">
+                      {tr('Exclure', 'Kick')}
                     </button>
-                  )
-                })}
-              </span>
+                  )}
+                  {lobby.settings.teams && (
+                    <div className="lb-teams">
+                      <span className="flex gap-1">
+                        {[1, 2, 3, 4].map((t) => {
+                          const mine = p.id === ME || role !== 'client'
+                          const on = p.team === t
+                          return (
+                            <button
+                              key={t}
+                              type="button"
+                              tabIndex={-1}
+                              disabled={!mine}
+                              aria-pressed={on}
+                              title={tr(`Équipe ${TEAM_NAMES[t]}`, `Team ${TEAM_NAMES[t]}`)}
+                              onClick={(e) => { e.currentTarget.blur(); send({ type: 'team', id: ME, target: p.id, team: on ? 0 : t }) }}
+                              className={`lb-team ${mine ? '' : 'cursor-default'}`}
+                              style={{ background: TEAM_COLORS[t] }}
+                            >
+                              {t}
+                            </button>
+                          )
+                        })}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {missing.map((n) => (
+                <div key={n} className="lb-row is-miss">
+                  <span className="lb-name">{n}</span>
+                  <span className="lb-st is-miss">
+                    <i />
+                    {tr('Manquant', 'Missing')}
+                  </span>
+                </div>
+              ))}
+              {lobby.players.length + missing.length < lobby.capacity && <div className="lb-row is-free">+ {tr('Place libre', 'Free slot')}</div>}
+            </div>
+            {lobby.settings.teams && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                {tr('Clique une couleur pour choisir ton équipe (2 joueurs max). Sans choix, tu es placé au lancement.', 'Click a color to choose your team (2 players max). If you do not choose, you are placed at launch.')}
+                {role !== 'client' && (
+                  <button type="button" tabIndex={-1} className={chip(false)} onClick={(e) => { e.currentTarget.blur(); send({ type: 'shuffle-teams', id: ME, seed: (Math.random() * 2 ** 31) | 0 }) }}>
+                    {tr('🎲 Équipes au hasard', '🎲 Random teams')}
+                  </button>
+                )}
+              </div>
             )}
-          </div>
-          {role === 'host' && p.id !== lobby.hostId && (
-            <button type="button" tabIndex={-1} onClick={() => setKickAsk(p.id)} className="rounded-xl bg-slate-800 px-3 py-1 text-sm hover:bg-rose-900">
-              {tr('Exclure', 'Kick')}
-            </button>
+            {missing.length > 0 && (
+              <p className="text-sm text-amber-300">
+                {tr(
+                  `Absent(s) : ${missing.join(', ')}. Tu peux lancer sans eux : ils reprendront où ils en étaient en revenant (en rouvrant la sauvegarde ou sur invitation).`,
+                  `Absent: ${missing.join(', ')}. You can launch without them: they will pick up where they left off when they come back (by reopening the save or on invitation).`
+                )}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {role !== 'demo' ? null : !fake ? (
+                <button type="button" tabIndex={-1} className={chip(false)} onClick={() => send({ type: 'join', id: FAKE, name: tr('Faux joueur', 'Fake player') })}>
+                  {tr('+ Ajouter un faux joueur', '+ Add a fake player')}
+                </button>
+              ) : (
+                <>
+                  <button type="button" tabIndex={-1} className={chip(fake.ready)} onClick={() => send({ type: 'ready', id: FAKE, ready: !fake.ready })}>
+                    {tr('Faux joueur : ', 'Fake player: ')}{fake.ready ? tr('prêt', 'ready') : tr('pas prêt', 'not ready')}
+                  </button>
+                  <button type="button" tabIndex={-1} className={chip(false)} onClick={() => send({ type: 'leave', id: FAKE })}>
+                    {tr('Retirer le faux joueur', 'Remove the fake player')}
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
+
+          {role !== 'demo' && (
+            <section className="rp-card lb-card lb-invite">
+              <h4>
+                {tr('Inviter un ami', 'Invite a friend')}
+                {friendsToInvite.length > 0 && <span className="lb-badge">{friendsToInvite.length}</span>}
+              </h4>
+              {friendsToInvite.length === 0 && <p className="rp-help">{tr('Aucun ami à inviter pour l’instant.', 'No friends to invite yet.')}</p>}
+              {friendsToInvite.map((n) => {
+                const on = !!getFriends()?.isOnline(n)
+                return (
+                  <div key={n} className="lb-friend">
+                    <i className={`lb-dot ${on ? 'is-on' : ''}`} />
+                    <div className="min-w-0">
+                      <div className="lb-name truncate">{n}</div>
+                      <div className="lb-dim">{on ? tr('en ligne', 'online') : tr('hors ligne', 'offline')}</div>
+                    </div>
+                    <button type="button" tabIndex={-1} onClick={() => void invite(n)} className="lb-go">
+                      {tr('Inviter ▸', 'Invite ▸')}
+                    </button>
+                  </div>
+                )
+              })}
+              {invitedMsg && <p className="rp-help">{invitedMsg}</p>}
+            </section>
           )}
-        </div>
-      ))}
-      {lobby.settings.teams && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-          {tr('Clique une couleur pour choisir ton équipe (2 joueurs max). Sans choix, tu es placé au lancement.', 'Click a color to choose your team (2 players max). If you do not choose, you are placed at launch.')}
-          {role !== 'client' && (
-            <button type="button" tabIndex={-1} className={chip(false)} onClick={(e) => { e.currentTarget.blur(); send({ type: 'shuffle-teams', id: ME, seed: (Math.random() * 2 ** 31) | 0 }) }}>
-              {tr('🎲 Équipes au hasard', '🎲 Random teams')}
-            </button>
-          )}
-        </div>
-      )}
-      {missing.map((n) => (
-        <div key={n} className="flex items-center justify-between rounded-xl border border-dashed border-slate-600 px-4 py-3 text-slate-500">
-          <span>{n}</span>
-          <span className="rounded bg-amber-400/20 px-2 py-0.5 text-xs text-amber-300">{tr('Manquant', 'Missing')}</span>
-        </div>
-      ))}
-      {missing.length > 0 && (
-        <p className="text-sm text-amber-300">
-          {tr(
-            `Absent(s) : ${missing.join(', ')}. Tu peux lancer sans eux : ils reprendront où ils en étaient en revenant (en rouvrant la sauvegarde ou sur invitation).`,
-            `Absent: ${missing.join(', ')}. You can launch without them: they will pick up where they left off when they come back (by reopening the save or on invitation).`
-          )}
-        </p>
-      )}
+        </HudScroll>
+      </div>
       {goWithout && (
         <Popup
           title={tr('Lancer sans tout le monde ?', 'Launch without everyone?')}
@@ -528,44 +615,8 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
           }}
         />
       )}
-      <div className="flex flex-wrap gap-2">
-        {role !== 'demo' ? null : !fake ? (
-          <button type="button" tabIndex={-1} className={chip(false)} onClick={() => send({ type: 'join', id: FAKE, name: tr('Faux joueur', 'Fake player') })}>
-            {tr('+ Ajouter un faux joueur', '+ Add a fake player')}
-          </button>
-        ) : (
-          <>
-            <button type="button" tabIndex={-1} className={chip(fake.ready)} onClick={() => send({ type: 'ready', id: FAKE, ready: !fake.ready })}>
-              {tr('Faux joueur : ', 'Fake player: ')}{fake.ready ? tr('prêt', 'ready') : tr('pas prêt', 'not ready')}
-            </button>
-            <button type="button" tabIndex={-1} className={chip(false)} onClick={() => send({ type: 'leave', id: FAKE })}>
-              {tr('Retirer le faux joueur', 'Remove the fake player')}
-            </button>
-          </>
-        )}
-      </div>
-
-      {role !== 'demo' && (
-        <>
-          <div className="text-sm font-semibold text-slate-300">{tr('Inviter un ami', 'Invite a friend')}</div>
-          {friendsToInvite.length === 0 && <p className="text-sm text-slate-500">{tr('Aucun ami à inviter pour l’instant.', 'No friends to invite yet.')}</p>}
-          {friendsToInvite.map((n) => (
-            <div key={n} className="flex items-center justify-between rounded-xl bg-slate-800/60 px-4 py-3">
-              <span className="text-base font-bold">{n}</span>
-              <button type="button" tabIndex={-1} onClick={() => void invite(n)} className="rounded-xl bg-[var(--accent)] px-4 py-1 text-sm font-semibold text-slate-950">
-                {tr('Inviter', 'Invite')}
-              </button>
-            </div>
-          ))}
-          {invitedMsg && <p className="text-sm text-slate-300">{invitedMsg}</p>}
-        </>
-      )}
 
       {popup}
-      <details className="text-xs text-slate-500">
-        <summary>{tr('Messages (prêts pour le réseau)', 'Messages (network-ready)')}</summary>
-        <pre className="mt-1 whitespace-pre-wrap">{log.map((m) => JSON.stringify(m)).join('\n')}</pre>
-      </details>
     </Shell>
   )
 }

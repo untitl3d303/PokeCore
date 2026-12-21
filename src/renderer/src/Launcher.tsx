@@ -27,6 +27,7 @@ import { tr } from '@shared/lang/tr'
 import { romTitle } from '@shared/rom'
 import HudFrame from './ui/HudFrame'
 import HudOrb from './ui/HudOrb'
+import HudScroll from './ui/HudScroll'
 import ArenaInviteBanner from './arena/ArenaInviteBanner'
 import ArenaBattle from './arena/ArenaBattle'
 import { useArenaBattle } from './net/arenaBattle'
@@ -334,7 +335,7 @@ export default function Launcher(p: Props) {
         </div>
         )}
 
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden px-1 py-1">
+        <HudScroll className="min-h-0 flex-1" inner="flex flex-col gap-2 px-1 py-1">
           {tab === 'arena' && <LauncherArena onOpenRom={() => setPanel('rom')} />}
           {tab === 'multi' && (
             <LauncherMulti saves={p.multi} slots={slots} regions={REGIONS.filter((r) => roms[r.id]).map((r) => r.id)} onOpen={p.onOpenMulti} onCreate={(r) => p.onCreateRoom(r)} onJoin={p.onJoinInvite} onDelete={(id) => { const m = p.multi.find((x) => x.id === id); p.onDeleteMulti(id); if (m?.slotId) void window.api.deleteSlot(m.slotId).then(refreshSlots) }} onToSolo={(id) => { p.onDeleteMulti(id); setTab('solo') }} />
@@ -408,7 +409,7 @@ export default function Launcher(p: Props) {
               )}
             </>
           )}
-        </div>
+        </HudScroll>
 
         {tab === 'solo' && (
         <div className="hud-foot">

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { DIFFICULTIES, difficultyInfo } from '@shared/difficulty'
-import { MODES, type Region } from '@shared/game'
+import { DIFFICULTIES, difficultyInfo, type Difficulty } from '@shared/difficulty'
+import { MODES, type GameMode, type Region } from '@shared/game'
 import { defaultLevelCaps, playerLevelCap, regionLevelCaps } from '@shared/coop/levelCap'
-import { cleanShinyOdds, NORMAL_SHINY, SHINY_STEPS, shinyLabel, type GameRules } from '@shared/rules'
+import { cleanShinyOdds, SHINY_STEPS, type GameRules } from '@shared/rules'
 import { defaultRandom } from '@shared/randomizer/options'
 import RandomPanel from './RandomPanel'
 import NuzlockePanel from './NuzlockePanel'
@@ -10,10 +10,23 @@ import ShinyHuntPanel from './ShinyHuntPanel'
 import { tr } from '@shared/lang/tr'
 
 // Règles de la partie : le MÊME menu en solo (lanceur), dans le salon coop et dans Paramètres > Partie.
+// Fiches HUD (maquette C, step 574) : style dans assets/hudRules.css.
 export const chip = (on: boolean, off = false): string =>
   `rounded-xl border-2 px-4 py-1.5 text-sm font-semibold ${off ? 'cursor-not-allowed opacity-40' : ''} ${
     on ? 'border-[var(--accent)] bg-slate-800 shadow-lg' : 'border-transparent bg-slate-800/50 text-slate-300 hover:bg-slate-800'
   }`
+
+// Petite note à droite de chaque choix (l'explication complète reste sous la liste)
+const MODE_NOTE: Partial<Record<GameMode, () => string>> = {
+  classic: () => tr('sans règle spéciale', 'no special rules'),
+  nuzlocke: () => tr('1 capture par zone', '1 catch per area'),
+  shinyhunt: () => tr('{#Dex} de Shiny', 'Shiny {#Dex}')
+}
+const DIFF_NOTE: Record<Difficulty, () => string> = {
+  normal: () => tr('niveaux et IA d’origine', 'original levels and AI'),
+  hard: () => tr('+1 niveau tous les 2 badges', '+1 level every 2 Badges'),
+  hardcore: () => tr('+1 niveau par badge', '+1 level per Badge')
+}
 
 interface Props {
   value: GameRules
@@ -34,14 +47,16 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
   const set = (p: Partial<GameRules>): void => {
     if (!readOnly) onChange(p)
   }
-  const Btn = ({ on, off, onClick, children, title }: { on: boolean; off?: boolean; onClick: () => void; children: React.ReactNode; title?: string }) => (
+  type BtnProps = { on: boolean; off?: boolean; onClick: () => void; children?: React.ReactNode; title?: string }
+  // Ligne de liste (rp-it) ou case penchée (rp-seg / rp-text)
+  const Btn = ({ on, off, onClick, children, title, kind = 'rp-it' }: BtnProps & { kind?: string }) => (
     <button
       type="button"
       tabIndex={-1}
       aria-pressed={on}
       title={title}
       disabled={readOnly || off}
-      className={chip(on, off)}
+      className={`${kind} ${off ? 'rp-off' : ''}`}
       onClick={(e) => {
         e.currentTarget.blur()
         onClick()
@@ -50,195 +65,224 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
       {children}
     </button>
   )
+  const Opt = ({ note, label, ...p }: BtnProps & { note?: string; label: React.ReactNode }) => (
+    <Btn {...p}>
+      <i className="rp-led" />
+      {label}
+      {note && <span className="rp-note">{note}</span>}
+    </Btn>
+  )
   const diff = DIFFICULTIES.find((d) => d.id === value.difficulty)
   const mode = MODES.find((m) => m.id === value.mode)
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
-      <Row label={tr('Mode', 'Mode')}>
-        {MODES.map((m) => (
-          <Btn key={m.id} on={value.mode === m.id} off={modeLocked || (m.coop && !coop)} title={m.coop && !coop ? tr('Seulement en coop', 'Co-op only') : m.description} onClick={() => set({ mode: m.id })}>
-            {m.name}
-          </Btn>
-        ))}
-      </Row>
-      {mode && <Help>{mode.description}</Help>}
-
-      <Row label={tr('Difficulté', 'Difficulty')}>
-        {DIFFICULTIES.map((d) => (
-          <Btn key={d.id} on={value.difficulty === d.id} onClick={() => set({ difficulty: d.id })}>
-            {d.name}
-          </Btn>
-        ))}
-      </Row>
-      {diff && <Help>{diff.description}</Help>}
-
-      <Row label={tr('Taux de Shiny', 'Shiny rate')}>
-        {SHINY_STEPS.map((o) => (
-          <Btn key={o} on={!custom && value.shinyOdds === o} onClick={() => { setCustom(false); set({ shinyOdds: o }) }}>
-            {shinyLabel(o)}{o === NORMAL_SHINY ? tr(' (normal)', ' (normal)') : ''}
-          </Btn>
-        ))}
-        <Btn on={custom} onClick={() => setCustom(true)}>{tr('Autre', 'Other')}</Btn>
-        {custom && (
-          <label className="flex items-center gap-2 text-sm text-slate-300">
-            {tr('1 sur', '1 in')}
-            <input
-              type="number"
-              min={1}
-              max={65536}
-              tabIndex={-1}
-              disabled={readOnly}
-              value={value.shinyOdds}
-              onChange={(e) => set({ shinyOdds: cleanShinyOdds(Number(e.target.value), value.shinyOdds) })}
-              className="w-24 rounded-lg bg-slate-800 px-2 py-1 text-slate-100"
-            />
-          </label>
-        )}
-        <Btn on={value.shinyPerfectIvs} title={tr('Un {#Mon} Shiny obtenu a ses 6 IV à 31 (le maximum)', 'A Shiny {#Mon} you obtain has all 6 IVs at 31 (the maximum)')} onClick={() => set({ shinyPerfectIvs: !value.shinyPerfectIvs })}>
-          {value.shinyPerfectIvs ? '☑' : '☐'} {tr('Shiny IV parfaits', 'Perfect-IV Shiny')}
-        </Btn>
-      </Row>
-      <Help>{tr('Chance qu’un {#Mon} sauvage soit Shiny. Les amis proches donnent encore un bonus en coop.', 'Chance that a wild {#Mon} is Shiny. Close friends still give a bonus in co-op.')}</Help>
-
-      <Row label={tr('Options', 'Options')}>
-        <Btn on={value.levelCap} onClick={() => set({ levelCap: !value.levelCap })}>
-          {value.levelCap ? '☑' : '☐'} {tr('Niveau maximum', 'Level cap')}
-        </Btn>
-        <Btn
-          on={!!value.random}
-          off={randomLocked}
-          title={randomLocked ? tr('Fixé à la création de la partie', 'Fixed when the game was created') : undefined}
-          onClick={() => set({ random: value.random ? null : defaultRandom() })}
-        >
-          {value.random ? '☑' : '☐'} Random
-        </Btn>
-        <Btn on={value.permadeath} off={modeLocked} title={modeLocked ? tr('Fixé au début de la partie', 'Fixed when the game started') : tr('Un {#Mon} K.O. meurt : il est perdu à tout jamais', 'A fainted {#Mon} dies: it is lost forever')} onClick={() => set({ permadeath: !value.permadeath })}>
-          {value.permadeath ? '☑' : '☐'} {tr('Mode K.O.', 'Faint mode')}
-        </Btn>
-        <Btn on={value.trainerReset} title={tr('Les dresseurs battus peuvent être rebattus 6 h plus tard', 'Defeated Trainers can be battled again 6 h later')} onClick={() => set({ trainerReset: !value.trainerReset })}>
-          {value.trainerReset ? '☑' : '☐'} {tr('Dresseurs reset', 'Trainer reset')}
-        </Btn>
-      </Row>
-      {value.trainerReset && (
-        <Help>
-          {tr(
-            'Dresseurs reset : 6 h après ta victoire, un dresseur battu veut sa revanche (« ! » au-dessus de sa tête). Va lui parler pour le rebattre. Décoché : comme le jeu d’origine.',
-            'Trainer reset: 6 h after your win, a defeated Trainer wants a rematch (“!” above their head). Talk to them to battle again. Unchecked: like the original game.'
-          )}
-        </Help>
-      )}
-      {value.levelCap && (
-        <Help>
-          {tr(
-            'Plafonne le niveau selon les badges : l’XP en trop est perdue, le Super Bonbon s’arrête aussi au maximum. En Difficile et Hardcore, le plafond monte du même bonus que les adversaires.',
-            'Caps the level according to Badges: extra EXP is lost, Rare Candies also stop at the cap. On Hard and Hardcore, the cap rises by the same bonus as opponents.'
-          )}
-        </Help>
-      )}
-      {value.levelCap && (
-        <div className="flex flex-col gap-2 pl-[7.5rem]">
-          {capNow !== undefined && capNow !== null && (
-            <p className="text-sm text-slate-200">{tr('Niveau maximum en ce moment : ', 'Level cap right now: ')}<strong>{capNow}</strong></p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {caps.map((lv, i) => (
-              <label key={i} className="flex flex-col items-center text-xs text-slate-400">
-                {i === 0 ? tr('0 badge', '0 Badges') : tr(`${i} badge${i > 1 ? 's' : ''}`, `${i} Badge${i > 1 ? 's' : ''}`)}
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  tabIndex={-1}
-                  disabled={readOnly}
-                  value={lv}
-                  onChange={(e) => {
-                    const n = Number(e.target.value)
-                    if (!Number.isFinite(n) || n < 1) return
-                    set({ levelCaps: caps.map((x, j) => (j === i ? Math.min(100, Math.round(n)) : x)) })
-                  }}
-                  className="w-14 rounded-lg bg-slate-800 px-1 py-1 text-center text-slate-100"
-                />
-                {harder && <strong className="mt-0.5 text-sm text-[var(--accent)]">→ {playerLevelCap(i, caps, bonus)}</strong>}
-              </label>
+    <div className="rp">
+      <div className="rp-grid">
+        <Card title={tr('Mode', 'Mode')}>
+          <div className="rp-list">
+            {MODES.map((m) => (
+              <Btn key={m.id} on={value.mode === m.id} off={modeLocked || (m.coop && !coop)} title={m.coop && !coop ? tr('Seulement en coop', 'Co-op only') : m.description} onClick={() => set({ mode: m.id })}>
+                {m.name}
+                <span className="rp-note">{MODE_NOTE[m.id]?.()}</span>
+              </Btn>
             ))}
-            <Btn on={false} onClick={() => set({ levelCaps: [...defaultLevelCaps(region)] })}>{tr('Par défaut', 'Default')}</Btn>
           </div>
-          {harder && (
-            <p className="text-xs text-slate-400">{tr('→ : niveau maximum réel, avec le bonus de la difficulté choisie.', '→: actual level cap, with the bonus of the chosen difficulty.')}</p>
+          {mode && <Help>{mode.description}</Help>}
+        </Card>
+
+        <Card title={tr('Difficulté', 'Difficulty')}>
+          <div className="rp-list">
+            {DIFFICULTIES.map((d) => (
+              <Btn key={d.id} on={value.difficulty === d.id} title={d.description} onClick={() => set({ difficulty: d.id })}>
+                {d.name}
+                <span className="rp-note">{DIFF_NOTE[d.id]?.()}</span>
+              </Btn>
+            ))}
+          </div>
+          {diff && <Help>{diff.description}</Help>}
+        </Card>
+
+        <Card title={tr('Taux de Shiny', 'Shiny rate')} sub={tr('1 sur', '1 in')}>
+          <div className="rp-chips">
+            {SHINY_STEPS.map((o) => (
+              <Btn key={o} kind="rp-seg" on={!custom && value.shinyOdds === o} onClick={() => { setCustom(false); set({ shinyOdds: o }) }}>
+                {o}
+              </Btn>
+            ))}
+            <Btn kind="rp-seg" on={custom} onClick={() => setCustom(true)}>{tr('Autre', 'Other')}</Btn>
+          </div>
+          {custom && (
+            <label className="mt-2 flex items-center gap-2 text-sm text-slate-300">
+              {tr('1 sur', '1 in')}
+              <input
+                type="number"
+                min={1}
+                max={65536}
+                tabIndex={-1}
+                disabled={readOnly}
+                value={value.shinyOdds}
+                onChange={(e) => set({ shinyOdds: cleanShinyOdds(Number(e.target.value), value.shinyOdds) })}
+                className="w-24"
+              />
+            </label>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-400">{tr('En multi :', 'In multiplayer:')}</span>
-            <Btn on={value.capRule === 'own'} onClick={() => set({ capRule: 'own' })}>{tr('Mes badges', 'My Badges')}</Btn>
-            <Btn on={value.capRule === 'team'} title={tr('Le joueur qui a le moins de badges décide pour tous', 'The player with the fewest Badges decides for everyone')} onClick={() => set({ capRule: 'team' })}>
-              {tr('Le plus en retard', 'Furthest behind')}
-            </Btn>
+          <div className="rp-list mt-2">
+            <Opt
+              on={value.shinyPerfectIvs}
+              label={tr('Shiny IV parfaits', 'Perfect-IV Shiny')}
+              note={tr('6 IV à 31', '6 IVs at 31')}
+              title={tr('Un {#Mon} Shiny obtenu a ses 6 IV à 31 (le maximum)', 'A Shiny {#Mon} you obtain has all 6 IVs at 31 (the maximum)')}
+              onClick={() => set({ shinyPerfectIvs: !value.shinyPerfectIvs })}
+            />
           </div>
-        </div>
+          <Help>{tr('Les amis proches donnent encore un bonus en coop.', 'Close friends still give a bonus in co-op.')}</Help>
+        </Card>
+
+        <Card title={tr('Options', 'Options')} className={coop ? 'rp-span2' : 'rp-wide'}>
+          <div className="rp-cols rp-cols2">
+            <Opt on={value.levelCap} label={tr('Niveau maximum', 'Level cap')} note={tr('selon les badges', 'by Badges')} onClick={() => set({ levelCap: !value.levelCap })} />
+            <Opt
+              on={!!value.random}
+              off={randomLocked}
+              label="Random"
+              title={randomLocked ? tr('Fixé à la création de la partie', 'Fixed when the game was created') : undefined}
+              onClick={() => set({ random: value.random ? null : defaultRandom() })}
+            />
+            <Opt
+              on={value.permadeath}
+              off={modeLocked}
+              label={tr('Mode K.O.', 'Faint mode')}
+              note={tr('K.O. = perdu', 'fainted = lost')}
+              title={modeLocked ? tr('Fixé au début de la partie', 'Fixed when the game started') : tr('Un {#Mon} K.O. meurt : il est perdu à tout jamais', 'A fainted {#Mon} dies: it is lost forever')}
+              onClick={() => set({ permadeath: !value.permadeath })}
+            />
+            <Opt
+              on={value.trainerReset}
+              label={tr('Dresseurs reset', 'Trainer reset')}
+              note={tr('revanche après 6 h', 'rematch after 6 h')}
+              title={tr('Les dresseurs battus peuvent être rebattus 6 h plus tard', 'Defeated Trainers can be battled again 6 h later')}
+              onClick={() => set({ trainerReset: !value.trainerReset })}
+            />
+          </div>
+          {value.trainerReset && (
+            <Help>
+              {tr(
+                'Dresseurs reset : 6 h après ta victoire, un dresseur battu veut sa revanche (« ! » au-dessus de sa tête). Va lui parler pour le rebattre. Décoché : comme le jeu d’origine.',
+                'Trainer reset: 6 h after your win, a defeated Trainer wants a rematch (“!” above their head). Talk to them to battle again. Unchecked: like the original game.'
+              )}
+            </Help>
+          )}
+          {value.permadeath && <Help>{tr('Mode K.O. : un {#Mon} K.O. meurt et il est perdu à tout jamais.', 'Faint mode: a fainted {#Mon} dies and is lost forever.')}</Help>}
+          {randomLocked && <Help>{tr(`Random : fixé à la création de la partie${value.random ? '' : ' (aucun)'}.`, `Random: fixed when the game was created${value.random ? '' : ' (none)'}.`)}</Help>}
+        </Card>
+        {coop && (
+          <Card title={tr('Coop', 'Co-op')}>
+            <div className="rp-cols">
+              <Opt on={value.teams} label={tr('Jouer en équipes', 'Play in teams')} note={tr('4 équipes de 2 max', 'up to 4 teams of 2')} title={tr('Jusqu’à 4 équipes de 2 joueurs', 'Up to 4 teams of 2 players')} onClick={() => set({ teams: !value.teams })} />
+              <Opt on={value.pvp} label="PvP" note={tr('combat au regard', 'battle on eye contact')} title={tr('Combat automatique quand deux joueurs se croisent du regard', 'Automatic battle when two players look at each other')} onClick={() => set({ pvp: !value.pvp })} />
+            </div>
+            {value.teams && (
+              <Help>
+                {tr(
+                  'Équipes de 2 (4 équipes max) : captures annoncées seulement aux alliés, chat d’équipe, pas de PvP entre alliés, classement par équipe en Shiny Hunt Rival.',
+                  'Teams of 2 (4 teams max): catches announced only to allies, team chat, no PvP between allies, team ranking in Shiny Hunt Rival.'
+                )}
+              </Help>
+            )}
+            {value.pvp && (
+              <Help>
+                {tr(
+                  'PvP : après avoir reçu le {#Dex}, deux joueurs qui se croisent du regard (5 cases max) se battent. Le gagnant prend 10 000 ₽ au perdant (ou tout ce qu’il a).',
+                  'PvP: after receiving the {#Dex}, two players who look at each other (5 tiles max) battle. The winner takes ₽10,000 from the loser (or everything they have).'
+                )}
+              </Help>
+            )}
+          </Card>
+        )}
+      </div>
+
+      {value.levelCap && (
+        <Card title={tr('Niveau maximum', 'Level cap')} sub={tr('selon les badges', 'by Badges')}>
+          {capNow !== undefined && capNow !== null && (
+            <p className="mb-2 text-sm text-slate-300">{tr('Niveau maximum en ce moment : ', 'Level cap right now: ')}<strong className="text-white">{capNow}</strong></p>
+          )}
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+            <div className="rp-caps">
+              {caps.map((lv, i) => (
+                <label key={i} className="rp-cap">
+                  {i} B
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    tabIndex={-1}
+                    disabled={readOnly}
+                    title={i === 0 ? tr('0 badge', '0 Badges') : tr(`${i} badge${i > 1 ? 's' : ''}`, `${i} Badge${i > 1 ? 's' : ''}`)}
+                    value={lv}
+                    onChange={(e) => {
+                      const n = Number(e.target.value)
+                      if (!Number.isFinite(n) || n < 1) return
+                      set({ levelCaps: caps.map((x, j) => (j === i ? Math.min(100, Math.round(n)) : x)) })
+                    }}
+                  />
+                  {harder && <strong>→ {playerLevelCap(i, caps, bonus)}</strong>}
+                </label>
+              ))}
+              <Btn kind="rp-text" on={false} onClick={() => set({ levelCaps: [...defaultLevelCaps(region)] })}>↺ {tr('Par défaut', 'Default')}</Btn>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rp-sub">{tr('En multi', 'Multi')}</span>
+              <Btn kind="rp-seg" on={value.capRule === 'own'} onClick={() => set({ capRule: 'own' })}>{tr('Mes badges', 'My Badges')}</Btn>
+              <Btn kind="rp-seg" on={value.capRule === 'team'} title={tr('Le joueur qui a le moins de badges décide pour tous', 'The player with the fewest Badges decides for everyone')} onClick={() => set({ capRule: 'team' })}>
+                {tr('Le plus en retard', 'Furthest behind')}
+              </Btn>
+            </div>
+          </div>
+          <Help>
+            {tr(
+              'L’XP en trop est perdue, le Super Bonbon s’arrête aussi au maximum. En Difficile et Hardcore, le plafond monte du même bonus que les adversaires.',
+              'Extra EXP is lost, Rare Candies also stop at the cap. On Hard and Hardcore, the cap rises by the same bonus as opponents.'
+            )}
+            {harder && tr(' → : niveau maximum réel, avec ce bonus.', ' →: actual level cap, with this bonus.')}
+          </Help>
+        </Card>
       )}
-      {value.permadeath && <Help>{tr('Mode K.O. : un {#Mon} K.O. meurt et il est perdu à tout jamais.', 'Faint mode: a fainted {#Mon} dies and is lost forever.')}</Help>}
+
       {value.mode === 'nuzlocke' && (
-        <>
-          {modeLocked && <Help>{tr('Règles du Nuzlocke : fixées au début de la partie.', 'Nuzlocke rules: fixed when the game started.')}</Help>}
+        <Card title="Nuzlocke">
           <NuzlockePanel value={value.nuzlocke} coop={coop} readOnly={readOnly || modeLocked} onChange={(n) => set({ nuzlocke: n })} />
-        </>
+          {modeLocked && <Help>{tr('Règles du Nuzlocke : fixées au début de la partie.', 'Nuzlocke rules: fixed when the game started.')}</Help>}
+        </Card>
       )}
       {value.mode === 'shinyhunt' && (
-        <>
-          {modeLocked && <Help>{tr('Réglages du Shiny Hunt : fixés au début de la partie.', 'Shiny Hunt settings: fixed when the game started.')}</Help>}
+        <Card title="Shiny Hunt">
           <ShinyHuntPanel value={value.shinyHunt} odds={value.shinyOdds} coop={coop} teams={coop && value.teams} readOnly={readOnly || modeLocked} onChange={(s) => set({ shinyHunt: s })} />
-        </>
+          {modeLocked && <Help>{tr('Réglages du Shiny Hunt : fixés au début de la partie.', 'Shiny Hunt settings: fixed when the game started.')}</Help>}
+        </Card>
       )}
 
-      {coop && (
-        <Row label={tr('Équipes', 'Teams')}>
-          <Btn on={value.teams} title={tr('Jusqu’à 4 équipes de 2 joueurs', 'Up to 4 teams of 2 players')} onClick={() => set({ teams: !value.teams })}>
-            {value.teams ? '☑' : '☐'} {tr('Jouer en équipes', 'Play in teams')}
-          </Btn>
-        </Row>
-      )}
-      {coop && value.teams && (
-        <Help>
-          {tr(
-            'Équipes de 2 (4 équipes max) : captures annoncées seulement aux alliés, chat d’équipe, pas de PvP entre alliés, classement par équipe en Shiny Hunt Rival.',
-            'Teams of 2 (4 teams max): catches announced only to allies, team chat, no PvP between allies, team ranking in Shiny Hunt Rival.'
-          )}
-        </Help>
-      )}
-
-      {coop && (
-        <Row label="PvP">
-          <Btn on={value.pvp} title={tr('Combat automatique quand deux joueurs se croisent du regard', 'Automatic battle when two players look at each other')} onClick={() => set({ pvp: !value.pvp })}>
-            {value.pvp ? '☑' : '☐'} PvP
-          </Btn>
-        </Row>
-      )}
-      {coop && value.pvp && (
-        <Help>
-          {tr(
-            'PvP : après avoir reçu le {#Dex}, deux joueurs qui se croisent du regard (5 cases max) se battent. Le gagnant prend 10 000 ₽ au perdant (ou tout ce qu’il a).',
-            'PvP: after receiving the {#Dex}, two players who look at each other (5 tiles max) battle. The winner takes ₽10,000 from the loser (or everything they have).'
-          )}
-        </Help>
-      )}
-      {randomLocked && <Help>{tr(`Random : fixé à la création de la partie${value.random ? '' : ' (aucun)'}.`, `Random: fixed when the game was created${value.random ? '' : ' (none)'}.`)}</Help>}
 
       {value.random && (
-        <RandomPanel value={value.random} coop={coop} readOnly={readOnly || randomLocked} onChange={(r) => set({ random: r })} />
+        <Card title="Random">
+          <RandomPanel value={value.random} coop={coop} readOnly={readOnly || randomLocked} onChange={(r) => set({ random: r })} />
+        </Card>
       )}
     </div>
   )
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Card({ title, sub, className = '', children }: { title: string; sub?: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="w-28 shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</span>
+    <section className={`rp-card ${className}`}>
+      <h4>
+        {title}
+        {sub && <em>{sub}</em>}
+      </h4>
       {children}
-    </div>
+    </section>
   )
 }
 
 function Help({ children }: { children: React.ReactNode }) {
-  return <p className="-mt-1 pl-[7.5rem] text-xs text-slate-400">{children}</p>
+  return <p className="rp-help">{children}</p>
 }
