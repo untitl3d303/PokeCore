@@ -574,5 +574,8 @@ export interface TrainerCard {
   caught: number
   seen: number
   steps: number
-  flags: number[] // drapeaux de l'histoire (badges 0x820 + n)
+  wildBattles: number // combats sauvages (Safari compris)
+  wildKos: number // sauvages mis K.O.
+  gender: 0 | 1 // 0 garçon, 1 fille (portrait de l'intro)
+  flags: number[] // drapeaux de l'histoire (badges 0x820 + n ; dresseurs battus 0x500 + numéro)
 }

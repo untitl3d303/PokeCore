@@ -44,7 +44,7 @@
   border-color: rgb(var(--hud-rgb) / 0.35);
   background-color: rgb(var(--hud-hover-rgb) / 0.35);
 }
-/* Sauvegarde choisie (Solo, SlotPicker) : équerres et bord vifs, légère lueur */
+/* Sauvegarde choisie (Solo, SlotPicker) : équerres et bord vifs, légère lueur (pas de rouge plein : refusé par le joueur) */
 .hud .mp-card[aria-pressed='true'] {
   --c: var(--hud-line);
   border-color: rgb(var(--hud-rgb) / 0.6);

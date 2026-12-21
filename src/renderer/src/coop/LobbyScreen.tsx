@@ -69,9 +69,9 @@ function Shell({ title, footer, children, onBack, onInvite }: { title: string; f
             <NetCell />
           </div>
         </div>
-        <div className="hud-tabs flex gap-2 pb-1">
+        <div className="hud-tabs hud-tabrow flex gap-2 pb-1">
           {[['solo', 'Solo'], ['multi', 'Multi']].map(([id, n]) => (
-            <span key={id} aria-pressed={id === 'multi'} className={`hud-seg rounded-xl px-5 py-1.5 text-sm font-bold ${id === 'multi' ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-500 opacity-60'}`}>
+            <span key={id} aria-pressed={id === 'multi'} className={`hud-seg hud-tab rounded-xl px-5 py-1.5 text-sm font-bold ${id === 'multi' ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-500 opacity-60'}`}>
               {n}
             </span>
           ))}

@@ -1,0 +1,49 @@
+/* Onglet Dresseur (step 568, maquette B validée) : bandeau du dresseur, 8 badges en ligne, équipe.
+   Couleur = celle du HUD, sinon bleu ; badges gagnés en doré. */
+.trc {
+  --tc: var(--hud-rgb, 59 130 246);
+  --tc-soft: var(--hud-soft-rgb, 150 190 255);
+  --tc-gold: 255 200 80;
+}
+.trc img { image-rendering: pixelated; }
+.trc-lbl { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: rgb(var(--tc-soft) / 0.6); }
+.trc-h { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; color: rgb(var(--tc-soft)); }
+.trc-h::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgb(var(--tc) / 0.5), transparent); }
+.trc-panel {
+  position: relative;
+  border: 1px solid rgb(var(--tc) / 0.22);
+  background: rgb(var(--hud-panel-rgb, 6 16 40) / 0.45);
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+}
+.trc-halo { position: relative; display: grid; place-items: center; }
+.trc-halo::before {
+  content: '';
+  position: absolute;
+  bottom: 2%;
+  width: 80%;
+  height: 26px;
+  background: radial-gradient(ellipse, rgb(var(--tc) / 0.45), transparent 70%);
+}
+.trc-halo img { position: relative; }
+.trc-stat { border-left: 2px solid rgb(var(--tc)); padding: 4px 0 4px 14px; box-shadow: -6px 0 10px -8px rgb(var(--tc)); }
+.trc-stat b { display: block; margin-top: 3px; font-size: 22px; font-weight: 700; color: #fff; white-space: nowrap; }
+.trc-segs { display: flex; gap: 4px; }
+.trc-segs i { flex: 1; height: 8px; transform: skewX(-20deg); background: rgb(var(--tc) / 0.15); }
+.trc-segs i.on { background: rgb(var(--tc-gold) / 0.9); box-shadow: 0 0 6px rgb(var(--tc-gold) / 0.7); }
+.trc-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 4px;
+  text-align: center;
+  border: 1px solid rgb(var(--tc) / 0.22);
+  background: rgb(var(--hud-panel-rgb, 6 16 40) / 0.35);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+}
+.trc-badge.on { border-color: rgb(var(--tc-gold) / 0.45); background: linear-gradient(rgb(var(--tc-gold) / 0.04), rgb(var(--tc-gold) / 0.14)); }
+.trc-badge.on img { filter: drop-shadow(0 0 8px rgb(var(--tc-gold) / 0.55)); }
+.trc-badge .n { font-size: 14px; font-weight: 700; color: #fff; }
+.trc-badge .l { font-size: 11px; color: rgb(var(--tc-soft) / 0.6); }
+.trc-badge:not(.on) .n { color: #64748b; }

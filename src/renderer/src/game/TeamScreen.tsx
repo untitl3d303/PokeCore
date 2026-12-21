@@ -7,6 +7,8 @@ import { isConfirmKey, menuDirection } from './menuNav'
 import ItemIcon from './ItemIcon'
 import { eggHint, IvHexagon, ivColor, MonSprite, RibbonList } from './MonSummary'
 import MenuFrame from './MenuFrame'
+import MonIcon from './MonIcon'
+import './team.css'
 import { monCardFrom } from '@shared/coop/chat'
 import { MON_DRAG_TYPE } from './chat/monDrag'
 import EvolutionScreen from './EvolutionScreen'
@@ -45,8 +47,8 @@ function HpBar({ hp, max }: { hp: number; max: number }) {
   const ratio = max > 0 ? Math.max(0, Math.min(1, hp / max)) : 0
   const color = ratio > 0.5 ? 'bg-emerald-400' : ratio > 0.2 ? 'bg-yellow-400' : 'bg-red-500'
   return (
-    <div className="mt-1 h-2 w-full overflow-hidden rounded bg-slate-900">
-      <div className={`h-full ${color}`} style={{ width: `${ratio * 100}%` }} />
+    <div className="tm-hp w-full">
+      <b className={color} style={{ width: `${ratio * 100}%` }} />
     </div>
   )
 }
@@ -68,7 +70,7 @@ const typeColorFr = (): Record<string, string> =>
 function TypeBadge({ type }: { type: string }) {
   const c = TYPE_COLOR[type] ?? typeColorFr()[type] ?? '#64748b' // nom anglais (= id) ou français
   return (
-    <span className="rounded-full px-2 py-0.5 text-xs font-semibold text-white" style={{ backgroundColor: c, textShadow: '0 1px 2px rgba(0,0,0,.6)' }}>
+    <span className="tm-type" style={{ backgroundColor: c }}>
       {type}
     </span>
   )
@@ -254,10 +256,11 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
       alive = false
     }
   }, [monDex, monShiny])
+  const statMax = mon && !mon.egg ? Math.max(...STAT_IDS.map((id) => mon.stats[id])) * 1.08 : 1 // la plus haute statistique remplit presque la barre
   const btn = 'rounded-xl bg-slate-700 px-3 py-1 text-sm text-slate-100 hover:bg-slate-600'
 
   return (
-    <MenuFrame fit>
+    <MenuFrame fit className="team2 relative">
       {learn && (
         <MoveLearnPanel
           uid={learn.uid}
@@ -279,30 +282,20 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
           }}
         />
       )}
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">{pick ? tr('Choisis un {#Mon}', 'Choose a {#Mon}') : tr('Équipe', 'Team')}</h2>
-        {pick && team && team.length > 0 && (
-          <button type="button" tabIndex={-1} onClick={() => choose(sel)} className="rounded-xl bg-[var(--accent)] px-3 py-1 text-sm font-bold text-slate-950">
-            {tr('Choisir (Entrée)', 'Choose (Enter)')}
-          </button>
-        )}
-        <button type="button" tabIndex={-1} onClick={onClose} className={btn}>
-          {tr('Fermer (Échap) · ↑↓ ou ZQSD : changer de {#Mon}', 'Close (Esc) · ↑↓ or WASD: switch {#Mon}')}
-        </button>
-      </div>
+      <button type="button" tabIndex={-1} onClick={onClose} className="tm-x absolute right-3 top-3 z-10" title={tr('Fermer (Échap) · ↑↓ : changer de {#Mon}', 'Close (Esc) · ↑↓: switch {#Mon}')}>
+        ✕
+      </button>
       {team && team.length === 0 && (
-        <p className="text-slate-400">{tr("Aucun {#Mon} dans l'équipe pour l'instant (le premier arrive avec ton premier combat).", 'No {#Mon} in your team yet (the first one comes with your first battle).')}</p>
+        <p className="tm-hint pt-6 text-sm">{tr("Aucun {#Mon} dans l'équipe pour l'instant (le premier arrive avec ton premier combat).", 'No {#Mon} in your team yet (the first one comes with your first battle).')}</p>
       )}
       {team && mon && (
-        <div className="flex min-h-0 flex-1 gap-4">
-          <div className="relative flex w-44 shrink-0 flex-col gap-2">
+        <div className="flex min-h-0 flex-1 gap-5">
+          <div className="relative flex w-[22%] min-w-[190px] shrink-0 flex-col gap-1.5">
+            <div className="tm-h">{pick ? tr('Choisis un {#Mon}', 'Choose a {#Mon}') : tr('Équipe', 'Team')}</div>
             {menu && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
-                <div
-                  className="absolute left-16 z-50 w-56 rounded-xl border border-slate-600 bg-slate-900 p-1 shadow-xl"
-                  style={{ top: menu.top }}
-                >
+                <div className="tm-panel absolute left-16 z-50 w-56 p-1 shadow-xl" style={{ top: menu.top }}>
                   {menuItems.map((it, k) => (
                     <button
                       key={it.action}
@@ -310,7 +303,7 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
                       tabIndex={-1}
                       onMouseEnter={() => setMenu({ ...menu, cursor: k })}
                       onClick={() => runMenu(it.action)}
-                      className={`block w-full rounded-lg px-2 py-1 text-left text-sm ${k === menu.cursor ? 'bg-[var(--accent)] text-white' : 'text-slate-100'}`}
+                      className={`block w-full px-2 py-1 text-left text-sm ${k === menu.cursor ? 'bg-[rgb(var(--tm)/0.4)] text-white' : 'text-slate-100'}`}
                     >
                       {it.label}
                     </button>
@@ -349,39 +342,62 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
                   setSwapFrom(null)
                   openMenu(i)
                 }}
-                className={`rounded-xl border-2 px-2 py-1 text-left text-sm ${
-                  swapFrom === i ? 'border-sky-400 bg-slate-700' : i === sel ? 'border-[var(--accent)] bg-slate-700' : 'border-transparent bg-slate-800/60 hover:bg-slate-800'
-                } ${dragFrom === i ? 'opacity-50' : ''}`}
-                style={m.egg ? undefined : swapFrom === i || i === sel ? { backgroundColor: hpTint(m.hp, m.stats.hp).backgroundColor } : hpTint(m.hp, m.stats.hp)}
+                className={`tm-card max-h-24 flex-1 ${swapFrom === i ? 'swap' : i === sel ? 'on' : ''} ${dragFrom === i ? 'opacity-50' : ''}`}
+                style={m.egg || i === sel || swapFrom === i ? undefined : hpTint(m.hp, m.stats.hp)}
               >
-                <div className="flex items-center gap-1 font-semibold">
-                  {m.egg && <MonSprite dex={m.dex} egg shiny={false} className="h-7 w-7 shrink-0" />}
-                  <span className="min-w-0 flex-1 truncate">
-                    {m.shiny && !m.egg ? '★ ' : ''}
-                    {m.name}
+                {m.egg ? <MonSprite dex={m.dex} egg shiny={false} className="h-14 w-14 shrink-0" /> : <MonIcon n={m.dex} className="tm-ic" />}
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="flex items-center gap-1.5">
+                    <span className="nm">
+                      {m.shiny && !m.egg ? '★ ' : ''}
+                      {m.name}
+                    </span>
+                    {!m.egg && (
+                      <span className="tm-sub shrink-0 text-[13px]">
+                        {tr('N.', 'Lv.')}
+                        {m.level}
+                      </span>
+                    )}
                   </span>
-                  {m.heldItemNum ? <span title={m.heldItem}><ItemIcon n={m.heldItemNum} /></span> : null}
-                </div>
-                {m.egg ? null : (
-                  <>
-                    <div className="text-xs text-slate-400">
-                      {tr('N.', 'Lv.')}{m.level} · {tr('PV', 'HP')} {m.hp}/{m.stats.hp}
-                    </div>
-                    <HpBar hp={m.hp} max={m.stats.hp} />
-                  </>
-                )}
+                  {!m.egg && (
+                    <>
+                      <span className="flex min-w-0 items-center gap-1">
+                        {m.types.map((t) => (
+                          <TypeBadge key={t} type={t} />
+                        ))}
+                        <span className="flex-1" />
+                        {m.heldItemNum ? (
+                          <span title={m.heldItem}>
+                            <ItemIcon n={m.heldItemNum} />
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <HpBar hp={m.hp} max={m.stats.hp} />
+                        <span className="tm-sub shrink-0 text-[11px]">
+                          {m.hp}/{m.stats.hp}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </span>
               </button>
             ))}
-            <div className="mt-1 flex flex-col gap-1 border-t border-slate-700 pt-2 text-xs text-slate-400">
-              <span>{tr('Clic droit sur un {#Mon} : menu. Glisse-le sur un autre pour échanger.', 'Right-click a {#Mon}: menu. Drag it onto another to swap.')}</span>
+            <div className="tm-hint">
+              {pick ? tr("Entrée : choisir · Échap : annuler", "Enter: choose · Esc: cancel") : tr('Clic droit : menu · glisser : échanger', 'Right-click: menu · drag: swap')}
             </div>
+            {pick && team.length > 0 && (
+              <button type="button" tabIndex={-1} onClick={() => choose(sel)} className="tm-pick">
+                {tr('Choisir (Entrée)', 'Choose (Enter)')}
+              </button>
+            )}
           </div>
 
-          <div className="flex flex-1 flex-col gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto overflow-x-hidden">
             {msg && <p className="text-[var(--accent)]">{msg}</p>}
             {panel && (
-              <div className="max-h-48 max-w-xl overflow-auto rounded-xl border border-slate-600 bg-slate-800 p-2">
-                <div className="mb-1 text-xs text-slate-400">
+              <div className="tm-panel max-h-48 shrink-0 overflow-auto">
+                <div className="tm-sub mb-1">
                   {panel === 'use' ? tr('Utiliser sur ', 'Use on ') : tr('Donner à ', 'Give to ')}
                   {mon.name} :
                 </div>
@@ -401,7 +417,7 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
                         key={b.id}
                         type="button"
                         tabIndex={-1}
-                        className="flex w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-sm hover:bg-slate-700"
+                        className="flex w-full items-center gap-2 px-2 py-1 text-left text-sm hover:bg-[rgb(var(--tm)/0.2)]"
                         onClick={() => void (panel === 'use' ? useItem(b.id) : giveItem(b.id))}
                       >
                         <ItemIcon n={b.num} />
@@ -413,89 +429,104 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
               </div>
             )}
             {mon.egg ? (
-              <div className="flex items-center gap-4">
-                <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800">
-                  {sprite && <img src={sprite} alt="" className="h-32 w-32" style={{ imageRendering: 'pixelated' }} />}
-                </div>
+              <div className="flex items-center gap-4 pt-4">
+                <div className="tm-halo h-40 w-40 shrink-0">{sprite && <img src={sprite} alt="" className="h-32 w-32" />}</div>
                 <div>
-                  <div className="text-xl font-semibold">{tr('OEUF', 'EGG')}</div>
+                  <div className="text-2xl font-bold text-white">{tr('OEUF', 'EGG')}</div>
                   <div className="text-sm text-slate-300">{eggHint(mon.eggCycles ?? 0)}</div>
-                  <div className="text-xs text-slate-500">{tr('Marche pour le faire éclore (un cycle tous les 256 pas).', 'Walk to hatch it (one cycle every 256 steps).')}</div>
+                  <div className="tm-hint mt-1">{tr('Marche pour le faire éclore (un cycle tous les 256 pas).', 'Walk to hatch it (one cycle every 256 steps).')}</div>
                 </div>
               </div>
             ) : (
               <>
-            <div className="flex items-center gap-4">
-              <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800">
-                {sprite && <img src={sprite} alt={mon.species} className="h-32 w-32" style={{ imageRendering: 'pixelated' }} />}
-              </div>
-              <div>
-              <div className="mb-1 w-48">
-                <div className="text-xs text-slate-400">{tr('PV', 'HP')} {mon.hp}/{mon.stats.hp}</div>
-                <HpBar hp={mon.hp} max={mon.stats.hp} />
-              </div>
-              <div className="text-xl font-semibold">
-                {mon.shiny ? '★ ' : ''}
-                {mon.name} {GENDER[mon.gender]} <span className="text-base text-slate-400">{tr('N.', 'Lv.')}{mon.level}</span>
-              </div>
-              <div className="text-sm text-slate-400">
-                {mon.species} {tr('n°', 'No.')}{mon.dex} ·{' '}
-                {mon.types.map((t) => (
-                  <span key={t} className="mr-1 inline-block">
-                    <TypeBadge type={t} />
-                  </span>
-                ))}
-                {tr(`· Capturé avec ${mon.ball} · Dresseur d'origine : ${mon.originTrainer}`, `· Caught with ${mon.ball} · Original Trainer: ${mon.originTrainer}`)}
-                {mon.metLocation && <> {tr('· Rencontré à :', '· Met at:')} {mon.metLocation}</>}
-                {mon.hmOnly && <> {tr('· Exception CS (ne combat pas)', '· HM exception (does not battle)')}</>}
-                {mon.link && <> · {mon.link}</>}
-              </div>
-              <div className="text-sm">
-                {tr('Nature', 'Nature')}: {mon.nature} · {tr('Talent', 'Ability')}: {mon.ability}
-                {mon.heldItem && (
-                  <span className="ml-1 inline-flex items-center gap-1 align-middle">
-                    {tr('· Objet :', '· Held item:')} {mon.heldItemNum ? <ItemIcon n={mon.heldItemNum} /> : null}
-                    {mon.heldItem}
-                  </span>
-                )}
-                {mon.status ? tr(` · Statut : ${mon.status}`, ` · Status: ${mon.status}`) : ''}
-              </div>
-              </div>
-            </div>
+                <div className="flex shrink-0 items-center gap-4">
+                  <div className="tm-halo h-40 w-40 shrink-0">{sprite && <img src={sprite} alt={mon.species} className="h-40 w-40" />}</div>
+                  <div className="min-w-0">
+                    <div className="flex items-baseline gap-2.5">
+                      <span className="truncate text-3xl font-bold text-white">
+                        {mon.shiny ? '★ ' : ''}
+                        {mon.name}
+                      </span>
+                      <span className="shrink-0 text-lg text-[rgb(var(--tm-soft))]">
+                        {GENDER[mon.gender]} {tr('N.', 'Lv.')}
+                        {mon.level}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                      {mon.types.map((t) => (
+                        <TypeBadge key={t} type={t} />
+                      ))}
+                      <span className="tm-sub">
+                        {mon.species} {tr('n°', 'No.')}
+                        {mon.dex} · {tr('PV', 'HP')} {mon.hp} / {mon.stats.hp}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 w-56">
+                      <HpBar hp={mon.hp} max={mon.stats.hp} />
+                    </div>
+                    <div className="mt-2 text-[13px] leading-relaxed text-slate-300">
+                      {tr('Nature', 'Nature')} <b className="text-white">{mon.nature}</b> · {tr('Talent', 'Ability')} <b className="text-white">{mon.ability}</b>
+                      {mon.heldItem && (
+                        <span className="ml-1 inline-flex items-center gap-1 align-middle">
+                          · {tr('Objet', 'Item')} {mon.heldItemNum ? <ItemIcon n={mon.heldItemNum} /> : null}
+                          <b className="text-white">{mon.heldItem}</b>
+                        </span>
+                      )}
+                      {mon.status ? tr(` · Statut : ${mon.status}`, ` · Status: ${mon.status}`) : ''}
+                      <br />
+                      {tr(`Capturé avec ${mon.ball} · Dresseur d'origine ${mon.originTrainer}`, `Caught with ${mon.ball} · Original Trainer ${mon.originTrainer}`)}
+                      {mon.metLocation && <> · {mon.metLocation}</>}
+                      {mon.hmOnly && <> {tr('· Exception CS (ne combat pas)', '· HM exception (does not battle)')}</>}
+                      {mon.link && <> · {mon.link}</>}
+                    </div>
+                  </div>
+                </div>
+                <div className="tm-h">{tr('Statistiques', 'Stats')}</div>
+                <table className="tm-stats shrink-0">
+                  <thead>
+                    <tr>
+                      <th>Stat</th>
+                      <th className="pr-3 text-right">{tr('Valeur', 'Value')}</th>
+                      <th />
+                      <th className="text-right" title={tr("Valeurs individuelles, cachées dans le jeu d'origine (0 à 31)", 'Individual Values, hidden in the original game (0 to 31)')}>
+                        IV
+                      </th>
+                      <th className="text-right" title={tr("Points d'effort", 'Effort Values')}>
+                        EV
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {STAT_IDS.map((id: StatId) => (
+                      <tr key={id}>
+                        <td>
+                          {STAT_LABELS[id]}
+                          {mon.natureUp === id && <span className="text-red-300"> ▲</span>}
+                          {mon.natureDown === id && <span className="text-sky-300"> ▼</span>}
+                        </td>
+                        <td className="pr-3 text-right font-bold text-white">{mon.stats[id]}</td>
+                        <td className="w-[42%]">
+                          <div className="tm-bar">
+                            <b style={{ width: `${(mon.stats[id] / statMax) * 100}%` }} />
+                          </div>
+                        </td>
+                        <td className={`text-right font-bold ${ivColor(mon.ivs[id])}`}>{mon.ivs[id]} / 31</td>
+                        <td className="text-right text-slate-400">{mon.evs[id]}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="flex min-h-[150px] flex-1 items-center justify-center gap-6">
+                  <IvHexagon ivs={mon.ivs} className="h-52 w-52" />
+                  <RibbonList ribbons={mon.contestRibbons} artist={mon.artistRibbon} />
+                </div>
+              </>
+            )}
+          </div>
 
-            <div className="flex max-w-xl items-center gap-4">
-            <table className="w-full text-left text-sm">
-              <thead className="text-slate-400">
-                <tr>
-                  <th className="py-1">Stat</th>
-                  <th>{tr('Valeur', 'Value')}</th>
-                  <th title={tr("Valeurs individuelles, cachées dans le jeu d'origine (0 à 31)", 'Individual Values, hidden in the original game (0 to 31)')}>IV</th>
-                  <th title={tr("Points d'effort", 'Effort Values')}>EV</th>
-                </tr>
-              </thead>
-              <tbody>
-                {STAT_IDS.map((id: StatId) => (
-                  <tr key={id} className="border-t border-slate-800">
-                    <td className="py-1">
-                      {STAT_LABELS[id]}
-                      {mon.natureUp === id && <span className="text-red-300"> ▲</span>}
-                      {mon.natureDown === id && <span className="text-sky-300"> ▼</span>}
-                    </td>
-                    <td>{mon.stats[id]}</td>
-                    <td className={`font-semibold ${ivColor(mon.ivs[id])}`}>{mon.ivs[id]} / 31</td>
-                    <td>{mon.evs[id]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <IvHexagon ivs={mon.ivs} />
-            <RibbonList ribbons={mon.contestRibbons} artist={mon.artistRibbon} />
-            </div>
-            <div className="text-sm text-slate-300">
-              {tr('Puissance Cachée', 'Hidden Power')}: <TypeBadge type={mon.hiddenPower.type} /> {mon.hiddenPower.power}
-            </div>
-
-            <div className="grid max-w-xl grid-cols-2 gap-2">
+          {!mon.egg && (
+            <div className="flex w-[26%] min-w-[230px] shrink-0 flex-col gap-2.5 overflow-y-auto overflow-x-hidden pr-1">
+              <div className="tm-h mr-10">{tr('Attaques', 'Moves')}</div>
               {mon.moves.map((m, k) => (
                 <div
                   key={m.name}
@@ -508,37 +539,45 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
                   }}
                   onDragEnd={() => setDragMove(null)}
                   title={tr('Glisse une attaque sur une autre pour changer leur ordre', 'Drag a move onto another to change their order')}
-                  className={`cursor-grab rounded-xl border-2 border-slate-700 bg-slate-800 p-2 text-sm ${dragMove === k ? 'opacity-50' : ''}`}
-                  style={{ borderColor: typeColorFr()[m.type], backgroundColor: typeColorFr()[m.type] ? `${typeColorFr()[m.type]}26` : undefined }}
+                  className={`tm-move shrink-0 ${dragMove === k ? 'opacity-50' : ''}`}
+                  style={{ '--c': typeColorFr()[m.type] ?? TYPE_COLOR[m.type] } as React.CSSProperties}
                 >
-                  <div className="font-semibold">{m.name}</div>
-                  <div className="flex items-center gap-1 text-xs text-slate-400">
-                    <TypeBadge type={m.type} /> {m.category}
+                  <div className="n">{m.name}</div>
+                  <span className="pp">
+                    PP {m.pp}/{m.maxPp}
+                  </span>
+                  <div className="d">
+                    <TypeBadge type={m.type} />
+                    {m.category} · {tr('Puiss.', 'Pow.')} {m.power || '—'} · {tr('Préc.', 'Acc.')} {m.accuracy || '—'}
+                    {onFieldMove && FIELD_MOVES.has(m.id) && (
+                      <button type="button" tabIndex={-1} className="tm-act" onClick={() => onFieldMove(m.id)}>
+                        {tr('Utiliser', 'Use')}
+                      </button>
+                    )}
                   </div>
-                  <div className="text-xs text-slate-400">
-                    {tr('Puiss.', 'Pow.')} {m.power || '—'} · {tr('Préc.', 'Acc.')} {m.accuracy || '—'} · PP {m.pp}/{m.maxPp}
-                  </div>
-                  {onFieldMove && FIELD_MOVES.has(m.id) && (
-                    <button type="button" tabIndex={-1} className={`${btn} mt-1`} onClick={() => onFieldMove(m.id)}>
-                      {tr('Utiliser', 'Use')}
-                    </button>
-                  )}
                 </div>
               ))}
-            </div>
-            <div className="flex max-w-xl gap-2">
-              <button type="button" tabIndex={-1} className={btn} onClick={() => setLearn({ uid: mon.uid, moves: [], all: true })}>
-                {tr('📖 Réapprendre une attaque', '📖 Relearn a move')}
-              </button>
-              {selEvo && (
-                <button type="button" tabIndex={-1} className={btn} onClick={() => setEvo(selEvo)}>
-                  {tr('✨ Évoluer', '✨ Evolve')}
+              {!pick && (
+                <button type="button" tabIndex={-1} className="tm-relearn shrink-0" onClick={() => setLearn({ uid: mon.uid, moves: [], all: true })}>
+                  <span className="plus">+</span>
+                  <span>
+                    <span className="t block">{tr('Réapprendre une attaque', 'Relearn a move')}</span>
+                    <span className="tm-sub block">{tr('Retrouver une attaque oubliée', 'Get back a forgotten move')}</span>
+                  </span>
                 </button>
               )}
+              {selEvo && !pick && (
+                <button type="button" tabIndex={-1} className="tm-pick shrink-0" onClick={() => setEvo(selEvo)}>
+                  {tr('Évoluer', 'Evolve')}
+                </button>
+              )}
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-slate-300">
+                {tr('Puissance Cachée', 'Hidden Power')} <TypeBadge type={mon.hiddenPower.type} /> <b className="text-white">{mon.hiddenPower.power}</b>
+              </div>
+              <div className="flex-1" />
+              <div className="tm-hint">{tr("Glisse une attaque sur une autre pour changer l'ordre", 'Drag a move onto another to reorder')}</div>
             </div>
-              </>
-            )}
-          </div>
+          )}
         </div>
       )}
     </MenuFrame>

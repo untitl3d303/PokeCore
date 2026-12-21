@@ -102,7 +102,7 @@ export default function MoveLearnPanel({ uid, only, onDone }: Props) {
       ? tr(`Quelle attaque ${view.monName} doit-il réapprendre ?`, `Which move should ${view.monName} relearn?`)
       : tr(`${view.monName} n'a aucune attaque à réapprendre.`, `${view.monName} has no moves to relearn.`)
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70">
+    <div data-menu-lock className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70">
       <div className="flex max-h-[80vh] w-[28rem] flex-col gap-2 rounded-2xl border-2 border-[var(--accent)] bg-slate-900 p-4 text-slate-100">
         <p className="font-semibold">{title}</p>
         {asking && (

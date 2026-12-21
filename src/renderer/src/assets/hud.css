@@ -162,20 +162,39 @@ html.hud[data-hud-color='green'] {
 .hud .hud-steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: max-content; gap: 4px; }
 /* Onglets de même largeur (le plus large décide) */
 .hud .hud-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: max-content; gap: 8px; }
+/* Onglet / étape choisi : pas de rouge plein (refusé par le joueur, step 559) mais la lueur des cases du haut
+   (dégradé vers le bas + barre néon en bas, texte blanc lumineux). */
+.hud .hud-tabs > .hud-seg[aria-pressed='true'],
+.hud .hud-steps > .hud-seg[aria-pressed='true'] {
+  background: linear-gradient(rgb(var(--hud-rgb) / 0.08), rgb(var(--hud-rgb) / 0.42));
+  box-shadow: inset 0 -3px 0 var(--hud-line), inset 0 0 0 1px rgb(var(--hud-rgb) / 0.35);
+  color: #fff;
+  text-shadow: 0 0 8px rgb(var(--hud-rgb) / 0.9);
+}
 
-/* Bande du haut : du haut du cadre (10 px) à la ligne néon sous l'en-tête ; le cadre (ui/HudFrame) suit ses bords. */
+/* Poches du Sac : texte seul, la poche choisie a une barre néon et un texte lumineux (pas de fond plein) */
+.hud .bag-pocket { background: transparent; box-shadow: none; text-transform: uppercase; letter-spacing: 0.12em; }
+.hud .bag-pocket[aria-pressed='true'] {
+  border-color: var(--hud-line);
+  box-shadow: 0 6px 8px -6px rgb(var(--hud-rgb) / 0.9);
+  text-shadow: 0 0 8px rgb(var(--hud-rgb) / 0.9);
+}
+
+/* Bande du haut : du vrai haut de la fenêtre à la ligne néon sous l'en-tête ; le cadre (ui/HudFrame) suit ses bords.
+   Titre à 26 px du bord gauche (place inchangée, step 573). */
 .hud .hud-band {
-  margin: -20px -22px 0;
-  height: 52px;
+  position: relative;
+  margin: -30px -32px 0;
+  height: 62px;
   flex-shrink: 0;
   display: flex;
   align-items: stretch;
   justify-content: space-between;
-  padding-left: 16px;
+  padding-left: 26px;
 }
 .hud .hud-band > .hud-title { align-self: center; }
 /* Cases de la bande : toutes de la même largeur, séparées par les traits du cadre */
-.hud .hud-cells { display: grid; grid-auto-flow: column; grid-auto-columns: 86px; margin-right: 22px; }
+.hud .hud-cells { display: grid; grid-auto-flow: column; grid-auto-columns: 86px; margin-right: 32px; }
 .hud .hud-cell {
   position: relative;
   isolation: isolate;
@@ -222,13 +241,13 @@ html.hud[data-hud-color='green'] {
 .hud .hud-net.is-off .hud-bars::after { content: ''; position: absolute; left: -3px; right: -3px; top: 50%; height: 2px; background: rgb(244 63 94); transform: rotate(-40deg); box-shadow: 0 0 6px rgb(244 63 94); }
 /* Bande du bas : ses deux groupes de boutons (1er et dernier enfant) sont entourés par le cadre */
 .hud .hud-foot {
-  margin: 0 -22px -20px;
-  min-height: 52px;
+  margin: 0 -32px -30px; /* jusqu'aux vrais bords de la fenêtre (marge de .hud-inner) */
+  min-height: 58px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
+  padding: 0 16px;
 }
 
 /* Grand bouton Lancer / Suivant / Fermer */
@@ -379,3 +398,65 @@ html.hud[data-hud-color='green'] {
   100% { transform: translateY(-160%); opacity: 0; }
 }
 .place-popup { animation: place-popup 2.6s ease-out forwards; }
+
+/* --- Step 573 : cadre collé aux vrais bords (ui/HudFrame), maquette validée par le joueur --- */
+.hud .hud-frame-bright path { stroke: var(--hud-soft); }
+.hud .hud-frame-bright { filter: drop-shadow(0 0 3px rgb(var(--hud-rgb) / 0.8)); }
+
+/* Logo animé (ui/HudOrb) : du haut de la fenêtre à la ligne sous les onglets, à gauche du titre (qui ne bouge pas :
+   l'ancien logo garde sa place, caché). */
+.hud-orb { display: none; }
+.hud .hud-orb { display: block; position: absolute; left: 3px; top: 14px; width: 92px; height: 92px; overflow: visible; z-index: 1;
+  filter: drop-shadow(0 0 3px rgb(var(--hud-rgb) / 0.9)); pointer-events: none; }
+.hud .hud-band:has(.hud-orb) .hud-logo-wrap { visibility: hidden; }
+.hud-orb .o-bg { fill: var(--hud-base2); }
+.hud-orb .o-scan { stroke: #000; stroke-opacity: 0.35; stroke-width: 1; }
+.hud-orb .o-band { fill: var(--hud-base2); stroke: var(--hud-line); stroke-width: 1; }
+.hud-orb .o-ln { fill: none; stroke: var(--hud-line); }
+.hud-orb .o-btn { fill: rgb(var(--hud-panel-rgb)); stroke: var(--hud-line); }
+.hud-orb .o-core { fill: var(--hud-soft); animation: hud-orb-pulse 1.8s ease-in-out infinite; }
+.hud-orb .o-ring { fill: none; stroke: var(--hud-line); transform-box: fill-box; transform-origin: center; }
+.hud-orb .o-r1 { animation: hud-orb-spin 15s linear infinite; }
+.hud-orb .o-r2 { animation: hud-orb-spin 10s linear infinite; }
+.hud-orb .o-r3 { animation: hud-orb-spin 34s linear infinite reverse; }
+@keyframes hud-orb-spin { to { transform: rotate(360deg); } }
+@keyframes hud-orb-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .hud-orb .o-ring, .hud-orb .o-core { animation: none; } }
+
+/* Onglets SOLO / MULTI / ARÈNE en cases comme PC / SKIN : collés sous la ligne de l'en-tête, séparés par les traits
+   penchés du cadre (pente TS = 16). Onglet choisi = même lueur qu'avant (dégradé + barre néon), forme de la case. */
+.hud .hud-tabs.hud-tabrow { display: grid; grid-auto-flow: column; grid-auto-columns: 140px; gap: 0; width: max-content;
+  height: 48px; margin: -12px 0 0 182px; padding: 0; flex-shrink: 0; }
+.hud .hud-tabrow > .hud-tab {
+  position: relative; isolation: isolate; display: flex; align-items: center; justify-content: center;
+  padding: 0; height: 100%; clip-path: none; border-radius: 0; background: transparent; box-shadow: none; opacity: 1;
+  color: #e2e8f0; font-size: 0.8rem; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap;
+}
+.hud .hud-tabrow > .hud-tab::before,
+.hud .hud-tabrow > .hud-tab::after { content: ''; position: absolute; z-index: -1; opacity: 0; pointer-events: none; }
+.hud .hud-tabrow > .hud-tab::before { top: 0; bottom: 0; left: -8px; right: -8px; clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+  background: linear-gradient(rgb(var(--hud-rgb) / 0.08), rgb(var(--hud-rgb) / 0.42)); }
+.hud .hud-tabrow > .hud-tab::after { left: -8px; right: 8px; bottom: 0; height: 3px; background: var(--hud-line); box-shadow: 0 0 10px 1px rgb(var(--hud-rgb)); }
+/* bat .hud .hud-tabs > .hud-seg[aria-pressed] (ancien fond rectangulaire) */
+.hud .hud-tabs.hud-tabrow > .hud-tab[aria-pressed='true'] { background: transparent; box-shadow: none; color: #fff; text-shadow: 0 0 8px rgb(var(--hud-rgb) / 0.9); }
+.hud .hud-tabrow > .hud-tab[aria-pressed='true']::before,
+.hud .hud-tabrow > .hud-tab[aria-pressed='true']::after { opacity: 1; }
+.hud .hud-tabrow > button.hud-tab:not([aria-pressed='true']):hover { color: #fff; }
+.hud .hud-tabrow > button.hud-tab:not([aria-pressed='true']):hover::before { opacity: 0.45; }
+
+/* Boutons du pied (Précédent / Suivant) = cases collées aux coins réels du bas, côté intérieur penché (TS = 16) ;
+   le cadre trace la ligne du pied et le trait le long de ce côté. Suivant = lueur + barre néon des cases du haut. */
+.hud .hud-foot:has(.hud-ear-l, .hud-ear-r) { padding: 0; align-items: stretch; }
+.hud .hud-ear-l,
+.hud .hud-ear-r {
+  width: 240px; min-width: 0; height: auto; display: flex; align-items: center; justify-content: center;
+  border-radius: 0; box-shadow: none; background: transparent;
+  font-size: 0.8rem; letter-spacing: 0.2em; text-transform: uppercase; white-space: nowrap;
+}
+.hud .hud-ear-l { clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%); padding: 0 16px 0 0; color: var(--hud-soft); }
+.hud .hud-ear-l:not(:disabled):hover { background: linear-gradient(rgb(var(--hud-rgb) / 0.06), rgb(var(--hud-rgb) / 0.3)); color: #fff; }
+.hud .hud-ear-r {
+  clip-path: polygon(16px 0, 100% 0, 100% 100%, 0 100%); padding: 0 0 0 16px; color: #fff;
+  background: linear-gradient(rgb(var(--hud-rgb) / 0.08), rgb(var(--hud-rgb) / 0.42));
+  box-shadow: inset 0 -3px 0 var(--hud-line); text-shadow: 0 0 8px rgb(var(--hud-rgb) / 0.9);
+}

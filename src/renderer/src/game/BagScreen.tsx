@@ -14,6 +14,8 @@ import { rodOfItem, type Rod } from '@shared/fishing'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { POKEBLOCK_CASE_ITEM, WAILMER_PAIL_ITEM } from '@shared/pokeblockCase'
 import BlockCaseScreen from './BlockCaseScreen'
+import MonIcon from './MonIcon'
+import './bag.css'
 
 interface Props {
   onClose: () => void
@@ -47,8 +49,8 @@ const COMPAT_LABEL = {
 const COMPAT_CLASS = { apte: 'text-emerald-400', non: 'text-rose-400', connue: 'text-slate-400' } as const
 
 const POCKETS: { id: number; readonly label: string }[] = [
-  { id: 6, get label() { return tr('Soins', 'Medicine') } },
   { id: 1, get label() { return tr('Objets', 'Items') } },
+  { id: 6, get label() { return tr('Soins', 'Medicine') } },
   { id: 3, get label() { return tr('{#Ball}s', '{#Ball}s') } },
   { id: 4, get label() { return tr('CT / CS', 'TMs / HMs') } },
   { id: 5, get label() { return tr('Baies', 'Berries') } },
@@ -66,7 +68,6 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
   const [forgetOpts, setForgetOpts] = useState<string[] | null>(null) // CT : attaque à oublier
   const [forgetSel, setForgetSel] = useState(0)
   const [verb, setVerb] = useState(tr('Oublier', 'Forget'))
-  const [quick, setQuick] = useState<string | null>(null) // objet assigné au bouton rapide
   const [bar, setBar] = useState<(string | null)[]>([]) // raccourcis 1 à 0 (clés du sac)
   const [started, setStarted] = useState(false)
   const [evo, setEvo] = useState<EvoInfo | null>(null)
@@ -82,9 +83,19 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
     const [b, t] = await Promise.all([window.api.getBag(), window.api.getTeam()])
     setAll(b)
     setTeam(t)
-    setQuick((await window.api.getQuickItem())?.id ?? null)
     setBar((await window.api.getHotbar()).map((h) => h?.id ?? null))
+    return b
   }, [])
+
+  // après un objet utilisé sur un monstre : on reste sur ce monstre pour en remettre un (Super Bonbon en boucle) ;
+  // s'il n'en reste plus, retour à la liste (sinon le choix passerait sur un autre objet)
+  const afterUse = useCallback(
+    async (id: string) => {
+      const b = await refresh()
+      if (!b.some((i) => i.id === id && i.count > 0)) setTarget(null)
+    },
+    [refresh]
+  )
 
   const items = all ? all.filter((i) => i.pocket === POCKETS[pocket].id) : null
   useEffect(() => {
@@ -160,18 +171,19 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
       }
       if (res.evo) {
         setEvo(res.evo)
-        setTarget(null)
-        await refresh()
+        await afterUse(it.id)
       } else if (res.forget) {
         setVerb(res.verb ?? tr('Oublier', 'Forget'))
         setForgetOpts(res.forget)
         setForgetSel(0)
       } else if (res.ok) {
-        setTarget(null)
-        await refresh()
+        if (it.field) {
+          setTarget(null)
+          await refresh()
+        } else await afterUse(it.id)
       }
     },
-    [items, sel, refresh, onTeleport, onBike, onFish, onVsSeeker, onPail, giving]
+    [items, sel, refresh, afterUse, onTeleport, onBike, onFish, onVsSeeker, onPail, giving]
   )
 
   const forgetPick = useCallback(
@@ -191,6 +203,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (evo || learn || caseOpen) return // évolution, attaque à apprendre ou Coffret ouverts par-dessus : ils gèrent les touches
       if (forgetOpts) {
         e.preventDefault()
         if (isBackKey(e)) setForgetOpts(null)
@@ -224,6 +237,15 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
         return
       }
       if (!items) return
+      // touches 1 à 0 : l'objet choisi va directement sur ce raccourci (même touche = retiré)
+      const digit = /^Digit(\d)$/.exec(e.code)
+      if (digit && !e.repeat && !e.ctrlKey && !e.altKey && target === null && items[sel]) {
+        e.preventDefault()
+        const slot = (Number(digit[1]) + 9) % 10
+        const id = items[sel].id
+        void window.api.setHotbar(slot, bar[slot] === id ? null : id).then(refresh)
+        return
+      }
       const dir = menuDirection(e.keyCode)
       if (dir) {
         e.preventDefault()
@@ -252,10 +274,10 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, items, team, sel, target, useOn, forgetOpts, forgetSel, forgetPick, choose])
+  }, [onClose, items, team, sel, target, useOn, forgetOpts, forgetSel, forgetPick, choose, evo, learn, caseOpen, bar, refresh])
 
   return (
-    <MenuFrame>
+    <MenuFrame className="bag2">
       {caseOpen && <BlockCaseScreen onClose={() => setCaseOpen(false)} />}
       {learn && (
         <MoveLearnPanel
@@ -278,21 +300,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
           }}
         />
       )}
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold tracking-wide">{tr('Sac', 'Bag')}</h2>
-        <div className="text-xs text-slate-400">
-          {choose ? tr('↑↓ objet · Entrée choisir · B annuler', '↑↓ item · Enter choose · B cancel') : tr('←→ poche · ↑↓ objet · Entrée utiliser · B fermer', '←→ pocket · ↑↓ item · Enter use · B close')}
-        </div>
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={() => (choose ? choose.onPick(null) : onClose())}
-          className="rounded-full bg-slate-800 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
-        >
-          ✕
-        </button>
-      </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="bag2-tabs flex shrink-0 items-center gap-1">
         {POCKETS.map((p, i) => (choose && choose.pocket >= 0 && p.id !== choose.pocket ? null : (
           <button
             key={p.id}
@@ -304,103 +312,36 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
               setSel(0)
               setTarget(null)
             }}
-            className={`rounded-full px-4 py-1 text-sm font-medium transition-colors ${
-              i === pocket ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
+            aria-pressed={i === pocket}
+            className={`bag2-pt ${i === pocket ? 'on' : ''}`}
           >
             {p.label}
           </button>
         )))}
+        <span className="bag2-hint ml-auto mr-3 truncate">
+          {choose ? tr('↑↓ objet · Entrée choisir · B annuler', '↑↓ item · Enter choose · B cancel') : tr('←→ poche · ↑↓ objet · 1-0 raccourci', '←→ pocket · ↑↓ item · 1-0 shortcut')}
+        </span>
+        <button type="button" tabIndex={-1} onClick={() => (choose ? choose.onPick(null) : onClose())} className="bag2-x shrink-0" aria-label={tr('Fermer', 'Close')}>
+          ✕
+        </button>
       </div>
-      <div className="flex min-h-0 flex-1 gap-4">
-        <div className="flex w-2/5 flex-col gap-3">
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-800 to-slate-900 p-4 text-center">
-            {cur ? (
-              <>
-                <ItemIcon n={cur.num} size={96} />
-                <div className="text-lg font-semibold">{cur.name}</div>
-                <div className="text-slate-400">{tr('Quantité', 'Quantity')} : × {cur.count}</div>
-                {cur.desc && <p className="text-sm text-slate-300">{cur.desc}</p>}
-                <div className="text-xs text-slate-500">{cur.usable ? tr('Utilisable', 'Usable') : tr('Non utilisable ici', 'Cannot be used here')}</div>
-              </>
-            ) : (
-              <p className="text-slate-400">{items ? tr('Cette poche est vide.', 'This pocket is empty.') : tr('Chargement...', 'Loading...')}</p>
-            )}
-          </div>
-          {choose && cur && (
-            <button type="button" tabIndex={-1} className="rounded-xl bg-[var(--accent)] px-3 py-2 text-sm font-semibold text-slate-950 hover:brightness-110" onClick={() => choose.onPick(cur.num)}>
-              {tr('Choisir', 'Choose')}
-            </button>
-          )}
-          {!choose && cur && team.length > 0 && (
-            <button
-              type="button"
-              tabIndex={-1}
-              className="rounded-xl bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700"
-              onClick={() => {
-                setGiving(true)
-                setTarget(0)
-              }}
-            >
-              {tr('🎁 Donner à un {#Mon} (G)', '🎁 Give to a {#Mon} (G)')}
-            </button>
-          )}
-          {!choose && cur && (
-            <button
-              type="button"
-              tabIndex={-1}
-              className="rounded-xl bg-slate-800 px-3 py-2 text-sm hover:bg-slate-700"
-              onClick={() => void window.api.assignItem(quick === cur.id ? null : cur.id).then(refresh)}
-            >
-              {quick === cur.id ? tr('★ Bouton rapide (retirer)', '★ Quick button (remove)') : tr('☆ Assigner au bouton rapide', '☆ Assign to quick button')}
-            </button>
-          )}
-          {!choose && cur && (
-            <div className="flex flex-col gap-1">
-              <span className="text-xs text-slate-400">{tr('Raccourci (touches 1 à 0) :', 'Shortcut (keys 1 to 0):')}</span>
-              <div className="flex flex-wrap gap-1">
-                {Array.from({ length: 10 }, (_, i) => {
-                  const on = bar[i] === cur.id
-                  return (
-                    <button
-                      key={i}
-                      type="button"
-                      tabIndex={-1}
-                      title={on ? tr('Retirer de ce raccourci', 'Remove from this shortcut') : bar[i] ? tr('Remplacer ce raccourci', 'Replace this shortcut') : tr('Assigner à cette touche', 'Assign to this key')}
-                      className={`h-7 w-7 rounded text-xs font-bold ${on ? 'bg-[var(--accent)] text-slate-950' : bar[i] ? 'bg-slate-700 text-slate-200' : 'bg-slate-800 text-slate-400'} hover:brightness-125`}
-                      onClick={() => void window.api.setHotbar(i, on ? null : cur.id).then(refresh)}
-                    >
-                      {(i + 1) % 10}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-          {msg && <p className="text-sm text-[var(--accent)]">{msg}</p>}
-        </div>
+      <div className="flex min-h-0 flex-1 gap-5">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           {forgetOpts ? (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-2">
               {forgetOpts.map((m, i) => (
-                <button
-                  key={m + i}
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => void forgetPick(i)}
-                  className={`rounded-xl border-2 px-3 py-1 text-left text-sm ${i === forgetSel ? 'border-[var(--accent)] bg-slate-800' : 'border-transparent bg-slate-800/60'}`}
-                >
+                <button key={m + i} type="button" tabIndex={-1} onClick={() => void forgetPick(i)} className={`bag2-row h-11 ${i === forgetSel ? 'on' : ''}`}>
                   {verb} {m}
                 </button>
               ))}
-              <button type="button" tabIndex={-1} onClick={() => setForgetOpts(null)} className="rounded-xl bg-slate-800/60 px-3 py-1 text-left text-sm text-slate-400">
+              <button type="button" tabIndex={-1} onClick={() => setForgetOpts(null)} className="bag2-row h-11 text-slate-400">
                 {tr('Annuler (Retour)', 'Cancel (Back)')}
               </button>
             </div>
           ) : target !== null ? (
             <>
-              <div className="text-sm text-slate-400">{giving ? tr(`Donner ${cur?.name ?? ''} à quel {#Mon} ?`, `Give ${cur?.name ?? ''} to which {#Mon}?`) : tr('Sur quel {#Mon} ?', 'Use on which {#Mon}?')}</div>
-              <div className="flex min-h-0 flex-col gap-1 overflow-y-auto overflow-x-hidden pr-1">
+              <div className="bag2-h">{giving ? tr(`Donner ${cur?.name ?? ''} à quel {#Mon} ?`, `Give ${cur?.name ?? ''} to which {#Mon}?`) : tr('Sur quel {#Mon} ?', 'Use on which {#Mon}?')}</div>
+              <div className="grid min-h-0 grid-cols-2 content-start gap-x-3 gap-y-2 overflow-y-auto overflow-x-hidden pr-1">
                 {team.map((m, i) => (
                   <button
                     key={m.uid}
@@ -411,28 +352,35 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
                       setTarget(i)
                       void useOn(i)
                     }}
-                    className={`rounded-xl border-2 px-3 py-1 text-left text-sm ${
-                      i === target ? 'border-[var(--accent)] bg-slate-800' : 'border-transparent bg-slate-800/60'
-                    }`}
+                    className={`bag2-row py-2 ${i === target ? 'on' : ''}`}
                   >
-                    <div className="flex items-center gap-1 font-semibold">
-                      <span className="min-w-0 flex-1 truncate">
-                        {m.name} · {tr('N.', 'Lv.')}{m.level}
+                    {m.egg ? <span className="h-8 w-8 shrink-0" /> : <MonIcon n={m.dex} />}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1">
+                        <span className="min-w-0 flex-1 truncate">
+                          {m.name} · {tr('N.', 'Lv.')}{m.level}
+                        </span>
+                        {!giving && cur?.compat?.[i] && <span className={`text-xs font-bold ${COMPAT_CLASS[cur.compat[i]]}`}>{COMPAT_LABEL[cur.compat[i]]}</span>}
+                        {m.heldItemNum ? <ItemIcon n={m.heldItemNum} /> : null}
                       </span>
-                      {!giving && cur?.compat?.[i] && <span className={`text-xs font-bold ${COMPAT_CLASS[cur.compat[i]]}`}>{COMPAT_LABEL[cur.compat[i]]}</span>}
-                      {m.heldItemNum ? <ItemIcon n={m.heldItemNum} /> : null}
-                    </div>
-                    <div className="text-xs text-slate-400">
-                      {tr('PV', 'HP')} {m.hp}/{m.stats.hp}
-                      {m.status ? ` · ${m.status}` : ''}
-                      {m.heldItem ? tr(` · tient ${m.heldItem}`, ` · holding ${m.heldItem}`) : ''}
-                    </div>
+                      <span className="block truncate text-xs font-normal text-slate-400">
+                        {tr('PV', 'HP')} {m.hp}/{m.stats.hp}
+                        {m.status ? ` · ${m.status}` : ''}
+                        {m.heldItem ? tr(` · tient ${m.heldItem}`, ` · holding ${m.heldItem}`) : ''}
+                      </span>
+                    </span>
                   </button>
                 ))}
               </div>
             </>
+          ) : items && items.length === 0 ? (
+            <p className="bag2-hint pt-4">{tr('Cette poche est vide.', 'This pocket is empty.')}</p>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-2">
+            // deux colonnes remplies de haut en bas : ↑↓ suivent l'ordre du Sac
+            <div
+              className="grid min-h-0 flex-1 content-start gap-x-3 gap-y-2 overflow-y-auto overflow-x-hidden pr-1"
+              style={{ gridTemplateColumns: '1fr 1fr', gridAutoFlow: 'column', gridTemplateRows: `repeat(${Math.max(1, Math.ceil((items?.length ?? 0) / 2))}, 46px)` }}
+            >
               {items?.map((it, i) => (
                 <button
                   key={it.id}
@@ -441,23 +389,76 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
                   tabIndex={-1}
                   onClick={(e) => {
                     e.currentTarget.blur()
+                    setMsg('')
+                    // 2e clic sur l'objet déjà choisi = utiliser (comme Entrée) : liste des monstres ou effet direct
+                    if (i === sel && !choose && it.usable) {
+                      if (it.field) void useOn(0)
+                      else if (team.length > 0) setTarget(0)
+                      return
+                    }
                     setSel(i)
                     setTarget(null)
-                    setMsg('')
                   }}
-                  style={{ transform: i === sel ? 'scale(1.04)' : 'scale(1)', transformOrigin: 'center' }}
-                  className={`flex items-center gap-3 rounded-xl border-2 px-3 py-1 text-left text-sm transition-transform duration-150 ${
-                    i === sel
-                      ? 'border-[var(--accent)] bg-slate-800 font-semibold shadow-lg'
-                      : 'border-transparent bg-slate-800/50 text-slate-300 hover:bg-slate-800'
-                  }`}
+                  className={`bag2-row ${i === sel ? 'on' : ''}`}
                 >
-                  <ItemIcon n={it.num} />
+                  <ItemIcon n={it.num} size={32} />
                   <span className="min-w-0 flex-1 truncate">{it.name}</span>
-                  <span className="text-slate-400">× {it.count}</span>
+                  <span className="q">× {it.count}</span>
                 </button>
               ))}
             </div>
+          )}
+        </div>
+        <div className="bag2-card flex w-[34%] shrink-0 flex-col gap-3 overflow-y-auto overflow-x-hidden p-5">
+          {cur ? (
+            <>
+              <div className="bag2-halo shrink-0">
+                <ItemIcon n={cur.num} size={120} />
+              </div>
+              <div className="text-center">
+                <div className="text-2xl font-bold text-white">{cur.name}</div>
+                <div className="bag2-lbl mt-1">
+                  {tr('Quantité', 'Quantity')} × {cur.count}
+                </div>
+              </div>
+              {cur.desc && <p className="text-center text-sm leading-relaxed text-slate-300">{cur.desc}</p>}
+              <div className="bag2-lbl text-center">{cur.usable ? tr('Utilisable', 'Usable') : tr('Non utilisable ici', 'Cannot be used here')}</div>
+            </>
+          ) : (
+            <p className="bag2-hint">{items ? tr('Cette poche est vide.', 'This pocket is empty.') : tr('Chargement...', 'Loading...')}</p>
+          )}
+          {choose && cur && (
+            <button type="button" tabIndex={-1} className="bag2-pick" onClick={() => choose.onPick(cur.num)}>
+              {tr('Choisir', 'Choose')}
+            </button>
+          )}
+          <div className="flex-1" />
+          {msg && <p className="text-center text-sm text-[var(--accent)]">{msg}</p>}
+          {!choose && cur && (
+            <>
+              <div className="bag2-h">{tr('Raccourci', 'Shortcut')}</div>
+              <div className="bag2-keys">
+                {Array.from({ length: 10 }, (_, i) => {
+                  const on = bar[i] === cur.id
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      tabIndex={-1}
+                      title={on ? tr('Retirer de ce raccourci', 'Remove from this shortcut') : bar[i] ? tr('Remplacer ce raccourci', 'Replace this shortcut') : tr('Assigner à cette touche', 'Assign to this key')}
+                      className={on ? 'on' : bar[i] ? 'used' : ''}
+                      onClick={() => void window.api.setHotbar(i, on ? null : cur.id).then(refresh)}
+                    >
+                      {(i + 1) % 10}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="bag2-hint">{tr("Touche 1 à 0 : met l'objet sur ce raccourci", 'Keys 1 to 0: put the item on that shortcut')}</div>
+              <div className="bag2-hint border-t border-[rgb(var(--bc)/0.22)] pt-2.5 text-center">
+                {tr('Entrée ou 2e clic : utiliser · G : donner à tenir', 'Enter or 2nd click: use · G: give to hold')}
+              </div>
+            </>
           )}
         </div>
       </div>

@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.8.2
+- Lanceur collé aux bords
+- Logo animé
+- Menus en jeu refaits
+- Couleurs du thème partout
+- Badges Kanto en couleur
+
 ## 0.8.1
 - Nouveau lanceur HUD
 - Équipe visible en multi

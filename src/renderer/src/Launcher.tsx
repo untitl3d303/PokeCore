@@ -26,6 +26,7 @@ import { useMenuNav } from './ui/useMenuNav'
 import { tr } from '@shared/lang/tr'
 import { romTitle } from '@shared/rom'
 import HudFrame from './ui/HudFrame'
+import HudOrb from './ui/HudOrb'
 import ArenaInviteBanner from './arena/ArenaInviteBanner'
 import ArenaBattle from './arena/ArenaBattle'
 import { useArenaBattle } from './net/arenaBattle'
@@ -269,12 +270,13 @@ export default function Launcher(p: Props) {
       <div className="hud-inner relative flex h-full w-full flex-col gap-3 overflow-y-auto overflow-x-hidden bg-slate-900 p-5 text-slate-100">
         <div data-navzone className="hud-band">
           <h1 className="hud-title flex items-center gap-2 text-xl font-semibold tracking-wide text-[var(--accent)]">
+            <HudOrb />
             <span className="hud-logo-wrap">
               <span className="hud-logo block h-9 w-9 shrink-0 overflow-hidden rounded-full">
                 <img src={logoUrl} alt="" className="h-full w-full scale-[1.37] object-cover" />
               </span>
             </span>
-            {APP_NAME}
+            <span className="hud-title-text">{APP_NAME}</span>
             <span className="text-xs font-normal tracking-normal text-slate-400">{version === null ? '' : version ? `v${version}` : 'dev'}</span>
           </h1>
           {/* cases de même largeur, PC et Skin à gauche (choix du joueur) */}
@@ -291,11 +293,7 @@ export default function Launcher(p: Props) {
             </button>
           </div>
         </div>
-        <UpdateBanner />
-        <ArenaInviteBanner onOpenTab={() => setTab('arena')} />
-        <ArenaBattle me={p.username} />
-
-        <div data-navzone className="hud-tabs flex gap-2 pb-1">
+        <div data-navzone className="hud-tabs hud-tabrow flex gap-2 pb-1">
           {([['solo', 'Solo'], ['multi', 'Multi'], ['arena', tr('Arène', 'Arena')]] as [Tab, string][]).map(([id, name]) => (
             <button
               key={id}
@@ -304,7 +302,7 @@ export default function Launcher(p: Props) {
               type="button"
               tabIndex={-1}
               onClick={() => setTab(id)}
-              className={`hud-seg rounded-xl px-5 py-1.5 text-sm font-bold ${tab === id ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+              className={`hud-seg hud-tab rounded-xl px-5 py-1.5 text-sm font-bold ${tab === id ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
             >
               {name}
               {id === 'multi' && p.multi.length > 0 ? ` (${p.multi.length})` : ''}
@@ -312,6 +310,9 @@ export default function Launcher(p: Props) {
             </button>
           ))}
         </div>
+        <UpdateBanner />
+        <ArenaInviteBanner onOpenTab={() => setTab('arena')} />
+        <ArenaBattle me={p.username} />
 
         {tab === 'solo' && (
         <div className="hud-steps flex flex-wrap gap-2">
@@ -411,7 +412,7 @@ export default function Launcher(p: Props) {
 
         {tab === 'solo' && (
         <div className="hud-foot">
-          <button type="button" tabIndex={-1} disabled={step === 0} onClick={back} className="hud-btn rounded-xl bg-slate-800 px-5 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-30">
+          <button type="button" tabIndex={-1} disabled={step === 0} onClick={back} className="hud-btn hud-ear-l rounded-xl bg-slate-800 px-5 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-30">
             {tr('← Précédent', '← Previous')}
           </button>
           <div className="flex gap-2">
@@ -420,7 +421,7 @@ export default function Launcher(p: Props) {
               tabIndex={-1}
               disabled={!canNext}
               onClick={next}
-              className="hud-go rounded-xl bg-[var(--accent)] px-6 py-2 text-sm font-semibold text-slate-950 disabled:opacity-40"
+              className="hud-go hud-ear-r rounded-xl bg-[var(--accent)] px-6 py-2 text-sm font-semibold text-slate-950 disabled:opacity-40"
             >
               {last ? tr('Lancer', 'Launch') : tr('Suivant →', 'Next →')}
             </button>

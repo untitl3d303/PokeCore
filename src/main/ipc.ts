@@ -166,9 +166,10 @@ let lastWildStart: { group: number; index: number; enc: { species: string; level
 
 // Écrit dans la sauvegarde l'état de l'équipe à la fin du combat (PV, statut, PP).
 // Provisoire : en cas de défaite totale, l'équipe est soignée (le Centre de soins arrivera à l'étape 43).
-async function saveBattleResult(result: BattleResult, results: PartyResult[], captured?: StoredMon, prize = 0): Promise<void> {
+async function saveBattleResult(result: BattleResult, results: PartyResult[], captured?: StoredMon, prize = 0, wild = false): Promise<void> {
   const save = await loadSave()
   if (result === 'win') save.money += prize
+  if (wild && result === 'win') save.wildKos = (save.wildKos ?? 0) + 1 // sauvage mis K.O. (carte Dresseur)
   if (captured) addCaptured(save, captured)
   settleShiny(save, result, captured) // Shiny Hunt : chaîne de captures, dex Shiny
   await nzSettle(save, result, results, captured) // Nuzlocke / Mode K.O. : zone, capture, morts (avant le soin de défaite)
@@ -418,6 +419,7 @@ export function registerIpc(): void {
       if (save.party.length === 0 || !foe) return { status: 'error', message: tr('Impossible de créer le combat.', 'Could not create the battle.') }
       if (!wally && !pikeW && !save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
       const nzMsg = wally || pikeW ? '' : await nzWildStart(save, group, index, foe, forced ? 'forced' : save.safari ? 'safari' : 'wild')
+      if (!wally && !pikeW) save.wildBattles = (save.wildBattles ?? 0) + 1 // carte Dresseur (écrit avec markSeen plus bas)
       const sender = event.sender
       if (save.safari && !forced) {
         // Parc Safari : combat sans monstre du joueur (BALL / APPAT / PIERRE / FUITE)
@@ -465,7 +467,7 @@ export function registerIpc(): void {
         },
         (result, party, captured) => {
           if (pikeW) void pikeKeep(party, result, true) // Fosse : PV, PP et statut des copies gardés
-          else if (!wally) void saveBattleResult(result, party, captured) // combat de Timmy : rien ne change pour le joueur
+          else if (!wally) void saveBattleResult(result, party, captured, 0, true) // combat de Timmy : rien ne change pour le joueur
         }
       )
       session.wally = wally ? { attackTurns: WALLY_ATTACK_TURNS } : null

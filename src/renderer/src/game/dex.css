@@ -1,0 +1,130 @@
+/* Dex (step 562, maquette validée par le joueur) : sprite sans fond à gauche, liste en onglets penchés
+   collés à droite, effet loupe sur l'espèce choisie (au centre). Couleur = celle du HUD, sinon bleu. */
+.dex {
+  --dx: var(--hud-rgb, 59 130 246);
+  --dx-soft: var(--hud-soft-rgb, 150 190 255);
+}
+.dex-stage { position: relative; }
+.dex-stage::after { /* halo au sol, pas de carré derrière le monstre */
+  content: '';
+  position: absolute;
+  bottom: 8%;
+  left: 50%;
+  width: 55%;
+  height: 26px;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse, rgb(var(--dx) / 0.35), transparent 70%);
+}
+.dex-stage img { position: relative; z-index: 1; image-rendering: pixelated; }
+.dex-card { border-top: 1px solid rgb(var(--dx) / 0.22); }
+.dex-num { color: rgb(var(--dx-soft) / 0.7); }
+.dex-state { text-transform: uppercase; letter-spacing: 0.12em; }
+.dex-state.on { color: rgb(var(--dx)); text-shadow: 0 0 8px rgb(var(--dx) / 0.8); }
+
+.dex-wheel {
+  position: relative;
+  overflow: hidden;
+  border-left: 1px solid rgb(var(--dx) / 0.22);
+  -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+}
+.dex-tab {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  width: 68%;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 30px;
+  font-size: 16px;
+  color: #cbd5e1;
+  text-align: left;
+  transform-origin: right center;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  background: rgb(var(--hud-panel-rgb, 6 16 40) / 0.75);
+  box-shadow: inset 0 0 0 1px rgb(var(--dx) / 0.22);
+  /* en descendant / montant : chaque onglet glisse vers sa nouvelle place, celui qui arrive au centre grossit */
+  transition: transform 170ms ease-out, opacity 170ms ease-out;
+}
+.dex-tab .n { width: 40px; flex-shrink: 0; font-size: 13px; color: rgb(var(--dx-soft) / 0.55); }
+.dex-tab .ic { margin: 0 -4px; }
+.dex-tab .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dex-tab .dot { font-size: 11px; color: rgb(var(--dx)); }
+.dex-tab.unk .nm { color: #475569; letter-spacing: 0.1em; }
+.dex-tab.sel {
+  background: linear-gradient(rgb(var(--dx) / 0.08), rgb(var(--dx) / 0.42));
+  box-shadow: inset 0 -3px 0 rgb(var(--dx)), inset 0 0 0 1px rgb(var(--dx) / 0.35);
+  color: #fff;
+  font-weight: 600;
+  text-shadow: 0 0 8px rgb(var(--dx) / 0.9);
+}
+.dex-tab.sel .n { color: rgb(var(--dx-soft)); }
+/* mini-sprite du choisi : 2 images en alternance (comme le menu Équipe) + petite lueur */
+.dex-tab.sel .ic { animation: dex-ic 0.5s steps(1) infinite; filter: drop-shadow(0 0 4px rgb(var(--dx) / 0.7)); }
+@keyframes dex-ic { 50% { background-position: 0 -32px; } }
+/* flèche juste à gauche de l'onglet choisi (68 % agrandi 1,3 fois depuis la droite) */
+.dex-arrow {
+  position: absolute;
+  top: 50%;
+  left: calc(100% - 4px - 88.4% - 22px);
+  transform: translateY(-50%);
+  border: 9px solid transparent;
+  border-left: 12px solid rgb(var(--dx));
+  filter: drop-shadow(0 0 6px rgb(var(--dx)));
+  z-index: 20;
+}
+/* tri Régional / National : petits onglets penchés sans fond plein, le choisi en lueur + barre néon (style HUD) */
+.dex-sort {
+  padding: 2px 14px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #94a3b8;
+  background: transparent;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  box-shadow: inset 0 0 0 1px rgb(var(--dx) / 0.22);
+}
+.dex-sort:hover { color: #e2e8f0; background: rgb(var(--dx) / 0.12); }
+.dex-sort[aria-pressed='true'] {
+  color: #fff;
+  background: linear-gradient(rgb(var(--dx) / 0.08), rgb(var(--dx) / 0.42));
+  box-shadow: inset 0 -2px 0 rgb(var(--dx)), inset 0 0 0 1px rgb(var(--dx) / 0.35);
+  text-shadow: 0 0 8px rgb(var(--dx) / 0.9);
+}
+
+/* barre de défilement : rail fin gradué, poignée néon à coins coupés */
+.dex-scroll {
+  position: relative;
+  width: 14px;
+  flex-shrink: 0;
+  margin: 6% 0;
+  cursor: pointer;
+  touch-action: none;
+  background:
+    repeating-linear-gradient(rgb(var(--dx) / 0.22) 0 1px, transparent 1px 12px) center / 6px 100% no-repeat,
+    linear-gradient(rgb(var(--dx) / 0.22), rgb(var(--dx) / 0.22)) center / 2px 100% no-repeat;
+}
+.dex-thumb {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  background: linear-gradient(rgb(var(--dx) / 0.55), rgb(var(--dx)));
+  clip-path: polygon(0 4px, 4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%);
+  filter: drop-shadow(0 0 4px rgb(var(--dx) / 0.9));
+  transition: top 170ms ease-out;
+}
+.dex-scroll:hover .dex-thumb { background: rgb(var(--dx-soft)); }
+/* poignée tenue à la souris : pas d'animation (sinon elle traîne derrière le pointeur) */
+.dex-scroll.drag .dex-thumb { transition: none; }
+
+/* sprite de gauche : petit grossissement à chaque changement d'espèce */
+.dex-pop { animation: dex-pop 180ms ease-out; }
+@keyframes dex-pop { from { transform: scale(0.86); opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) {
+  .dex-tab.sel .ic,
+  .dex-pop { animation: none; }
+  .dex-tab,
+  .dex-thumb { transition: none; }
+}

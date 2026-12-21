@@ -13,7 +13,7 @@ const iconOf = (n: number): Promise<string | null> => {
   return p
 }
 
-export default function MonIcon({ n }: { n: number }) {
+export default function MonIcon({ n, className = '' }: { n: number; className?: string }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
@@ -24,7 +24,7 @@ export default function MonIcon({ n }: { n: number }) {
   }, [n])
   return (
     <div
-      className="h-8 w-8 shrink-0"
+      className={`h-8 w-8 shrink-0 ${className}`}
       style={url ? { backgroundImage: `url(${url})`, backgroundSize: '32px 64px', backgroundPosition: '0 0', imageRendering: 'pixelated' } : undefined}
     />
   )

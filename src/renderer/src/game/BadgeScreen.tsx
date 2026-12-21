@@ -3,11 +3,15 @@ import MenuFrame from './MenuFrame'
 import { tr } from '@shared/lang/tr'
 import { isBackKey } from './controls'
 import type { TrainerCard } from '@shared/api'
+import type { TeamMonView } from '@shared/team'
+import { word } from '@shared/lang/words'
+import MonIcon from './MonIcon'
+import './trainer.css'
 
 const hours = (s: number): string => `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`
 const num = (n: number): string => n.toLocaleString('fr-FR')
 
-// Onglet Dresseur : carte du joueur (temps de jeu, argent, badges, captures, pas) puis la boîte à badges de Kanto : un badge par emplacement, forme vide (silhouette) tant qu'on ne l'a pas.
+// Onglet Dresseur (step 568, maquette B) : bandeau (portrait de l'intro, nom, 7 compteurs), 8 badges en ligne (silhouette tant qu'on ne l'a pas), équipe.
 // Le drapeau base + n (0x820 Kanto, 0x867 Hoenn) dit si le badge n est gagné ; les sprites viennent de la ROM (cache).
 export const BADGES: { readonly name: string; readonly leader: string }[] = [
   { get name() { return tr('Badge Roche', 'Boulder Badge') }, get leader() { return tr('Pierre', 'Brock') } },
@@ -29,9 +33,23 @@ interface Props {
 export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
   const [imgs, setImgs] = useState<(string | null)[]>([])
   const [card, setCard] = useState<TrainerCard | null>(null)
+  const [team, setTeam] = useState<TeamMonView[]>([])
+  const [portrait, setPortrait] = useState<string | null>(null) // le joueur tel qu'il apparaît dans l'intro du Prof. (ROM)
   useEffect(() => {
     void window.api.getTrainerCard().then(setCard).catch(() => setCard(null))
+    void window.api.getTeam().then(setTeam).catch(() => setTeam([]))
   }, [])
+  useEffect(() => {
+    if (!card) return
+    let alive = true
+    void window.api
+      .getOakIntro()
+      .then((p) => alive && setPortrait(!p ? null : p.kind === 'birch' ? (card.gender === 1 ? p.girl : p.boy) : card.gender === 1 ? p.leaf : p.red))
+      .catch(() => null)
+    return () => {
+      alive = false
+    }
+  }, [card])
   useEffect(() => {
     let alive = true
     void Promise.all(BADGES.map((_, i) => window.api.getBadgeImage(i).catch(() => null))).then((r) => alive && setImgs(r))
@@ -52,59 +70,80 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
   }, [onClose])
   const have = BADGES.map((_, i) => flags.includes(base + i))
   const count = have.filter(Boolean).length
+  // dresseurs battus : drapeaux 0x500 + numéro, jusqu'aux drapeaux système (0x800 à Kanto, 0x860 en Émeraude ; décompilation flags.h)
+  const trainerEnd = base === 0x820 ? 0x800 : 0x860
+  const beaten = new Set(flags.filter((f) => f >= 0x500 && f < trainerEnd)).size
+  const stats: [string, string][] = card
+    ? [
+        [tr('Temps de jeu', 'Play time'), hours(card.playSeconds)],
+        [tr('Argent', 'Money'), `${num(card.money)} ₽`],
+        [word('Dex'), tr(`${num(card.caught)} / ${num(card.seen)} vus`, `${num(card.caught)} / ${num(card.seen)} seen`)],
+        [tr('Pas', 'Steps'), num(card.steps)],
+        [tr('Rencontres sauvages', 'Wild encounters'), num(card.wildBattles)],
+        [tr('Dresseurs battus', 'Trainers beaten'), num(beaten)],
+        [tr('Sauvages K.O.', 'Wild K.O.'), num(card.wildKos)]
+      ]
+    : []
   return (
-    <MenuFrame z={40} backdrop="bg-black/80" className="items-center">
-      <h2 className="text-lg font-bold">{tr('Carte Dresseur', 'Trainer card')}{card ? ` — ${card.name}` : ''}</h2>
-      {card && (
-        <div className="grid w-full max-w-xl grid-cols-5 gap-2 text-center">
-          {[
-            [tr('Temps de jeu', 'Play time'), hours(card.playSeconds)],
-            [tr('Argent', 'Money'), `${num(card.money)} ₽`],
-            [tr('Badges', 'Badges'), `${count}/8`],
-            [tr('Captures', 'Caught'), num(card.caught)],
-            [tr('Pas', 'Steps'), num(card.steps)]
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-xl border border-slate-700 bg-slate-900/80 px-2 py-2">
-              <div className="text-[10px] uppercase tracking-wide text-slate-400">{label}</div>
-              <div className="text-base font-bold text-slate-100">{value}</div>
+    <MenuFrame z={40} backdrop="bg-black/80" wide className="trc gap-4">
+      {/* bandeau : portrait de l'intro, nom, compteurs */}
+      <div className="trc-panel flex h-[30%] min-h-[150px] shrink-0 items-center gap-6 px-6 py-3">
+        <div className="trc-halo h-full w-28 shrink-0">{portrait && <img src={portrait} alt="" className="max-h-full w-auto" style={{ height: '100%' }} />}</div>
+        <div className="w-44 shrink-0">
+          <div className="trc-lbl">{tr('Dresseur', 'Trainer')}</div>
+          <div className="truncate text-4xl font-bold tracking-wider text-white">{card?.name ?? ''}</div>
+          <div className="trc-lbl mt-1">{tr(`${count} badges`, `${count} badges`)}</div>
+        </div>
+        <div className="grid min-w-0 flex-1 grid-cols-4 gap-x-4 gap-y-3">
+          {stats.map(([label, value]) => (
+            <div key={label} className="trc-stat min-w-0">
+              <div className="trc-lbl truncate">{label}</div>
+              <b>{value}</b>
             </div>
           ))}
         </div>
-      )}
-      <h3 className="text-sm font-semibold text-slate-300">{tr('🏅 Boîte à badges', '🏅 Badge Case')}</h3>
-      <div className="grid w-full max-w-xl flex-1 grid-cols-4 content-center gap-3">
+        <button type="button" tabIndex={-1} onClick={onClose} className="menu-x absolute right-3 top-3">
+          ✕
+        </button>
+      </div>
+      <div className="flex items-center gap-4">
+        <div className="trc-h flex-1">{tr('Boîte à badges', 'Badge Case')}</div>
+        <div className="trc-segs w-64">
+          {have.map((h, i) => (
+            <i key={i} className={h ? 'on' : ''} />
+          ))}
+        </div>
+        <span className="text-lg font-bold text-white">{count} / 8</span>
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-8 gap-2.5">
         {BADGES.map((b, i) => (
-          <div
-            key={b.name}
-            title={have[i] ? b.name : '???'}
-            className={`flex flex-col items-center gap-2 rounded-xl border p-3 ${have[i] ? 'border-amber-400/60 bg-slate-800' : 'border-slate-700 bg-slate-950/60'}`}
-          >
-            <div className="flex h-16 w-16 items-center justify-center">
-              {imgs[i] ? (
-                <img
-                  src={imgs[i] as string}
-                  alt={have[i] ? b.name : tr('Emplacement vide', 'Empty slot')}
-                  draggable={false}
-                  style={{
-                    imageRendering: 'pixelated',
-                    width: 64,
-                    height: 64,
-                    // pas gagné : silhouette sombre (le contour du badge reste visible)
-                    filter: have[i] ? 'none' : 'brightness(0) opacity(0.35)'
-                  }}
-                />
-              ) : (
-                <span className="block h-12 w-12 rounded-full border-2 border-dashed border-slate-600" />
-              )}
-            </div>
-            <span className={`text-center text-xs ${have[i] ? 'text-slate-100' : 'text-slate-500'}`}>{have[i] ? b.name : '???'}</span>
-            <span className="text-center text-[10px] text-slate-500">{have[i] ? tr(`Obtenu de ${b.leader}`, `Won from ${b.leader}`) : tr('Emplacement vide', 'Empty slot')}</span>
+          <div key={b.name} title={have[i] ? b.name : '???'} className={`trc-badge ${have[i] ? 'on' : ''}`}>
+            {imgs[i] ? (
+              <img
+                src={imgs[i] as string}
+                alt={have[i] ? b.name : tr('Emplacement vide', 'Empty slot')}
+                draggable={false}
+                className="h-20 w-20"
+                style={have[i] ? undefined : { filter: 'brightness(0) opacity(0.35)' /* pas gagné : silhouette sombre */ }}
+              />
+            ) : (
+              <span className="block h-16 w-16 rounded-full border-2 border-dashed border-slate-600" />
+            )}
+            <span className="n">{have[i] ? b.name : '???'}</span>
+            <span className="l">{have[i] ? tr(`Obtenu de ${b.leader}`, `Won from ${b.leader}`) : tr('Emplacement vide', 'Empty slot')}</span>
           </div>
         ))}
       </div>
-      <button type="button" tabIndex={-1} onClick={onClose} className="rounded-lg bg-slate-700 px-4 py-1 text-sm hover:bg-slate-600">
-        {tr('Fermer', 'Close')}
-      </button>
+      <div className="trc-h">{tr('Équipe', 'Team')}</div>
+      <div className="grid shrink-0 grid-cols-6 gap-2.5">
+        {team.map((m) => (
+          <div key={m.uid} className="trc-panel flex min-w-0 items-center gap-1.5 px-2.5 py-1 text-sm">
+            {m.egg ? <span className="h-8 w-8 shrink-0" /> : <MonIcon n={m.dex} />}
+            <span className="min-w-0 truncate font-semibold">{m.egg ? tr('Œuf', 'Egg') : m.name}</span>
+            {!m.egg && <span className="trc-lbl shrink-0 normal-case tracking-normal">{tr('N.', 'Lv.')}{m.level}</span>}
+          </div>
+        ))}
+      </div>
     </MenuFrame>
   )
 }

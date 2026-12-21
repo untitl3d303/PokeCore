@@ -53,6 +53,28 @@ function findBadgePalette(r: Reader, tiles: number): number | null {
   return found
 }
 
+// Rouge Feu n'a que des badges argentés (voir findBadgePalette). Choix du joueur (step 571) : chaque badge reçoit sa couleur
+// habituelle (choisie par nous, pas lue dans la ROM), les reliefs gris de la ROM servent de dégradé. Palette déjà en couleur
+// (Émeraude, Hoenn) : rien ne change.
+export const KANTO_BADGE_TINTS: readonly (readonly [number, number, number])[] = [
+  [150, 150, 165], // Roche
+  [70, 160, 240], // Cascade
+  [245, 160, 40], // Foudre
+  [140, 210, 70], // Arc-en-ciel
+  [240, 110, 175], // Âme
+  [235, 195, 50], // Marais
+  [235, 70, 45], // Volcan
+  [50, 170, 105], // Terre
+]
+
+// Gris (0-255) -> couleur : noir reste noir, les gris foncent ou éclaircissent la teinte, le blanc garde un reflet clair.
+export function tintGray(v: number, t: readonly [number, number, number]): [number, number, number] {
+  const l = v / 255
+  if (l <= 0.7) return [Math.round(t[0] * (l / 0.7)), Math.round(t[1] * (l / 0.7)), Math.round(t[2] * (l / 0.7))]
+  const k = ((l - 0.7) / 0.3) * 0.65
+  return [Math.round(t[0] + (255 - t[0]) * k), Math.round(t[1] + (255 - t[1]) * k), Math.round(t[2] + (255 - t[2]) * k)]
+}
+
 export function extractBadges(r: Reader): BadgeFile[] | null {
   const tilesOff = findBadgeTiles(r)
   if (tilesOff === null) return null
@@ -61,6 +83,9 @@ export function extractBadges(r: Reader): BadgeFile[] | null {
   const pal: number[] = []
   for (let i = 0; i < 16; i++) pal.push(r.u16(palOff + i * 2) & 0x7fff)
   const tiles = decompressLz77(r.rom, tilesOff)
+  const used = new Set<number>()
+  for (const v of tiles) used.add(v & 15).add(v >> 4)
+  const gray = [...used].every((ci) => ci === 0 || ((pal[ci] & 31) === ((pal[ci] >> 5) & 31) && (pal[ci] & 31) === ((pal[ci] >> 10) & 31)))
   const files: BadgeFile[] = []
   for (let b = 0; b < 8; b++) {
     const rgba = Buffer.alloc(16 * 16 * 4)
@@ -77,6 +102,7 @@ export function extractBadges(r: Reader): BadgeFile[] | null {
           rgba[i + 1] = Math.round((((c >> 5) & 31) * 255) / 31)
           rgba[i + 2] = Math.round((((c >> 10) & 31) * 255) / 31)
           rgba[i + 3] = 255
+          if (gray) [rgba[i], rgba[i + 1], rgba[i + 2]] = tintGray(rgba[i], KANTO_BADGE_TINTS[b])
         }
       }
     }

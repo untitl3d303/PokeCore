@@ -95,6 +95,8 @@ export interface SaveData {
   savedAt?: string // date de la dernière sauvegarde manuelle (ISO)
   playSeconds?: number // temps de jeu cumulé (secondes), mis à jour à chaque sauvegarde
   steps?: number // nombre de pas faits sur la carte (carte Dresseur)
+  wildBattles?: number // combats contre un monstre sauvage, Safari compris (carte Dresseur, step 568)
+  wildKos?: number // monstres sauvages mis K.O. (pas les captures ; carte Dresseur, step 568)
   intro?: { gender: 0 | 1; rivalName: string } // présent = le discours d'ouverture du Prof. a été fait
   roamer?: import('./postLeague').RoamerState // Latios / Latias errant (Émeraude, après la Ligue)
   trainerId?: number // numéro de dresseur (0-65535), tiré à la 1re lecture par un special de Hoenn (baie de la Route 120)

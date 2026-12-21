@@ -97,7 +97,7 @@ export default function EvolutionScreen({ evo, onDone }: Props) {
 
   const src = showNew ? to : from
   return (
-    <div className="fixed inset-0 z-[80] flex flex-col items-center justify-center gap-6 bg-black/90 text-white">
+    <div data-menu-lock className="fixed inset-0 z-[80] flex flex-col items-center justify-center gap-6 bg-black/90 text-white">
       {learning && learn && (
         <MoveLearnPanel uid={learn.uid} only={learn.moves} onDone={(m) => onDone(true, [text, m].filter(Boolean).join(' '))} />
       )}

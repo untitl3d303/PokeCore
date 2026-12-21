@@ -145,7 +145,7 @@ export async function trainerCard(): Promise<TrainerCard> {
   flushPlayTime()
   const flags = m.story?.flags ?? []
   const badges = countBadges((f) => flags.includes(f), m.region)
-  return { name: m.trainerName, playSeconds: Math.round((m.playSeconds ?? 0) + pending), money: m.money, badges, caught: m.dex.caught.length, seen: m.dex.seen.length, steps: m.steps ?? 0, flags: [...flags] }
+  return { name: m.trainerName, playSeconds: Math.round((m.playSeconds ?? 0) + pending), money: m.money, badges, caught: m.dex.caught.length, seen: m.dex.seen.length, steps: m.steps ?? 0, wildBattles: m.wildBattles ?? 0, wildKos: m.wildKos ?? 0, gender: m.intro?.gender ?? 0, flags: [...flags] }
 }
 
 // Le jeu dit s'il est affiché (le temps de jeu ne compte que dans la partie, pas dans le menu).

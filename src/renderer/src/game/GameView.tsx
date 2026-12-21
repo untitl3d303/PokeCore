@@ -89,6 +89,8 @@ import { WEATHER_ROUTE119_CYCLE, WEATHER_ROUTE123_CYCLE } from '@shared/weather'
 import { RELEARNER_SPECIALS } from '@shared/relearner'
 import { TENT_TRAINER } from '@shared/battleTent'
 import DexScreen from './DexScreen'
+import type { TownMapData } from '@shared/townMap'
+import { MenuTabsContext, type MenuTabId, type MenuTabsValue } from './menuTabs'
 import ShinyHuntPanel, { ChainBadge } from './ShinyHuntPanel'
 import { startSoulLink } from '../net/soulLinkService'
 import TownMapScreen from './TownMapScreen'
@@ -327,6 +329,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     ).then(async () => setSafari((await window.api.safariGet()).status))
   const [canFly, setCanFly] = useState(false)
   const [mapHere, setMapHere] = useState<{ group: number; index: number; x: number; y: number } | null | undefined>(undefined) // undefined = carte fermée
+  const mapPre = useRef<TownMapData | null | undefined>(undefined) // carte de région déjà lue par openMap (affichée sans attente)
   const [bagChoose, setBagChoose] = useState<{ pocket: number; resolve: (num: number | null) => void } | null>(null) // Sac ouvert pour choisir un objet (planter une baie)
   const [menu, setMenu] = useState<{ options: string[]; cancelable: boolean; blocks?: boolean; resolve: (i: number) => void } | null>(null) // multichoice en cours
   const [hasDex, setHasDex] = useState(false) // le dex est donné par le Prof. (drapeau dexGet du jeu)
@@ -1337,10 +1340,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  const openBadges = (): void => {
-    void loadStory().then((st) => setBadgeFlags([...st.flags]))
+  // beforeShow : appelé quand tout est chargé, juste avant l'affichage (onglets : l'ancien menu se ferme au même moment, sans trou)
+  const openBadges = (beforeShow?: () => void): void => {
+    void loadStory().then((st) => {
+      beforeShow?.()
+      setBadgeFlags([...st.flags])
+    })
   }
-  const openMap = (): void => {
+  const openMap = (beforeShow?: () => void): void => {
     const t = sceneRef.current?.getTile()
     void (async () => {
       // Vol : badge + un monstre qui connaît l'attaque (checkpartymove renvoie 6 si personne)
@@ -1348,10 +1355,61 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       const who = await window.api.storyOp('checkpartymove', [19])
       flySlot.current = who
       const nz = await window.api.nzStatus()
+      const here = dest && t ? { group: dest.group, index: dest.index, x: t.x, y: t.y } : null
+      mapPre.current = await window.api.getTownMap(here).catch(() => null) // carte chargée avant l'affichage : pas de « Chargement… »
+      beforeShow?.()
       setCanFly(st.flags.includes(0x822) && who < 6 && !nz.noFly) // Nuzlocke : Vol interdit
-      setMapHere(dest && t ? { group: dest.group, index: dest.index, x: t.x, y: t.y } : null)
+      setMapHere(here)
     })()
   }
+
+  // Onglets des menus de la barre (step 566) : Équipe, Sac, Dresseur, Dex et Carte (ces deux-là avec le dex).
+  // On passe de l'un à l'autre à la souris, avec la touche à gauche de W/Z (Q en QWERTY, A en AZERTY) et E, ou L / R à la manette.
+  const curTab: MenuTabId | null =
+    teamOpen && !teamPick ? 'team' : bagOpen ? 'bag' : badgeFlags ? 'badges' : dexOpen ? 'dex' : mapHere !== undefined ? 'map' : null
+  const tabIds: MenuTabId[] = hasDex ? ['team', 'bag', 'badges', 'dex', 'map'] : ['team', 'bag', 'badges']
+  const goTab = (id: MenuTabId): void => {
+    // Dresseur et Carte lisent des données avant de s'afficher : l'ancien menu reste jusque-là (pas d'écran vide entre les deux)
+    const closeAll = (): void => {
+      setTeamOpen(false)
+      setBagOpen(false)
+      setBagKey(undefined)
+      setBadgeFlags(null)
+      setDexOpen(false)
+      setMapHere(undefined)
+    }
+    if (id === 'badges') return openBadges(closeAll)
+    if (id === 'map') return openMap(closeAll)
+    closeAll()
+    if (id === 'team') setTeamOpen(true)
+    else if (id === 'bag') setBagOpen(true)
+    else setDexOpen(true)
+  }
+  const tabLabel: Record<MenuTabId, string> = {
+    team: tr('Équipe', 'Team'),
+    bag: tr('Sac', 'Bag'),
+    badges: tr('Dresseur', 'Trainer'),
+    dex: word('Dex'),
+    map: tr('Carte', 'Map')
+  }
+  const tabsValue: MenuTabsValue | null = curTab ? { tabs: tabIds.map((id) => ({ id, label: tabLabel[id] })), current: curTab, go: goTab } : null
+  useEffect(() => {
+    if (!curTab) return
+    // capture : passe avant les touches des menus (dans les menus, cette touche Q / A comptait aussi pour « gauche »)
+    const onKey = (e: KeyboardEvent): void => {
+      const step = e.code === 'KeyQ' || e.code === 'PageUp' ? -1 : e.code === 'KeyE' || e.code === 'PageDown' ? 1 : 0
+      if (!step || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
+      const tag = (document.activeElement as HTMLElement | null)?.tagName
+      // pas pendant une saisie (surnom), une boîte de texte ou une évolution / attaque à apprendre (data-menu-lock)
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || isDialogOpen() || document.querySelector('[data-menu-lock]')) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      const i = tabIds.indexOf(curTab)
+      goTab(tabIds[(i + step + tabIds.length) % tabIds.length])
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
 
   // Manette : vélo / Sac / Équipe (boutons sans touche du clavier, voir src/renderer/src/input/gamepad.ts)
   useEffect(() => {
@@ -1476,7 +1534,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     const onKey = (e: KeyboardEvent): void => {
       const m = /^Digit(\d)$/.exec(e.code)
       if (!m || e.repeat || e.ctrlKey || e.altKey || isDialogOpen()) return
-      if (settingsOpen || battleOpen || duelOpen || pcOpen || !!pcItems || teamOpen || bagOpen || bagChoose !== null || dexOpen || mapHere !== undefined || shop || menu || choice || trainerFight || scriptedWild || nicknameFor || ending) return
+      if (settingsOpen || battleOpen || duelOpen || pcOpen || !!pcItems || teamOpen || bagOpen || bagChoose !== null || dexOpen || badgeFlags !== null || mapHere !== undefined || shop || menu || choice || trainerFight || scriptedWild || nicknameFor || ending) return
       if ((document.activeElement as HTMLElement | null)?.tagName === 'INPUT') return
       e.preventDefault()
       fireHotbar((Number(m[1]) + 9) % 10) // Digit1 -> case 0 ... Digit0 -> case 9
@@ -1517,8 +1575,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   }, [choice])
 
   useEffect(() => {
-    setControlsPaused(quitAsk || (!!hofPopup && !ending) || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || bagChoose !== null || dexOpen || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
-  }, [quitAsk, quitFor, hofPopup, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, bagChoose, dexOpen, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen])
+    setControlsPaused(quitAsk || (!!hofPopup && !ending) || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || bagChoose !== null || dexOpen || badgeFlags !== null || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
+  }, [quitAsk, quitFor, hofPopup, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, bagChoose, dexOpen, badgeFlags, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen])
 
   // PvP automatique : murs entre deux joueurs vérifiés sur la carte affichée
   useEffect(() => {
@@ -1572,13 +1630,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   }, [menu, choice, screenOpen, battleOpen, nicknameFor, settingsOpen])
 
   useEffect(() => {
-    if (settingsOpen || battleOpen || pcOpen || !!pcItems || teamOpen || bagOpen || dexOpen || mapHere !== undefined || shop) return
+    if (settingsOpen || battleOpen || pcOpen || !!pcItems || teamOpen || bagOpen || dexOpen || badgeFlags || mapHere !== undefined || shop) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') setSettingsOpen(true)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, dexOpen, mapHere, shop])
+  }, [settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, dexOpen, badgeFlags, mapHere, shop])
   useEffect(() => {
     void window.api.getSaveStatus().then((st) => setNameVars({ PLAYER: st.trainerName }))
   }, [])
@@ -2577,6 +2635,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         />
       )}
       {teamOpen && !teamPick && (
+        <MenuTabsContext.Provider value={tabsValue}>
         <TeamScreen
           onClose={() => setTeamOpen(false)}
           onFieldMove={(id) => {
@@ -2602,6 +2661,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             })()
           }}
         />
+        </MenuTabsContext.Provider>
       )}
       {shop && (
         <ShopScreen
@@ -2651,7 +2711,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           }}
         />
       )}
-      {dexOpen && <DexScreen onClose={() => setDexOpen(false)} />}
+      {dexOpen && (
+        <MenuTabsContext.Provider value={tabsValue}>
+          <DexScreen onClose={() => setDexOpen(false)} />
+        </MenuTabsContext.Provider>
+      )}
       {pokenav && rematchEm.current.data && story.current && (
         <PokenavScreen
           data={rematchEm.current.data}
@@ -2661,9 +2725,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           onClose={() => setPokenav(null)}
         />
       )}
-      {badgeFlags && <BadgeScreen flags={badgeFlags} base={sys.current.badgeBase} onClose={() => setBadgeFlags(null)} />}
-      {mapHere !== undefined && <TownMapScreen
+      {badgeFlags && (
+        <MenuTabsContext.Provider value={tabsValue}>
+          <BadgeScreen flags={badgeFlags} base={sys.current.badgeBase} onClose={() => setBadgeFlags(null)} />
+        </MenuTabsContext.Provider>
+      )}
+      {mapHere !== undefined && <MenuTabsContext.Provider value={tabsValue}><TownMapScreen
           here={mapHere}
+          preload={mapPre.current}
           canFly={canFly}
           onClose={() => setMapHere(undefined)}
           onFly={(f) => {
@@ -2671,8 +2740,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             // comme le jeu : le monstre qui vole passe dans le bandeau avant le départ
             void playFieldMove(flySlot.current).then(() => setDest({ group: f.group, index: f.index, spawn: { x: f.x, y: f.y } }))
           }}
-        />}
+        /></MenuTabsContext.Provider>}
       {bagOpen && (
+        <MenuTabsContext.Provider value={tabsValue}>
         <BagScreen
           initialKey={bagKey}
           onTeleport={(t) => {
@@ -2706,6 +2776,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             setBagKey(undefined)
           }}
         />
+        </MenuTabsContext.Provider>
       )}
       {pcItems && (
         <PcItemsScreen

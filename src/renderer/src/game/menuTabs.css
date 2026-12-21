@@ -1,0 +1,68 @@
+/* Onglets des menus (step 566) : bande du lanceur posée sur le haut de la fenêtre (intercalaire) ; traits fins penchés,
+   cases sans fond, menu ouvert = lueur penchée + barre néon en bas. Couleur = celle du HUD, sinon bleu. */
+.menu-band {
+  --mb: var(--hud-rgb, 59 130 246);
+  position: absolute;
+  left: 30px;
+  bottom: 100%;
+  margin-bottom: -1px;
+  height: 40px;
+  display: flex;
+  align-items: stretch;
+  padding: 0 18px;
+  isolation: isolate;
+  font-family: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', system-ui, sans-serif;
+}
+.menu-band::before,
+.menu-band::after {
+  content: '';
+  position: absolute;
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
+}
+.menu-band::before { inset: 0; z-index: -3; background: rgb(var(--mb) / 0.5); }
+.menu-band::after { inset: 1px 1px -1px 1px; z-index: -2; background: linear-gradient(var(--hud-base2, #030a19), var(--hud-base, #020713)); }
+.menu-band .sep { width: 1px; flex-shrink: 0; background: rgb(var(--mb) / 0.4); transform: skewX(-19deg); }
+.menu-band .cell {
+  position: relative;
+  width: 118px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.menu-band .cell::before,
+.menu-band .cell::after { content: ''; position: absolute; opacity: 0; pointer-events: none; z-index: -1; }
+.menu-band .cell::before {
+  inset: 0 -7px;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  background: linear-gradient(rgb(var(--mb) / 0.1), rgb(var(--mb) / 0.42));
+}
+.menu-band .cell::after { left: -7px; right: 7px; bottom: 0; height: 3px; background: rgb(var(--mb)); box-shadow: 0 0 10px 1px rgb(var(--mb)); }
+.menu-band .cell:hover,
+.menu-band .cell[aria-pressed='true'] { color: #fff; text-shadow: 0 0 8px rgb(var(--mb) / 0.9); }
+.menu-band .cell:hover::before { opacity: 0.6; }
+.menu-band .cell[aria-pressed='true']::before,
+.menu-band .cell[aria-pressed='true']::after { opacity: 1; }
+.menu-band .kc {
+  align-self: center;
+  margin: 0 10px;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgb(var(--hud-soft-rgb, 150 190 255));
+  border: 1px solid rgb(var(--mb) / 0.45);
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+}
+/* croix « Fermer » des menus en onglets : couleurs du thème */
+.menu-x { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid rgb(var(--hud-rgb, 59 130 246) / 0.22); background: rgb(var(--hud-panel-rgb, 6 16 40) / 0.7); color: #e2e8f0; }
+.menu-x:hover { border-color: rgb(var(--hud-rgb, 59 130 246)); }
