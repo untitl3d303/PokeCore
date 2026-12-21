@@ -311,6 +311,7 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
       sight: r.u16(o + 14),
       script: r.u32(o + 16),
       movement: r.u8(o + 9),
+      elevation: r.u8(o + 8) & 15,
       range: r.u8(o + 10),
       flag: r.u16(o + 20)
     })

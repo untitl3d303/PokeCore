@@ -270,6 +270,16 @@ export default function App() {
     upsert({ ...newMulti(state.groupId, await slotForRegion(region), host, new Date(), region), players: [host, username.toLowerCase()] })
     return null
   }
+  // Région changée dans le salon (partie jamais lancée) : ma sauvegarde du groupe repart en nouvelle histoire dans cette région.
+  async function changeRegion(groupId: string, region: Region): Promise<string | null> {
+    const no = await regionRefusal(region)
+    if (no) return no
+    const m = multiRef.current.find((x) => x.id === groupId)
+    if (!m || m.started || (m.region ?? 'kanto') === region) return null
+    const st = await window.api.selectSlot(null, region)
+    upsert({ ...m, slotId: st.slotId, region })
+    return null
+  }
   function kicked(groupId: string): void {
     setMulti(multiRef.current.map((m) => (m.id === groupId ? { ...m, kicked: true } : m)))
   }
@@ -339,6 +349,7 @@ export default function App() {
         onMulti={upsert}
         onGuestGroup={guestGroup}
         onKicked={kicked}
+        onRegion={changeRegion}
         onBack={() => { pendingSlot.current = undefined; setLobbyOpen(false); setRoom(null) }}
         onLaunch={(lobby, me) => {
           const g = lobby && multiRef.current.find((m) => m.id === lobby.groupId)

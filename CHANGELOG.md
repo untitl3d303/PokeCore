@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.8.1
+- Nouveau lanceur HUD
+- Équipe visible en multi
+- Région dans les réglages
+- Animations USA réparées
+- Pont cyclable corrigé
+- Brouillard sans clignotement
+
 ## 0.8.0
 - Palais et Arène ouverts
 - Usine et Serpent ouverts

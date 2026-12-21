@@ -2,6 +2,7 @@ import { addPaddedSheet } from './paddedSheet'
 import Phaser from 'phaser'
 import { onRomRegionChange } from './neighbors'
 import type { Direction } from '@shared/maps'
+import { TOP_LAYER_DEPTH } from '@shared/elevation'
 import { behind, bottomGap, followerIndex, followStep } from '@shared/follower'
 import { isPaused } from './controls'
 import { isDialogOpen } from './dialogBus'
@@ -233,8 +234,8 @@ export class Follower {
     const frameMs = w ? FRAME_WALK_MS : FRAME_IDLE_MS
     s.setFrame(Math.floor(this.animMs / frameMs) % 2)
     s.setFlipX(this.flip)
-    // derrière le joueur s'il est sur la même ligne (juste sous lui à l'apparition)
-    s.setDepth(s.y / 1000 - 0.0001)
+    // derrière le joueur s'il est sur la même ligne (juste sous lui à l'apparition), du même côté de la couche haute (pont)
+    s.setDepth(s.y / 1000 - 0.0001 + (this.player.depth > TOP_LAYER_DEPTH ? TOP_LAYER_DEPTH + 1 : 0))
     // jamais le carré « texture absente » de Phaser
     s.setVisible(!this.hidden && this.player.visible && this.canShow() && s.texture.key !== '__MISSING')
   }

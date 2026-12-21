@@ -4,16 +4,17 @@ import { dismissInvite, getFriends, getTransport, useNet } from '../net/session'
 import { LobbyClient, LobbyHost } from '../net/lobbyService'
 import { shinyLabel } from '@shared/rules'
 import RulesPanel from '../settings/RulesPanel'
-import { MODES, REGIONS } from '@shared/game'
+import { MODES, type Region } from '@shared/game'
 import { canLaunch, canLaunchWithout, createLobby, missingPlayers, reduce, type LobbyError, type LobbyMessage, type LobbyState } from '@shared/coop/lobby'
 import { normalizeUsername } from '@shared/coop/netProtocol'
 import { banPlayer, isHost, markStarted, requiredPlayers, setHost, type MultiSave } from '@shared/coop/multiSave'
 import Popup from '../Popup'
-import NetBadge from '../NetBadge'
+import { NetCell } from '../NetBadge'
 import { useMapLabels } from '../useMapLabels'
 import { useMenuNav } from '../ui/useMenuNav'
 import { tr } from '@shared/lang/tr'
 import HudFrame from '../ui/HudFrame'
+import { LobbyMenu, RegionPicker } from './LobbyTools'
 
 // Salon d'attente coop LOCAL (démonstration) : tout passe par des messages sérialisables (LobbyMessage)
 // que reduce() applique. Plus tard, ces messages iront sur le réseau au lieu de send() local.
@@ -54,26 +55,29 @@ const CARD = 'rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-80
 
 // Même cadre que le lanceur : en-tête, onglets (Multi actif), zone défilante, boutons en bas.
 // Clavier : flèches = bouton voisin, Entrée / Espace = cliquer, Échap / X / Retour arrière = onBack.
-function Shell({ title, footer, children, onBack }: { title: string; footer?: React.ReactNode; children: React.ReactNode; onBack?: () => void }) {
+function Shell({ title, footer, children, onBack, onInvite }: { title: string; footer?: React.ReactNode; children: React.ReactNode; onBack?: () => void; onInvite?: (friend: string) => Promise<string> }) {
   const ref = useRef<HTMLDivElement>(null)
   useMenuNav(ref, { onBack })
   return (
     <div ref={ref} className="hud-bg relative h-full w-full overflow-hidden bg-slate-950">
       <HudFrame />
       <div className="hud-inner relative flex h-full w-full flex-col gap-3 overflow-y-auto overflow-x-hidden bg-slate-900 p-5 text-slate-100">
-        <div className="flex items-center justify-between gap-3">
+        <div className="hud-band">
           <h1 className="hud-title text-xl font-semibold tracking-wide text-[var(--accent)]">{title}</h1>
-          <NetBadge />
+          <div className="hud-cells">
+            <LobbyMenu onInvite={onInvite} />
+            <NetCell />
+          </div>
         </div>
-        <div className="flex gap-2 border-b border-slate-800 pb-2">
-          {[['solo', 'Solo'], ['multi', 'Multi'], ['friends', tr('Amis', 'Friends')]].map(([id, n]) => (
-            <span key={id} className={`rounded-xl px-5 py-1.5 text-sm font-bold ${id === 'multi' ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-500 opacity-60'}`}>
+        <div className="hud-tabs flex gap-2 pb-1">
+          {[['solo', 'Solo'], ['multi', 'Multi']].map(([id, n]) => (
+            <span key={id} aria-pressed={id === 'multi'} className={`hud-seg rounded-xl px-5 py-1.5 text-sm font-bold ${id === 'multi' ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-500 opacity-60'}`}>
               {n}
             </span>
           ))}
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden px-1 py-1">{children}</div>
-        {footer && <div className="flex items-center justify-between gap-3">{footer}</div>}
+        {footer && <div className="hud-foot gap-3">{footer}</div>}
       </div>
     </div>
   )
@@ -87,6 +91,7 @@ interface Props {
   onMulti?: (m: MultiSave) => void // la sauvegarde multi a changé (lancée, joueur exclu)
   onGuestGroup?: (state: LobbyState, host: string) => Promise<string | null> // invité : enregistre la sauvegarde multi
   onKicked?: (groupId: string) => void
+  onRegion?: (groupId: string, region: Region) => Promise<string | null> // région changée (partie jamais lancée) : nouvelle histoire dans cette région, ou raison du refus
   onBack: () => void
   onLaunch: (lobby?: LobbyState, me?: string) => void
 }
@@ -97,7 +102,7 @@ function lobbyInviter(m: MultiSave, invites: string[], inGame: Record<string, st
   return invites.find((h) => !inGame[h] && (saves[h] ? saves[h] === m.id : !isHost(m, me) && (h === m.hostName || m.players.includes(h))))
 }
 
-export default function LobbyScreen({ playerName, multi, join, autoInvite, onMulti, onGuestGroup, onKicked, onBack, onLaunch }: Props) {
+export default function LobbyScreen({ playerName, multi, join, autoInvite, onMulti, onGuestGroup, onKicked, onRegion, onBack, onLaunch }: Props) {
   const placeName = useMapLabels()
   const net = useNet()
   const [lobby, setLobby] = useState<LobbyState | null>(null)
@@ -108,6 +113,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
   const [alert, setAlert] = useState<{ title: string; text: string; leave?: boolean } | null>(null)
   const [kickAsk, setKickAsk] = useState<string | null>(null)
   const [goWithout, setGoWithout] = useState(false) // confirmation : lancer sans les absents
+  const [regionBlock, setRegionBlock] = useState('') // invité sans la ROM de la région choisie par l'hôte : pas de « Prêt »
   // Partie multi déjà commencée : son Random est figé (celui de la sauvegarde de l'hôte).
   const [saved, setSaved] = useState<{ introDone: boolean; random: LobbyState['settings']['random']; slotId: string } | null>(null)
   useEffect(() => {
@@ -229,6 +235,23 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
       }, 0)
     }
   }, [])
+  // Invité : l'hôte a changé la région -> ma sauvegarde de ce groupe repart dans la nouvelle région.
+  const seenRegion = useRef<Region | null>(null)
+  useEffect(() => {
+    if (role !== 'client' || !lobby?.groupId) return
+    const r = lobby.region ?? 'kanto'
+    if (seenRegion.current === null || seenRegion.current === r) {
+      seenRegion.current = r
+      return
+    }
+    seenRegion.current = r
+    void onRegion?.(lobby.groupId, r).then((why) => setRegionBlock(why ?? ''))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role, lobby?.region, lobby?.groupId])
+  function pickRegion(r: Region): void {
+    send({ type: 'region', id: ME, region: r })
+    if (lobby?.groupId) void onRegion?.(lobby.groupId, r).then((why) => why && setAlert({ title: tr('Région', 'Region'), text: why }))
+  }
   // Tout le monde entre en jeu en même temps quand l'hôte lance (mode en ligne).
   useEffect(() => {
     if (role !== 'demo' && lobby?.phase === 'started' && !launched.current) {
@@ -245,9 +268,12 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
     if (multi) onMulti?.(banPlayer(multi, name))
     setInvitedMsg(tr(`${name} a été exclu de la sauvegarde.`, `${name} has been kicked from the save.`))
   }
-  async function invite(friend: string): Promise<void> {
+  // Le message sert aussi à la fenêtre Amis (en-tête du salon).
+  async function invite(friend: string): Promise<string> {
     const ok = await (host.current ?? client.current)?.invite(friend)
-    setInvitedMsg(ok ? tr(`Invitation envoyée à ${friend}.`, `Invitation sent to ${friend}.`) : tr(`${friend} est hors ligne.`, `${friend} is offline.`))
+    const text = ok ? tr(`Invitation envoyée à ${friend}.`, `Invitation sent to ${friend}.`) : tr(`${friend} est hors ligne.`, `${friend} is offline.`)
+    setInvitedMsg(text)
+    return text
   }
 
   const popup = (
@@ -380,18 +406,33 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
     <Shell
       title={tr('Salon coop', 'Co-op lobby')}
       onBack={quit}
+      onInvite={role !== 'demo' ? invite : undefined}
       footer={
         <>
           <button type="button" tabIndex={-1} onClick={quit} className={BTN}>{tr('← Retour', '← Back')}</button>
-          <button
-            type="button"
-            tabIndex={-1}
-            data-nav-default
-            onClick={() => (without ? setGoWithout(true) : send({ type: 'launch', id: ME }))}
-            className={`${BTN_MAIN} ${canGo ? '' : 'opacity-40'}`}
-          >
-            {tr('Lancer', 'Launch')}
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              tabIndex={-1}
+              data-nav-default={role === 'client' ? true : undefined}
+              disabled={!!regionBlock && !me?.ready}
+              onClick={(e) => { e.currentTarget.blur(); send({ type: 'ready', id: ME, ready: !me?.ready }) }}
+              className={`rounded-xl border-2 px-8 py-3 text-base font-bold shadow-lg transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${me?.ready ? 'border-emerald-400 bg-emerald-500 text-slate-950 hover:bg-emerald-400' : 'animate-pulse border-emerald-400 bg-slate-800 text-emerald-300 hover:bg-slate-700'}`}
+            >
+              {me?.ready ? tr('✓ Prêt (annuler)', '✓ Ready (cancel)') : tr('Je suis prêt', 'I am ready')}
+            </button>
+            {role !== 'client' && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-nav-default
+                onClick={() => (without ? setGoWithout(true) : send({ type: 'launch', id: ME }))}
+                className={`${BTN_MAIN} px-8 py-3 text-base ${canGo ? '' : 'opacity-40'}`}
+              >
+                {tr('Lancer', 'Launch')}
+              </button>
+            )}
+          </div>
         </>
       }
     >
@@ -404,11 +445,8 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
           {tr('Fixées au premier lancement : elles ne changent que par un vote en jeu (Paramètres > Partie). Ceux qui rejoignent les reçoivent d’office.', 'Set at the first launch: they only change through an in-game vote (Settings > Game). Players who join get them automatically.')}
         </p>
       )}
-      {REGIONS.length > 1 && (
-        <p className="text-sm text-slate-300">
-          {tr('Région : ', 'Region: ')}<strong>{(REGIONS.find((r) => r.id === (lobby.region ?? 'kanto')) ?? REGIONS[0]).name}</strong>{tr(' (la même pour tous les joueurs)', ' (the same for all players)')}
-        </p>
-      )}
+      <RegionPicker value={lobby.region ?? 'kanto'} canEdit={role !== 'client' && !frozen && lobby.required.length === 0} onPick={pickRegion} />
+      {regionBlock && <p className="text-sm text-red-400">{regionBlock}</p>}
       <RulesPanel region={lobby.region} value={lobby.settings} onChange={set} coop readOnly={role === 'client' || frozen} modeLocked={frozen} randomLocked={randomLocked} />
 
       <div className="text-sm font-semibold text-slate-300">
@@ -491,9 +529,6 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
         />
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" tabIndex={-1} className={chip(!!me?.ready)} onClick={(e) => { e.currentTarget.blur(); send({ type: 'ready', id: ME, ready: !me?.ready }) }}>
-          {me?.ready ? tr('Plus prêt', 'Not ready') : tr('Prêt', 'Ready')}
-        </button>
         {role !== 'demo' ? null : !fake ? (
           <button type="button" tabIndex={-1} className={chip(false)} onClick={() => send({ type: 'join', id: FAKE, name: tr('Faux joueur', 'Fake player') })}>
             {tr('+ Ajouter un faux joueur', '+ Add a fake player')}

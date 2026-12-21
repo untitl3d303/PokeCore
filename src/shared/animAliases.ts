@@ -28,7 +28,11 @@ const ALIAS: Record<string, string> = {
 const PREFIX: { n: number; fp: string; to: string }[] = [
   { n: 16, fp: '6c202061', to: '56170e0c' }, // GetBattlerSpriteCoord (avant la table de sauts)
   { n: 14, fp: '5a3a39de', to: '2373951a' }, // ScanlineEffect_SetParams
-  { n: 12, fp: '147182b6', to: '6a888606' } // GetMonData (avant sa table de sauts)
+  { n: 12, fp: '147182b6', to: '6a888606' }, // GetMonData (avant sa table de sauts)
+  // Rouge Feu USA / Vert Feuille : même code que Rouge Feu FR, mais table de sauts (adresses) ou adresse de gTasks
+  // rangée dans la fonction : empreinte normale différente (relevé sur BPRF, BPRE, BPGF, BPGE)
+  { n: 12, fp: '912963cb', to: '56170e0c' }, // GetBattlerSpriteCoord (jusqu'au saut dans la table)
+  { n: 16, fp: 'c5f704c1', to: '8bd3e74d' } // CreateTask (avant la constante gTasks)
 ]
 // Empreintes Rouge Feu à ne jamais remplacer (même forme que Alloc, autre rôle)
 const KEEP = new Set<string>(['73f9ae24', 'e388b83e', 'd91ae66c'])

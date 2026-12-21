@@ -20,7 +20,7 @@ function when(iso: string | null): string {
   }
 }
 
-function MonSprite({ dex, shiny, name }: { dex: number; shiny: boolean; name: string }) {
+export function MonSprite({ dex, shiny, name }: { dex: number; shiny: boolean; name: string }) {
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
@@ -46,19 +46,20 @@ export default function SlotPicker({ slots, selected, onSelect, onDelete }: Prop
   useEffect(() => {
     selRef.current?.scrollIntoView({ block: 'nearest' })
   }, [selected])
-  const row = (on: boolean): string =>
-    `flex w-full items-center gap-3 rounded-xl border-2 px-3 py-2 text-left transition-transform duration-150 ${
+  // mp-card / mp-create / mp-act : même style HUD que l'onglet Multi (assets/hudMulti.css)
+  const row = (on: boolean, kind = 'mp-card'): string =>
+    `${kind} flex w-full items-center gap-3 rounded-xl border-2 px-3 py-2 text-left transition-transform duration-150 ${
       on ? 'border-[var(--accent)] bg-slate-800 shadow-lg' : 'border-transparent bg-slate-800/50 hover:bg-slate-800'
     }`
   const pop = (on: boolean) => ({ transform: on ? 'scale(1.02)' : 'scale(1)' })
   return (
     <div className="flex flex-col gap-2 px-2 py-1">
       {slots.map((s) => (
-        <div key={s.id} className="flex items-stretch gap-2">
+        <div key={s.id} className="mp-row flex items-stretch gap-2">
           <button ref={selected === s.id ? selRef : undefined} type="button" tabIndex={-1} style={pop(selected === s.id)} aria-pressed={selected === s.id} onClick={(e) => { e.currentTarget.blur(); onSelect(s.id) }} className={row(selected === s.id)}>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-3">
-                <span className="text-base font-bold">{s.trainerName}</span>
+                <span className="mp-name text-base font-bold">{s.trainerName}</span>
                 <span className="text-sm text-[var(--accent)]">⏱ {playTime(s.playSeconds)}</span>
                 <span className="text-xs text-slate-400">🏅 {s.badges}/8 · {word('Dex')} {s.dexCaught}</span>
                 <span className="text-xs text-slate-400">{s.region === 'hoenn' ? 'Hoenn' : 'Kanto'}</span>
@@ -85,15 +86,15 @@ export default function SlotPicker({ slots, selected, onSelect, onDelete }: Prop
                 onDelete(s.id)
               } else setConfirm(s.id)
             }}
-            className="rounded-xl bg-slate-800 px-3 text-sm hover:bg-rose-900"
+            className="mp-act mp-del rounded-xl bg-slate-800 px-3 text-sm hover:bg-rose-900"
           >
-            {confirm === s.id ? tr('Sûr ?', 'Sure?') : '🗑'}
+            {confirm === s.id ? tr('Sûr ?', 'Sure?') : '✕'}
           </button>
         </div>
       ))}
-      <button ref={selected === NEW_SLOT ? selRef : undefined} type="button" tabIndex={-1} style={pop(selected === NEW_SLOT)} aria-pressed={selected === NEW_SLOT} onClick={(e) => { e.currentTarget.blur(); onSelect(NEW_SLOT) }} className={row(selected === NEW_SLOT)}>
-        <span className="text-base font-bold">＋ {tr('Nouvelle partie', 'New game')}</span>
-        <span className="text-xs text-slate-500">{tr('(nouvel emplacement, les autres ne bougent pas)', '(new slot, the others stay untouched)')}</span>
+      <button ref={selected === NEW_SLOT ? selRef : undefined} type="button" tabIndex={-1} style={pop(selected === NEW_SLOT)} aria-pressed={selected === NEW_SLOT} onClick={(e) => { e.currentTarget.blur(); onSelect(NEW_SLOT) }} className={row(selected === NEW_SLOT, 'mp-create')}>
+        <span className="mp-title text-base font-bold">+ {tr('Nouvelle partie', 'New game')}</span>
+        <span className="mp-sub text-xs text-slate-500">{tr('(nouvel emplacement, les autres ne bougent pas)', '(new slot, the others stay untouched)')}</span>
       </button>
     </div>
   )

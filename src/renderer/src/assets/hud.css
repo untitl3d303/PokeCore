@@ -87,7 +87,7 @@ html.hud[data-hud-color='green'] {
 /* Le contenu du lanceur laisse voir le fond */
 .hud .hud-inner.bg-slate-900 {
   background: transparent;
-  padding: 26px 34px 24px;
+  padding: 30px 32px 30px; /* marge = place du cadre néon (ui/HudFrame, à 10 px des bords) */
 }
 
 /* --- Titre et logo (pastille à circuits) --- */
@@ -150,7 +150,7 @@ html.hud[data-hud-color='green'] {
   white-space: nowrap;
 }
 
-/* Onglets et étapes en segments penchés */
+/* Onglets et étapes en segments penchés (parallélogrammes, choix du joueur) */
 .hud .hud-seg {
   border-radius: 0;
   clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
@@ -159,7 +159,77 @@ html.hud[data-hud-color='green'] {
   text-transform: uppercase;
   letter-spacing: 0.14em;
 }
-.hud .hud-steps { gap: 4px; }
+.hud .hud-steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: max-content; gap: 4px; }
+/* Onglets de même largeur (le plus large décide) */
+.hud .hud-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: max-content; gap: 8px; }
+
+/* Bande du haut : du haut du cadre (10 px) à la ligne néon sous l'en-tête ; le cadre (ui/HudFrame) suit ses bords. */
+.hud .hud-band {
+  margin: -20px -22px 0;
+  height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  padding-left: 16px;
+}
+.hud .hud-band > .hud-title { align-self: center; }
+/* Cases de la bande : toutes de la même largeur, séparées par les traits du cadre */
+.hud .hud-cells { display: grid; grid-auto-flow: column; grid-auto-columns: 86px; margin-right: 22px; }
+.hud .hud-cell {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #e2e8f0;
+}
+/* Lueur d'une case (survol, case réseau) : toute la forme penchée entre les traits du cadre (pente 14 px, ui/HudFrame SLANT),
+   dégradé fort + barre lumineuse en bas. --glow = couleur (HUD par défaut, vert/rouge pour le réseau). */
+.hud .hud-cell::before,
+.hud .hud-cell::after { content: ''; position: absolute; opacity: 0; pointer-events: none; z-index: -1; }
+.hud .hud-cell::before { top: 0; bottom: 0; left: -7px; right: -7px; clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); background: linear-gradient(rgb(var(--glow, var(--hud-rgb)) / 0.1), rgb(var(--glow, var(--hud-rgb)) / 0.42)); }
+.hud .hud-cell::after { left: -7px; right: 7px; bottom: 0; height: 3px; background: rgb(var(--glow, var(--hud-rgb))); box-shadow: 0 0 10px 1px rgb(var(--glow, var(--hud-rgb))); }
+.hud button.hud-cell:hover { color: #fff; text-shadow: 0 0 8px rgb(var(--hud-rgb) / 0.9); }
+.hud button.hud-cell:hover::before,
+.hud button.hud-cell:hover::after { opacity: 1; }
+/* Roue dentée des Paramètres : grande, couleur des textes */
+.hud .hud-gear { width: 30px; height: 30px; filter: drop-shadow(0 0 4px rgb(255 255 255 / 0.35)); }
+.hud button.hud-cell:hover .hud-gear { filter: drop-shadow(0 0 8px rgb(var(--hud-rgb))); }
+/* Case réseau : barres de signal penchées + nom ; en ligne vert éclairé, hors ligne rouge et réseau barré */
+.hud .hud-net { text-transform: none; letter-spacing: 0.04em; font-size: 0.82rem; font-weight: 700; }
+.hud .hud-net.is-on { --glow: 52 211 153; color: #ecfdf5; text-shadow: 0 0 8px rgb(52 211 153 / 0.9); }
+.hud .hud-net.is-off { --glow: 244 63 94; color: #94a3b8; }
+.hud .hud-net.is-on::before, .hud .hud-net.is-on::after, .hud .hud-net.is-off::before { opacity: 1; }
+.hud .hud-net.is-off::before { background: linear-gradient(rgb(244 63 94 / 0.06), rgb(244 63 94 / 0.28)); }
+.hud .hud-bars { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 14px; flex-shrink: 0; }
+.hud .hud-bars i { display: block; width: 3px; transform: skewX(-15deg); background: rgb(148 163 184 / 0.4); }
+.hud .hud-bars i:nth-child(1) { height: 5px; }
+.hud .hud-bars i:nth-child(2) { height: 8px; }
+.hud .hud-bars i:nth-child(3) { height: 11px; }
+.hud .hud-bars i:nth-child(4) { height: 14px; }
+.hud .hud-net.is-on .hud-bars i { background: rgb(52 211 153); box-shadow: 0 0 5px rgb(52 211 153); }
+.hud .hud-net.is-off .hud-bars::after { content: ''; position: absolute; left: -3px; right: -3px; top: 50%; height: 2px; background: rgb(244 63 94); transform: rotate(-40deg); box-shadow: 0 0 6px rgb(244 63 94); }
+/* Bande du bas : ses deux groupes de boutons (1er et dernier enfant) sont entourés par le cadre */
+.hud .hud-foot {
+  margin: 0 -22px -20px;
+  min-height: 52px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+}
 
 /* Grand bouton Lancer / Suivant / Fermer */
 .hud .hud-go {

@@ -9,6 +9,7 @@ import { getRenderScale } from './gameScale'
 import { SurfBlob } from './surfBlob'
 import type { BlobDir } from '@shared/fieldFx'
 import { Follower } from './follower'
+import { lastElevation, spriteDepth } from '@shared/elevation'
 
 const TILE = 16
 const IDLE_MS = 120 // délai avant la pose fixe : un pas qui arrive un peu en retard ne fait pas « clignoter » l'ami
@@ -23,6 +24,7 @@ interface Ghost {
   idle?: Phaser.Time.TimerEvent
   pet: Follower // son monstre qui le suit
   at: { x: number; y: number } // case du dernier pas joué
+  z: number // hauteur précédente (previousElevation) : au-dessus ou sous le pont
 }
 
 // Les autres joueurs sur la carte : sprite du dresseur (de la ROM), nom au-dessus, sans collision.
@@ -30,6 +32,17 @@ interface Ghost {
 // un pas n'est jamais coupé, un retard est rattrapé en accélérant, un saut de plusieurs cases est instantané.
 export class GhostLayer {
   private items = new Map<string, Ghost>()
+  private elevAt: (x: number, y: number) => number = () => 3 // hauteur d'une case de la carte affichée (MapScene)
+
+  setElevation(fn: (x: number, y: number) => number): void {
+    this.elevAt = fn
+  }
+
+  // Hauteur d'un ami posé directement (arrivée, saut) : celle de sa case, 3 sur une case 0 / 15.
+  private startZ(x: number, y: number): number {
+    const t = this.elevAt(x, y)
+    return t === 0 || t === 15 ? 3 : t
+  }
 
   // `frames` : nombre d'images de la planche du dresseur ; null = pas de planche (carré de secours).
   // `surfSheet` : planche du joueur sur l'eau ; `bikeSheet` : planche à vélo (null si absentes).
@@ -81,7 +94,7 @@ export class GhostLayer {
     const g = this.items.get(name)
     if (!g) {
       const [px, py] = pixel(s)
-      const sprite = this.scene.add.sprite(px, py, (s.look && ensureAvatarTexture(this.scene, s.look)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(py / 1000).setAlpha(0.9).setData('player', true)
+      const sprite = this.scene.add.sprite(px, py, (s.look && ensureAvatarTexture(this.scene, s.look)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(spriteDepth(py, this.startZ(s.x, s.y))).setAlpha(0.9).setData('player', true)
       const label = this.scene.add
         .text(px, py - 22, name, { fontFamily: 'Arial, sans-serif', fontStyle: 'bold', fontSize: '7px', color: '#ffffff', stroke: '#000000', strokeThickness: 1.6, resolution: Math.max(2, getRenderScale() * 2) })
         .setOrigin(0.5, 1)
@@ -95,7 +108,7 @@ export class GhostLayer {
       const ref: { g?: Ghost } = {}
       const st = (): PlayerState | undefined => ref.g?.last
       const pet = new Follower(this.scene, sprite, s.x, s.y, s.dir, false, () => !st()?.surf && !st()?.bike && !st()?.spectator, () => st()?.pet ?? null, false)
-      const ng: Ghost = { sprite, label, last: s, queue: [], flip: false, walking: false, pet, at: { x: s.x, y: s.y } }
+      const ng: Ghost = { sprite, label, last: s, queue: [], flip: false, walking: false, pet, at: { x: s.x, y: s.y }, z: this.startZ(s.x, s.y) }
       ref.g = ng
       pet.applyDex()
       this.items.set(name, ng)
@@ -122,7 +135,8 @@ export class GhostLayer {
       g.walking = false
       g.idle?.remove()
       const [px, py] = pixel(s)
-      g.sprite.setPosition(px, py).setDepth(py / 1000)
+      g.z = this.startZ(s.x, s.y)
+      g.sprite.setPosition(px, py).setDepth(spriteDepth(py, g.z))
       g.pet.snapUnder(s.x, s.y, true)
       g.at = { x: s.x, y: s.y }
       g.label.setPosition(px, py - 22)
@@ -166,6 +180,7 @@ export class GhostLayer {
     let t0 = this.scene.time.now
     const [px, py] = pixel(s)
     g.pet.step(g.at.x, g.at.y, s.x, s.y, duration, false)
+    g.z = lastElevation(g.z, this.elevAt(s.x, s.y), this.elevAt(g.at.x, g.at.y))
     g.at = { x: s.x, y: s.y }
     this.scene.tweens.add({
       targets: g.sprite,
@@ -174,7 +189,7 @@ export class GhostLayer {
       duration,
       onStart: () => (t0 = this.scene.time.now),
       onUpdate: () => {
-        g.sprite.setDepth(g.sprite.y / 1000)
+        g.sprite.setDepth(spriteDepth(g.sprite.y, g.z))
         anim(this.scene.time.now - t0)
       },
       onComplete: () => this.next(g)

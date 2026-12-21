@@ -10,7 +10,7 @@ import { DIFFICULTIES, type Difficulty } from '@shared/difficulty'
 import type { SlotSummary } from '@shared/mon'
 import SlotPicker, { NEW_SLOT } from './SlotPicker'
 import SettingsMenu from './settings/SettingsMenu'
-import NetBadge from './NetBadge'
+import { FriendsButton, GearIcon, NetCell } from './NetBadge'
 import UpdateBanner from './UpdateBanner'
 import LauncherPc from './LauncherPc'
 import LauncherRoms, { pickRom } from './LauncherRoms'
@@ -46,11 +46,11 @@ interface Props {
 type Tab = 'solo' | 'multi' | 'arena'
 type Panel = 'rom' | 'pc' | 'char' | 'online'
 const panelTitle = (p: Panel): string =>
-  ({ rom: tr('Mes ROM', 'My ROMs'), pc: tr('PC général', 'General PC'), char: tr('Mon personnage', 'My character'), online: tr('En ligne', 'Online') })[p]
+  ({ rom: tr('Mes ROM', 'My ROMs'), pc: tr('PC général', 'General PC'), char: tr('Mon personnage', 'My character'), online: tr('Amis', 'Friends') })[p]
 
-type StepId = 'save' | 'map' | 'diff' | 'go'
+type StepId = 'save' | 'diff' | 'go'
 const stepLabel = (s: StepId): string =>
-  ({ save: tr('Sauvegarde', 'Save'), map: tr('Carte', 'Map'), diff: tr('Réglages', 'Settings'), go: tr('Lancer', 'Launch') })[s]
+  ({ save: tr('Sauvegarde', 'Save'), diff: tr('Réglages', 'Settings'), go: tr('Lancer', 'Launch') })[s]
 
 // Sauvegardes dont la difficulté est mémorisée : on ne la redemande plus (par sauvegarde, dans ce poste).
 const SKIP_KEY = 'pokecoop.diffSkip'
@@ -89,7 +89,7 @@ function Choice({ on, onClick, children }: { on: boolean; onClick: () => void; c
   )
 }
 
-// Lanceur en assistant : un choix à la fois (sauvegarde, carte, difficulté), puis Lancer.
+// Lanceur en assistant : un choix à la fois (sauvegarde, puis réglages dont la région pour une nouvelle partie), puis Lancer.
 export default function Launcher(p: Props) {
   const [step, setStep] = useState(0)
   const [reached, setReached] = useState(0) // dernière étape débloquée : on ne saute pas un choix obligatoire
@@ -176,13 +176,13 @@ export default function Launcher(p: Props) {
 
   // Une sauvegarde existante a déjà sa carte : seule une nouvelle partie demande la carte.
   const isNew = slot === NEW_SLOT
-  const steps: StepId[] = ['save', ...(isNew ? (['map', 'diff'] as StepId[]) : []), 'go']
+  const steps: StepId[] = ['save', ...(isNew ? (['diff'] as StepId[]) : []), 'go']
   const cur: StepId | 'none' = tab === 'solo' ? steps[Math.min(step, steps.length - 1)] : 'none'
   const slotRegion = (id: string): Region => slots.find((s) => s.id === id)?.region ?? 'kanto'
   const effRegion: Region = isNew ? region : slotRegion(slot)
   const canPlay = !!roms[effRegion]
   const last = cur === 'go'
-  const canNext = cur === 'map' || last ? canPlay : true
+  const canNext = cur === 'diff' || last ? canPlay : true
   const pickSlot = (id: string): void => {
     setSlot(id)
     setReached(0)
@@ -234,7 +234,7 @@ export default function Launcher(p: Props) {
       if (a === 'up' && idx <= 0) toZone()
       else set(list[Math.min(list.length - 1, Math.max(0, idx + delta))])
     }
-    if (cur === 'map') move(REGIONS.map((r) => r.id), REGIONS.findIndex((r) => r.id === region), setRegion)
+    if (cur === 'diff' && (a === 'left' || a === 'right')) setRegion(REGIONS[Math.min(REGIONS.length - 1, Math.max(0, REGIONS.findIndex((r) => r.id === region) + delta))].id)
     else if (cur === 'save') move([...soloSlots.map((s) => s.id), NEW_SLOT], slot === NEW_SLOT ? soloSlots.length : soloSlots.findIndex((s) => s.id === slot), pickSlot)
     else if (cur === 'diff') move(DIFFICULTIES.map((x) => x.id), DIFFICULTIES.findIndex((x) => x.id === difficulty), pickDifficulty)
     else if (a === 'up') toZone()
@@ -267,7 +267,7 @@ export default function Launcher(p: Props) {
     <div ref={rootRef} className="hud-bg relative h-full w-full overflow-hidden bg-slate-950">
       <HudFrame />
       <div className="hud-inner relative flex h-full w-full flex-col gap-3 overflow-y-auto overflow-x-hidden bg-slate-900 p-5 text-slate-100">
-        <div data-navzone className="flex items-center justify-between gap-3">
+        <div data-navzone className="hud-band">
           <h1 className="hud-title flex items-center gap-2 text-xl font-semibold tracking-wide text-[var(--accent)]">
             <span className="hud-logo-wrap">
               <span className="hud-logo block h-9 w-9 shrink-0 overflow-hidden rounded-full">
@@ -277,29 +277,30 @@ export default function Launcher(p: Props) {
             {APP_NAME}
             <span className="text-xs font-normal tracking-normal text-slate-400">{version === null ? '' : version ? `v${version}` : 'dev'}</span>
           </h1>
-          <div className="hud-help text-xs text-slate-400">{tr('Flèches choisir · Entrée valider · Échap / X retour', 'Arrows select · Enter confirm · Esc / X back')}</div>
-          <div className="flex gap-2">
-            {(['rom', 'pc', 'char'] as const).map((id) => (
-              <button key={id} type="button" tabIndex={-1} onClick={() => setPanel(id)} className="hud-btn rounded-full bg-slate-800 px-3 py-1 text-sm hover:bg-slate-700">
-                {id === 'rom' ? 'ROM' : id === 'pc' ? 'PC' : tr('Mon personnage', 'My character')}
+          {/* cases de même largeur, PC et Skin à gauche (choix du joueur) */}
+          <div className="hud-cells">
+            {(['pc', 'char', 'rom'] as const).map((id) => (
+              <button key={id} type="button" tabIndex={-1} title={id === 'char' ? tr('Mon personnage', 'My character') : undefined} onClick={() => setPanel(id)} className="hud-cell">
+                {id === 'rom' ? 'ROM' : id === 'pc' ? 'PC' : 'Skin'}
               </button>
             ))}
-            <NetBadge onClick={() => setPanel('online')} />
-            <button type="button" tabIndex={-1} onClick={() => setSettingsOpen(true)} className="hud-btn rounded-full bg-slate-800 px-3 py-1 text-sm hover:bg-slate-700">
-              ⚙
+            <FriendsButton className="hud-cell" onClick={() => setPanel('online')} />
+            <NetCell />
+            <button type="button" tabIndex={-1} title={tr('Paramètres', 'Settings')} onClick={() => setSettingsOpen(true)} className="hud-cell">
+              <GearIcon />
             </button>
           </div>
         </div>
-        <div className="hud-ruler" />
         <UpdateBanner />
         <ArenaInviteBanner onOpenTab={() => setTab('arena')} />
         <ArenaBattle me={p.username} />
 
-        <div data-navzone className="flex gap-2 border-b border-slate-800 pb-2">
+        <div data-navzone className="hud-tabs flex gap-2 pb-1">
           {([['solo', 'Solo'], ['multi', 'Multi'], ['arena', tr('Arène', 'Arena')]] as [Tab, string][]).map(([id, name]) => (
             <button
               key={id}
               data-tab={id}
+              aria-pressed={tab === id}
               type="button"
               tabIndex={-1}
               onClick={() => setTab(id)}
@@ -317,6 +318,7 @@ export default function Launcher(p: Props) {
           {steps.map((s, i) => (
             <button
               key={s}
+              aria-pressed={i === step}
               type="button"
               tabIndex={-1}
               disabled={i > reached}
@@ -337,19 +339,28 @@ export default function Launcher(p: Props) {
             <LauncherMulti saves={p.multi} slots={slots} regions={REGIONS.filter((r) => roms[r.id]).map((r) => r.id)} onOpen={p.onOpenMulti} onCreate={(r) => p.onCreateRoom(r)} onJoin={p.onJoinInvite} onDelete={(id) => { const m = p.multi.find((x) => x.id === id); p.onDeleteMulti(id); if (m?.slotId) void window.api.deleteSlot(m.slotId).then(refreshSlots) }} onToSolo={(id) => { p.onDeleteMulti(id); setTab('solo') }} />
           )}
 
-          {cur === 'map' && (
+          {cur === 'save' && (
             <>
-              <div className="text-sm text-slate-400">{tr('Quelle carte veux-tu explorer ?', 'Which map do you want to explore?')}</div>
-              {REGIONS.map((r) => (
-                <Choice key={r.id} on={region === r.id} onClick={() => setRegion(r.id)}>
-                  <div className="flex items-center gap-2 text-lg font-bold">
-                    {r.name}
-                    {roms[r.id] && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{tr('ROM prête', 'ROM ready')}</span>}
-                    {r.id === 'hoenn' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
-                  </div>
-                  <div className="text-sm text-slate-400">{r.game}</div>
-                </Choice>
-              ))}
+              <div className="text-sm text-slate-400">{tr('Choisis ta sauvegarde.', 'Choose your save.')}</div>
+              <SlotPicker slots={soloSlots} selected={slot} onSelect={clickSlot} onDelete={(id) => void window.api.deleteSlot(id).then(refreshSlots)} />
+            </>
+          )}
+
+          {cur === 'diff' && (
+            <>
+              <div className="text-sm text-slate-400">{tr('Région de la partie (← → pour changer) :', 'Region of the game (← → to change):')}</div>
+              <div className="grid grid-cols-2 gap-2">
+                {REGIONS.map((r) => (
+                  <Choice key={r.id} on={region === r.id} onClick={() => setRegion(r.id)}>
+                    <div className="flex items-center gap-2 text-lg font-bold">
+                      {r.name}
+                      {roms[r.id] && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{tr('ROM prête', 'ROM ready')}</span>}
+                      {r.id === 'hoenn' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
+                    </div>
+                    <div className="text-sm text-slate-400">{r.game}</div>
+                  </Choice>
+                ))}
+              </div>
               <div className="mt-2 flex items-center gap-3">
                 <button type="button" tabIndex={-1} disabled={busy} onClick={() => void handleImport()} className="rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-50">
                   {busy ? tr('Lecture...', 'Reading...') : tr('Importer une ROM', 'Import a ROM')}
@@ -361,18 +372,6 @@ export default function Launcher(p: Props) {
                 </span>
               </div>
               {notice && <p className={notice.kind === 'ok' ? 'text-sm text-emerald-300' : 'text-sm text-red-400'}>{notice.text}</p>}
-            </>
-          )}
-
-          {cur === 'save' && (
-            <>
-              <div className="text-sm text-slate-400">{tr('Choisis ta sauvegarde.', 'Choose your save.')}</div>
-              <SlotPicker slots={soloSlots} selected={slot} onSelect={clickSlot} onDelete={(id) => void window.api.deleteSlot(id).then(refreshSlots)} />
-            </>
-          )}
-
-          {cur === 'diff' && (
-            <>
               <div className="text-sm text-slate-400">{tr('Règles de la partie : le même menu qu’en coop. Difficulté, Shiny et niveau maximum restent modifiables dans Paramètres > Partie ; le Random est figé au début de l’aventure.', 'Game rules: the same menu as in co-op. Difficulty, Shiny and level cap can still be changed in Settings > Game; Random is fixed at the start of the adventure.')}</div>
               {rules && <RulesPanel region={region} value={rules} onChange={changeRules} />}
             </>
@@ -411,7 +410,7 @@ export default function Launcher(p: Props) {
         </div>
 
         {tab === 'solo' && (
-        <div className="flex items-center justify-between gap-3">
+        <div className="hud-foot">
           <button type="button" tabIndex={-1} disabled={step === 0} onClick={back} className="hud-btn rounded-xl bg-slate-800 px-5 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-30">
             {tr('← Précédent', '← Previous')}
           </button>

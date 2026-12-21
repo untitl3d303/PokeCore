@@ -2,7 +2,7 @@ import type { DoorInfo } from './doorAnim'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 149
+export const CACHE_VERSION = 150
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -43,6 +43,7 @@ export interface ObjectEvent {
   sight: number // portée de vue d'un dresseur (cases)
   script: number
   movement: number // type de mouvement (voir npcMove.ts)
+  elevation?: number // hauteur de départ (octet 8 du modèle d'objet) : dessin au-dessus ou sous le pont (shared/elevation)
   range: number // portée de promenade : bas = horizontale, haut = verticale
   flag: number // si ce drapeau est posé, le PNJ n'est pas là (0 = toujours là)
   berryTree?: number // arbre à baies (Émeraude) : numéro d'arbre ; l'image et le stade viennent de l'état de la partie

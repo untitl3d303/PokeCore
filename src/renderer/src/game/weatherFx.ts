@@ -103,8 +103,13 @@ const tintable = (o: Phaser.GameObjects.GameObject): o is Tintable => typeof (o 
 export class WeatherFx {
   private gamma: GammaAnim = { index: 0, target: 0, delay: 20, counter: 0 }
   private blend: BlendAnim | null = null
-  private fogMul: Phaser.GameObjects.TileSprite | null = null
-  private fogAdd: Phaser.GameObjects.TileSprite | null = null
+  // brouillard : grille d'images 64×64 comme les sprites de la ROM (masque MULTIPLY + motif ADD) ;
+  // pas de TileSprite : son motif répété clignotait (images à moitié bien plaquées, step 556)
+  private fogTex: { w: number; h: number } | null = null
+  private fogMul: Phaser.GameObjects.Image[] = []
+  private fogAdd: Phaser.GameObjects.Image[] = []
+  // personnages éclaircis sous le brouillard (palettes des sprites rapprochées de la couleur de la ROM, joueurs compris)
+  private fogLit = new Map<Phaser.GameObjects.Sprite | Phaser.GameObjects.Image, Phaser.FX.ColorMatrix>()
   private frames = 0
   private acc = 0
   private tinted = new Set<Tintable>()
@@ -129,9 +134,7 @@ export class WeatherFx {
 
   destroy(): void {
     if (onChange === this.listener) onChange = null
-    this.fogMul?.destroy()
-    this.fogAdd?.destroy()
-    this.fogMul = this.fogAdd = null
+    this.dropFog()
     this.blend = null
     this.tinted.clear()
     this.sand?.destroy()
@@ -219,13 +222,10 @@ export class WeatherFx {
   }
 
   private makeFog(w: number, h: number): void {
-    if (this.fogAdd || !payload?.fog) return
+    if (this.fogTex || !payload?.fog) return
     const sc = this.scene
     const key = 'weather-fog'
     const build = (): void => {
-      const cam = sc.cameras.main
-      const vw = cam.width + w * 2
-      const vh = cam.height + h * 2
       // masque : noir là où le brouillard a un pixel, transparent ailleurs ; en MULTIPLY avec une opacité 1 - evb/16, le décor y vaut décor × evb/16
       if (!sc.textures.exists(key + '-mask')) {
         const src = sc.textures.get(key).getSourceImage() as HTMLImageElement
@@ -241,10 +241,7 @@ export class WeatherFx {
         cv.context.putImageData(img, 0, 0)
         cv.refresh()
       }
-      this.fogMul = sc.add.tileSprite(0, 0, vw, vh, key + '-mask').setOrigin(0, 0).setDepth(0.0001).setBlendMode(Phaser.BlendModes.MULTIPLY)
-      this.fogAdd = sc.add.tileSprite(0, 0, vw, vh, key).setOrigin(0, 0).setDepth(0.0002).setBlendMode(Phaser.BlendModes.ADD)
-      this.fogMul.setData('weather', true)
-      this.fogAdd.setData('weather', true)
+      this.fogTex = { w, h }
       this.updateFog()
     }
     if (sc.textures.exists(key)) build()
@@ -254,29 +251,67 @@ export class WeatherFx {
     }
   }
 
+  // Brouillard : la ROM rapproche les palettes des sprites (joueur, PNJ, rochers...) de sa couleur (coef/16, BlendPalette) ;
+  // ici une matrice de couleur par sprite : couleur × (1 - k) + cible × k. Le décor (profondeur 0 et 100) n'est pas touché.
+  private refreshFogLight(): void {
+    const fog = this.fogTex ? payload?.data.effects[this.shown]?.fog : undefined
+    if (!fog) {
+      this.clearFogLight()
+      return
+    }
+    const k = fog.tintCoef / 16
+    const ch = (s: number): number => ((((fog.tint >> s) & 31) * 255) / 31) * k
+    const m = [1 - k, 0, 0, 0, ch(0), 0, 1 - k, 0, 0, ch(5), 0, 0, 1 - k, 0, ch(10), 0, 0, 0, 1, 0]
+    for (const o of [...this.fogLit.keys()]) if (!o.scene) this.fogLit.delete(o)
+    for (const o of this.scene.children.list) {
+      if (!(o instanceof Phaser.GameObjects.Sprite || o instanceof Phaser.GameObjects.Image)) continue
+      if (this.fogLit.has(o) || o.getData('weather') || o.depth <= 0.0002 || o.depth >= 100) continue
+      const fx = o.preFX?.addColorMatrix()
+      if (!fx) continue
+      fx.set(m)
+      this.fogLit.set(o, fx)
+    }
+  }
+
+  private clearFogLight(): void {
+    for (const [o, fx] of this.fogLit) if (o.scene) o.preFX?.remove(fx as unknown as Phaser.FX.Controller)
+    this.fogLit.clear()
+  }
+
   private dropFog(): void {
-    this.fogMul?.destroy()
-    this.fogAdd?.destroy()
-    this.fogMul = this.fogAdd = null
+    this.clearFogLight()
+    for (const o of [...this.fogMul, ...this.fogAdd]) o.destroy()
+    this.fogMul = []
+    this.fogAdd = []
+    this.fogTex = null
   }
 
   private updateFog(): void {
-    if (!this.fogAdd || !this.fogMul || !this.blend) return
+    if (!this.fogTex || !this.blend) return
     const v = this.scene.cameras.main.worldView
-    const fw = this.fogAdd.texture.getSourceImage().width || 64
-    // bande posée sur la vue (avec une marge) ; motif fixé au décor, qui glisse vers la gauche
-    const x0 = Math.floor(v.x) - fw
-    const y0 = Math.floor(v.y) - fw
-    const w = Math.ceil(v.width) + fw * 2
-    const h = Math.ceil(v.height) + fw * 2
-    for (const t of [this.fogAdd, this.fogMul]) {
-      if (t.width !== w || t.height !== h) t.setSize(w, h)
-      t.setPosition(x0, y0)
-      t.setTilePosition(x0 + fogDrift(this.frames), y0)
+    const { w: fw, h: fh } = this.fogTex
+    // grille posée sur la vue ; motif fixé au décor, qui glisse vers la gauche (texel = (x + dérive) mod fw, y mod fh)
+    const drift = fogDrift(this.frames)
+    const x0 = Math.floor((Math.floor(v.x) + drift) / fw) * fw - drift
+    const y0 = Math.floor(Math.floor(v.y) / fh) * fh
+    const cols = Math.ceil(v.width / fw) + 2
+    const rows = Math.ceil(v.height / fh) + 2
+    const n = cols * rows
+    const sc = this.scene
+    while (this.fogAdd.length < n) {
+      this.fogMul.push(sc.add.image(0, 0, 'weather-fog-mask').setOrigin(0, 0).setDepth(0.0001).setBlendMode(Phaser.BlendModes.MULTIPLY).setData('weather', true))
+      this.fogAdd.push(sc.add.image(0, 0, 'weather-fog').setOrigin(0, 0).setDepth(0.0002).setBlendMode(Phaser.BlendModes.ADD).setData('weather', true))
     }
-    this.fogAdd.setAlpha(this.blend.eva / 16)
     // décor × evb/16 sous le brouillard (MULTIPLY de Phaser : dst × (1 - alpha) sur un masque noir)
-    this.fogMul.setAlpha(1 - this.blend.evb / 16)
+    const aMul = 1 - this.blend.evb / 16
+    const aAdd = this.blend.eva / 16
+    for (let i = 0; i < this.fogAdd.length; i++) {
+      const on = i < n
+      const x = x0 + (i % cols) * fw
+      const y = y0 + Math.floor(i / cols) * fh
+      this.fogMul[i].setVisible(on).setPosition(x, y).setAlpha(aMul)
+      this.fogAdd[i].setVisible(on).setPosition(x, y).setAlpha(aAdd)
+    }
   }
 
   // Ombre : teinte multipliée (facteur de la table de la ROM) sur tout ce qui n'est pas un joueur.
@@ -347,6 +382,7 @@ export class WeatherFx {
     // nouveaux objets (PNJ qui apparaissent, blocs posés) : même teinte que les autres
     if (changed || this.gamma.index > 0) this.refreshTint()
     this.updateFog()
+    this.refreshFogLight()
     this.sand?.place()
     this.ash?.place()
     this.clouds?.place()

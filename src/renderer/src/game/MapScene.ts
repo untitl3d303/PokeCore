@@ -47,7 +47,7 @@ import type { TruckInfo } from '@shared/truckScene'
 import { startTruck } from './truckRun'
 import { NURSE_GRAPHICS } from '@shared/nurse'
 import { behaviorOfAttr, fluteFromRate, terrainOfAttr, newWildStepState, resetWildStep, wildMissed, wildStarted, wildStep, type WildKind } from '@shared/wild'
-import { elevationAt, elevationBlocks, nextElevation, startElevation, surfStep } from '@shared/elevation'
+import { elevationAt, elevationBlocks, lastElevation, nextElevation, spriteDepth, startElevation, surfStep } from '@shared/elevation'
 import { wallBlocks } from '@shared/tileWalls'
 import { audio } from '../audio'
 import { GhostLayer } from './ghosts'
@@ -150,6 +150,7 @@ interface Npc {
   rest?: MoveAct[] // marche scriptée arrêtée au bord de la carte (bateau) : la suite se joue sur la carte voisine
   run: NpcRun // motif de déplacement (allers-retours, séquences, rotation)
   nextAt: number
+  z: number // hauteur précédente (previousElevation) : au-dessus ou sous le pont
 }
 
 // Une scène scriptée peut déplacer, cacher ou montrer n'importe quel objet : le joueur porte le numéro 255.
@@ -442,7 +443,7 @@ export default class MapScene extends Phaser.Scene {
         this.add
           .sprite((nb.ox + o.x) * TILE + TILE / 2, feetY, key, bt ? berryFrame(bt.stage, 0) : frameFor(sp.still ? 1 : sp.frames, behaviorOf(o.movement).facing, null))
           .setOrigin(0.5, 1)
-          .setDepth(feetY / 1000)
+          .setDepth(spriteDepth(feetY, o.elevation ?? 3))
       }
     }
     this.startTileAnim()
@@ -471,7 +472,7 @@ export default class MapScene extends Phaser.Scene {
         this.add
           .image(o.x * TILE + TILE / 2, feetY, o.trainer ? 'trainer' : 'npc')
           .setOrigin(0.5, 1)
-          .setDepth(feetY / 1000)
+          .setDepth(spriteDepth(feetY, this.startZ(o)))
           .setVisible(!this.hiddenIds.has(o.localId))
       }
     }
@@ -520,7 +521,7 @@ export default class MapScene extends Phaser.Scene {
     this.player = this.add
       .sprite(start.x * TILE + TILE / 2, startFeetY, this.playerSheet ? 'spr-0' : 'player')
       .setOrigin(0.5, 1)
-      .setDepth(startFeetY / 1000)
+      .setDepth(spriteDepth(startFeetY, this.zPrev))
       .setVisible(!this.playerHidden)
     diving = !!this.mapData.underwater
     if (diving) setCycling(false)
@@ -954,6 +955,7 @@ export default class MapScene extends Phaser.Scene {
       n.moving = true
       n.o.x = tx
       n.o.y = ty
+      this.trackNpcZ(n, tx - dx, ty - dy)
       n.stepFlip = !n.stepFlip
       this.poseNpc(n, n.stepFlip ? 1 : 0)
       // pied pendant 3/4 du pas, puis debout (comme le joueur, shared/gait.ts stepPose)
@@ -965,7 +967,7 @@ export default class MapScene extends Phaser.Scene {
         x: tx * TILE + TILE / 2,
         y: ty * TILE + TILE,
         duration: STEP_MS,
-        onUpdate: () => n.sprite.setDepth(n.sprite.y / 1000),
+        onUpdate: () => n.sprite.setDepth(spriteDepth(n.sprite.y, n.z)),
         onComplete: () => this.endNpcMove(n)
       })
     }
@@ -1014,6 +1016,23 @@ export default class MapScene extends Phaser.Scene {
     return this.npcs.find((n) => n.o.localId === id)
   }
 
+  // Hauteur précédente d'un PNJ après un pas depuis (px, py) (ObjectEventUpdateElevation).
+  private trackNpcZ(n: Npc, px: number, py: number): void {
+    n.z = lastElevation(n.z, elevationAt(this.mapData, n.o.x, n.o.y), this.isOutside(px, py) ? 0 : elevationAt(this.mapData, px, py))
+  }
+
+  // Hauteur de départ d'un objet : celle de sa case, ou celle de la ROM sur une case 0 / 15 (tablier au-dessus de l'eau...).
+  private startZ(o: ObjectEvent): number {
+    const t = this.isOutside(o.x, o.y) ? 0 : elevationAt(this.mapData, o.x, o.y)
+    return t === 0 || t === 15 ? (o.elevation ?? 3) : t
+  }
+
+  // Profondeur d'un sprite déplacé par un script (joueur ou PNJ) : par ses pieds et sa hauteur.
+  private depthOf(sprite: Phaser.GameObjects.Sprite): number {
+    if (sprite === this.player) return spriteDepth(sprite.y, this.zPrev)
+    return spriteDepth(sprite.y, this.npcs.find((n) => n.sprite === sprite)?.z ?? 3)
+  }
+
   private tweenTo(sprite: Phaser.GameObjects.Sprite, x: number, y: number, ms: number, arc = 0): Promise<void> {
     return new Promise((resolve) => {
       const baseY = sprite.y
@@ -1023,7 +1042,7 @@ export default class MapScene extends Phaser.Scene {
         y,
         duration: Math.max(1, ms),
         onUpdate: (tw) => {
-          sprite.setDepth(sprite.y / 1000)
+          sprite.setDepth(this.depthOf(sprite))
           if (arc) sprite.y = baseY + (y - baseY) * tw.progress - Math.sin(Math.PI * tw.progress) * arc
         },
         onComplete: () => resolve()
@@ -1161,7 +1180,7 @@ export default class MapScene extends Phaser.Scene {
       const o: ObjectEvent = { localId: b.localId, graphicsId: b.graphicsId, x: b.x, y: b.y, trainer: false, sight: 0, script: 0, movement: 0, range: 0, flag: 0 }
       const feetY = b.y * TILE + TILE
       const sprite = this.add.sprite(b.x * TILE + TILE / 2, feetY, `spr-${b.graphicsId}`, 0).setOrigin(0.5, 1).setDepth(feetY / 1000)
-      const npc: Npc = { o, sprite, behavior: behaviorOf(0), run: startRun(behaviorOf(0)), home: { x: b.x, y: b.y }, facing: b.facing, frames: b.still ? 1 : b.frames, moving: false, nextAt: Infinity, carried: true }
+      const npc: Npc = { o, sprite, behavior: behaviorOf(0), run: startRun(behaviorOf(0)), home: { x: b.x, y: b.y }, facing: b.facing, frames: b.still ? 1 : b.frames, moving: false, nextAt: Infinity, carried: true, z: 3 }
       this.npcs.unshift(npc) // devant un éventuel objet de la carte qui porterait le même numéro
       this.poseNpc(npc, null)
       this.moveObject(b.localId, b.tail)
@@ -1230,6 +1249,7 @@ export default class MapScene extends Phaser.Scene {
       } else if (npc) {
         npc.o.x += dx
         npc.o.y += dy
+        this.trackNpcZ(npc, npc.o.x - dx, npc.o.y - dy)
       }
     }
     const here = (): { x: number; y: number } => (isPlayer ? { x: this.tx, y: this.ty } : { x: npc!.o.x, y: npc!.o.y })
@@ -1322,7 +1342,7 @@ export default class MapScene extends Phaser.Scene {
     else this.hiddenIds.add(localId)
     n.sprite.setVisible(visible)
     n.sprite.setPosition(n.o.x * TILE + TILE / 2, n.o.y * TILE + TILE)
-    n.sprite.setDepth(n.sprite.y / 1000)
+    n.sprite.setDepth(spriteDepth(n.sprite.y, n.z))
   }
 
   // createvobject : figurant immobile du script (public des concours), sans texte ; recréé s'il existe déjà
@@ -1345,9 +1365,9 @@ export default class MapScene extends Phaser.Scene {
     const sprite = this.add
       .sprite(o.x * TILE + TILE / 2, feetY, `spr-${o.graphicsId}`, 0)
       .setOrigin(0.5, 1)
-      .setDepth(feetY / 1000)
+      .setDepth(spriteDepth(feetY, this.startZ(o)))
       .setVisible(!this.hiddenIds.has(o.localId))
-    const npc: Npc = { o, sprite, behavior: b, run: startRun(b), home: { x: o.x, y: o.y }, facing: b.facing, frames: sp.still ? 1 : sp.frames, moving: false, nextAt: this.time.now + nextDelayMs(b, Math.random) }
+    const npc: Npc = { o, sprite, behavior: b, run: startRun(b), home: { x: o.x, y: o.y }, facing: b.facing, frames: sp.still ? 1 : sp.frames, moving: false, nextAt: this.time.now + nextDelayMs(b, Math.random), z: this.startZ(o) }
     this.npcs.push(npc)
     this.poseNpc(npc, null)
     return npc
@@ -1469,8 +1489,9 @@ export default class MapScene extends Phaser.Scene {
     n.o.x = x
     n.o.y = y
     n.home = { x, y }
+    n.z = this.startZ(n.o)
     n.sprite.setPosition(x * TILE + TILE / 2, y * TILE + TILE)
-    n.sprite.setDepth(n.sprite.y / 1000)
+    n.sprite.setDepth(spriteDepth(n.sprite.y, n.z))
   }
 
   // Flèches tournantes de la Maison Piège 7 (shared/rotatingTiles) : move = chaque personnage posé sur une flèche de la couleur avance d'une case,
@@ -1620,6 +1641,7 @@ export default class MapScene extends Phaser.Scene {
       const sheetOf = (id: number): { key: string; frames: number } | null =>
         this.mapData.sprites[id] && this.textures.exists(`spr-${id}`) ? { key: `spr-${id}`, frames: this.mapData.sprites[id].frames } : null
       this.ghosts ??= new GhostLayer(this, this.playerSheet ? 'spr-0' : null, this.mapData.sprites[0]?.frames ?? 1, sheetOf(2), sheetOf(1), this.textures.exists(BLOB_KEY) ? this.mapData.surfBlobDirs ?? null : null, sheetOf(111))
+      this.ghosts.setElevation((x, y) => (this.isOutside(x, y) ? 0 : elevationAt(this.mapData, x, y))) // amis au-dessus ou sous le pont
       this.ghosts.set(list)
       if (this.spectating) this.applySpectate()
     } catch (e) {
@@ -2141,7 +2163,7 @@ export default class MapScene extends Phaser.Scene {
     const p = Math.min(1, w.t / w.dur)
     this.player.x = w.x0 + (w.x1 - w.x0) * p
     this.player.y = w.y0 + (w.y1 - w.y0) * p - Math.sin(Math.PI * p) * (w.arc ?? (w.jump ? 8 : 0))
-    this.player.setDepth(this.player.y / 1000)
+    this.player.setDepth(spriteDepth(this.player.y, this.zPrev))
     if (w.pose && !this.spinning) w.pose((w.t * this.devRate) / GBA_FRAME_MS)
     else if (!this.spinning && !w.jump) this.stepAnim(w.t * this.devRate)
     if (this.spinning) {
@@ -2367,6 +2389,7 @@ export default class MapScene extends Phaser.Scene {
         n.o.x = bx
         n.o.y = by
         n.home = { x: bx, y: by }
+        this.trackNpcZ(n, nx, ny)
         void this.tweenTo(n.sprite, bx * TILE + TILE / 2, by * TILE + TILE, STEP_MS).then(() => {
           // interrupteur (comportement 0x20, 0x806DE94) : le script de la case se lance
           if (!hole && behaviorOfAttr(this.mapData.wildAttr?.[by * this.mapData.width + bx]) === STRENGTH_BUTTON) this.mapData.boulderSwitch?.(bx, by)

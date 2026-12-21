@@ -2,34 +2,51 @@ import { useEffect, useState } from 'react'
 import { getFriends, useNet } from './net/session'
 import { tr } from '@shared/lang/tr'
 
-// Signe du réseau : en ligne (vert) / hors ligne.
-// Avec onClick (lanceur) : bouton qui ouvre la fenêtre « En ligne », avec le nombre de demandes en attente.
-export default function NetBadge({ onClick }: { onClick?: () => void }) {
+// Invitations reçues + demandes d'ami en attente : pastille du bouton « Amis ».
+export function useFriendAlerts(): number {
   const net = useNet()
   const svc = getFriends()
   const [, setTick] = useState(0)
   useEffect(() => svc?.subscribe(() => setTick((n) => n + 1)), [svc])
-  const on = net.status === 'online'
-  const waiting = onClick ? net.invites.length + (svc?.entries().filter((e) => e.status === 'pending-in').length ?? 0) : 0
-  const title = on ? tr(`Ton nom en ligne : ${net.username}`, `Your online name: ${net.username}`) : tr('Pas de connexion : reconnexion automatique', 'No connection: reconnecting automatically')
-  const className = `flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${on ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300' : 'border-transparent bg-slate-800 text-slate-300'}`
-  const content = (
-    <>
-      <span className={`inline-block h-2.5 w-2.5 rounded-full ${on ? 'bg-emerald-400' : 'bg-rose-500'}`} />
-      {on ? tr(`En ligne · ${net.username}`, `Online · ${net.username}`) : net.status === 'reconnecting' ? tr('Hors ligne · reconnexion…', 'Offline · reconnecting…') : tr('Hors ligne', 'Offline')}
-      {waiting > 0 && <span className="rounded-full bg-[var(--accent)] px-1.5 font-bold text-slate-950">{waiting}</span>}
-    </>
-  )
-  if (!onClick) {
-    return (
-      <span title={title} className={className}>
-        {content}
-      </span>
-    )
-  }
+  return net.invites.length + (svc?.entries().filter((e) => e.status === 'pending-in').length ?? 0)
+}
+
+// Bouton « Amis » de l'en-tête (lanceur, salon coop), avec le nombre de choses en attente.
+export function FriendsButton({ onClick, className }: { onClick: () => void; className?: string }) {
+  const waiting = useFriendAlerts()
   return (
-    <button type="button" tabIndex={-1} title={title} onClick={onClick} className={`${className} hover:brightness-125`}>
-      {content}
+    <button type="button" tabIndex={-1} onClick={onClick} className={className ?? 'hud-btn flex items-center gap-1.5 rounded-full bg-slate-800 px-3 py-1 text-sm hover:bg-slate-700'}>
+      {tr('Amis', 'Friends')}
+      {waiting > 0 && <span className="ml-1 rounded-full bg-[var(--accent)] px-1.5 text-xs font-bold text-slate-950">{waiting}</span>}
     </button>
+  )
+}
+
+// Case « réseau » de la bande du haut : icône signal en barres + nom. En ligne : case éclairée en vert ;
+// hors ligne : case teintée de rouge et réseau barré. Texte complet au survol.
+export function NetCell() {
+  const net = useNet()
+  const on = net.status === 'online'
+  const full = on ? tr(`En ligne · ${net.username}`, `Online · ${net.username}`) : net.status === 'reconnecting' ? tr('Hors ligne · reconnexion…', 'Offline · reconnecting…') : tr('Hors ligne', 'Offline')
+  return (
+    <span title={full} className={`hud-cell hud-net ${on ? 'is-on' : 'is-off'}`}>
+      <span className="hud-bars" aria-hidden>
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+      <span className="min-w-0 truncate">{net.username || '—'}</span>
+    </span>
+  )
+}
+
+// Roue dentée des Paramètres (icône dessinée, couleur des textes).
+export function GearIcon() {
+  return (
+    <svg className="hud-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden>
+      <path d="M12 2.5l1.6 2.3 2.7-.7.8 2.7 2.7.8-.7 2.7 2.3 1.6-2.3 1.6.7 2.7-2.7.8-.8 2.7-2.7-.7L12 21.5l-1.6-2.3-2.7.7-.8-2.7-2.7-.8.7-2.7L2.5 12l2.3-1.6-.7-2.7 2.7-.8.8-2.7 2.7.7z" />
+      <circle cx="12" cy="12" r="3.4" />
+    </svg>
   )
 }

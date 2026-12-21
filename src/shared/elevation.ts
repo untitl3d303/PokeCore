@@ -27,6 +27,27 @@ export function startElevation(tile: number): number {
   return tile === 15 ? 0 : tile
 }
 
+// « Hauteur précédente » du jeu (previousElevation) : dernière hauteur vraie, hors cases 0 et 15 ; un pas qui part
+// d'une case 15 ou y arrive ne change rien (ObjectEventUpdateElevation).
+export function lastElevation(prev: number, curTile: number, prevTile: number): number {
+  if (curTile === 15 || prevTile === 15 || curTile === 0) return prev
+  return curTile
+}
+
+// Priorité d'affichage selon la hauteur précédente (table sElevationToPriority, la même en Rouge Feu et Émeraude) :
+// 2 = sous la couche haute du décor (BG1, priorité 1), 1 ou 0 = au-dessus. Sur un pont (hauteur 4), joueur et PNJ
+// passent donc devant le tablier ; dessous (hauteur 3 ou en Surf), le pont les cache.
+const ELEVATION_PRIORITY = [2, 2, 2, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 0, 0, 2]
+export function overTopLayer(elev: number): boolean {
+  return (ELEVATION_PRIORITY[elev & 15] ?? 2) <= 1
+}
+
+// Profondeur Phaser d'un personnage : rangé par ses pieds (y), et au-dessus de la couche haute (TOP_LAYER_DEPTH) si sa hauteur le veut.
+export const TOP_LAYER_DEPTH = 100
+export function spriteDepth(feetY: number, elev: number): number {
+  return feetY / 1000 + (overTopLayer(elev) ? TOP_LAYER_DEPTH + 1 : 0)
+}
+
 // Pas en surfant vers une case qui n'est pas de l'eau extraite (coll 0 libre / 3 herbe ; 1 = mur, 2 = eau).
 // ROM : pas de mur et même hauteur (ou 0 / 15) -> on reste sur l'eau (courants, remous des Îles Écume : hauteur 1) ;
 // hauteur différente -> on descend de Surf seulement sur une case de hauteur 3 (CanStopSurfing), sinon bloqué.

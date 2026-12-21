@@ -65,6 +65,7 @@ export type LobbyMessage =
   | { type: 'ready'; id: string; ready: boolean }
   | { type: 'settings'; id: string; settings: Partial<LobbySettings> }
   | { type: 'capacity'; id: string; capacity: number }
+  | { type: 'region'; id: string; region: Region } // hôte : région d'une partie jamais lancée
   | { type: 'launch'; id: string; force?: boolean } // force : sauvegarde déjà lancée, on part sans les absents
   | { type: 'kick'; id: string; target: string }
   | { type: 'team'; id: string; target: string; team: number } // un joueur choisit son équipe (l'hôte peut placer les autres)
@@ -161,6 +162,13 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
       if (msg.id !== s.hostId) return fail(s, 'not-host')
       // Réglages modifiés : chacun doit reconfirmer.
       return { ...s, settings: { ...s.settings, ...cleanRulesPatch(msg.settings) }, players: s.players.map((p) => ({ ...p, ready: false })) }
+    }
+    case 'region': {
+      if (msg.id !== s.hostId) return fail(s, 'not-host')
+      if (s.required.length > 0) return s // sauvegarde déjà lancée : sa région est figée
+      if (msg.region !== 'kanto' && msg.region !== 'hoenn') return s
+      if (msg.region === (s.region ?? 'kanto')) return s
+      return { ...s, region: msg.region, players: s.players.map((p) => ({ ...p, ready: false })) }
     }
     case 'capacity': {
       if (msg.id !== s.hostId) return fail(s, 'not-host')
