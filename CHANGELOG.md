@@ -1,5 +1,9 @@
 # Notes de version
 
+## 0.8.7
+- Lanceur réparé au démarrage
+- Anciennes parties Random lisibles
+
 ## 0.8.6
 - Rebords d'Émeraude franchissables
 - Entrées animées en Émeraude

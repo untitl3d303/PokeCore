@@ -25,16 +25,16 @@ export function lobbyGenCap(players: { gens?: unknown }[]): number {
   return Math.min(5, ...players.map((p) => Math.max(...cleanOwnedGens(p.gens))))
 }
 
-// Génération la plus haute cochée (0 sans Random).
-export function highestGen(r: { gens: number[] } | null | undefined): number {
-  return r ? Math.max(0, ...r.gens) : 0
+// Génération la plus haute cochée (0 sans Random). `gens` manque dans une partie d'avant ce choix : valeurs par défaut.
+export function highestGen(r: { gens?: number[] } | null | undefined): number {
+  return r ? Math.max(0, ...(r.gens ?? DEFAULT_GENS)) : 0
 }
 
 // Options rognées aux générations possibles (nouvelle partie seulement) : jamais vide, starters choisis compris.
 export function clampRandom(r: RandomOptions, cap: number): RandomOptions {
   const custom = r.starters.custom.map((n, i) => (genOf(n) > cap ? [1, 4, 7][i] : n)) as [number, number, number]
   if (highestGen(r) <= cap && custom.every((n, i) => n === r.starters.custom[i])) return r
-  const gens = r.gens.filter((g) => g <= cap)
+  const gens = (r.gens ?? DEFAULT_GENS).filter((g) => g <= cap)
   return { ...r, gens: gens.length > 0 ? gens : [...DEFAULT_GENS], starters: { ...r.starters, custom } }
 }
 
@@ -45,7 +45,7 @@ export function genRomNeeded(gen: number): string {
 }
 
 // Raison de ne pas jouer une partie dont le Random est figé : des images manquent sur cet ordinateur. null = rien ne manque.
-export function genBlock(r: { gens: number[] } | null | undefined, cap: number): string | null {
+export function genBlock(r: { gens?: number[] } | null | undefined, cap: number): string | null {
   const top = highestGen(r)
   if (top <= cap) return null
   return tr(

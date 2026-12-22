@@ -29,7 +29,7 @@ import type { Region } from '@shared/game'
 import { cacheDirFor } from './mapCache'
 import type { NewGameState } from './gbaNewGame'
 import { getRun } from './runStore'
-import type { RandomOptions } from '@shared/randomizer/options'
+import { cleanRandom, type RandomOptions } from '@shared/randomizer/options'
 import type { TrainerCard } from '@shared/api'
 import { isPermadeath, nuzlockeOf, type GameRules } from '@shared/rules'
 import { newNuzlockeState } from '@shared/nuzlocke'
@@ -49,6 +49,8 @@ function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
   dex.seen = Array.isArray(dex.seen) ? dex.seen : []
   dex.caught = Array.isArray(dex.caught) ? dex.caught : []
   data.dex = dex
+  // Random d'avant le choix des générations (pas de `gens`) : mêmes valeurs par défaut qu'une partie neuve.
+  if (data.random) data.random = cleanRandom(data.random) ?? undefined
   return data
 }
 
