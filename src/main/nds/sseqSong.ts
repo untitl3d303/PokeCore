@@ -28,12 +28,16 @@ export interface SongPcm {
 export interface SongOptions {
   maxSec?: number // coupe de sécurité
   gain?: number // gain fixe (baissé en bloc si la chanson saturerait)
+  knee?: boolean // gain jamais baissé : seules les crêtes sont arrondies (volumes entre morceaux gardés)
   reverb?: number // volume de la réverbération de la console (0..127), 0 = aucune
 }
 
 const FADE = 512 // échantillons du raccord de boucle
 const REVERB_DELAY = Math.round(OUT_RATE * (1024 / 16000)) // tampon de 1024 échantillons à 16 kHz par côté
 const PEAK = 0.98
+const KNEE = 0.8 // au-dessus, les crêtes sont arrondies vers PEAK
+const round = (x: number): number =>
+  Math.abs(x) <= KNEE ? x : Math.sign(x) * (KNEE + (PEAK - KNEE) * Math.tanh((Math.abs(x) - KNEE) / (PEAK - KNEE)))
 
 type Playing = { v: Voice; prio: number }
 
@@ -209,8 +213,9 @@ export class SongJob {
     let top = 0
     for (let i = 0; i < end; i++) top = Math.max(top, Math.abs(left[i]), Math.abs(right[i]))
     const want = this.o.gain ?? 1
-    const g = top * want > PEAK ? PEAK / top : want
+    const g = !this.o.knee && top * want > PEAK ? PEAK / top : want
     if (g !== 1) for (let i = 0; i < end; i++) (left[i] *= g), (right[i] *= g)
+    if (this.o.knee) for (let i = 0; i < end; i++) (left[i] = round(left[i])), (right[i] = round(right[i]))
     this.out = { left, right, sampleRate: OUT_RATE, loopStart: loop ? this.loopStart : -1, loopEnd: loop ? this.loopEnd : -1 }
     this.left = this.right = new Float32Array(0)
   }

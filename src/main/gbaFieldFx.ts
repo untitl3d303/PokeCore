@@ -37,15 +37,18 @@ function scriptOk(r: Reader, o: number): boolean {
   return false
 }
 
+// Les scripts sont pour la plupart différents : une longue suite du même pointeur (vue sur Émeraude) n'est pas la table.
 export function findFieldEffectTable(r: Reader): { start: number; count: number } | null {
   for (let p = 0; p + 4 <= r.rom.length; p += 4) {
     let n = 0
+    const seen = new Set<number>()
     while (n < 120) {
       const v = r.u32(p + n * 4)
       if (!r.isPtr(v) || !scriptOk(r, r.off(v))) break
+      seen.add(v)
       n++
     }
-    if (n >= 60) return { start: p, count: n }
+    if (n >= 60 && seen.size >= 40) return { start: p, count: n }
     if (n > 0) p += n * 4 - 4
   }
   return null

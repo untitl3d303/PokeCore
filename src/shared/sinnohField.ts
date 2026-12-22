@@ -6,6 +6,7 @@ export const DS_CLIMB_EW = 0x1e1 // mur rocheux gravi d'est en ouest
 export const DS_RAMP_EAST = 0x1e3 // tremplins à vélo
 export const DS_RAMP_WEST = 0x1e4
 export const DS_BIKE_BRIDGE = 0x1e2 // pont étroit : à vélo seulement
+export const DS_SNOW = 0x1e5 // neige : on y laisse des traces
 
 export const isClimb = (beh: number): boolean => beh === DS_CLIMB_NS || beh === DS_CLIMB_EW
 /** Le mur se gravit-il dans ce sens ? */

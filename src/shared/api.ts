@@ -3,6 +3,7 @@ import type { SafariData } from './safariData'
 import type { Pokeblock } from './safariEm'
 import type { BlockCaseView, BlockGiveResult } from './pokeblockCase'
 import type { FieldFxMeta } from './fieldFx'
+import type { StepFxMeta } from './stepFxRules'
 import type { EndingView } from './ending'
 import type { FishTexts } from './fishing'
 import type { DaycareTick, SpecialResult } from './daycare'
@@ -24,6 +25,7 @@ export interface ProfileData {
   nameColor: number // couleur du pseudo en coop (-1 = au hasard, 0-7 = coop/nameColor.ts)
 }
 import type { TownMapData } from './townMap'
+import type { SinnohTownData } from './sinnohTownMap'
 import type { CableCarMeta } from './cableCarScene'
 import type { LavaFxMeta, LavaSheet } from './lavaFx'
 import type { BattleAction, BattleSprites, BattleView } from './battle'
@@ -199,6 +201,7 @@ export const IPC = {
   trainerStart: 'battle:trainer',
   partySlot: 'party:slot',
   fieldFx: 'field:fx',
+  stepFx: 'field:step-fx',
   setNickname: 'party:nick',
   storyOp: 'story:op',
   namesGet: 'names:get',
@@ -340,6 +343,8 @@ export const IPC = {
   sinnohStarter: 'sinnoh:starter',
   sinnohHealed: 'sinnoh:healed',
   sinnohFly: 'sinnoh:fly',
+  sinnohTownMap: 'sinnoh:town-map',
+  sinnohMoving: 'sinnoh:moving',
   sinnohGender: 'sinnoh:gender',
   shopGet: 'shop:get',
   shopAct: 'shop:act',
@@ -419,6 +424,7 @@ export interface PreloadApi {
   onUpdateProgress: (cb: (percent: number) => void) => () => void
   partySlot: (slot: number) => Promise<{ name: string; species: string; num: number } | null> // num = numéro national (1-386)
   getFieldFx: (group: number, index: number) => Promise<{ meta: FieldFxMeta; band: string | null } | null> // bandeau des CS de la carte (extérieur / intérieur)
+  getStepFx: () => Promise<{ meta: StepFxMeta; images: Record<number, string> } | null> // effets sous les pieds (herbes, sable, eau...)
   setNickname: (slot: number, nickname: string) => Promise<void>
   storyOp: (op: string, args: number[]) => Promise<number>
   getNames: () => Promise<GameNames | null>
@@ -565,6 +571,8 @@ export interface PreloadApi {
   sinnohStarter: (pick?: number) => Promise<string[] | null>
   sinnohGender: (pick?: 0 | 1) => Promise<string | null> // sans choix : la question de la ROM ; avec : retenu
   sinnohFly: () => Promise<{ name: string; group: number; index: number; x: number; y: number }[]> // villes déjà visitées
+  sinnohMoving: (group: number, index: number) => Promise<{ doors: import('./doorAnim').DoorInfo | null; anim: import('./sinnohAnim').SinnohAnim | null } | null> // décor animé, après le fixe
+  sinnohTownMap: (who: { id: string; group: number; index: number; x: number; y: number }[]) => Promise<SinnohTownData | null> // null : pas d'image
   sinnohHealed: (at: SaveLocation) => Promise<void> // soin à Sinnoh : retenu comme lieu de retour si c'est un Centre
   getBag: () => Promise<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number; field?: boolean; desc?: string; compat?: ('apte' | 'non' | 'connue')[] }[]>
   getShop: (items: number[]) => Promise<ShopView>

@@ -7,6 +7,7 @@ import type { GameNames } from '@shared/names'
 import { gameDex } from './gameData'
 import { speciesName } from './frNames'
 import { teamMonView } from './teamView'
+import { eggTeamView } from './eggView'
 
 const vaultFile = (): string => join(app.getPath('userData'), 'pokecoop-save', 'vault.json')
 
@@ -40,13 +41,14 @@ export async function vaultView(names: GameNames | null, liveSlots: Set<string>)
   for (const { mon, slotId, trainerName } of file.entries) {
     const sp = gameDex.species.get(mon.species)
     if (!sp.exists) continue
+    const egg = mon.egg !== undefined ? eggTeamView(mon) : null // oeuf : espèce cachée
     out.push({
       uid: mon.uid,
-      name: mon.nickname ?? speciesName(names, mon.species) ?? mon.species,
-      species: speciesName(names, mon.species) ?? mon.species,
-      dex: sp.num,
+      name: egg?.name ?? mon.nickname ?? speciesName(names, mon.species) ?? mon.species,
+      species: egg?.species ?? speciesName(names, mon.species) ?? mon.species,
+      dex: egg?.dex ?? sp.num,
       level: mon.level,
-      shiny: mon.shiny,
+      shiny: !egg && mon.shiny,
       illegit: mon.illegit === true,
       detail: teamMonView(mon, names) ?? undefined,
       trainer: trainerName,

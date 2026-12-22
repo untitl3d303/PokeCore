@@ -92,7 +92,9 @@ export function wrapDs(font: FontData, text: string, max: number): string[] {
   const out: string[] = []
   for (const para of text.split('\n')) {
     let line = ''
-    for (const word of para.split(' ')) {
+    // la ponctuation française reste collée au mot qui la précède
+    const words = para.split(' ').reduce<string[]>((a, w) => (a.length && /^[!?:;»]+$/.test(w) ? [...a.slice(0, -1), a[a.length - 1] + ' ' + w] : [...a, w]), [])
+    for (const word of words) {
       const next = line ? line + ' ' + word : word
       if (line && textW(font, next) > max) {
         out.push(line)

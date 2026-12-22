@@ -19,7 +19,8 @@ export interface TeamMoveView {
 export interface TeamMonView {
   uid: string
   egg?: boolean // oeuf : image d'oeuf, pas de fiche
-  eggCycles?: number // cycles de 256 pas restants avant l'éclosion
+  eggCycles?: number // cycles de pas restants avant l'éclosion
+  eggSteps?: number // pas restants (équipe et PC de la partie en cours)
   name: string
   species: string // nom de l'espèce (français si dispo)
   dex: number

@@ -56,6 +56,33 @@ export function ballMotion(rom: NdsRom): G4BallMotion {
   return m
 }
 
+// Couleurs des Balls : 17 teintes BGR555 (rang = numéro d'objet, 0 = aucune), toutes claires et différentes,
+// dans le code du combat.
+function colorsAt(b: Buffer, o: number): number[] | null {
+  if (b.readUInt16LE(o)) return null
+  const out = [0]
+  for (let i = 1; i <= 16; i++) {
+    const v = b.readUInt16LE(o + i * 2)
+    const c = [v & 31, (v >> 5) & 31, (v >> 10) & 31]
+    if (v >= 0x8000 || Math.min(...c) < 5 || Math.max(...c) < 17 || out.includes(v)) return null
+    out.push(v)
+  }
+  return out
+}
+
+const colors = new WeakMap<NdsRom, number[]>()
+export function ballColors(rom: NdsRom): number[] {
+  let c = colors.get(rom) ?? null
+  if (c) return c
+  for (let id = 0; id < overlayCount(rom) && !c; id++) {
+    const b = readOverlay(rom, id)
+    for (let o = 0; o + 34 <= b.length && !c; o += 2) c = colorsAt(b, o)
+  }
+  if (!c) throw new Error('couleurs de Ball introuvables')
+  colors.set(rom, c)
+  return c
+}
+
 const SOUNDS: Record<keyof G4BallSounds, string> = {
   throw: 'NAGERU', open: 'BOWA2', bounce1: 'KON', bounce2: 'KON2', bounce3: 'KON3', bounce4: 'KON4',
   shake: 'BOWA', caught: 'GETTING', escape: 'BOWA4'
@@ -80,6 +107,8 @@ export function loadGen4Ball(rom: NdsRom, item: number): G4BallData {
     sheet: sheetOf(arc[at], arc[91 + k], arc[at + 2], arc[at + 1]),
     burst: particles[id],
     effect: particles[0x12 + id],
+    recall: particles[0x24],
+    color: ballColors(rom)[id],
     motion: ballMotion(rom),
     sounds: ballSounds(rom)
   }

@@ -16,6 +16,9 @@ export interface Place {
   rot?: number // degrés, sens horaire
   alpha?: number
   tint?: { color: number; amount: number } | null
+  line?: (screenY: number) => number
+  mosaic?: number
+  rows?: [number, number] // lignes de l'image montrées (de, à)
   wave?: { phase: number; amplitude: number; step: number }
 }
 
@@ -23,19 +26,20 @@ export const rgb555 = (c: number): [number, number, number] => [((c & 31) * 255)
 
 /** Colle une image centrée en (x, y), avec échelle, rotation, transparence et teinte. */
 export function stamp(dst: Img, src: Img, p: Place): void {
-  const { x, y, sx = 1, sy = 1, rot = 0, alpha = 1, tint = null, wave } = p
+  const { x, y, sx = 1, sy = 1, rot = 0, alpha = 1, tint = null, wave, line, mosaic = 0, rows } = p
   if (!sx || !sy || alpha <= 0) return
   const cos = Math.cos((rot * Math.PI) / 180)
   const sin = Math.sin((rot * Math.PI) / 180)
-  const r = Math.ceil(Math.hypot(src.width * sx, src.height * sy) / 2) + 1 + (wave ? Math.ceil(Math.abs(wave.amplitude)) : 0)
+  const r = Math.ceil(Math.hypot(src.width * sx, src.height * sy) / 2) + 1 + (wave ? Math.ceil(Math.abs(wave.amplitude)) : 0) + (line ? 48 : 0)
   const c = tint ? rgb555(tint.color) : null
   for (let dy = Math.max(0, Math.floor(y - r)); dy < Math.min(dst.height, y + r); dy++)
     for (let dx = Math.max(0, Math.floor(x - r)); dx < Math.min(dst.width, x + r); dx++) {
-      const px = dx + 0.5 - x - (wave ? wave.amplitude * Math.sin(((dy * wave.step + wave.phase) * Math.PI) / 180) : 0)
+      const px = dx + 0.5 - x - (wave ? wave.amplitude * Math.sin(((dy * wave.step + wave.phase) * Math.PI) / 180) : 0) - (line ? line(dy) : 0)
       const py = dy + 0.5 - y
-      const u = Math.floor((px * cos + py * sin) / sx + src.width / 2)
-      const v = Math.floor((py * cos - px * sin) / sy + src.height / 2)
-      if (u < 0 || v < 0 || u >= src.width || v >= src.height) continue
+      let u = Math.floor((px * cos + py * sin) / sx + src.width / 2)
+      let v = Math.floor((py * cos - px * sin) / sy + src.height / 2)
+      if (u < 0 || v < 0 || u >= src.width || v >= src.height || (rows && (v < rows[0] || v >= rows[1]))) continue
+      if (mosaic) (u -= u % (mosaic + 1)), (v -= v % (mosaic + 1))
       const s = (v * src.width + u) * 4
       const a = (src.rgba[s + 3] / 255) * alpha
       if (!a) continue

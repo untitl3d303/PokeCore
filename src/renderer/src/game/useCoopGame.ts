@@ -6,6 +6,7 @@ import { playerSeed } from '@shared/randomizer/options'
 import type { CoopLive } from '@shared/coop/proximity'
 import { friendBadgeCounts, toPlayerPos, type Dir, type PresenceTable } from '@shared/coop/presence'
 import { getCoop, startCoop, stopCoop, type CoopSync } from '../net/coopSync'
+import { startGymSync, stopGymSync } from '../net/gymSync'
 import { getTransport } from '../net/session'
 import { setRoom, setSpectator } from '../net/coopRoom'
 import { baseOwnerHere } from '../net/secretBaseService'
@@ -80,6 +81,8 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     if (!t) return
     const s = startCoop(t, coop.me, coop.players)
     sync.current = s
+    // arènes partagées : l'hôte de la partie arbitre (à défaut, le même joueur pour tous)
+    startGymSync(t, coop.me, () => getGameRoom()?.state?.host ?? [coop.me, ...s.friends].sort()[0], () => [coop.me, ...s.friends])
     let alive = true
     const push = (): void => {
       setTable(s.table)
@@ -109,6 +112,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
       setRoom(null)
       clearChat()
       stopCoop()
+      stopGymSync()
       sync.current = null
       setTable({})
       setLive(NO_LIVE)

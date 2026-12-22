@@ -65,7 +65,7 @@ export function loadGen4Anims(rom: NdsRom): G4Anims {
         if (c.op === OP.loadParticles) {
           const p = rom.narc(PARTICLES)[a[1]]
           if (p?.length) out.particles[a[1]] = p
-        } else if (c.op === OP.func && a[0] === 44) bg(a[2])
+        } else if (c.op === OP.func && (a[0] === 44 || a[0] === 45)) bg(a[2])
         else if (c.op === OP.func && a[0] >= 80 && a[0] <= 83) {
           const row = statTable[a[2]]
           if (row) out.overlays[a[2]] ??= moveBg(rom, [...row, row[2]]).img

@@ -121,6 +121,13 @@ export default function ShopScreen({ items, onClose }: Props) {
           {cur.name} × {qty} = {unit * qty} ₽
         </p>
       )}
+      {cur?.tm && (
+        <p className="text-sm text-slate-300">
+          {cur.tm.type} · {tr('Puissance', 'Power')} {cur.tm.power || '—'} · {tr('Précision', 'Accuracy')} {cur.tm.accuracy || '—'} · PP {cur.tm.pp}
+          <br />
+          {cur.tm.learners.length > 0 ? tr(`Peut l'apprendre : ${cur.tm.learners.join(', ')}`, `Can learn it: ${cur.tm.learners.join(', ')}`) : tr('Personne dans ton équipe ne peut l’apprendre maintenant.', 'No one in your team can learn it now.')}
+        </p>
+      )}
       {view?.message && <p className="text-[var(--accent)]">{view.message}</p>}
     </MenuFrame>
   )

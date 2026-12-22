@@ -105,12 +105,13 @@ export type NetMessage =
   | { type: 'arena-refused'; error: 'not-invited' | 'full' }
   | { type: 'arena-closed' }
   | { type: 'arena-kicked' }
+  | { type: 'gym'; m?: unknown } // arène de Sinnoh partagée (shared/coop/gymSync.ts : parseGymMsg)
   | { type: 'arena-b'; m?: unknown } // combat de l'Arène (shared/arena/battle.ts : parseArenaBattle)
 
 const TYPES = new Set([
   'friend-request', 'friend-accept', 'friend-decline', 'friend-remove', 'presence',
   'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', 'shiny', 'hof', 'sbase', 'blend', ...TRADE_TYPES,
-  'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye',
+  'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye', 'gym',
   'arena-invite', 'arena-join', 'arena-msg', 'arena-state', 'arena-refused', 'arena-closed', 'arena-kicked', 'arena-b'
 ])
 

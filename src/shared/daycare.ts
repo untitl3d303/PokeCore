@@ -107,10 +107,10 @@ export function withdrawCost(levels: number): number {
 
 // Un pas du joueur : chaque monstre gardé gagne 1 point d'expérience ; tous les 256 pas, essai d'oeuf.
 // `roll` = nombre aléatoire entre 0 et 100 (exclu). cycle = 256e pas (les oeufs de l'équipe avancent d'un cycle).
-export function daycareStep(d: DaycareData, compat: number, roll: number): { egg: boolean; cycle: boolean } {
+export function daycareStep(d: DaycareData, compat: number, roll: number, length = EGG_STEPS): { egg: boolean; cycle: boolean } {
   for (const s of d.mons) s.steps++
   if (d.route5) d.route5.steps++
-  d.counter = ((d.counter ?? 0) + 1) % EGG_STEPS
+  d.counter = ((d.counter ?? 0) + 1) % length
   if (d.counter !== 0) return { egg: false, cycle: false }
   if (d.egg || d.mons.length < 2 || roll >= compat) return { egg: false, cycle: true }
   d.egg = true

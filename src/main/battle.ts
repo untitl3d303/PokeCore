@@ -47,6 +47,10 @@ import { partnerPick } from './battlePartner'
 import { healAfterPartner } from './sinnohHeal'
 import { sinnohChoice } from './sinnohAi'
 import { isSinnoh } from './sinnohPlay'
+import { MoveExtras } from './sinnohMoveExtras'
+import { monSheet } from './sinnohSheet'
+import { itemNumberOf } from './bagUse'
+import { natureRank } from './battlePalace'
 import { X_ITEMS } from '@shared/trainerAi'
 import { ChoiceQueue, defaultLoc, foeDoublesCommand, needsTarget, orderPartyDoubles, targetOptions, type Slot, type TargetOption } from './battleDoubles'
 
@@ -159,6 +163,7 @@ export class BattleSession {
   private core = new BattleStreams.BattleStream()
   private streams = BattleStreams.getPlayerStreams(this.core)
   private meta = new Map<string, Meta>()
+  private extras = new MoveExtras()
   private finished = false
   private escapeAttempts = 0
   private animId = 0
@@ -408,6 +413,7 @@ export class BattleSession {
     const a = this.core.battle?.sides[side].active[slot]
     if (!a) return null
     const m = this.meta.get(a.name)
+    const form = this.extras.form(a.name)
     return {
       name: m?.label ?? a.name,
       level: a.level,
@@ -418,9 +424,24 @@ export class BattleSession {
       shiny: m?.shiny,
       gender: m?.gender,
       look: m?.look,
+      natureRank: side === 0 ? natureRank(a.set?.nature) : undefined,
       ball: m?.ball,
-      expPct: side === 0 ? m?.expPct : undefined
+      sub: a.volatiles.substitute ? true : undefined,
+      expPct: side === 0 ? m?.expPct : undefined,
+      ...form
     }
+  }
+
+  // Sinnoh : fiches des écrans RÉSUMÉ et CAPACITÉS
+  private sheets(mons: RequestMon[]): void {
+    const sim = this.core.battle?.sides[0]?.pokemon ?? []
+    mons.forEach((m, i) => {
+      const uid = m.ident.slice(m.ident.indexOf(':') + 2)
+      const mon = sim.find((p) => p.name === uid)
+      const member = this.view.party[i]
+      if (mon && member)
+        member.sheet = monSheet(m, member, mon.getTypes(), mon.baseMoveSlots, this.meta.get(uid), (id) => this.itemNames[itemNumberOf(id)] || gameDex.items.get(id).name)
+    })
   }
 
   private emit(): void {
@@ -637,7 +658,8 @@ export class BattleSession {
       if (!ev) ev = { fx: 'text', side }
       ev.statusAnim = sa
     }
-    const ds = dsFxFor(kind, parts)
+    // Platine rejoue la météo à chaque fin de tour
+    const ds = dsFxFor(kind, isSinnoh() && kind === '-weather' ? parts.filter((p) => p !== '[upkeep]') : parts)
     if (ds) {
       if (!ev) ev = { fx: 'text', side }
       ev.dsFx = ds
@@ -645,7 +667,9 @@ export class BattleSession {
       const of = /^p([12])([ab])/.exec(parts.find((p) => p.startsWith('[of] '))?.slice(5) ?? '')
       if (ds === DS_FX.leechSeed && of) (ev.targetSide = of[1] === '1' ? 0 : 1), (ev.targetSlot = of[2] === 'b' ? 1 : 0)
     }
+    if (isSinnoh()) ev = this.extras.apply(parts, ev, this.view.events, this.meta)
     if (!ev) return
+    if ((kind === '-start' || kind === '-end') && parts[3] === 'Substitute') ev.sub = kind === '-start'
     if (slot === 1 && /^p[12]b/.test(tag)) ev.slot = 1
     this.view.events.push({ ...ev, seq: ++this.eventSeq })
     if (this.view.events.length > 80) this.view.events.shift()
@@ -682,6 +706,7 @@ export class BattleSession {
       this.lastReq = req
       this.autoSent = false
       this.view.party = (req.side?.pokemon ?? []).map((m) => parseMember(m, (u) => this.label(u), this.meta))
+      if (isSinnoh()) this.sheets(req.side?.pokemon ?? [])
       if (this.view.doubles) {
         this.doublesRequest(req)
         continue

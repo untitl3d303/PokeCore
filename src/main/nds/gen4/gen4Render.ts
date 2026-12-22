@@ -1,9 +1,11 @@
 // Un bloc de matrice (32 x 32 cases) -> image 512 x 512 et masque de la couche haute (ce qui passe devant les
 // personnages). Les blocs voisins sont dessinés aussi (objets hauts du sud), puis coupés.
 import { LIFT, blockAltitude, readPlates, tileHeights } from './gen4Heights'
-import { landScene } from './gen4Area'
+import { drawScene, instances, motionCells, type Instance } from './gen4AnimBlock'
+import { doorShots, type DoorShot } from './gen4Doors'
+import { CELL, CellSet, Recorder, type AnimCell } from './gen4AnimCells'
 import { readTiles, type MapMatrix } from './gen4Maps'
-import { drawPart, isTranslucent, makeCanvas, type Canvas } from './gen4Raster'
+import { makeCanvas, type Canvas } from './gen4Raster'
 import { tileKind } from './gen4Tiles'
 import type { NdsRom } from '../ndsRom'
 
@@ -14,6 +16,8 @@ const EMPTY = 0xffff
 export interface BlockImage {
   base: Uint8Array // RGBA 512 x 512, complet
   top: Uint8Array // 512 x 512 : 1 = pixel repris dans la couche haute
+  cells: AnimCell[] // vignettes de ce qui bouge
+  doors: DoorShot[] // portes du bloc, leurs vues ouvertes
 }
 
 /** Une case où un personnage peut se tenir. */
@@ -87,29 +91,40 @@ export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, a
   return out
 }
 
-/** `areaAt` : réglage de décor du bloc d'indice donné dans la matrice. */
-export function renderBlock(rom: NdsRom, m: MapMatrix, bx: number, bz: number, areaAt: (i: number) => number): BlockImage {
+/**
+ * `areaAt` : réglage de décor du bloc d'indice donné dans la matrice. Sans `moving`, seul le décor fixe est dessiné
+ * (affiché tout de suite) ; les vignettes et les portes se calculent ensuite, à part.
+ */
+export function renderBlock(rom: NdsRom, m: MapMatrix, bx: number, bz: number, areaAt: (i: number) => number, moving = true): BlockImage {
   const c = makeCanvas(bx * BLOCK_PX, bz * BLOCK_PX, BLOCK_PX, BLOCK_PX)
+  if (moving) c.rec = new Recorder(BLOCK_PX, BLOCK_PX, c.color)
   const stands: Stand[] = []
   const near: { x: number; z: number; i: number; land: number }[] = []
+  const list: Instance[] = []
   for (let z = bz - 1; z <= bz + 1; z++)
     for (let x = bx - 1; x <= bx + 1; x++) {
       if (x < 0 || z < 0 || x >= m.width || z >= m.height) continue
       const i = z * m.width + x
-      if (m.lands[i] !== EMPTY) near.push({ x, z, i, land: m.lands[i] })
+      if (m.lands[i] === EMPTY) continue
+      near.push({ x, z, i, land: m.lands[i] })
+      list.push(...instances(rom, m.lands[i], areaAt(i), x * BLOCK_PX + BLOCK_PX / 2, z * BLOCK_PX + BLOCK_PX / 2, blockAltitude(m.altitudes?.[i])))
     }
   // d'abord tout l'opaque, ensuite les surfaces transparentes (ombres, eau...)
-  for (const translucent of [false, true])
-    for (const b of near) {
-      const alt = blockAltitude(m.altitudes?.[b.i])
-      const cx = b.x * BLOCK_PX + BLOCK_PX / 2
-      const cz = b.z * BLOCK_PX + BLOCK_PX / 2
-      for (const p of landScene(rom, b.land, areaAt(b.i))) {
-        const pos = [cx + p.pos[0], p.pos[1] + (p.terrain ? alt : 0), cz + p.pos[2]]
-        for (const part of p.model.parts)
-          if (isTranslucent(part, p.model.textures) === translucent) drawPart(c, part, p.model.textures, pos, p.scale)
-      }
-    }
+  drawScene(rom, c, list)
   for (const b of near) stands.push(...blockStands(rom, b.land, b.x, b.z, m.altitudes?.[b.i]))
-  return { base: c.color, top: topMask(c, stands) }
+  const top = topMask(c, stands)
+  const set = new CellSet()
+  c.rec?.cells(set, top)
+  motionCells(rom, c, list, set, (part) => topMask(part, stands))
+  const cells = set.list()
+  // un pixel qui bouge ne doit pas rester figé dans la couche haute immobile : ses vignettes s'en chargent
+  for (const cell of cells)
+    for (let p = 3; p < CELL * CELL * 4; p += 4) // l'état 0 suffit : un pixel qui bouge y est écrit
+      if (cell.data[p]) {
+        const at = (p - 3) / 4
+        top[(cell.y + Math.floor(at / CELL)) * BLOCK_PX + cell.x + (at % CELL)] = 0
+      }
+  const flat = { ...c, rec: undefined }
+  // en décor fixe seul, `cells` ne contient que les pièces qui tournent : elles viennent d'être retirées de la couche haute
+  return { base: c.color, top, cells: moving ? cells : [], doors: moving ? doorShots(rom, flat, list) : [] }
 }

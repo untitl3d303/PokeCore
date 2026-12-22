@@ -43,6 +43,8 @@ const codes = (s: string): Direction[] => [...s].map((c) => CODE[Number(c)])
 const FIXED: Record<number, Direction> = { 7: 'up', 8: 'down', 9: 'left', 10: 'right' }
 
 export function behaviorOf(movement: number): NpcBehavior {
+  // 0x100-0x10F : dresseurs cachés de Sinnoh (stepFxRules), immobiles tournés vers leur sens
+  if (movement >= 0x100 && movement < 0x110) return { mode: 'still', facing: (['up', 'down', 'left', 'right'] as const)[movement % 4], horizontal: false, vertical: false }
   const fixed = FIXED[movement]
   if (fixed) return { mode: 'still', facing: fixed, horizontal: false, vertical: false }
   // 0x40-0x4B (même numérotation Rouge Feu / Émeraude) : marche, trot, course sur place (bas, haut, gauche, droite) : immobiles tournés
@@ -151,3 +153,8 @@ export function frameFor(frames: number, dir: Direction, walk: 0 | 1 | null): nu
   if (walk !== null && frames >= 9) f = WALK[dir][walk]
   return f >= frames ? 0 : f
 }
+
+// Type « invisible » (Kecleon, objets à examiner...) : rien n'est dessiné, mais la case reste occupée et on peut
+// parler au personnage ; un script le fait apparaître (actions « visible »). Même numéro en Rouge Feu et Émeraude.
+export const INVISIBLE_MOVEMENT = 0x4c
+export const npcAlpha = (movement: number): number => (movement === INVISIBLE_MOVEMENT ? 0 : 1)

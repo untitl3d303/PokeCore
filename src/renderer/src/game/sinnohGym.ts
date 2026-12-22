@@ -1,7 +1,12 @@
 // Arène de Sinnoh dans la scène de carte : l'état du mécanisme réécrit la collision (et la hauteur à Verchamps),
 // puis se dessine par-dessus le décor. L'état repart de zéro à chaque entrée, comme sur DS.
 import { elevationAt, startElevation } from '@shared/elevation'
-import { gymBlocked, gymDoors, gymElevations, gymInit, gymJump, gymMarks, gymMat, gymPress, gymPush, gymStep, type Cell, type GymData, type GymState, type Mark } from '@shared/sinnohGym'
+import { gymBlocked, gymDoors, gymElevations, gymIce, gymIceMs, gymInit, gymJump, gymMarks, gymMat, gymPress, gymPush, gymStep, type Cell, type GymData, type GymState, type Mark } from '@shared/sinnohGym'
+
+import { gymRoom, gymShare, type GymShared } from '@shared/coop/gymSync'
+import { gymCanLeave } from '@shared/sinnohGymEscape'
+import { getGymSync } from '../net/gymSync'
+import { SinnohGymView, type ViewScene } from './sinnohGymView'
 
 const TILE = 16
 
@@ -46,6 +51,16 @@ export function paintMark(g: Paint, m: Mark): void {
   }
 }
 
+/** Ce que la scène de carte prête à l'arène quand on joue à plusieurs. */
+export interface GymLink {
+  at(): [number, number]
+  idle(): boolean // ni en marche ni occupé
+  carry(x: number, y: number): void // le joueur est emporté jusqu'à cette case
+  settle(): void // sa hauteur suit le sol (niveau d'eau)
+  home: [number, number] // case devant l'entrée
+  presses: Map<string, number> // cases à bouton
+}
+
 export class SinnohGym {
   private state: GymState
   private base: { collision: number[]; elevations?: number[] }
@@ -53,6 +68,7 @@ export class SinnohGym {
   private hid = new Set<number>()
   private riding = false
   private clue: Mark | null = null
+  private view: SinnohGymView | null = null
 
   constructor(private scene: GymScene, private map: SinnohGymMap, private data: GymData, private show: (localId: number, visible: boolean) => void, private shown: (localId: number) => boolean, saved: number, entryY: number, stamp: (src: [number, number, number], x: number, y: number) => void) {
     // les murs d'origine sont gardés à part : le tableau reçu (carte en cache) n'est jamais modifié
@@ -61,7 +77,9 @@ export class SinnohGym {
     this.state = gymInit(data, saved, entryY)
     if (data.kind === 'hearthome') this.openDoor(data.doors)
     this.paint = scene.add.graphics()
-    this.paint.setDepth(0.01)
+    this.paint.setDepth(0.005) // sous les pièces dessinées
+    // les boules de neige se dessinent avec leur modèle : leur personnage reste là pour barrer la case
+    if (data.art && data.kind !== 'hearthome') this.view = new SinnohGymView(scene as unknown as ViewScene, data, this.state, map.width)
     this.apply()
     // l'indice : le tapis de la bonne porte, recopié au centre de la dalle
     if (this.clue && data.kind === 'hearthome') stamp(gymMat(data.doors[this.state.level]), this.clue.x * TILE + 8, this.clue.y * TILE + 8)
@@ -92,8 +110,71 @@ export class SinnohGym {
         } else if (floor === state.level && this.hid.delete(id)) this.show(id, true)
       }
     this.paint.clear()
-    for (const m of gymMarks(data, state, map.width, map.height)) paintMark(this.paint, m)
+    // Joliberges : en étage, le rez-de-chaussée du décor passe dans l'ombre sous le plancher
+    if (this.view?.drawn && data.kind === 'canalave' && state.level) {
+      this.paint.fillStyle(0x000000, 0.45)
+      this.paint.fillRect(0, 0, map.width * TILE, map.height * TILE)
+    }
+    if (this.view?.drawn) this.view.change(state)
+    else for (const m of gymMarks(data, state, map.width, map.height)) paintMark(this.paint, m)
     if (this.clue) paintMark(this.paint, this.clue)
+  }
+
+  private link: GymLink | null = null
+  private pending: GymShared | null = null
+
+  /** À plusieurs : l'état de la salle est celui que l'hôte retient. */
+  join(link: GymLink, events: ViewScene['events']): void {
+    const sync = getGymSync()
+    const room = gymRoom(this.data)
+    if (!sync || !room) return
+    this.link = link
+    const update = (): void => this.follow()
+    events.on('update', update)
+    events.once('shutdown', () => {
+      events.off('update', update)
+      sync.leave(room)
+    })
+    sync.enter(room, gymShare(this.data, this.state), (s) => (this.pending = s))
+  }
+
+  // ce qu'un autre a changé, appliqué quand mon personnage est à l'arrêt
+  private follow(): void {
+    const { pending, link, data } = this
+    if (!pending || !link || !link.idle()) return
+    this.pending = null
+    const [x, y] = link.at()
+    // la plateforme sous mes pieds s'en va : elle m'emmène
+    let ride: [number, number] | null = null
+    if (data.kind === 'canalave' && pending.inB) {
+      const k = data.platforms.findIndex((p, i) => {
+        const at = this.state.inB[i] ? p.b : p.a
+        return pending.inB![i] !== this.state.inB[i] && at[0] === x && at[1] === y && at[2] === this.state.level
+      })
+      if (k >= 0) {
+        const to = pending.inB[k] ? data.platforms[k].b : data.platforms[k].a
+        this.state = { ...this.state, level: to[2] }
+        ride = [to[0], to[1]]
+      }
+    }
+    this.state = { ...this.state, ...pending }
+    this.apply()
+    if (ride) this.riding = true
+    const here = ride ?? [x, y]
+    // Frimapic : des boules en moins n'enferment jamais (preuve des tests)
+    const free = data.kind === 'snowpoint' || gymCanLeave(data, { width: this.map.width, height: this.map.height, ...this.base }, this.state, here, link.home, link.presses)
+    if (!free) {
+      if (data.kind === 'canalave') {
+        this.state = { ...this.state, level: 0 }
+        this.apply()
+      }
+      link.carry(link.home[0], link.home[1])
+    } else if (ride) link.carry(ride[0], ride[1])
+    link.settle()
+  }
+
+  private share(): void {
+    getGymSync()?.act(gymShare(this.data, this.state))
   }
 
   /** Aiguille à sauter : deux cases d'un coup. */
@@ -105,9 +186,42 @@ export class SinnohGym {
   push(x: number, y: number, dir: string): boolean {
     const hit = gymPush(this.data, this.state, x, y, dir)
     if (!hit) return false
+    if (!hit.length) this.view?.nudge(x, y, dir)
     this.state = hit.state
-    if (hit.length) this.apply()
+    if (hit.length) {
+      this.apply()
+      this.share()
+    }
     return hit.length > 0
+  }
+
+  /**
+   * Arrivée sur une case de glace : sens de la suite de la glissade (null : arrêt), undefined hors de Frimapic.
+   * Les boules de neige cassées sont retirées avant que la case soit éprouvée.
+   */
+  ice(x: number, y: number, dir: string, free: (x: number, y: number) => boolean, fresh: boolean): string | null | undefined {
+    if (this.data.kind !== 'snowpoint') return undefined
+    const data = this.data
+    if (fresh) this.state.speed = 2 // on arrive en marchant : le pas donne l'élan
+    const hit = gymIce(data, this.state, x, y, dir, (tx, ty, broken) => {
+      for (const [id] of data.balls) if (broken.includes(id) && this.shown(id)) this.show(id, false)
+      return free(tx, ty)
+    })
+    const broke = hit.broke !== null
+    this.state = hit.state
+    if (broke) {
+      this.apply()
+      this.share()
+    }
+    this.iceMs = gymIceMs(hit.state.speed, hit.dir !== null && hit.dir !== dir)
+    return hit.dir
+  }
+
+  iceMs = 0 // durée de la prochaine case de glace
+
+  /** Le joueur n'est plus sur la glace : l'élan est perdu. */
+  halt(): void {
+    this.state.speed = 0
   }
 
   /** Fin d'un pas : case où la plateforme emporte le joueur, ou null. */
@@ -120,6 +234,7 @@ export class SinnohGym {
     if (!ride) return null
     this.state = ride.state
     this.apply()
+    this.share()
     if (ride.to[0] === x && ride.to[1] === y) return null
     this.riding = true
     return ride.to
@@ -129,6 +244,7 @@ export class SinnohGym {
   command(kind: number, arg: number, x: number, y: number): number {
     this.state = gymPress(this.data, this.state, x, y, arg)
     this.apply()
+    this.share()
     return startElevation(elevationAt(this.map, x, y))
   }
 }

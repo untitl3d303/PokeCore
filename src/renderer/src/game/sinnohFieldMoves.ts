@@ -20,6 +20,7 @@ export interface SinnohMoveDeps {
   choose: (options: string[]) => Promise<number>
   band: (slot: number) => Promise<unknown>
   warp: (to: { group: number; index: number; x: number; y: number }) => void
+  openMap?: () => Promise<boolean> // carte de la région ; faux : pas d'image, on garde la liste
 }
 
 // Ce que le dernier script a demandé (commandes Escalade / Surf / Cascade).
@@ -95,11 +96,17 @@ export function defog(): void {
   scriptWeather('do', 0)
 }
 
-/** Vol : liste des villes déjà visitées (pas de carte de la région). */
+/** Qui peut voler ici : la place du monstre dans l'équipe ; null sans badge, sans lui ou à l'intérieur. */
+export async function flyer(d: SinnohMoveDeps): Promise<number | null> {
+  return d.map()?.flyOk === false ? null : usable(d, 'fly')
+}
+
+/** Vol : sur la carte de la région ; la liste des villes déjà visitées reste en secours. */
 export async function fly(d: SinnohMoveDeps): Promise<void> {
   const slot = await usable(d, 'fly')
   if (slot === null) return d.say(tr('Il faut un nouveau badge et un monstre qui connaît Vol.', 'You need a new Badge and a party member that knows Fly.'))
   if (d.map()?.flyOk === false) return d.say(nothing()) // intérieur ou grotte : refusé, comme sur DS
+  if (await d.openMap?.()) return
   const towns = await window.api.sinnohFly()
   if (!towns.length) return d.say(nothing())
   const i = await d.choose(towns.map((t) => t.name))

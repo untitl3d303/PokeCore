@@ -20,6 +20,7 @@ import './bag.css'
 interface Props {
   onClose: () => void
   onTeleport?: (t: { group: number; index: number; x: number; y: number }) => void // Corde Sortie
+  onTownMap?: () => void // objet Carte
   onBike?: (key: string) => void // vélo (Bicyclette, Course, Cross) : le Sac se ferme et le joueur monte / descend
   onFish?: (rod: Rod) => void // Cannes : le Sac se ferme et le joueur pêche (ou le refus s'affiche sur la carte)
   onVsSeeker?: () => void // Cherche VS : le Sac se ferme et l'objet s'utilise sur la carte
@@ -58,7 +59,9 @@ const POCKETS: { id: number; readonly label: string }[] = [
 ]
 
 // Sac du joueur : on choisit un objet de soin, puis le monstre à soigner.
-export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSeeker, onPail, initialKey, choose }: Props) {
+const TOWN_MAP_ITEM = 361 // Carte : ouvre la carte de la région (Sinnoh)
+
+export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFish, onVsSeeker, onPail, initialKey, choose }: Props) {
   const [all, setAll] = useState<BagItem[] | null>(null)
   const [pocket, setPocket] = useState(() => (choose ? Math.max(0, POCKETS.findIndex((x) => x.id === choose.pocket)) : 0)) // indice dans POCKETS
   const [team, setTeam] = useState<TeamMonView[]>([])
@@ -141,6 +144,10 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
         }
         return
       }
+      if (it.num === TOWN_MAP_ITEM && onTownMap) {
+        onTownMap()
+        return
+      }
       if (bikeOfKey(it.id) && onBike) {
         onBike(it.id)
         return
@@ -183,7 +190,7 @@ export default function BagScreen({ onClose, onTeleport, onBike, onFish, onVsSee
         } else await afterUse(it.id)
       }
     },
-    [items, sel, refresh, afterUse, onTeleport, onBike, onFish, onVsSeeker, onPail, giving]
+    [items, sel, refresh, afterUse, onTeleport, onBike, onFish, onVsSeeker, onPail, onTownMap, giving]
   )
 
   const forgetPick = useCallback(

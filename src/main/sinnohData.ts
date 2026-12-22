@@ -10,11 +10,12 @@ import { cacheDirFor } from './mapCache'
 import { openNds, type NdsRom } from './nds/ndsRom'
 import { readZoneHeaders } from './nds/gen4/gen4Maps'
 import { readGen4Names } from './nds/gen4/gen4Names'
-import { getSinnohImages } from './nds/gen4/sinnohImages'
+import { getSinnohImages, sinnohAnimOf } from './nds/gen4/sinnohImages'
+import { sinnohDoors } from './nds/gen4/sinnohDoors'
 import { closeVoid } from './nds/gen4/roomEdge'
 import { sinnohNewStart, sinnohRivalName } from './nds/gen4/sinnohNewGame'
 import { sinnohHome, sinnohMap, type SinnohMap } from './nds/gen4/sinnohMap'
-import { gymData } from './nds/gen4/gen4GymData'
+import { gymData, gymPresses } from './nds/gen4/gen4GymData'
 import { sinnohPeople, type SinnohPeople } from './nds/gen4/sinnohPeople'
 import { sinnohStartState } from './nds/gen4/sinnohScripts'
 import { sinnohWildRates } from './nds/gen4/gen4Wild'
@@ -94,7 +95,7 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       // météo : numéros du moteur (brouillard, pluie, neige, cendres, sable) ; les grottes noires gardent `dark`
       weather: DS_FOG.includes(readZoneHeaders(rom)[zone].weather) ? WEATHER.fogHorizontal : DS_SKY[readZoneHeaders(rom)[zone].weather],
       dsField: people?.fieldScripts,
-      dsGym: gymData(rom, zone),
+      dsGym: ((g) => g && { ...g, presses: gymPresses(people) })(gymData(rom, zone)),
       wildRates: sinnohWildRates(rom, zone),
       objects: people?.objects ?? [],
       events: { coords: people?.coords ?? [], bgs: people?.bgs ?? [], scripts: people?.mapScripts ?? { frame: [], warp: [] } },
@@ -103,10 +104,14 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       counters: people?.counters,
       anim: null,
       pcs: base.pcs,
-      view: images.view,
-      collision: closeVoid(base, images.view),
+      // Monde Distorsion : les murs dépliés sortent du décor dessiné, la caméra suit toute la carte
+      view: base.dw ? undefined : images.view,
+      collision: closeVoid(base, base.dw ? undefined : images.view),
       sprites: { ...sinnohSheets(rom, girl), ...people?.sprites },
       pngBase64: images.png.toString('base64'),
+      doors: sinnohDoors(images.doors, base.warps),
+      sinnohAnim: sinnohAnimOf(images.anim),
+      sinnohAnimPending: images.pending,
       topPngBase64: images.top ? images.top.toString('base64') : null,
       scenery: images.scenery.map((s) => ({ x: s.x, y: s.y, pngBase64: s.png.toString('base64'), topPngBase64: s.top ? s.top.toString('base64') : null }))
     }

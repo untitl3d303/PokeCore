@@ -4,7 +4,7 @@ import { SINNOH_TRAINER, sinnohFlag, sinnohVar } from '../../../shared/sinnohFla
 import type { NdsRom } from '../ndsRom'
 import { ARCHIVES, readZoneHeaders, type ZoneHeader } from './gen4Maps'
 import { Compiler, scriptPtr, type Sources } from './gen4ScriptCompile'
-import { DISTORTION_FIRST, DISTORTION_SCRIPT, distortionShortcut } from './gen4Distortion'
+import { DW_CALL } from './gen4Distortion'
 import { readLeague } from './gen4League'
 import { findScriptRanges } from './gen4ScriptRanges'
 import { readGen4Items } from './gen4Items'
@@ -127,7 +127,7 @@ export function sinnohScripts(rom: NdsRom, zone: number, ids: number[]): ZoneScr
 
   const build = (id: number): number => {
     if (!header || id <= 0) return 0
-    if (header.name === DISTORTION_FIRST && id === DISTORTION_SCRIPT) return distortionShortcut(compiler, game, game.zones)
+    if (id >= DW_CALL && id < DW_CALL + 100) return script(header.scripts, id - DW_CALL - 1, header.texts, true) // Monde Distorsion : appelé
     if (id < 2000) return script(header.scripts, id - 1, header.texts, false)
     if (id >= BERRIES && id < SINGLE) return 0
     if (id >= SINGLE && id < ITEMS) return trainer(id)

@@ -1,7 +1,7 @@
 // Décor 3D d'un bloc de matrice : réglage de zone (area_data) -> textures et liste d'objets, modèle du terrain,
 // objets posés. Tout est lu à la demande et gardé en mémoire.
 import { g3dBlocks } from '../../../shared/ds3d/g3d'
-import { parseBmd, type DsModel } from '../../../shared/ds3d/mdl0'
+import { parseBmd, type BmdOptions, type DsModel } from '../../../shared/ds3d/mdl0'
 import { parseTex0, type Tex0 } from '../../../shared/ds3d/tex0'
 import type { NdsRom } from '../ndsRom'
 import { noonLight, parseLights, shadeVertex, type Light } from './gen4Light'
@@ -20,6 +20,7 @@ export interface Placed {
   pos: [number, number, number] // à ajouter : x et z = depuis le centre du bloc ; y = absolu pour un objet, 0 pour le terrain
   scale: [number, number, number]
   terrain: boolean
+  prop?: number // numéro de l'objet posé (ses animations)
 }
 
 /** Ce qui n'a pas été trouvé (contrôle sur toute la ROM). */
@@ -35,6 +36,7 @@ export interface Area {
   props: Set<number>
   light: Light | null
   models: Map<number, DsModel | null>
+  posed: Map<string, DsModel | null>
   lands: Map<number, Placed[]>
   missing: Missing
 }
@@ -65,6 +67,7 @@ export function areaOf(rom: NdsRom, id: number): Area {
     props,
     light: light ? noonLight(parseLights(light.toString('latin1'))) : null,
     models: new Map(),
+    posed: new Map(),
     lands: new Map(),
     missing: { models: new Set(), textures: new Set() }
   }
@@ -72,9 +75,25 @@ export function areaOf(rom: NdsRom, id: number): Area {
   return a
 }
 
-function model(a: Area, b: Uint8Array, textures: Tex0 | null, what: string): DsModel | null {
+// Quelques salles nomment des textures d'un autre jeu de textures : on les y prend plutôt que de laisser un aplat blanc.
+const byName = new WeakMap<NdsRom, Map<string, Tex0>>()
+function elsewhere(rom: NdsRom, name: string): Tex0 | undefined {
+  let all = byName.get(rom)
+  if (!all) {
+    byName.set(rom, (all = new Map()))
+    for (const file of rom.narc(MAP_TEX)) {
+      const tex = readTex(file)
+      for (const t of tex?.textures ?? []) if (!all.has(t.name)) all.set(t.name, tex!)
+    }
+  }
+  return all.get(name)
+}
+
+function model(rom: NdsRom, a: Area, b: Uint8Array, textures: Tex0 | null, what: string, pose?: BmdOptions['pose']): DsModel | null {
   const light = a.light
   return parseBmd(b, {
+    pose,
+    fallback: (t) => elsewhere(rom, t),
     textures: textures ?? undefined,
     shade: light ? (n, mask) => shadeVertex(light, n, mask) : undefined,
     missing: (t) => a.missing.textures.add(`${what}:${t}`)
@@ -85,11 +104,22 @@ function propModel(rom: NdsRom, a: Area, id: number): DsModel | null {
   let m = a.models.get(id)
   if (m === undefined) {
     const b = rom.narc(PROPS)[id]
-    m = b ? model(a, b, a.propTex, `objet ${id}`) : null
+    m = b ? model(rom, a, b, a.propTex, `objet ${id}`) : null
     if (!m) a.missing.models.add(`${id} illisible`)
     a.models.set(id, m)
   }
   if (!a.props.has(id)) a.missing.models.add(`${id} hors liste`)
+  return m
+}
+
+/** Un objet dans une pose d'animation ; gardé en mémoire sous le nom `key`. */
+export function posedModel(rom: NdsRom, area: number, id: number, key: string, pose: BmdOptions['pose']): DsModel | null {
+  const a = areaOf(rom, area)
+  let m = a.posed.get(`${id}:${key}`)
+  if (m === undefined) {
+    const b = rom.narc(PROPS)[id]
+    a.posed.set(`${id}:${key}`, (m = b ? model(rom, a, b, a.propTex, `objet ${id}`, pose) : null))
+  }
   return m
 }
 
@@ -101,7 +131,7 @@ export function landScene(rom: NdsRom, land: number, area: number): Placed[] {
   const b = rom.narc(ARCHIVES.land)[land]
   const [tiles, props, mesh] = [0, 4, 8].map((o) => b.readUInt32LE(o))
   out = []
-  const terrain = model(a, b.subarray(16 + tiles + props, 16 + tiles + props + mesh), a.tex, `terrain ${land}`)
+  const terrain = model(rom, a, b.subarray(16 + tiles + props, 16 + tiles + props + mesh), a.tex, `terrain ${land}`)
   if (terrain) out.push({ model: terrain, pos: [0, 0, 0], scale: [1, 1, 1], terrain: true })
   for (let o = 16 + tiles; o + PROP_SIZE <= 16 + tiles + props; o += PROP_SIZE) {
     const fx = (k: number): number => b.readInt32LE(o + k) / 4096
@@ -109,7 +139,7 @@ export function landScene(rom: NdsRom, land: number, area: number): Placed[] {
     if (scale.some((s) => !(s > 0 && s <= MAX_SCALE))) continue
     const m = propModel(rom, a, b.readUInt32LE(o))
     // la rotation rangée avec l'objet n'est pas appliquée par le jeu aux objets d'un terrain
-    if (m) out.push({ model: m, pos: [fx(4), fx(8), fx(12)], scale, terrain: false })
+    if (m) out.push({ model: m, pos: [fx(4), fx(8), fx(12)], scale, terrain: false, prop: b.readUInt32LE(o) })
   }
   a.lands.set(land, out)
   return out

@@ -1,3 +1,5 @@
+import { EGG_DEX } from '@shared/team'
+import { tr } from '@shared/lang/tr'
 import { localDay } from '@shared/gameClock'
 import { app } from 'electron'
 import { mkdir, readFile, writeFile } from 'fs/promises'
@@ -390,7 +392,8 @@ export async function listSlots(names: GameNames | null): Promise<SlotSummary[]>
     for (const p of d.party) {
       const sp = gameDex.species.get(p.species)
       if (!sp.exists) continue
-      party.push({ dex: sp.num, shiny: p.shiny, level: p.level, name: p.nickname ?? (names?.species[sp.num] || sp.name) })
+      if (p.egg !== undefined) party.push({ dex: EGG_DEX, shiny: false, level: p.level, name: tr('OEUF', 'EGG') }) // espèce cachée
+      else party.push({ dex: sp.num, shiny: p.shiny, level: p.level, name: p.nickname ?? (names?.species[sp.num] || sp.name) })
     }
     const flags = d.story?.flags ?? []
     const badges = countBadges((f) => flags.includes(f), d.region)

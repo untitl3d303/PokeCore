@@ -210,6 +210,12 @@ export function extractSprites(r: Reader): SpriteOut[] {
   return extractIndexedSprites(r).map(toPng)
 }
 
+// Étiquette de la palette de l'objet d'événement `id` ; null = objet absent.
+export function spritePaletteTag(r: Reader, id: number): number | null {
+  const table = findInfoTable(r)
+  return table && id < table.count ? r.u16(r.off(r.u32(table.start + id * 4)) + 2) : null
+}
+
 // Palette (RGB 24 bits, 16 couleurs) d'une étiquette de palette d'objet (0x1103 = PNJ 1...) ; null = absente.
 export function paletteByTag(r: Reader, tag: number): number[] | null {
   const table = findInfoTable(r)

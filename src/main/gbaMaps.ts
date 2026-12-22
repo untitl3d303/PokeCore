@@ -1,3 +1,5 @@
+import { reflectMask } from './gbaReflect'
+import type { ReflectMask } from '@shared/stepFxRules'
 import { decompressLz77 } from '@shared/lz77'
 import { tilesetAnimation } from './gbaTilesetAnim'
 import { extractDoors, type DoorGfx } from './gbaDoors'
@@ -223,6 +225,7 @@ export interface RenderedMap {
   diveTo?: { group: number; index: number } // connexion « plongée » (type 5) de l'en-tête
   emergeTo?: { group: number; index: number } // connexion « remontée » (type 6)
   objects: ObjectEvent[]
+  reflect?: ReflectMask // cases qui reflètent : pixels où le reflet se voit
 }
 
 export function renderMap(r: Reader, headerOffset: number, extraIds: number[] = [], layoutPtr?: number, palette7?: number[]): RenderedMap | null {
@@ -758,6 +761,11 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
     elevations,
     walls,
     wildAttr,
+    reflect: reflectMask(r, { width, height, idAt: (i) => r.u16(mapOff + i * 2) & 0x3ff, behaviorOf }, {
+      entries: (id) => (id < PRIMARY_METATILES ? primary.metatiles + id * 16 : secondary.metatiles + (id - PRIMARY_METATILES) * 16),
+      layerType: layerTypeOf,
+      tile: (t) => (t < PRIMARY_TILES ? tilesNow.p.subarray(t * 32, t * 32 + 32) : tilesNow.s.subarray((t - PRIMARY_TILES) * 32, (t - PRIMARY_TILES) * 32 + 32))
+    }),
     blocked,
     pcs,
     feeders,

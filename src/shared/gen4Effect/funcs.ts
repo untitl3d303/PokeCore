@@ -5,6 +5,7 @@ import type { G4Vm } from './vm'
 import { emitterFunc } from './funcEmit'
 import { MOVE_FUNCS } from './funcMoves'
 import { REAL_FUNCS } from './funcReal'
+import { EXACT_FUNCS } from './funcExact'
 import { homeOf } from './world'
 
 type Fn = (vm: G4Vm, v: number[]) => void
@@ -125,7 +126,7 @@ const rotateTo = (vm: G4Vm, b: number, from: number, to: number, frames: number)
 }
 
 /** Imitées à l'allure seulement : durées ou tracé non repris. */
-const APPROX = new Set([28, 37, 45, 55, 58, 67, 69, 71, 79])
+const APPROX = new Set([71])
 
 const FUNCS: Record<number, Fn> = {
   4: (vm, v) => {
@@ -211,7 +212,7 @@ const FUNCS: Record<number, Fn> = {
 }
 
 export function runFunc(vm: G4Vm, id: number): void {
-  const real = REAL_FUNCS[id]
+  const real = REAL_FUNCS[id] ?? EXACT_FUNCS[id]
   if (real) return real(vm, vm.vars)
   const f = FUNCS[id]
   const near = MOVE_FUNCS[id]

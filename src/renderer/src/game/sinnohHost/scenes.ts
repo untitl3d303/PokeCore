@@ -17,6 +17,11 @@ export const scenesHost: HostPart = (op, args, d) => {
     if (!d.silent) before?.setScriptHold(true) // levé à la fin du script (GameView)
     return 0
   }
+  // Monde Distorsion : 2 = dalle ou ascenseur du même étage ; 1 = départ vers un autre étage
+  if (op === 'dw') {
+    if (d.silent || args[0] !== 2) return 0
+    return (d.scene()?.distortion?.ride(args[1] as number, args[2] as number) ?? Promise.resolve()).then(() => 0)
+  }
   if (op !== 'arrive') return null
   if (d.silent) return 0
   return arrive(d.scene, args[0] as Direction)

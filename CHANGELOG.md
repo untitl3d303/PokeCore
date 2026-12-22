@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.8.6
+- Rebords d'Émeraude franchissables
+- Entrées animées en Émeraude
+- Reflets et traces d'Émeraude
+- Cris de Hoenn corrigés
+- Attaques et œufs corrigés
+
 ## 0.8.5
 - Une seule ROM suffit
 - Cadres d'Émeraude à Hoenn

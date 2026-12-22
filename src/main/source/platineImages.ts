@@ -1,5 +1,6 @@
 // Images de Sinnoh tirées de la ROM Platine pour les écrans qui lisaient le cache d'une ROM GBA.
 // Chaque fonction rend null quand la ROM ne l'a pas : l'écran garde alors son repli.
+import { sinnohStepFx } from '../nds/gen4/gen4StepFx'
 import type { EndingView } from '../../shared/ending'
 import type { FieldFxMeta } from '../../shared/fieldFx'
 import type { WeatherPayload } from '../../shared/weather'
@@ -33,6 +34,12 @@ export async function sinnohEggGfx(): Promise<{ hatch: string | null; shard: str
   if (!rom) return { hatch: null, shard: null }
   const { egg, shards } = readGen4Egg(rom)
   return { hatch: pngUrl(egg), shard: pngUrl(shards) }
+}
+
+/** Effets sous les pieds (herbes, sable, eau...) : images de Platine. */
+export async function sinnohStepImages(): Promise<ReturnType<typeof sinnohStepFx> | null> {
+  const rom = await platinumRom()
+  return rom ? sinnohStepFx(rom) : null
 }
 
 export async function sinnohWeather(): Promise<WeatherPayload | null> {

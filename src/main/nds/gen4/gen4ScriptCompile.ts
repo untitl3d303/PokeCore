@@ -125,6 +125,7 @@ export class Compiler {
     switch (c.cmd) {
       case 0x00: case 0x01: return undefined
       case 0x02: out.push([b.common ? 'return' : 'end']); return 'end'
+      case 0x317: return push(['setvar', v(0), 0], ['setvar', v(1), 233], ['setvar', v(2), 0]) // hauteur du joueur (Monde Distorsion, 2e sous-sol)
       case 0x03: return push(['delay', a[0] * 2]) // images DS à 30 par seconde
       case 0x11: return push(['compare_var_to_value', v(0), a[1]])
       case 0x12: return push(['compare_var_to_var', v(0), v(1)])

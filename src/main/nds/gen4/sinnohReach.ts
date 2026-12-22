@@ -1,5 +1,6 @@
 // Parcours en largeur de tout Sinnoh avec les règles de la scène de carte (Surf et Cascade permis) : dit où le
 // joueur peut aller à pied. Sert à prouver que la Ligue est atteignable.
+import type { DwRide } from '@shared/distortion'
 import { elevationAt, elevationBlocks, nextElevation, startElevation, surfStep } from '@shared/elevation'
 import type { MapData } from '@shared/maps'
 import { sinnohZone } from '@shared/sinnoh'
@@ -43,6 +44,7 @@ export interface ReachOptions {
   blocked?: (zone: number, x: number, y: number) => boolean // case occupée (personnage immobile)
   onExit?: (x: number, y: number, door: boolean) => void // porte prise (sa case) ou bord franchi (la case quittée)
   done?: () => boolean // assez vu : le parcours s'arrête
+  ride?: (r: DwRide) => boolean // Monde Distorsion : cet ascenseur est-il là ?
   visit?: (state: State, from: State | null) => void // chaque état atteint et celui d'avant (pour retrouver le chemin)
   can?: Partial<ReachAbilities> // capacités absentes ; par défaut toutes (les obstacles passent par `blocked`)
 }
@@ -102,6 +104,11 @@ export function sinnohReach(mapOf: (zone: number) => SinnohMap, start: { zone: n
     const s = queue[q]
     from = s
     const m = load(s.zone)!
+    // Monde Distorsion : la case porte un ascenseur ou une dalle mobile (son script emmène le joueur)
+    for (const r of m.dw?.rides ?? []) {
+      if (r.x !== s.x || r.y !== s.y || !options.ride?.(r) || (local && r.zone !== start.zone) || !load(r.zone)) continue
+      arrive(r.zone, r.tx, r.ty)
+    }
     const attrAt = (x: number, y: number): number => (outside(m, x, y) ? 0 : behaviorOfAttr(m.wildAttr?.[y * m.width + x]))
     const walled = (ax: number, ay: number, bx: number, by: number, dir: WallDir): boolean =>
       !!m.walls && !outside(m, ax, ay) && !outside(m, bx, by) && wallBlocks(m.walls[ay * m.width + ax], m.walls[by * m.width + bx], dir)
@@ -135,6 +142,15 @@ export function sinnohReach(mapOf: (zone: number) => SinnohMap, start: { zone: n
       if (!outside(m, s.x, s.y) && ARROW_WARP[attrAt(s.x, s.y)] === dir && warp(m, s.x, s.y)) continue
       const nx = s.x + dx
       const ny = s.y + dy
+      // Monde Distorsion : saut d'une surface à l'autre ; la cascade se fait en surfant et change d'étage
+      const jump = m.dw?.jumps.find((j) => j.x === s.x && j.y === s.y && j.dir === dir)
+      if (jump) {
+        const zone = jump.zone ?? s.zone
+        const to = load(zone)
+        if (to && (!jump.script || s.surf) && !blocked(zone, jump.tx, jump.ty) && !(local && zone !== start.zone))
+          push({ zone, x: jump.tx, y: jump.ty, elev: startElevation(elevationAt(to, jump.tx, jump.ty)), surf: to.collision[jump.ty * to.width + jump.tx] === 2 })
+        continue
+      }
       if (outside(m, nx, ny)) {
         let crossed = false
         for (const c of m.connections) {

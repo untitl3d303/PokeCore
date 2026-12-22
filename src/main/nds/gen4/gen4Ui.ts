@@ -8,6 +8,7 @@ import { pngUrl, type Img } from './gen4UiGfx'
 import { buildHealth } from './gen4UiHealth'
 import { buildBag, buildParty } from './gen4UiMenus'
 import { buildBattleMenus } from './gen4UiBattleMenus'
+import { buildSheetSkin } from './gen4UiSummary'
 import { movePalettes } from './gen4UiSearch'
 import { buildSubscreen } from './gen4UiSubscreen'
 
@@ -46,7 +47,7 @@ export function buildDsUi(rom: NdsRom): DsUi<Img> {
     ...buildSubscreen(rom, movePals),
     party,
     bag: buildBag(rom, fonts),
-    menus: buildBattleMenus(rom)
+    menus: { ...buildBattleMenus(rom), sheet: buildSheetSkin(rom, fonts.textPalette) }
   }
 }
 

@@ -12,6 +12,8 @@ export interface AudioIndex {
   cryReverseTable: number
   /** numéro interne -> numéro national (voir @shared/dexOrder) ; les cris sont rangés par numéro interne */
   dexOrder?: number[]
+  /** numéro interne - 277 -> indice du cri (les cris de Hoenn ne sont pas rangés dans l'ordre des numéros internes) */
+  cryIds?: number[]
   /** empreinte de la ROM (ajoutée par l IPC, pas dans le cache) */
   sha1?: string
   /** moteur de la ROM (ajouté par l IPC) : les numéros de sons de la Ball diffèrent entre Rouge Feu et Émeraude */
@@ -20,10 +22,10 @@ export interface AudioIndex {
   mapMusic: Record<string, number>
 }
 
-/** Numéro national -> indice dans la table des cris : numéro interne - 1 pour 1..251 ; 277.. (Hoenn) = interne - 26, les 25 places vides n'ont pas de cri
- * (vérifié : 388 entrées dans Rouge Feu et Émeraude, Éoko = 385). */
-export function cryIndex(national: number, order?: readonly number[]): number {
+/** Numéro national -> indice dans la table des cris : numéro interne - 1 pour 1..251 ; 277.. (Hoenn) = table `cryIds`
+ * de la ROM ; les 25 places vides n'ont pas de cri. -1 si la table manque (mieux vaut se taire qu'un autre cri). */
+export function cryIndex(national: number, order?: readonly number[], cryIds?: readonly number[]): number {
   const species = internalOf(order, national)
-  if (species >= 277) return species - 26
+  if (species >= 277) return cryIds?.[species - 277] ?? -1
   return species - 1
 }

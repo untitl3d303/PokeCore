@@ -9,6 +9,7 @@ interface Props {
   art: G4MonSide
   enter: G4Enter
   override?: string // image recoloriée par une animation d'attaque
+  down?: number // pixels de la console à descendre (leurre : sans le décalage de l'espèce)
   alt: string
 }
 
@@ -23,7 +24,7 @@ const load = (src: string): HTMLImageElement => {
   return img
 }
 
-export default function Gen4Mon({ art, enter, override, alt }: Props) {
+export default function Gen4Mon({ art, enter, override, down = 0, alt }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLCanvasElement>(null)
   const images = useRef<HTMLImageElement[]>([])
@@ -130,7 +131,7 @@ export default function Gen4Mon({ art, enter, override, alt }: Props) {
           }}
         />
       )}
-      <canvas ref={body} width={SIZE} height={SIZE} role="img" aria-label={alt} className="absolute left-0 top-0 h-full w-full" style={{ imageRendering: 'pixelated' }} />
+      <canvas ref={body} width={SIZE} height={SIZE} role="img" aria-label={alt} className="absolute left-0 h-full w-full" style={{ imageRendering: 'pixelated', top: `${(down / SIZE) * 100}%` }} />
     </div>
   )
 }

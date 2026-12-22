@@ -62,6 +62,8 @@ import { extractWild } from './gbaWild'
 import { extractNurse } from './gbaNurse'
 import { extractHealFx } from './gbaHealFx'
 import { extractFieldFx } from './gbaFieldFx'
+import { extractStepFx } from './gbaStepFx'
+import { writeStepFx } from './gbaStepFxCache'
 import { extractMugshots } from './gbaMugshot'
 import { extractTransitions } from './gbaTransitionGfx'
 import { extractBerries, packBerries } from './gbaBerries'
@@ -76,6 +78,7 @@ import { SECRET_BASE_OPEN_BLOCKS } from './gbaSecretBase'
 import { trickDoorEvents } from './gbaTrickHouse'
 import { arrowCells } from '@shared/rotatingTiles'
 import { isBaseMap, isSbBehavior } from '@shared/secretBase'
+import { hasStepFx } from '@shared/stepFxRules'
 import { decorTileBlocks } from './gbaDecor'
 import { BALLOON_POP_TILES, MB_BALLOON } from '@shared/secretBaseMats'
 import { readScriptText } from './gbaText'
@@ -235,7 +238,8 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
               ledges: m.ledges.some((v) => v > 0) ? m.ledges : undefined,
               elevations: new Set(m.elevations).size > 1 ? m.elevations : undefined, // une seule hauteur : rien ne bloque
               walls: m.walls.some((v) => v > 0) ? m.walls : undefined,
-              wildAttr: m.wildAttr.some((v) => v >> 9 !== 0 || spinDir(v & 0x1ff) || (v & 0x1ff) === SPIN_STOP || ARROW_WARP[v & 0x1ff] || isSbBehavior(v & 0x1ff)) ? m.wildAttr : undefined, // rencontres, cases flèche ou tapis de sortie
+              wildAttr: m.wildAttr.some((v) => v >> 9 !== 0 || spinDir(v & 0x1ff) || (v & 0x1ff) === SPIN_STOP || ARROW_WARP[v & 0x1ff] || isSbBehavior(v & 0x1ff) || hasStepFx(v & 0x1ff)) ? m.wildAttr : undefined, // rencontres, cases flèche, tapis de sortie, effets sous les pieds
+              reflect: m.reflect,
               script: m.meta ? { ...script, meta: { ids: m.meta.ids, coll: m.meta.coll, ...(baseMap ? { beh: m.meta.beh } : {}) } } : script,
               events,
               doors: m.doors ? { cells: m.doors.cells, open: m.doors.open, close: m.doors.close } : undefined,
@@ -274,6 +278,13 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
       for (const s of extractSprites(reader)) {
         await writeFile(join(dir, `spr-${s.id}.png`), s.png)
         meta[s.id] = { width: s.width, height: s.height, frames: s.frames, ...(s.still ? { still: true } : {}) }
+      }
+      try {
+        // effets sous les pieds (herbes, sable, eau, déguisements)
+        const sf = extractStepFx(reader)
+        if (sf) await writeStepFx(dir, sf)
+      } catch {
+        // illisibles : on marche sans effets
       }
       try {
         // effets de terrain : monture de Surf (planche SURF_BLOB_ID), bandeaux des CS, sons de Coupe / Éclate-Roc

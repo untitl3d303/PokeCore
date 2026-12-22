@@ -5,12 +5,15 @@ import { EGG_DEX, STAT_LABELS, type TeamMonView } from '@shared/team'
 import { TYPE_COLOR, TYPE_FR as BATTLE_TYPE_FR } from '@shared/battle'
 import { isConfirmKey, menuDirection } from './menuNav'
 import ItemIcon from './ItemIcon'
+import { eggStepsText } from './eggStepsText'
 import { eggHint, IvHexagon, ivColor, MonSprite, RibbonList } from './MonSummary'
 import MenuFrame from './MenuFrame'
 import MonIcon from './MonIcon'
 import './team.css'
 import { monCardFrom } from '@shared/coop/chat'
 import { MON_DRAG_TYPE } from './chat/monDrag'
+import { MonFrontOnce } from './gbaMonAnimCanvas'
+import type { MonAnims } from '@shared/monAnim'
 import EvolutionScreen from './EvolutionScreen'
 import MoveLearnPanel from './MoveLearnPanel'
 import type { PendingLearn } from '@shared/moveLearn'
@@ -244,6 +247,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
 
   const mon = team?.[sel]
   const [sprite, setSprite] = useState<string | null>(null)
+  const [spriteAnim, setSpriteAnim] = useState<MonAnims | undefined>(undefined) // Émeraude : entrée animée
   const monDex = mon ? (mon.egg ? EGG_DEX : mon.dex) : undefined // un oeuf montre l'image d'oeuf
   const monShiny = mon?.egg ? false : mon?.shiny
   const monFemale = !mon?.egg && mon?.gender === 'F'
@@ -252,7 +256,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
     let alive = true
     setSprite(null)
     void window.api.getBattleSprites(monDex, Boolean(monShiny), { female: monFemale }).then((s) => {
-      if (alive) setSprite(s.front)
+      if (alive) (setSprite(s.front), setSpriteAnim(s.anim))
     })
     return () => {
       alive = false
@@ -361,6 +365,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                       </span>
                     )}
                   </span>
+                  {m.egg && m.eggSteps !== undefined && <span className="tm-sub truncate text-[12px]">{tr(`≈ ${m.eggSteps} pas`, `≈ ${m.eggSteps} steps`)}</span>}
                   {!m.egg && (
                     <>
                       <span className="flex min-w-0 items-center gap-1">
@@ -436,13 +441,13 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                 <div>
                   <div className="text-2xl font-bold text-white">{tr('OEUF', 'EGG')}</div>
                   <div className="text-sm text-slate-300">{eggHint(mon.eggCycles ?? 0)}</div>
-                  <div className="tm-hint mt-1">{tr('Marche pour le faire éclore (un cycle tous les 256 pas).', 'Walk to hatch it (one cycle every 256 steps).')}</div>
+                  <div className="tm-hint mt-1">{mon.eggSteps !== undefined ? eggStepsText(mon.eggSteps) : tr('Marche pour le faire éclore.', 'Walk to hatch it.')}</div>
                 </div>
               </div>
             ) : (
               <>
                 <div className="flex shrink-0 items-center gap-4">
-                  <div className="tm-halo h-40 w-40 shrink-0">{sprite && <img src={sprite} alt={mon.species} className="h-40 w-40" />}</div>
+                  <div className="tm-halo h-40 w-40 shrink-0">{sprite && <MonFrontOnce anim={spriteAnim} src={sprite} alt={mon.species} className="h-40 w-40" />}</div>
                   <div className="min-w-0">
                     <div className="flex items-baseline gap-2.5">
                       <span className="truncate text-3xl font-bold text-white">

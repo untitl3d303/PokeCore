@@ -6,12 +6,20 @@ import { EGG_DEX } from '@shared/team'
 import { arenaSprites } from './nds/dsStore'
 import { dsMonIcon, dsPng } from './nds/dsSprites'
 import { creatureYOffset, eggImage, SPECIES_COUNT } from './nds/gen4/gen4Creatures'
-import { gen4BattleSprites, monFrames, monShadowImage, type MonOptions } from './nds/gen4/gen4BattleMons'
+import { gen4BattleSprites, monFrames, monShadowImage, substituteImage, type MonOptions } from './nds/gen4/gen4BattleMons'
 import { monBattleData, monEntryAnim } from './nds/gen4/gen4MonAnim'
 import { eggIcon } from './nds/gen4/gen4Icons'
 import type { NdsRom } from './nds/ndsRom'
 import { platinumRom } from './sinnohData'
 import { isSinnoh } from './sinnohPlay'
+
+// Le décalage du leurre est le vide sous son dessin (comme pour une créature : ses pieds touchent le même sol).
+function dollOf(rom: NdsRom, back: boolean): G4MonSide['doll'] {
+  const img = substituteImage(rom, back)
+  let dy = 0
+  while (dy < img.height && !img.rgba.subarray((img.height - 1 - dy) * img.width * 4, (img.height - dy) * img.width * 4).some((v, i) => i % 4 === 3 && v)) dy++
+  return { src: dsPng(img), dy }
+}
 
 function sceneSide(rom: NdsRom, num: number, back: boolean, o: MonOptions): G4MonSide {
   const frames = monFrames(rom, num, back, o)
@@ -22,7 +30,8 @@ function sceneSide(rom: NdsRom, num: number, back: boolean, o: MonOptions): G4Mo
     frames: [dsPng(frames[0]), dsPng(frames[1])],
     dy: (creatureYOffset(rom, num, { ...o, back }) ?? 0) - (back ? 0 : (data?.height ?? 0)),
     shadow: shade && data ? { src: dsPng(shade), dx: data.shadowX } : null,
-    anim: monEntryAnim(rom, num, back)?.steps ?? []
+    anim: monEntryAnim(rom, num, back)?.steps ?? [],
+    doll: dollOf(rom, back)
   }
 }
 

@@ -4,6 +4,7 @@ export interface ShopLine {
   name: string
   price: number // prix d'achat
   owned: number
+  tm?: { type: string; power: number; accuracy: number; pp: number; learners: string[] } // CT/CS : 0 = sans puissance / ne rate jamais
 }
 export interface ShopView {
   money: number

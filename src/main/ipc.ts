@@ -13,6 +13,7 @@ import { cleanLilycove } from '@shared/lilycove'
 import { rematchView } from './rematchData'
 import { readFile } from 'fs/promises'
 import { isOutdoorType, type FieldFxMeta } from '@shared/fieldFx'
+import { readStepFx } from './gbaStepFxCache'
 import { getAvatarParts } from './avatarParts'
 import { join } from 'path'
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
@@ -32,6 +33,7 @@ import { dsAnimInOldest } from '@shared/moveAnimBorrow'
 import { anyCry, anyNames, anySpecies, monImageRom } from './nds/dsFallback'
 import { dsRom, dsView, importDs, removeDs, setSpriteSource, spriteSource } from './nds/dsStore'
 import { dsBattleSprites, dsMonIcon } from './nds/dsSprites'
+import { emeraldMonAnim } from './gbaMonAnim'
 import { withDsDex } from './nds/dsMerge'
 import { BattleSession } from './battle'
 import { frenchView, loadGameNames, speciesName } from './frNames'
@@ -56,6 +58,8 @@ import { currentAllyBack, demoBack, takeSinnohAlly } from './sinnohPartner'
 import { sinnohHealed, sinnohStarter } from './sinnohStarter'
 import { sinnohGender } from './sinnohGender'
 import { sinnohFly, sinnohStart } from './sinnohData'
+import { sinnohTownMap, type TownMapWho } from './sinnohTownMapData'
+import { sinnohMoving } from './sinnohMovingData'
 import { activeRom, activeRomPath, getActiveRegion, getPlayRegion, listRomEntries, listRoms, removeRom, romPathOf, saveRom } from './romStore'
 import { loadGrowth } from './growthStore'
 import { addCaptured, markSeen, takeBall } from './captureSave'
@@ -107,7 +111,7 @@ import { sinnohScene, sinnohTransition } from './sinnohScene'
 import type { BattleWhere } from '@shared/api'
 import { sinnohBattleUi } from './sinnohBattleUi'
 import { sinnohWildDouble } from './sinnohWildDouble'
-import { sinnohBadge, sinnohEggGfx, sinnohEnding, sinnohFieldFx, sinnohWeather } from './source/platineImages'
+import { sinnohBadge, sinnohEggGfx, sinnohEnding, sinnohFieldFx, sinnohStepImages, sinnohWeather } from './source/platineImages'
 import { platineAnim, platineBall } from './platineAnim'
 import type { G4Request } from '@shared/gen4Effect/types'
 import { dsBagItem, dsPartyIcon } from './sinnohBattleIcons'
@@ -145,6 +149,7 @@ import { consumeTradeEvo, journalView, tradeOp, tradeOffers } from './playerTrad
 import type { TradeOpRequest } from '@shared/coop/tradeProtocol'
 import { giveHeldItem, swapMoves, swapParty, takeHeldItem } from './teamActions'
 import { buildShop, shopAct } from './shopView'
+import { withTmInfo } from './shopTm'
 import { applyWindowSettings, currentWindowSettings, setWindowMode } from './windowSettings'
 import { DEFAULT_WINDOW, type WindowSettings } from '@shared/settings'
 import { healParty } from './heal'
@@ -680,8 +685,10 @@ export function registerIpc(): void {
     } catch {
       // pas de décalages dans le cache : valeurs par défaut côté écran
     }
+    const anim = await emeraldMonAnim(await activeRomPath(), dexNum, Boolean(shiny))
     return {
-      front: shiny && frontShiny ? frontShiny : frontNormal,
+      anim,
+      front: anim?.front.still ?? (shiny && frontShiny ? frontShiny : frontNormal),
       back: shiny && backShiny ? backShiny : backNormal,
       frontY: coords?.front[dexNum],
       backY: coords?.back[dexNum]
@@ -903,7 +910,8 @@ export function registerIpc(): void {
   }
   ipcMain.handle(IPC.shopGet, async (_e, rom: number[]) => {
     const { items, names } = await shopFor(rom)
-    return buildShop(await loadSave(), names, items)
+    const save = await loadSave()
+    return withTmInfo(buildShop(save, names, items), save, names)
   })
 
   ipcMain.handle(IPC.shopAct, async (_e, rom: number[], act: ShopAct) => {
@@ -911,7 +919,7 @@ export function registerIpc(): void {
     const save = await loadSave()
     const reason = shopAct(save, names, items, act)
     if (!reason) await writeSave(save)
-    return buildShop(save, names, items, reason ?? undefined)
+    return withTmInfo(buildShop(save, names, items, reason ?? undefined), save, names)
   })
 
   ipcMain.handle(IPC.audioIndex, async () => {
@@ -1198,6 +1206,11 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.sinnohFly, () => sinnohFly())
+  ipcMain.handle(IPC.sinnohMoving, (_e, group: unknown, index: unknown) => (Number.isInteger(group) && Number.isInteger(index) ? sinnohMoving(group as number, index as number) : null))
+  ipcMain.handle(IPC.sinnohTownMap, (_e, who: unknown) => {
+    const list = Array.isArray(who) ? (who as TownMapWho[]) : []
+    return sinnohTownMap(list.filter((w) => typeof w?.id === 'string' && [w.group, w.index, w.x, w.y].every(Number.isInteger)).slice(0, 8))
+  })
   ipcMain.handle(IPC.sinnohGender, (_e, pick?: number) => sinnohGender(pick === 0 || pick === 1 ? pick : undefined))
   ipcMain.handle(IPC.sinnohStarter, (_e, pick?: number) => sinnohStarter(Number.isInteger(pick) ? pick : undefined))
   ipcMain.handle(IPC.sinnohHealed, (_e, at: SaveLocation) => sinnohHealed(at))
@@ -1307,9 +1320,15 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.partySlot, async (_e, slot: number) => {
     const mon = (await loadSave()).party[slot]
     if (!mon) return null
+    if (mon.egg !== undefined) return { name: tr('OEUF', 'EGG'), species: tr('OEUF', 'EGG'), num: EGG_DEX }
     const names = await loadGameNames()
     const species = speciesName(names, mon.species) ?? mon.species
     return { name: mon.nickname || species, species, num: gameDex.species.get(mon.species).num }
+  })
+  ipcMain.handle(IPC.stepFx, async () => {
+    if (isSinnoh()) return sinnohStepImages()
+    const rom = await activeRom()
+    return rom ? readStepFx(cacheDirFor(rom.sha1)) : null
   })
   // Bandeau « montrer le monstre » des CS : noir dehors (types de carte 1, 2, 3, 5, 6 : test de la ROM), bleu à l'intérieur.
   ipcMain.handle(IPC.fieldFx, async (_e, group: number, index: number) => {

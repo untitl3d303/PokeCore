@@ -7,12 +7,13 @@ import { gameDex } from './gameData'
 import { computeStats } from './dex'
 import { itemLabel, itemNumberOf } from './bagUse'
 import { linkLabel } from './soulLink'
+import { eggStepsOf, eggTeamView } from './eggView'
 
 export function buildTeamView(save: SaveData, names: GameNames | null): TeamMonView[] {
   const out: TeamMonView[] = []
   for (const p of save.party) {
     const v = teamMonView(p, names)
-    if (v) out.push({ ...v, link: linkLabel(save, p) })
+    if (v) out.push({ ...v, link: linkLabel(save, p), eggSteps: eggStepsOf(save, p) })
   }
   return out
 }
@@ -20,6 +21,7 @@ export function buildTeamView(save: SaveData, names: GameNames | null): TeamMonV
 // Fiche complète d'un monstre (équipe ou PC).
 export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView | null {
   {
+    if (p.egg !== undefined) return eggTeamView(p) // oeuf : rien de l'espèce ne part à l'affichage
     const sp = gameDex.species.get(p.species)
     const stats = computeStats(p)
     if (!sp.exists || !stats) return null
@@ -27,10 +29,8 @@ export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView 
     const frSpecies = names?.species[sp.num] || sp.name
     return {
       uid: p.uid,
-      egg: p.egg !== undefined ? true : undefined,
-      eggCycles: p.egg,
-      name: p.egg !== undefined ? 'OEUF' : (p.nickname ?? frSpecies), // oeuf de la pension : espèce cachée jusqu'à l'éclosion
-      species: p.egg !== undefined ? 'OEUF' : frSpecies,
+      name: p.nickname ?? frSpecies,
+      species: frSpecies,
       dex: sp.num,
       level: p.level,
       shiny: p.shiny,

@@ -13,19 +13,20 @@ import { berryTextsOf } from './berryTexts'
 import { normalizePockets } from './gbaNames'
 import { withSinnohItems } from './sinnohItemData'
 import { platineNames } from './source/platine'
+import { withTmNames } from './tmNames'
 import type { RomWords } from '@shared/lang/words'
 
 let loaded: { key: string; names: GameNames; words: RomWords } | null = null
 
 export async function loadGameNames(): Promise<GameNames | null> {
   const sinnoh = await platineNames() // à Sinnoh, tout vient de la ROM Platine
-  if (sinnoh) return sinnoh
+  if (sinnoh) return withTmNames(sinnoh)
   const rom = await activeRom()
   if (!rom) return null
   const key = `${rom.sha1}:${await anyKey()}:${cacheGen()}`
   if (loaded?.key === key) {
     setRomWords(loaded.words) // une autre partie a pu poser les siens
-    return loaded.names
+    return withTmNames(loaded.names)
   }
   try {
     const names = withDsNames(JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'names.json'), 'utf-8')) as GameNames, await anyNames())
@@ -36,7 +37,7 @@ export async function loadGameNames(): Promise<GameNames | null> {
     if (names.items) names.items = names.items.map((n) => withWords(n)) // jetons de mots du jeu dans les noms (Coffret à blocs)
     const all = await withSinnohItems(names)
     loaded = { key, names: all, words }
-    return all
+    return await withTmNames(all)
   } catch {
     return null
   }

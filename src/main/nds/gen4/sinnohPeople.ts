@@ -1,4 +1,5 @@
 // Habitants et panneaux d'une zone DS, au format de la scène de carte (cases de la zone).
+import { SINNOH_HIDE } from '@shared/stepFxRules'
 import type { BgEvent } from '../../../shared/mapEvents'
 import type { ObjectEvent, SpriteSheet } from '../../../shared/maps'
 import type { ScriptIR } from '../../../shared/scriptIr'
@@ -6,6 +7,8 @@ import { sinnohFlag } from '../../../shared/sinnohFlags'
 import type { CoordEvent, MapScripts } from '../../../shared/mapEvents'
 import { HERO_LOOKS, isVariableLook, SINNOH_LOOK, SINNOH_LOOK_VAR } from '../../../shared/sinnohLooks'
 import { ARCHIVES } from './gen4Maps'
+import { ROM_BASE } from '../../../shared/scriptIr'
+import { distortionIds, distortionPeople, DW_CALL } from './gen4Distortion'
 import { coordsOf, initIds, mapScriptsOf, parseInitScripts } from './sinnohScenes'
 import { SCRIPT } from '../../../shared/sinnohField'
 import type { NdsRom } from '../ndsRom'
@@ -64,6 +67,7 @@ export function movementOf(movement: number, dir: number): number {
   if (movement === 20) return 0x19 + d // aller-retour, d'abord dans la direction de départ
   if (movement >= 21 && movement <= 44) return 0x1d + (movement - 21) // 24 boucles, dans le même ordre
   if (movement === 45 || movement === 46) return 0x0d + (movement - 45)
+  if (movement >= 51 && movement <= 54) return SINNOH_HIDE + (movement - 51) * 4 + d // cachés (neige, sable, roche, herbe)
   return 7 + d // immobile
 }
 
@@ -96,7 +100,7 @@ export function sinnohPeople(rom: NdsRom, zone: number, map: SinnohMap): SinnohP
   }
   const ids = [...events.people, ...events.signs].map((e) => e.script).filter((s) => s !== NO_SCRIPT)
   const init = parseInitScripts(rom.narc(ARCHIVES.scripts)[header.initScripts])
-  ids.push(...events.triggers.map((t) => t.script).filter((s) => s !== NO_SCRIPT), ...initIds(init))
+  ids.push(...events.triggers.map((t) => t.script).filter((s) => s !== NO_SCRIPT), ...initIds(init), ...distortionIds(rom, zone))
   const scripts = sinnohScripts(rom, zone, [...new Set([...ids, ...Object.values(SCRIPT)])])
   const entry = (script: number): number => (script === NO_SCRIPT ? 0 : scripts.entry(script))
 
@@ -180,6 +184,22 @@ export function sinnohPeople(rom: NdsRom, zone: number, map: SinnohMap): SinnohP
     })
   }
   for (const s of events.signs) sign(s, s.kind === 2 ? 4 : s.facing, events.signs.indexOf(s)) // 2 = objet caché : de tous les côtés
+
+  // Monde Distorsion : personnages, ascenseurs, dalles et rochers de ses tables
+  const dw = distortionPeople(rom, zone, scripts.ir, entry, (gfx) => npcSheet(rom, gfx), (from, id) => {
+    const other = sinnohScripts(rom, from, [DW_CALL + id])
+    const code = other.ir.scripts[String(other.entry(DW_CALL + id) - ROM_BASE)]
+    const warp = Object.values(other.ir.scripts).flat().find((i) => i[0] === 'warpstay' || i[0] === 'warp')
+    return code && warp ? { x: warp[4] as number, y: warp[5] as number } : null
+  })
+  if (dw) {
+    const known = new Set(out.objects.map((o) => o.localId))
+    out.objects.push(...dw.objects.filter((o) => !known.has(o.localId)))
+    out.coords.push(...dw.coords)
+    for (const s of dw.signs) for (const kind of signKinds(4)) out.bgs.push({ ...s, kind })
+    Object.assign(out.sprites, dw.sprites)
+    if (map.dw) map.dw.rides = [...(map.dw.rides ?? []).filter((r) => !dw.rides.some((n) => n.x === r.x && n.y === r.y && n.zone === r.zone)), ...dw.rides]
+  }
 
   // apparences que les variables peuvent désigner : les deux héros et ce que les scripts de la zone y mettent
   if (out.objects.some((o) => isVariableLook(o.graphicsId))) {

@@ -1,7 +1,9 @@
 // Cris des monstres 1..649 de la ROM DS, décodés à la demande (rien n'est écrit sur disque).
-// Correspondance : espèces 1..493 = banque « BANK_PVnnn ». Espèces 494..649 = banques « BANK_PMWB_xxx » dans
-// l'ordre de l'archive (l'espèce 494 = 1re, 495 = 2e...) : les numéros xxx sont mélangés mais l'ordre suit
-// le numéro national (déduit, non vérifié à l'oreille : 156 banques pour 156 espèces, lignées consécutives).
+// Correspondance : l'espèce n joue la banque n (et l'archive de vagues n), dans Blanc 2 comme dans Platine.
+// Vérifié : le code de Blanc 2 prend l'archive de vagues de même numéro que l'espèce (table à part pour quelques formes,
+// rangées après) ; de 1 à 493 le contenu des cris de Blanc 2 et de Platine concorde espèce par espèce, et de 1 à 386
+// avec ceux de la GBA. Les noms des banques ne servent pas : ils sont mélangés (BANK_PMWB_xxx dans Blanc 2,
+// BANK_PVnnn à partir de 387 dans Platine).
 // Chaque banque : une archive de vagues (1 échantillon), un instrument. Séquence commune « SEQ_PV » :
 // note 60, vélocité 127, volume de piste 127, durée libre.
 // Appliqué : note de base de l'instrument contre note jouée (hauteur) ; volume de séquence ; vélocité.
@@ -16,23 +18,10 @@ const SEQ_NOTE = 60
 const SEQ_VELOCITY = 127
 const SEQ_TRACK_VOL = 127
 
-/**
- * `path` : archive sonore de Platine (même format) ; par défaut celle de Blanc 2.
- * Dans Platine la banque n est celle de l'espèce n : ses noms BANK_PVnnn suivent un ordre interne à partir de 387.
- */
+/** `path` : archive sonore de Platine (même format, cris jusqu'à 493) ; par défaut celle de Blanc 2 (jusqu'à 649). */
 export function openCries(rom: NdsRom, path?: string): Cries {
   const sd: Sdat = openSdat(rom, path)
-  const bankOf = new Map<number, number>() // numéro d'espèce -> indice de banque
-  const last = sd.names.bank.indexOf('BANK_PV493')
-  if (path) for (let n = 1; n <= 493; n++) if (sd.banks[n]) bankOf.set(n, n)
-  if (!path) sd.names.bank.forEach((n, i) => {
-    const m = /^BANK_PV(\d{3})$/.exec(n)
-    if (m && sd.banks[i]) bankOf.set(Number(m[1]), i)
-  })
-  let next = 494
-  for (let i = last + 1; !path && i < sd.names.bank.length && next <= 649; i++) {
-    if (/^BANK_PMWB_\d+$/.test(sd.names.bank[i]) && sd.banks[i]) bankOf.set(next++, i)
-  }
+  const last = path ? 493 : 649
   const seqVol = (() => {
     const i = sd.names.seq.indexOf('SEQ_PV')
     return i >= 0 && sd.seqs[i] ? sd.seqs[i]!.vol : 127
@@ -41,9 +30,8 @@ export function openCries(rom: NdsRom, path?: string): Cries {
   const cache = new Map<number, Cry | null>()
 
   const decode = (num: number): Cry | null => {
-    const bi = bankOf.get(num)
-    if (bi == null) return null
-    const bank = sd.banks[bi]!
+    const bank = sd.banks[num]
+    if (!bank) return null
     const b = sd.file(bank.fileId)
     if (b.length < 0x40 || b.toString('latin1', 0, 4) !== 'SBNK' || b.readUInt32LE(0x38) < 1) return null
     // premier instrument : type(1) + décalage(2) ; type 1..3 = échantillon unique
@@ -65,7 +53,7 @@ export function openCries(rom: NdsRom, path?: string): Cries {
 
   return {
     cry(num) {
-      if (!Number.isInteger(num) || num < 1 || num > 649) return null
+      if (!Number.isInteger(num) || num < 1 || num > last) return null
       if (!cache.has(num)) cache.set(num, decode(num))
       return cache.get(num) ?? null
     }

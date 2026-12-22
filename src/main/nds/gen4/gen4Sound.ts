@@ -13,7 +13,7 @@ import type { Wave } from '../sseqVoice'
 import { readGen4MusicTables, type Gen4MusicTables } from './gen4SoundTable'
 
 export const SOUND_PATH = 'data/sound/pl_sound_data.sdat'
-/** Gain des musiques (une note au centre sort à moitié par côté sur la console) ; baissé seul si ça saturerait. */
+/** Gain des musiques (une note au centre sort à moitié par côté sur la console) ; les crêtes sont arrondies. */
 export const MUSIC_GAIN = 1.4
 const MAX_SONGS = 12
 const SLICE_MS = 6
@@ -72,7 +72,7 @@ export function openGen4Sound(rom: NdsRom): Gen4Sound | null {
 
   const job = (seq: number): SongJob | null => {
     const src = source(seq)
-    return src ? new SongJob(t, src, { gain: MUSIC_GAIN, reverb: GEN4_REVERB[names[seq]] ?? 0 }) : null
+    return src ? new SongJob(t, src, { gain: MUSIC_GAIN, knee: true, reverb: GEN4_REVERB[names[seq]] ?? 0 }) : null
   }
 
   const songs = new Map<number, Promise<SongPcm | null>>()

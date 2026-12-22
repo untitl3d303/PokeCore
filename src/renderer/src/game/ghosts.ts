@@ -70,6 +70,11 @@ export class GhostLayer {
     scene.input?.mouse?.disableContextMenu() // clic droit sur un ami = menu du jeu, pas celui du navigateur
   }
 
+  // Amis présents et leur compagnon (effets de terrain).
+  fxActors(): { sprite: Phaser.GameObjects.Sprite; z: number; bike: boolean; pet: ReturnType<Follower['ground']> }[] {
+    return [...this.items.values()].map((g) => ({ sprite: g.sprite, z: g.z, bike: !!g.last.bike, pet: g.pet.ground() }))
+  }
+
   // Sprite d'un joueur affiché ici (mode spectateur : la caméra le suit).
   spriteOf(name: string): Phaser.GameObjects.Sprite | null {
     return this.items.get(name)?.sprite ?? null

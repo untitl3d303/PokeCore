@@ -35,6 +35,7 @@ import { coordWeather, enterMapWeather, loadWeatherData, resetWeatherData, scrip
 import { mapTexture } from './mapTextures'
 import { planVoyagePath } from './voyagePlan'
 import { setVoyageCarry, type VoyageReq } from './voyage'
+import { loadSinnohMoving } from './sinnohMovingLoad'
 import { decodeCached, clearMapCache, getMapCached, getMapRegion, loadNeighbors, loadScenery, prefetchAround, setMapRegion } from './neighbors'
 import SettingsMenu from '../settings/SettingsMenu'
 import type { RestartFn } from '../settings/RestartPanel'
@@ -71,6 +72,7 @@ import { PC_OFF_SPECIALS, PC_ON_SPECIALS, PLAYER_PC_SPECIALS, type PcEffect } fr
 import TeamScreen from './TeamScreen'
 import HatchScreen from './HatchScreen'
 import { refreshFollower } from './follower'
+import { labelTmOption } from '@shared/tmLabel'
 import BagScreen from './BagScreen'
 import BlockCaseScreen from './BlockCaseScreen'
 import ShopScreen from './ShopScreen'
@@ -102,6 +104,8 @@ import { MenuTabsContext, type MenuTabId, type MenuTabsValue } from './menuTabs'
 import ShinyHuntPanel, { ChainBadge } from './ShinyHuntPanel'
 import { startSoulLink } from '../net/soulLinkService'
 import TownMapScreen from './TownMapScreen'
+import SinnohMapScreen from './SinnohMapScreen'
+import type { SinnohTownData } from '@shared/sinnohTownMap'
 import WallClockScreen from './WallClockScreen'
 import StarterChooseScreen from './StarterChooseScreen'
 import { WALLCLOCK_EM } from '@shared/wallClock'
@@ -148,7 +152,7 @@ import { announceBase, baseOwnerHere, friendBases, setBaseOwnerHere, startSecret
 import { baseOwner, friendBaseAt } from '@shared/coop/secretBases'
 import { closeHofPopup, recordLeagueWin, startHof, useHofPopup } from '../net/hofService'
 import FieldMoveBand from './FieldMoveBand'
-import { SINNOH_TEAM_MOVES, askClimb, askSurf, askWaterfall, defog, fieldUsed, fly, fromTeam, type SinnohMoveDeps } from './sinnohFieldMoves'
+import { SINNOH_TEAM_MOVES, askClimb, askSurf, askWaterfall, defog, fieldUsed, fly, flyer, fromTeam, type SinnohMoveDeps } from './sinnohFieldMoves'
 import HudIcon from '../ui/HudIcon'
 import { FLDEFF, type FieldFxMeta } from '@shared/fieldFx'
 import { fieldBadgeFlag } from '@shared/fieldBadges'
@@ -165,6 +169,7 @@ import { isPostLeagueSpecial, postLeagueHostSpecial, puzzleFor, regiceStepOpens,
 import { isClosedFacility } from '@shared/frontier'
 import { abnormalStep, VAR_ABNORMAL_LOCATION } from '@shared/postLeague'
 import { birthIslandStep, FLDEFF_DESTROY_DEOXYS_ROCK, SE_TRIANGLE_RESET } from '@shared/eventIslands'
+import { FLDEFF_SPARKLE } from '@shared/stepFxRules'
 import { isSeviiSpecial, seviiHostSpecial } from './seviiHost'
 import { PUZZLE_MOVE_NUM, type PuzzleEffect, type PuzzleMove } from '@shared/regiPuzzles'
 import { CUT_MOVE_NUM, cutBrailleDoor, cutOpensHere, FLAG_CUT_BRAILLE_DOOR, type CutDoor } from '@shared/kantoPostgame'
@@ -358,6 +363,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   }
   const [canFly, setCanFly] = useState(false)
   const [mapHere, setMapHere] = useState<{ group: number; index: number; x: number; y: number } | null | undefined>(undefined) // undefined = carte fermée
+  const [sinnohMap, setSinnohMap] = useState<SinnohTownData | null>(null) // Sinnoh : sa carte, affichée à la place
   const mapPre = useRef<TownMapData | null | undefined>(undefined) // carte de région déjà lue par openMap (affichée sans attente)
   const [bagChoose, setBagChoose] = useState<{ pocket: number; resolve: (num: number | null) => void } | null>(null) // Sac ouvert pour choisir un objet (planter une baie)
   const [menu, setMenu] = useState<{ options: string[]; cancelable: boolean; blocks?: boolean; resolve: (i: number) => void } | null>(null) // multichoice en cours
@@ -460,7 +466,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     say: (text) => new Promise<void>((done) => openDialog(text, done)),
     choose: (options) => new Promise<number>((resolve) => setMenu({ options, cancelable: true, resolve })),
     band: playFieldMove,
-    warp: (to) => setDest({ group: to.group, index: to.index, spawn: { x: to.x, y: to.y } })
+    warp: (to) => setDest({ group: to.group, index: to.index, spawn: { x: to.x, y: to.y } }),
+    openMap: () => openSinnohMap()
   })
   const playFieldMove = async (slot: number): Promise<FieldFxMeta | null> => {
     const d = destRef.current
@@ -779,6 +786,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           void audio.playSe(SE_TRIANGLE_RESET)
           await capWait(sceneRef.current?.shakeScreen(1200, 0.008), 3000, 'deoxys')
           sceneRef.current?.showObject(args[0] ?? 1, false)
+          return
+        }
+        if (id === FLDEFF_SPARKLE && sys.current === sysIds('emerald')) {
+          if (!silent) sceneRef.current?.sparkleAt(args[0] ?? 0, args[1] ?? 0)
           return
         }
         if (silent || (id !== FLDEFF.cutTree && id !== FLDEFF.rockSmash && id !== FLDEFF.strength)) return
@@ -1524,12 +1535,33 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       setBadgeFlags([...st.flags])
     })
   }
+  // Sinnoh : carte de la région (images de la ROM) ; faux si elle manque, la liste des villes prend le relais
+  const openSinnohMap = async (beforeShow?: () => void): Promise<boolean> => {
+    const t = sceneRef.current?.getTile()
+    const here = destRef.current && t ? { group: destRef.current.group, index: destRef.current.index, x: t.x, y: t.y } : null
+    const friends = Object.entries(coopRt.table)
+      .filter(([name, v]) => name !== coop?.me && !v.state.spectator)
+      .map(([name, v]) => ({ id: name, group: v.state.group, index: v.state.map, x: v.state.x, y: v.state.y }))
+    const data = await window.api.sinnohTownMap(here ? [{ id: 'me', ...here }, ...friends] : friends).catch(() => null)
+    if (!data) return false
+    const slot = await flyer(sinnohMoves())
+    flySlot.current = slot ?? 6
+    beforeShow?.()
+    setCanFly(slot !== null && !(await window.api.nzStatus()).noFly)
+    setSinnohMap(data)
+    setMapHere(here)
+    return true
+  }
   const openMap = (beforeShow?: () => void): void => {
-    // Sinnoh : pas de carte de la région, le bouton Carte propose le Vol
     if ((getMapRegion() as string) === 'sinnoh') {
-      beforeShow?.()
-      return void fly(sinnohMoves())
+      void openSinnohMap(beforeShow).then((shown) => {
+        if (shown) return
+        beforeShow?.()
+        void fly({ ...sinnohMoves(), openMap: undefined })
+      })
+      return
     }
+    setSinnohMap(null)
     const t = sceneRef.current?.getTile()
     void (async () => {
       // Vol : badge + un monstre qui connaît l'attaque (checkpartymove renvoie 6 si personne)
@@ -2083,7 +2115,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           owned: res.map.owned,
           lift: res.map.lift,
           liftOver: res.map.liftOver,
+          reflect: res.map.reflect,
           scenery,
+          sinnohAnim: res.map.sinnohAnim,
           view: res.map.view,
           pcs: res.map.pcs,
           pcFx: await pcEffect(),
@@ -2322,6 +2356,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           walls: res.map.walls,
           wildAttr: res.map.wildAttr,
           dsGym: res.map.dsGym,
+          dw: res.map.dw,
           wildRates: res.map.wildRates,
           dark: res.map.dark,
           bikeOk: res.map.bikeOk,
@@ -2329,6 +2364,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           runShoes: () => story.current?.flags.includes(sys.current.runShoes) ?? false,
           counters: res.map.counters,
           gymClock: () => story.current?.vars[SINNOH_GYM_CLOCK] ?? 0,
+          dwState: () => story.current, // Monde Distorsion
           strengthOn: () => story.current?.flags.includes((getMapRegion() as string) === 'sinnoh' ? SINNOH_STRENGTH : sys.current === sysIds('emerald') ? 0x889 : 0x805) ?? false, // FLAG_SYS_USE_STRENGTH : 0x805 (Rouge Feu) / 0x860 + 0x29 (Émeraude)
           // chute d'un rocher (ROM 0x806DE4C) : drapeau de l'objet posé (caché ici), drapeau « révélation » effacé (il apparaît en dessous)
           boulderFell: (o: ObjectEvent) => {
@@ -2465,6 +2501,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         sceneRef.current = (game.scene.getScene('map') as MapScene | null) ?? null
         sceneRef.current?.setGhosts(onMapAround(coopRef.current.table, here.group, here.index, sceneRef.current?.neighborOrigins() ?? []).filter(([, s]) => (s.base ?? '') === baseOwnerHere()))
         setSceneOk(true)
+        const shown = sceneRef.current
+        if (shown) void loadSinnohMoving(res.map, here.group, here.index, () => (sceneRef.current === shown ? shown : null))
         if (faceUp.current) {
           faceUp.current = false
           sceneRef.current?.turnObject(255, 'up')
@@ -2933,7 +2971,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       )}
       {menu && !menu.blocks && (
         <ChoiceMenu
-          options={menu.options}
+          options={menu.options.map((o) => labelTmOption(o, namesCache.current?.items))} // lots du Casino : CT + attaque
           cancelable={menu.cancelable}
           onPick={(i) => {
             const m = menu
@@ -2978,7 +3016,20 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           <BadgeScreen flags={badgeFlags} base={(getMapRegion() as string) === 'sinnoh' ? SINNOH_BADGE : sys.current.badgeBase} onClose={() => setBadgeFlags(null)} />
         </MenuTabsContext.Provider>
       )}
-      {mapHere !== undefined && <MenuTabsContext.Provider value={tabsValue}><TownMapScreen
+      {mapHere !== undefined && sinnohMap && (
+        <MenuTabsContext.Provider value={tabsValue}>
+          <SinnohMapScreen
+            data={sinnohMap}
+            canFly={canFly}
+            onClose={() => setMapHere(undefined)}
+            onFly={(f) => {
+              setMapHere(undefined)
+              void playFieldMove(flySlot.current).then(() => setDest({ group: f.group, index: f.index, spawn: { x: f.x, y: f.y } }))
+            }}
+          />
+        </MenuTabsContext.Provider>
+      )}
+      {mapHere !== undefined && !sinnohMap && <MenuTabsContext.Provider value={tabsValue}><TownMapScreen
           here={mapHere}
           preload={mapPre.current}
           canFly={canFly}
@@ -2998,6 +3049,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             setBagKey(undefined)
             setDest({ group: t.group, index: t.index, spawn: { x: t.x, y: t.y } })
           }}
+          onTownMap={(getMapRegion() as string) === 'sinnoh' ? () => openMap(() => {
+            setBagOpen(false)
+            setBagKey(undefined)
+          }) : undefined}
           onBike={(key) => {
             // comme la ROM : le Sac se ferme, puis on monte / descend (ou le refus s'affiche sur la carte)
             setBagOpen(false)

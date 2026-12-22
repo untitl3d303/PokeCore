@@ -23,7 +23,7 @@ export function useMonSprites(mon: BattleMon | null | undefined, scene = false):
   const [s, setS] = useState<BattleSprites>({ front: null, back: null })
   const dex = mon?.dexNum
   const shiny = Boolean(mon?.shiny)
-  const female = mon?.gender === 'F'
+  const female = mon?.look?.female ?? mon?.gender === 'F'
   const form = mon?.look?.form
   const seed = mon?.look?.seed
   useEffect(() => {
@@ -85,6 +85,7 @@ export function SecondMon({ side, mon, shown, sprites, off, sceneW, sceneH, ente
       mon={mon}
       override={off?.src}
       enter={enter}
+      entry={shown.entry}
       colors={off?.colors}
       style={{
         left: `${((x - size / 2) / sceneW) * 100}%`,

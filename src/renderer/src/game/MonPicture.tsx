@@ -7,6 +7,8 @@ import { dsPos } from '@shared/dsEffect/bundle'
 import { groundOrigin, picSize, puppetOf } from './monPlace'
 import { dsTagAttrs } from './dsMonStyle'
 import Gen4Mon, { type G4Enter } from './Gen4Mon'
+import GbaMonAnim from './gbaMonAnimCanvas'
+import type { EntryCue } from './useBattlePlayback'
 import { drawPuppet, paintSheet, readSheet, type PartSheet } from './puppetCanvas'
 
 // Image d'un monstre en combat : fixe, ou animée et placée comme dans Blanc 2 (redessinée à la finesse de l'écran).
@@ -21,21 +23,30 @@ interface Props {
   colors?: [number[], number[]]
   style: React.CSSProperties
   enter?: G4Enter // scène DS : moment et façon d'entrer
+  entry?: EntryCue // Émeraude : entrée en combat à animer
 }
 
-const MonPicture = forwardRef<HTMLDivElement, Props>(function MonPicture({ sprites, side, slot = 0, doubles = false, mon, override, colors, style, enter = null }, ref) {
+const MonPicture = forwardRef<HTMLDivElement, Props>(function MonPicture({ sprites, side, slot = 0, doubles = false, mon, override, colors, style, enter = null, entry }, ref) {
   const still = (side === 0 ? sprites.back : sprites.front) ?? undefined
   const puppet = puppetOf(sprites, side)
   const size = (side === 0 ? sprites.backSize : sprites.frontSize) ?? 64
+  const art4 = sprites.gen4 && (side === 0 ? sprites.gen4.back : sprites.gen4.front)
+  // entrée animée d'Émeraude : pas pendant une animation d'attaque ni avec un leurre
+  const moving = entry && !override && !mon.sub && sprites.anim && !puppet && !art4 ? sprites.anim : null
+  const picture = <img src={override?.() ?? still} alt={mon.name} draggable={false} className="h-full w-full" style={{ imageRendering: 'pixelated' }} />
   const mood: PuppetMood = { status: mon.status, low: (mon.hpBar ?? mon.hp) * 2 <= mon.maxHp }
   return (
     <div ref={ref} className="absolute" style={{ ...style, aspectRatio: '1' }} {...dsTagAttrs(dsPos(side, slot, doubles), picSize(sprites, side, slot, doubles), groundOrigin(sprites, side))}>
-      {sprites.gen4 ? (
-        <Gen4Mon art={side === 0 ? sprites.gen4.back : sprites.gen4.front} enter={enter} override={override?.()} alt={mon.name} />
+      {art4 ? (
+        <Gen4Mon art={art4} enter={enter} override={mon.sub ? art4.doll.src : override?.()} down={mon.sub ? art4.doll.dy - art4.dy : 0} alt={mon.name} />
       ) : puppet ? (
         <PuppetCanvas sprite={puppet} size={size} side={side} slot={slot} doubles={doubles} mood={mood} colors={colors} alt={mon.name} />
+      ) : moving && entry ? (
+        <GbaMonAnim sheet={side === 0 ? moving.back.sheet : moving.front.sheet} ticks={side === 0 ? moving.back.ticks[moving.back.natureMod[mon.natureRank ?? 0] ?? 0] : moving.front.ticks} cue={entry} alt={mon.name}>
+          {picture}
+        </GbaMonAnim>
       ) : (
-        <img src={override?.() ?? still} alt={mon.name} draggable={false} className="h-full w-full" style={{ imageRendering: 'pixelated' }} />
+        picture
       )}
     </div>
   )

@@ -5,6 +5,7 @@ import type { MenuScreens } from '@shared/menuScreens'
 import { cut, type Img } from '@shared/dsImg'
 import { moveOn, partyList, partyMoves, partySelect, withMessage, type DsMenuSkin, type DsMon, type DsScene } from '@shared/dsMenus'
 import { tr } from '@shared/lang/tr'
+import { moveScene, movesScene, summaryScene } from '@shared/dsSheet'
 import { audio } from '../audio'
 import DsScreen, { useDsKeys, useImages } from './DsScreen'
 import { useDsSkin } from './dsSkin'
@@ -22,7 +23,7 @@ interface Props {
   onBack: (() => void) | null
 }
 
-type View = 'list' | 'select' | 'moves'
+type View = 'list' | 'select' | 'moves' | 'summary' | 'check' | 'move'
 type DsApi = { getDsMonIcon?: (dex: number) => Promise<string | null> }
 
 // Icônes de la créature (2 images de 32x32 l'une sous l'autre) : celles de Platine si le canal existe.
@@ -49,6 +50,7 @@ function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & {
   const [view, setView] = useState<View>('list')
   const [chosen, setChosen] = useState(0)
   const [cursor, setCursor] = useState(0)
+  const [slot, setSlot] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [urls, setUrls] = useState<Record<number, string>>({})
   const [pose, setPose] = useState(0)
@@ -97,6 +99,14 @@ function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & {
     else if (trapped && !sendOut) setNotice(tr(`${mons.find((v) => v.active)?.name ?? m.name} ne peut pas être\néchangé!`, `${mons.find((v) => v.active)?.name ?? m.name} can’t be switched\nout!`))
     else onPick(m.index)
   }
+  const sheet = mons[chosen]?.sheet
+  // fiche suivante ou précédente de l'équipe, même écran
+  const turn = (step: number): void => setChosen((c) => (c + step + mons.length) % mons.length)
+  const detail = (i: number): void => {
+    if (!sheet?.moves[i]) return
+    setSlot(i)
+    open('move', i)
+  }
   const moves = mons[chosen]?.moves ?? []
   const pickMove = (i: number): void => {
     const v = moves[i]
@@ -111,7 +121,21 @@ function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & {
       else pickMon(i)
     } else if (view === 'select') {
       if (i === 0) send()
+      else if (i === 2) open('summary', 2)
+      else if (i === 3) open('check')
       else toList()
+    } else if (view === 'summary') {
+      if (i === 3) open('select')
+      else if (i === 2) open('check')
+      else turn(i === 0 ? 1 : -1)
+    } else if (view === 'check') {
+      if (i === 7) open('select')
+      else if (i === 6) open('summary', 2)
+      else if (i >= 4) turn(i === 4 ? 1 : -1)
+      else detail(i)
+    } else if (view === 'move') {
+      if (i === 4) open('check', slot)
+      else detail(i)
     } else if (i === 4) toList()
     else pickMove(i)
   }
@@ -120,7 +144,13 @@ function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & {
   const base: DsScene =
     view === 'select' && shown
       ? partySelect(skin, shown, sendOut ? tr('ENVOYER', 'SEND OUT') : tr('ECHANGER', 'SHIFT'), cursor)
-      : view === 'moves' && shown
+      : view === 'summary' && shown && sheet
+        ? summaryScene(skin, shown, sheet, cursor)
+        : view === 'check' && shown && sheet
+          ? movesScene(skin, shown, sheet, cursor)
+          : view === 'move' && shown && sheet
+            ? moveScene(skin, shown, sheet, slot, cursor)
+            : view === 'moves' && shown
         ? partyMoves(skin, shown, moves, tr('Laquelle restaurer?', 'Restore which move?'), cursor)
         : partyList(skin, list, cursor, use ? tr('Utiliser sur quel {#Mon}?', 'Use on which {#Mon}?') : tr('Choisir un {#Mon}.', 'Choose a {#Mon}.'), Boolean(onBack))
   const scene = notice ? withMessage(skin, base, notice) : base
@@ -133,15 +163,24 @@ function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & {
       setCursor(next)
     },
     confirm: () => (notice ? setNotice(null) : pick(cursor)),
-    back: () => (notice ? setNotice(null) : view === 'list' ? onBack?.() : toList()),
+    back: () =>
+      notice ? setNotice(null) : view === 'list' ? onBack?.() : view === 'summary' || view === 'check' ? open('select') : view === 'move' ? open('check', slot) : toList(),
     digit: (n) => !notice && view === 'list' && n <= mons.length && pickMon(n - 1)
   })
 
+  const word = (i: number): string => skin.menus.sheet?.words[i] ?? ''
+  const sheetNames = [0, 1, 2, 3].map((i) => skin.menus.sheet?.moveNames[sheet?.moves[i]?.num ?? -1] ?? '')
   const labels =
     view === 'list'
       ? [0, 1, 2, 3, 4, 5].map((i) => mons[i]?.name ?? '').concat(tr('Retour', 'Back'))
       : view === 'select'
-        ? [sendOut ? tr('ENVOYER', 'SEND OUT') : tr('ECHANGER', 'SHIFT'), tr('Retour', 'Back')]
+        ? [sendOut ? tr('ENVOYER', 'SEND OUT') : tr('ECHANGER', 'SHIFT'), tr('Retour', 'Back'), word(18), word(19)]
+        : view === 'summary'
+          ? [tr('Suivant', 'Next'), tr('Précédent', 'Previous'), word(19), tr('Retour', 'Back')]
+          : view === 'check'
+            ? [...sheetNames, tr('Suivant', 'Next'), tr('Précédent', 'Previous'), word(18), tr('Retour', 'Back')]
+            : view === 'move'
+              ? [...sheetNames, tr('Retour', 'Back')]
         : [0, 1, 2, 3].map((i) => moves[i]?.name ?? '').concat(tr('Retour', 'Back'))
   return <DsScreen scene={scene} labels={notice ? [tr('Suite', 'Next')] : labels} onHover={setCursor} onPick={pick} onAny={notice ? () => setNotice(null) : undefined} />
 }

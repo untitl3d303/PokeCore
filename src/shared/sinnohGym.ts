@@ -1,13 +1,20 @@
 // Mécanismes des arènes de Sinnoh en 2D : l'état du mécanisme change la collision de la carte (règles relevées
 // dans la ROM : tables lues par main/nds/gen4/gen4GymData, rien n'est recopié ici).
+import type { GymArt } from './sinnohGymArt'
+
 export type Cell = [number, number]
 
-export type GymData =
-  | { kind: 'eterna'; clock: string[]; fountain: string; jumps: ([number, number, boolean] | null)[] }
+export interface GymGear { piece: string; x: number; y: number; z: number; turn: number; reverse: boolean; vertical: boolean }
+
+export type GymData = GymMechanism & { art?: GymArt; presses?: [string, number][] } // cases « x,y » à bouton
+
+export type GymMechanism =
+  | { kind: 'eterna'; clock: string[]; fountain: string; jumps: ([number, number, boolean] | null)[]; times: [number, number][] }
   | { kind: 'pastoria'; buttons: [number, number, number][]; heights: number[]; kinds: number[] } // case et niveau d'eau (0 bas, 1 moyen, 2 haut) ; hauteur et sorte de chaque case
   | { kind: 'veilstone'; table: string; bags: Cell[]; tires: Cell[] }
-  | { kind: 'canalave'; floors: string[]; platforms: { a: [number, number, number]; b: [number, number, number]; inB: boolean }[]; people: [number, number][] }
-  | { kind: 'sunyshore'; room: number; entrance: number; regions: [number, number, number, number][]; states: number[][] }
+  | { kind: 'canalave'; floors: string[]; platforms: { a: [number, number, number]; b: [number, number, number]; inB: boolean; model?: number }[]; people: [number, number][] }
+  | { kind: 'sunyshore'; room: number; entrance: number; regions: [number, number, number, number][]; states: number[][]; gears: GymGear[] }
+  | { kind: 'snowpoint'; balls: [number, number, number][]; slopes: number[]; width: number } // boule : personnage, case
   | { kind: 'hearthome'; doors: Cell[] }
 
 export interface GymState {
@@ -15,6 +22,8 @@ export interface GymState {
   bags: Cell[]
   tires: Cell[]
   inB: boolean[] // position de chaque plateforme
+  broken: number[] // boules de neige cassées
+  speed: number // élan sur la glace (0 à 3)
 }
 
 export interface Mark { x: number; y: number; w: number; h: number; kind: 'sol' | 'mur' | 'sac' | 'pneus' | 'plateforme' | 'eau' | 'indice' }
@@ -33,7 +42,7 @@ const same = (p: Cell, x: number, y: number): boolean => p[0] === x && p[1] === 
 
 /** État à l'entrée dans la salle ; `saved` = horloge gardée d'une visite à l'autre, `entryY` = ligne d'arrivée. */
 export function gymInit(data: GymData, saved = 0, entryY = 0): GymState {
-  const s: GymState = { level: 0, bags: [], tires: [], inB: [] }
+  const s: GymState = { level: 0, bags: [], tires: [], inB: [], broken: [], speed: 0 }
   if (data.kind === 'eterna') s.level = Math.min(4, saved)
   if (data.kind === 'pastoria') s.level = 1
   if (data.kind === 'sunyshore') s.level = entryY === data.entrance ? 0 : 2 - data.room
@@ -57,6 +66,41 @@ export function gymDoors<W extends { x: number; y: number; warpId: number }>(dat
     return door < 0 || door === s.level ? w : { ...back, x: w.x, y: w.y, warpId: 1 }
   })
 }
+
+/** Pente sous les pieds dans une direction : -1 descend, 0 plat, 1 monte. */
+export function gymSlope(data: GymData, x: number, y: number, dir: string): number {
+  if (data.kind !== 'snowpoint') return 0
+  const k = ['up', 'down', 'left', 'right'].indexOf(dir)
+  return (Math.floor((data.slopes[y * data.width + x] ?? 40) / 3 ** k) % 3) - 1
+}
+
+const BACK: Record<string, string> = { up: 'down', down: 'up', left: 'right', right: 'left' }
+
+/**
+ * Frimapic, arrivée sur une case de glace en allant vers `dir` : avec de l'élan la boule de neige de devant casse,
+ * monter freine (sans élan on redescend), descendre accélère. `free` dit si une case se laisse prendre, boules
+ * déjà cassées comprises. `dir` null : on s'arrête.
+ */
+export function gymIce(data: GymData, s: GymState, x: number, y: number, dir: string, free: (x: number, y: number, broken: number[]) => boolean): { state: GymState; dir: string | null; broke: number | null } {
+  if (data.kind !== 'snowpoint') return { state: s, dir, broke: null }
+  const [dx, dy] = GYM_STEPS[dir]
+  const ball = s.speed >= 1 ? data.balls.find((b) => b[1] === x + dx && b[2] === y + dy && !s.broken.includes(b[0])) : undefined
+  const broken = ball ? [...s.broken, ball[0]].sort((a, b) => a - b) : s.broken
+  const to = (speed: number, next: string | null): { state: GymState; dir: string | null; broke: number | null } =>
+    ({ state: { ...s, broken, speed }, dir: next, broke: ball ? ball[0] : null })
+  const slope = gymSlope(data, x, y, dir)
+  const back = BACK[dir]
+  const open = (d: string): boolean => free(x + GYM_STEPS[d][0], y + GYM_STEPS[d][1], broken)
+  if (!open(dir)) return slope > 0 && open(back) ? to(0, back) : to(0, null)
+  if (slope > 0) return s.speed > 0 ? to(s.speed - 1, dir) : open(back) ? to(0, back) : to(0, null)
+  return to(slope < 0 ? Math.min(3, s.speed + 1) : s.speed, dir)
+}
+
+/**
+ * Durée d'une case de glace, en ms. La DS avance à 30 images par seconde : 4 images par case sans élan acquis,
+ * 3 avec un cran, 2 à partir de deux ; 16 quand la pente renvoie le joueur en arrière.
+ */
+export const gymIceMs = (speed: number, turned: boolean): number => ((turned ? 16 : [4, 3, 2, 2][speed] ?? 2) * 1000) / 30
 
 /** true : la case est fermée ; false : ouverte quoi qu'en dise la carte ; undefined : règle ordinaire. */
 export function gymBlocked(data: GymData, s: GymState, x: number, y: number): boolean | undefined {

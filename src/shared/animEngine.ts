@@ -35,6 +35,7 @@ interface Globals {
   unfaded: number // gPlttBufferUnfaded
   faded: number // gPlttBufferFaded
   monGfx: number // gMonSpritesGfxPtr : images des monstres décompressées (lues par monbg)
+  monBgTasks: number // numéros des 2 tâches de fond d'un monstre (255 = aucune)
   loadMoveBg: number
   loadDefaultBg: number
 }
@@ -219,6 +220,10 @@ export class AnimEngine {
   }
   gpuReg(reg: number): number {
     return this.mem.r16(0x04000000 + reg)
+  }
+
+  setArg(i: number, v: number): void {
+    this.mem.w16(this.g.args + (i & 7) * 2, v)
   }
 
   private args(a: number[]): void {
@@ -525,6 +530,8 @@ export const HLE: Record<string, Hle> = {
   '7c1ed18a': (e, cpu) => e.sound(cpu.r[0], cpu.r[1]),
   // PlayCry3(espèce, pan, mode)
   '577ffb31': (e, cpu) => e.cry(cpu.r[1], cpu.r[2]),
+  // Émeraude : même cri, la musique restant baissée (cris avec écho)
+  '70b03cb5': (e, cpu) => e.cry(cpu.r[1], cpu.r[2]),
   // IsBattlerSpriteVisible(battler) : seuls les deux monstres du combat simple (0 et 1) existent
   a68864fc: (_e, cpu) => void (cpu.r[0] = (cpu.r[0] & 255) < 2 ? 1 : 0),
   // GetMonData(mon, champ) : l'équipe n'est pas en mémoire émulée ; l'espèce (11, 65) doit juste être non nulle pour que le cri parte

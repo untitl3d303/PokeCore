@@ -42,6 +42,11 @@ export interface DoorCell {
   y: number
   size: 0 | 1 // 0 = 16x16, 1 = 16x32 (la case du dessus est aussi redessinée)
   sound: number
+  // Sinnoh : image à part pour chaque porte (place en pixels depuis le coin de la case) et cadence à elle
+  ox?: number
+  oy?: number
+  open?: DoorStep[]
+  close?: DoorStep[]
 }
 
 export interface DoorInfo {
@@ -49,6 +54,7 @@ export interface DoorInfo {
   open: DoorStep[]
   close: DoorStep[]
   pngBase64: string // bande : colonne = porte, rangée de 32 px = vue
+  frame?: { w: number; h: number } // taille d'une image ; absente = 16 x 32
 }
 
 // Position (px) de l'image d'une porte dans la bande : colonne de 16 px par porte, 3 rangées de 32 px.

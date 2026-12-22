@@ -82,7 +82,7 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
         const berryField = await loadBerryField(m.objects ?? [], m.scriptIr?.scripts).catch(() => null)
         if (berryField) Object.assign(sprites, berryField.sprites)
         const objects = markBerryObjects(m.objects ?? [], m.scriptIr?.scripts, berryField)
-        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, owned: m.owned, lift: m.lift, liftOver: m.liftOver, wildAttr: m.wildAttr, blocked, objects, sprites, image, topImage, anim, berry: berryField?.trees }
+        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, owned: m.owned, lift: m.lift, liftOver: m.liftOver, wildAttr: m.wildAttr, reflect: m.reflect, blocked, objects, sprites, image, topImage, anim, berry: berryField?.trees }
       } catch (e) {
         console.error('Carte voisine illisible', c, e)
         return null

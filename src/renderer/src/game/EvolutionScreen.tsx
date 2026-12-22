@@ -5,6 +5,8 @@ import { audio, SCENE_BGM, SE } from '../audio'
 import { isBackKey } from './controls'
 import { isConfirmKey } from './menuNav'
 import MoveLearnPanel from './MoveLearnPanel'
+import { MonFrontOnce } from './gbaMonAnimCanvas'
+import type { MonAnims } from '@shared/monAnim'
 import type { PendingLearn } from '@shared/moveLearn'
 
 interface Props {
@@ -19,6 +21,7 @@ type Phase = 'anim' | 'done' | 'cancelled'
 export default function EvolutionScreen({ evo, onDone }: Props) {
   const [from, setFrom] = useState<string | null>(null)
   const [to, setTo] = useState<string | null>(null)
+  const [toAnim, setToAnim] = useState<MonAnims | undefined>(undefined) // Émeraude : la nouvelle forme s'anime
   const [showNew, setShowNew] = useState(false)
   const [phase, setPhase] = useState<Phase>('anim')
   const [text, setText] = useState(tr(`Quoi ? ${evo.fromName} évolue !`, `What? ${evo.fromName} is evolving!`))
@@ -28,7 +31,7 @@ export default function EvolutionScreen({ evo, onDone }: Props) {
   useEffect(() => {
     let alive = true
     void window.api.getBattleSprites(evo.fromDex, evo.shiny).then((s) => alive && setFrom(s.front))
-    void window.api.getBattleSprites(evo.toDex, evo.shiny).then((s) => alive && setTo(s.front))
+    void window.api.getBattleSprites(evo.toDex, evo.shiny).then((s) => alive && (setTo(s.front), setToAnim(s.anim)))
     return () => {
       alive = false
     }
@@ -102,7 +105,9 @@ export default function EvolutionScreen({ evo, onDone }: Props) {
         <MoveLearnPanel uid={learn.uid} only={learn.moves} onDone={(m) => onDone(true, [text, m].filter(Boolean).join(' '))} />
       )}
       <div className="flex h-64 w-64 items-center justify-center">
-        {src && (
+        {phase === 'done' && to ? (
+          <MonFrontOnce anim={toAnim} src={to} alt="" className="h-64 w-64" />
+        ) : src && (
           <img
             src={src}
             alt=""

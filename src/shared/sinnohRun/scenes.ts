@@ -55,6 +55,7 @@ export const scenesOp: SinnohOp = async (op, a, c) => {
     case 'dscameraend': host.camera?.remove(); return true
     case 'dsprevmap': vars[a[0]] = (await host.ds?.('prevzone')) ?? 0; return true
     case 'dsprewarp': await host.ds?.('prewarp'); return true
+    case 'dsdw': await host.ds?.('dw', a[0], a[1], a[2]); return true // Monde Distorsion : dalle ou ascenseur
     case 'dsarrive': await host.ds?.('arrive', DIRS[value(a[0])] ?? 'down'); return true
   }
   return null

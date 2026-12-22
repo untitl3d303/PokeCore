@@ -4,6 +4,7 @@ import { typeId, type PcSortKey } from '@shared/pcSort'
 import { STAT_IDS } from '@shared/mon'
 import { STAT_LABELS, type TeamMonView } from '@shared/team'
 import ItemIcon from './ItemIcon'
+import { eggStepsText } from './eggStepsText'
 import { eggHint, IvHexagon, ivColor, MonSprite, RibbonList } from './MonSummary'
 import { tr } from '@shared/lang/tr'
 
@@ -176,6 +177,7 @@ export function PcSummary({ mon, tags, footer }: { mon: TeamMonView | null | und
             <MonSprite dex={mon.dex} egg shiny={false} className="h-32 w-32" />
             <div className="text-[25px] font-bold">{tr('OEUF', 'EGG')}</div>
             <div className="text-slate-400">{eggHint(mon.eggCycles ?? 0)}</div>
+            {mon.eggSteps !== undefined && <div className="font-semibold">{eggStepsText(mon.eggSteps)}</div>}
           </div>
         ) : (
           <>

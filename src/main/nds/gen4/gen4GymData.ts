@@ -1,10 +1,15 @@
 // Données des mécanismes d'arène : évènements de la zone et tables du module de code des arènes, retrouvées
 // par leur forme (jamais par adresse).
-import type { GymData } from '../../../shared/sinnohGym'
+import type { GymData, GymGear, GymMechanism } from '../../../shared/sinnohGym'
+import { g3dBlocks } from '../../../shared/ds3d/g3d'
+import { parseBmd } from '../../../shared/ds3d/mdl0'
+import { parseTex0 } from '../../../shared/ds3d/tex0'
 import { overlayCount, readOverlay } from '../ndsOverlay'
-import type { NdsRom } from '../ndsRom'
+import { unpacked, type NdsRom } from '../ndsRom'
 import { readEvents, type Person } from './gen4Events'
-import { blockAltitude, readPlates, tileHeights } from './gen4Heights'
+import { buttonSpecs, swingSpecs } from './gen4GymAnim'
+import { BUILD, EFFECTS, gymArt, gymModel, modelNamed, spinX, type Frame, type PieceSpec } from './gen4GymArt'
+import { blockAltitude, heightsAt, readPlates, tileHeights } from './gen4Heights'
 import { readMatrix, readZoneHeaders } from './gen4Maps'
 import { readZone } from './gen4Zone'
 
@@ -18,6 +23,7 @@ export interface GymTables {
   bags: [number, number][]
   tires: [number, number][]
   rooms: { regions: [number, number, number, number][]; states: number[][] }[]
+  times: [number, number][]
 }
 
 const PLATFORMS = 24
@@ -69,7 +75,7 @@ export function findGymTables(code: Buffer, base: number): GymTables | null {
   if (at < 0) return null
   const platforms: GymTables['platforms'] = Array.from({ length: PLATFORMS }, (_, k) => {
     const b = code.subarray(at + k * 16 + 4, at + k * 16 + 14)
-    return { a: [b[0], b[2], b[6]], b: [b[3], b[5], b[7]], inB: !!b[8] }
+    return { a: [b[0], b[2], b[6]], b: [b[3], b[5], b[7]], inB: !!b[8], model: code.readUInt32LE(at + k * 16) }
   })
   // horloge (5 cadrans de 13 x 13) puis les quatre étages de 32 x 32
   const clockAt = at + PLATFORMS * 16
@@ -104,6 +110,12 @@ export function findGymTables(code: Buffer, base: number): GymTables | null {
     const [x, y] = [code.readUInt16LE(q), code.readUInt16LE(q + 2)]
     return x > 0 && x < 32 && y > 0 && y < 32 && code.readUInt32LE(q + 4) <= 1
   }))
+  // heures de l'horloge : cinq couples (heure, minute) ronds ; le dernier départ possible
+  const timeAt = find(code, 4, 20, (p) => [0, 1, 2, 3, 4].every((k) => {
+    const [h, m] = [code.readUInt16LE(p + k * 4), code.readUInt16LE(p + k * 4 + 2)]
+    return h < 12 && m > 0 && m < 60 && m % 5 === 0
+  }))
+  const times: [number, number][] = timeAt < 0 ? [] : [0, 1, 2, 3, 4].map((k) => [code.readUInt16LE(timeAt + k * 4), code.readUInt16LE(timeAt + k * 4 + 2)])
   if (fount < 0 || veilAt < 0 || stateAt < 0 || jumpAt < 0 || lists.length < 2 || regions.some((r) => !r.length)) return null
   const rooms = PER_STATE.map((n, r) => ({
     regions: regions[r],
@@ -111,10 +123,25 @@ export function findGymTables(code: Buffer, base: number): GymTables | null {
   }))
   const jumps: GymTables['jumps'] = [null]
   for (let k = 1; k <= 4; k++) jumps.push([code.readUInt16LE(jumpAt + k * 8), code.readUInt16LE(jumpAt + k * 8 + 2), !!code.readUInt32LE(jumpAt + k * 8 + 4)])
-  return { clock, fountain: text(code.subarray(fount + 1, fount + 106)), jumps, floors, platforms, veil: text(code.subarray(veilAt, veilAt + 1024)), bags: lists[0], tires: lists[1], rooms }
+  return { clock, fountain: text(code.subarray(fount + 1, fount + 106)), jumps, floors, platforms, veil: text(code.subarray(veilAt, veilAt + 1024)), bags: lists[0], tires: lists[1], rooms, times }
 }
 
 const cache = new WeakMap<NdsRom, GymTables | null>()
+const gearCache = new WeakMap<NdsRom, number[][][]>()
+
+function gearsOf(rom: NdsRom, room: number): GymGear[] {
+  let lists = gearCache.get(rom)
+  if (!lists) {
+    lists = []
+    const ids = GEARS.map((n) => modelNamed(rom, BUILD, n)).filter((n) => n >= 0)
+    for (let k = 0; k < overlayCount(rom) && lists.length < 3; k++) lists = findGears(readOverlay(rom, k), ids)
+    gearCache.set(rom, lists)
+  }
+  return (lists[room] ?? []).map(([model, x, y, z, bits]) => {
+    const vertical = !!(bits & 8)
+    return { piece: `gear${model}${vertical ? 'v' : ''}`, x, y, z, turn: bits & 3, reverse: !!(bits & 4), vertical }
+  })
+}
 
 export function gymTables(rom: NdsRom): GymTables | null {
   let found = cache.get(rom)
@@ -129,13 +156,105 @@ export function gymTables(rom: NdsRom): GymTables | null {
   return found
 }
 
+/** Roues de Rivamar : trois suites de fiches de 8 octets (modèle, x, y, z, départ, sens, dressée) qui désignent les modèles. */
+export function findGears(code: Buffer, ids: number[]): number[][][] {
+  const gear = (p: number): boolean => p >= 0 && p + 8 <= code.length && ids.includes(code.readUInt32LE(p)) && code[p + 4] < 32 && code[p + 5] < 8 && code[p + 6] < 32 && code[p + 7] < 16
+  const lists: number[][][] = []
+  for (let p = 0; p + 8 <= code.length; p += 4) {
+    if (!gear(p) || gear(p - 8)) continue
+    let n = 0
+    while (gear(p + n * 8)) n++
+    if (n >= 3) lists.push(Array.from({ length: n }, (_, k) => [code.readUInt32LE(p + k * 8), ...code.subarray(p + k * 8 + 4, p + k * 8 + 8)]))
+  }
+  return lists
+}
+
+const GEARS = ['gym_gear01', 'gym_gear01_2', 'gym_gear02', 'gym_gear02_2', 'gym_gear03', 'gym_gear03_2', 'gym_gear04', 'gym_gear04_2']
+const TURN = Array.from({ length: 64 }, (_, k): Frame => ({ spin: spinX((k * Math.PI) / 32) }))
+
+/** Images d'une arène : modèles retrouvés par leur nom (ou par la table du jeu) et bruitages. */
+function artFor(rom: NdsRom, data: GymMechanism): GymData['art'] {
+  const fx = (name: string, frames?: Frame[]): PieceSpec => [EFFECTS, name, frames]
+  const prop = (name: string | number, frames?: Frame[]): PieceSpec => [BUILD, name, frames]
+  switch (data.kind) {
+    case 'eterna': return gymArt(rom, { hour: prop('gym04_hari_s'), minute: prop('gym04_hari_l'), jet: fx('gym04_hunsui') }, ['clock', 'clockEnd'])
+    case 'pastoria': return gymArt(rom, { water: prop('r04_w'), ...buttonSpecs(rom) }, ['water'])
+    case 'veilstone': return gymArt(rom, { bag: fx('gym07_sandbag'), tire: fx('gym07_woodbox0'), ...swingSpecs(rom) }, ['kick', 'slide', 'hit', 'topple'])
+    case 'canalave': {
+      const specs: Record<string, PieceSpec> = { floor1: prop('gym02_2f'), floor2: prop('gym02_3f'), floor3: prop('gym02_4f') }
+      for (const id of new Set(data.platforms.map((p) => p.model!))) specs[`plate${id}`] = prop(id)
+      return gymArt(rom, specs, ['lift', 'liftStop'])
+    }
+    case 'sunyshore': {
+      const specs: Record<string, PieceSpec> = {}
+      for (const g of data.gears) specs[g.piece] = prop(Number(g.piece.slice(4).split('v')[0]), g.vertical ? TURN : undefined)
+      return gymArt(rom, specs, ['gear'])
+    }
+    case 'snowpoint': {
+      const file = modelNamed(rom, EFFECTS, 'gym06_o1')
+      const frames = textureSteps(rom, file)
+      return gymArt(rom, { ball: [EFFECTS, file, frames] }, ['snow'])
+    }
+    default: return undefined
+  }
+}
+
+/** Les images de l'éclatement : le modèle avec chacune de ses textures (elles ne diffèrent que par leur numéro). */
+function textureSteps(rom: NdsRom, file: number): Frame[] | undefined {
+  const data = rom.narc(EFFECTS)[file]
+  const base = gymModel(rom, EFFECTS, file)
+  if (!data || !base) return undefined
+  const b = unpacked(data)
+  const at = g3dBlocks(b).get('TEX0')
+  if (at === undefined) return undefined
+  const tex = parseTex0(b, at)
+  const first = tex.textures[0]?.name
+  const pal = tex.palettes[0]?.name
+  return tex.textures.map((_, k): Frame => ({
+    model: parseBmd(b, { textures: { textures: [{ ...tex.textures[k], name: first }], palettes: [{ ...tex.palettes[k], name: pal }], decode: () => tex.decode(k, k) } }) ?? base
+  }))
+}
+
+/** Pente de chaque case, dans les quatre sens : hauteur quatre points plus loin, comme le jeu la mesure sur la glace. */
+function slopesOf(rom: NdsRom, zone: number): number[] {
+  const header = readZoneHeaders(rom)[zone]
+  const area = readZone(rom, header)
+  const matrix = readMatrix(rom, header.matrix)
+  return area.tiles.map((_, i) => {
+    const X = area.originX + (i % area.width)
+    const Z = area.originZ + Math.floor(i / area.width)
+    const plates = readPlates(rom, matrix.lands[(Z >> 5) * matrix.width + (X >> 5)])
+    const at = (dx: number, dz: number): number => Math.max(...heightsAt(plates, (X & 31) * 16 - 248 + dx, (Z & 31) * 16 - 248 + dz))
+    const here = at(0, 0)
+    return [[0, -4], [0, 4], [-4, 0], [4, 0]].reduce((n, [dx, dz], k) => {
+      const d = at(dx, dz) - here
+      return n + (Number.isFinite(d) && Math.abs(d) > 0.1 ? Math.sign(d) + 1 : 1) * 3 ** k
+    }, 0)
+  })
+}
+
+const SNOWBALL = 118 // apparence des boules de neige dans les évènements
+
+/** Les cases à bouton de la salle, lues dans ses déclencheurs et leurs scripts. */
+export function gymPresses(people: { coords: { x: number; y: number; script: number }[]; scriptIr?: { scripts: Record<string, unknown[][]> } | null } | null | undefined): [string, number][] {
+  return (people?.coords ?? []).flatMap((c): [string, number][] => {
+    const op = people?.scriptIr?.scripts[String(c.script - 0x8000000)]?.find((o) => o[0] === 'dsgym')
+    return op ? [[`${c.x},${c.y}`, Number(op[2] ?? 0)]] : []
+  })
+}
+
 /** Étage d'un personnage de Joliberges : les étages sont espacés de dix cases de haut. */
 export const personFloor = (p: Person): number => Math.max(0, Math.min(3, Math.round(p.y / 65536 / 10)))
 
 /** Mécanisme de la zone ; undefined hors des arènes. */
 export function gymData(rom: NdsRom, zone: number): GymData | undefined {
+  const data = gymMechanism(rom, zone)
+  return data && { ...data, art: artFor(rom, data) }
+}
+
+function gymMechanism(rom: NdsRom, zone: number): GymMechanism | undefined {
   const header = readZoneHeaders(rom)[zone]
-  const m = /^C0([245678])GYM010([1-3])$/.exec(header?.name ?? '')
+  const m = /^C0([2456789])GYM010([1-3])$/.exec(header?.name ?? '')
   if (!m) return undefined
   const [, city, room] = m
   const area = readZone(rom, header)
@@ -144,6 +263,11 @@ export function gymData(rom: NdsRom, zone: number): GymData | undefined {
   if (city === '5') {
     if (room !== '2' && room !== '3') return undefined // salles de dresseurs : la sortie du fond change à chaque visite
     return { kind: 'hearthome', doors: events.doors.map(local).filter(([, y]) => y === 2) }
+  }
+  if (city === '9') {
+    if (room !== '1') return undefined
+    const balls = events.people.filter((p) => p.sprite === SNOWBALL).map((p): [number, number, number] => [p.id, ...local(p)])
+    return { kind: 'snowpoint', balls, slopes: slopesOf(rom, zone), width: area.width }
   }
   if (city === '6') {
     // le script du déclencheur dit la couleur : bleu (eau haute), vert (moyenne), jaune (basse)
@@ -163,9 +287,9 @@ export function gymData(rom: NdsRom, zone: number): GymData | undefined {
   if (!t) return undefined
   if (room !== '1' && city !== '8') return undefined
   if (city === '2') return { kind: 'canalave', floors: t.floors, platforms: t.platforms, people: events.people.map((p) => [p.id, personFloor(p)]) }
-  if (city === '4') return { kind: 'eterna', clock: t.clock, fountain: t.fountain, jumps: t.jumps }
+  if (city === '4') return { kind: 'eterna', clock: t.clock, fountain: t.fountain, jumps: t.jumps, times: t.times }
   if (city === '7') return { kind: 'veilstone', table: t.veil, bags: t.bags, tires: t.tires }
   const r = Number(room) - 1
   const south = Math.max(...events.doors.map((d) => local(d)[1]))
-  return { kind: 'sunyshore', room: r, entrance: south, ...t.rooms[r] }
+  return { kind: 'sunyshore', room: r, entrance: south, ...t.rooms[r], gears: gearsOf(rom, r) }
 }

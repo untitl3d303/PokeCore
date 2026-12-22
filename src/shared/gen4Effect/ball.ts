@@ -20,6 +20,8 @@ export interface G4BallData {
   sheet: G4Sheet
   burst: Uint8Array // particules à l'ouverture (envoi)
   effect: Uint8Array // particules de capture
+  recall: Uint8Array // particules du rappel
+  color: number // couleur BGR555 que prend la créature en sortant ou en rentrant
   motion: G4BallMotion
   sounds: G4BallSounds
 }
@@ -33,16 +35,17 @@ interface G4BallTarget {
 export type G4BallRequest = G4BallTarget &
   (
     | { kind: 'send'; side: 0 | 1 } // 0 : le joueur ou son partenaire lance, 1 : la Ball de l'adversaire s'ouvre sur place
+    | { kind: 'recall'; side: 0 | 1 } // la créature rentre : teinte, rétrécissement vers ses pieds
     | { kind: 'capture'; shakes: 0 | 1 | 2 | 3; caught: boolean } // vise l'adversaire
   )
 
 /** Numéro de la créature visée (0 joueur, 1 adversaire, 2 partenaire, 3 second adversaire). */
-export const ballBattler = (req: G4BallRequest): number => (req.kind === 'send' ? req.side : 1) + (req.doubles && req.slot ? 2 : 0)
+export const ballBattler = (req: G4BallRequest): number => (req.kind === 'capture' ? 1 : req.side) + (req.doubles && req.slot ? 2 : 0)
 
 export interface G4BallState {
   frame: number
   ball: { x: number; y: number; rot: number; cell: number; visible: boolean; dark: number }
-  mon: { scale: number; white: number; hidden: boolean } // le monstre envoyé ou visé
+  mon: { scale: number; white: number; hidden: boolean; feet?: boolean } // le monstre envoyé, rappelé ou visé ; feet : rétrécit vers le bas
   particles: { sys: ParticleSystem; flip: boolean }[]
   sounds: G4Sound[]
 }
@@ -61,7 +64,7 @@ export class G4Ball {
   readonly ball = { x: 0, y: 0, rot: 0, cell: 0, visible: true, dark: 0 }
   private readonly spot: { x: number; y: number }
   private readonly type: number
-  readonly mon = { scale: 1, white: 0, hidden: false }
+  readonly mon: G4BallState['mon'] = { scale: 1, white: 0, hidden: false }
   private readonly sounds: G4Sound[] = []
   private systems: ParticleSystem[] = []
   private steps: (() => Task)[] = []
@@ -74,6 +77,7 @@ export class G4Ball {
     const p = toScreen(x, y)
     this.spot = { x: p.x - BURST_SHIFT[this.type][0], y: p.y + BURST_SHIFT[this.type][1] }
     if (req.kind === 'send') this.send(req.side)
+    else if (req.kind === 'recall') this.recall()
     else this.capture(req.shakes, req.caught)
   }
 
@@ -166,6 +170,34 @@ export class G4Ball {
     this.span(1, () => {
       this.ball.visible = false
     })
+  }
+
+  /** Rappel : la Ball s'ouvre aux pieds de la créature, qui prend sa couleur puis rétrécit. */
+  private recall(): void {
+    const at = { x: LAND[this.type][0], y: LAND[this.type][1] }
+    this.mon.feet = true
+    this.ball.x = at.x
+    this.ball.y = at.y
+    let t = 0
+    this.span(25, () => {
+      // Ball : fermée, entrouverte à la 4e image, puis elle se referme.
+      this.ball.cell = this.frameCell(1, t < 4 ? 0 : t < 10 ? 2 : t < 16 ? 1 : 0)
+      this.mon.white = Math.min(1, t / 16)
+      this.mon.scale = 1 - Math.max(0, t - 16) / 8
+      if (t === 4) {
+        this.sound(this.data.sounds.open)
+        this.burst(this.data.recall, at.x - 1, at.y - 4)
+      }
+      t++
+    })
+    this.span(1, () => {
+      this.mon.hidden = true
+      this.ball.visible = false
+    })
+  }
+
+  private frameCell(anim: number, frame: number): number {
+    return this.data.sheet.anims[anim]?.frames[frame]?.cell ?? 0
   }
 
   /** La Ball tombe et rebondit : pas verticaux et poses lus dans la ROM. */

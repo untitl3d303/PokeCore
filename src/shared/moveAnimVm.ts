@@ -429,6 +429,7 @@ export class MoveAnimVm {
           break
         case 0x10:
           this.args[c[1] as number] = (c[2] as number) | ((c[3] as number) << 8)
+          this.engine?.setArg(c[1] as number, this.args[c[1] as number]) // les tâches déjà lancées le lisent aussi
           break
         case 0x11:
           this.stack.push({ cmds: this.data.scripts[c[1] as string] ?? [], pc: 0 })

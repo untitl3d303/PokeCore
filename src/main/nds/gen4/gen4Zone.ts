@@ -1,5 +1,7 @@
 // Une zone entière : les cases de ses blocs dans sa matrice, à coordonnées « matrice » (celles des évènements).
+import { isGen4Distortion } from '../../../shared/gen4Songs'
 import type { NdsRom } from '../ndsRom'
+import { distortionLayout } from './gen4DistortionMap'
 import { readMatrix, readTiles, type MapMatrix, type ZoneHeader } from './gen4Maps'
 import type { Tile } from './gen4Tiles'
 
@@ -36,6 +38,10 @@ export function assembleZone(blocks: { x: number; z: number; land: number }[], t
 }
 
 export function readZone(rom: NdsRom, zone: ZoneHeader): ZoneMap {
+  if (isGen4Distortion(zone.id)) { // Monde Distorsion : sol et murs dépliés
+    const layout = distortionLayout(rom, zone)
+    if (layout) return layout.zone
+  }
   return assembleZone(zoneBlocks(readMatrix(rom, zone.matrix), zone.id), (land) => readTiles(rom, land))
 }
 

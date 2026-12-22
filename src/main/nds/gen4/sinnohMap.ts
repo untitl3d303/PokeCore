@@ -3,7 +3,10 @@ import { EMPTY_EVENTS } from '@shared/mapEvents'
 import type { MapConnection, MapData, WarpEvent } from '@shared/maps'
 import { DYNAMIC_MAP } from '../../../shared/dynamicWarp'
 import { SINNOH_HOME_ZONE, sinnohMapId } from '@shared/sinnoh'
+import { isGen4Distortion } from '../../../shared/gen4Songs'
 import type { NdsRom } from '../ndsRom'
+import { distortionLayout } from './gen4DistortionMap'
+import { distortionRides } from './gen4DistortionRides'
 import { readEvents, type Door } from './gen4Events'
 import { blockAltitude, readPlates, tileHeights } from './gen4Heights'
 import { ARCHIVES, findHeaderTables, readMatrix, readZoneHeaders, type MapMatrix, type ZoneHeader } from './gen4Maps'
@@ -126,7 +129,9 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
 
   const collision = cells.map((c) => c.coll)
   const ledges = cells.map((c) => c.ledge)
-  const { elevations, lift, liftOver } = relief(heightsOf(rom, m, map), map.tiles, collision, width)
+  // Monde Distorsion : des plateformes à plat, sans relief
+  const layout = isGen4Distortion(zoneId) ? distortionLayout(rom, zone) : null
+  const { elevations, lift, liftOver } = relief(layout ? map.tiles.map(() => []) : heightsOf(rom, m, map), map.tiles, collision, width)
   const flags = w.flags(zoneId)
   return {
     width,
@@ -140,7 +145,8 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
     wildAttr: cells.map((c) => c.attr),
     walls: wallCodes(cells.map((c) => c.closed), width),
     warps,
-    connections: connectionsOf(w, zone, m, map),
+    connections: layout ? [] : connectionsOf(w, zone, m, map),
+    dw: layout ? { ...layout.dw, rides: distortionRides(rom, layout).all } : undefined,
     bikeOk: (flags & 0x1000) !== 0,
     flyOk: (flags & 0x8000) !== 0, // VOL : dehors seulement, comme sur DS
     runOk: (flags & 0x2000) !== 0,

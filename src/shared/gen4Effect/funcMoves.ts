@@ -107,12 +107,6 @@ export const MOVE_FUNCS: Record<number, Fn> = {
     seq(vm, b, times(5, [[2, { rot: 15, x: 5 }], [4, { rot: -15, x: -5 }], [2, { rot: 0, x: 0 }]]))
     shakeMon(vm, b, v[1], v[2], v[3], v[4])
   },
-  // Ampleur : secousse selon la puissance tirée (moyenne : puissance 70)
-  28: (vm) => {
-    for (const b of vm.battlers(64)) shakeMon(vm, b, 5, 0, 0, 10)
-    let t = 0
-    vm.start(() => ((vm.bg.shake = { x: ++t < 20 ? (t % 2 ? 5 : -5) : 0, y: 0 }), t < 20))
-  },
   // Retour : quatre petits bonds
   29: (vm) => seq(vm, vm.attacker, times(4, [[6, { y: -32 }], [6, { y: 0 }]])),
   // Corps-à-corps : saisie, tour complet lent, projection
@@ -144,32 +138,11 @@ export const MOVE_FUNCS: Record<number, Fn> = {
       return true
     })
   },
-  // Extrasenseur : la cible se tord en trois vagues
-  37: (vm) => {
-    let t = 0
-    vm.start(() => {
-      const part = Math.floor(t / 16)
-      const amplitude = [16, -16, 20][part] ?? 0
-      vm.mons[vm.defender].wave = amplitude ? { phase: t * [5, -5, 10][part] * 3, amplitude: amplitude * Math.sin(((t % 16) / 16) * Math.PI), step: 180 / 40 } : undefined
-      return ++t <= 48
-    })
-  },
   // Ruse : rideau, les créatures s'effacent le temps du coup
   41: (vm) => bgFlash(vm, WHITE, 16, 8, 7, 8),
   43: (vm) => {
     const b = vm.defender
     seq(vm, b, [[8, { sx: 0.7, sy: 3 }], [8, { sx: 1, sy: 1 }]], () => shakeMon(vm, b, 2, 0, 1, 2))
-  },
-  // Ocroupi : le décor brunit en ondulant
-  45: (vm) => {
-    let t = 0
-    vm.start(() => {
-      t++
-      const on = t < 60
-      vm.bg.tint = on ? { color: 0x0d5a, amount: Math.min(12, t, 60 - t) / 16 } : null
-      vm.bg.wave = on ? { phase: t * 6, amplitude: 8 } : null
-      return on
-    })
   },
   // Mégacorne : la corne (l'attaquant) charge, la cible est repoussée
   47: (vm) => {
@@ -185,18 +158,11 @@ export const MOVE_FUNCS: Record<number, Fn> = {
     shakeMon(vm, vm.attacker, 2, 0, 0, 10)
     seq(vm, vm.attacker, [[10, { sx: 1.2, sy: 1.2 }], [10, { sx: 1, sy: 1 }]])
   },
-  // Camouflage : la créature se fond presque dans le décor, qui ondule
-  55: (vm) => {
-    wave(vm, vm.attacker, 4, 2, 9, 120)
-    seq(vm, vm.attacker, [[16, { alpha: 2 / 16 }], [88], [16, { alpha: 1 }]])
-  },
   // Surpuissance : gonfle en rougissant
   56: (vm) => {
     blink(vm, vm.attacker, 0x001f, 10, 3, 12)
     seq(vm, vm.attacker, times(3, [[6, { sx: 1.25, sy: 1.25 }], [6, { sx: 1, sy: 1 }]]))
   },
-  // Copie : la créature double de taille en s'effaçant
-  58: (vm) => trail(vm, vm.attacker, (t) => (t > 10 ? null : { x: 0, y: 0, alpha: 1 - t / 10 })),
   // Poing Ombre : trois frappes à droite puis à gauche, avec deux images en retard
   59: (vm) => {
     const d = vm.dir(vm.attacker)
@@ -219,10 +185,6 @@ export const MOVE_FUNCS: Record<number, Fn> = {
       return on
     })
   },
-  // Dessin partiel : la créature réapparaît de bas en haut
-  67: (vm) => seq(vm, vm.attacker, [[1, { sy: 0.01 }], [20, { sy: 1 }]]),
-  // Pixellisation : approchée par un scintillement
-  69: (vm) => blink(vm, vm.attacker, WHITE, 8, 4, 6),
   // Jeu de Rôle : un double de la cible glisse vers l'attaquant en rétrécissant
   70: (vm) => {
     const from = vm.monAt(vm.defender)
@@ -235,7 +197,5 @@ export const MOVE_FUNCS: Record<number, Fn> = {
     const d = vm.monAt(vm.defender)
     seq(vm, vm.attacker, [[15, { x: d.x - a.x, y: d.y - a.y }], [15, { x: 0, y: 0 }]])
   },
-  75: () => undefined,
-  // Gribouille : la créature se redessine ligne par ligne
-  79: (vm) => seq(vm, vm.attacker, [[1, { sy: 0.01, alpha: 0.6 }], [40, { sy: 1, alpha: 1 }]])
+  75: () => undefined
 }

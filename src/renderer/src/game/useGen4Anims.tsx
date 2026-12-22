@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { canvas as blank, type Img } from '@shared/dsImg'
 import { g4BallItem, g4Common, g4Weather, G4_FX } from '@shared/gen4Common'
-import type { G4BallRequest } from '@shared/gen4Effect/ball'
+import { ballBattler, type G4BallRequest } from '@shared/gen4Effect/ball'
 import type { G4Stage } from '@shared/gen4Effect/compose'
 import { G4_SHADOW_DROP, type G4SceneData } from '@shared/gen4Scene'
 import type { BattleEvent } from '@shared/battle'
@@ -18,6 +18,7 @@ export interface G4Actor {
   at: { x: number; y: number }
   dy: number
   dex: number | undefined
+  doll?: boolean // son leurre est à sa place
   shown: boolean
   /** Image et place relues : au lancer d'une Ball, l'écran n'a pas encore forcément celles du nouveau monstre. */
   fresh: () => Promise<{ image: string | null; at: { x: number; y: number } } | null>
@@ -102,7 +103,7 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
 
   // charge puis joue ; la promesse aboutit toujours (échec de chargement, animation absente, délai dépassé)
   const run = useCallback(
-    (load: () => Promise<Anim | null>, only: number | null): Promise<void> =>
+    (load: () => Promise<Anim | null>, only: number | null, onStart?: () => void, alt?: string): Promise<void> =>
       new Promise<void>((resolve) => {
         let key = 0
         let over = false
@@ -119,6 +120,8 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
           const stage = anim && liveRef.current ? await stageOf(liveRef.current, only) : null
           if (!anim || !stage || !alive.current || over) return done()
           key = ++seq.current
+          if (alt) stage.alt = await read(alt)
+          onStart?.()
           setRunning((list) => [...list, { key, anim, stage, done }])
         })().catch((e) => {
           console.error('animation Platine :', e)
@@ -130,12 +133,12 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
 
   /** Attaque ou effet général d'un événement du combat. `turn` : second temps d'une attaque en deux tours. */
   const play = useCallback(
-    (ev: BattleEvent, extra: { status?: boolean; ds?: number } | undefined, turn = 0): Promise<void> | null => {
+    (ev: BattleEvent, extra: { status?: boolean; ds?: number } | undefined, turn = 0, alt?: string): Promise<void> | null => {
       const live = liveRef.current
       if (!live?.scene) return null
       const attacker = ev.side + (live.doubles && ev.slot ? 2 : 0)
       const request = (move: number, common: boolean, defender: number) => ({
-        move, common, attacker, defender, doubles: live.doubles, weather: weather.current, effectChance: turn
+        move, common, attacker, defender, doubles: live.doubles, weather: weather.current, effectChance: turn, magnitude: ev.magnitude
       })
       const load = (req: ReturnType<typeof request>) => async (): Promise<Anim | null> => {
         const bundle = await window.api.getPlatineAnim(req)
@@ -152,7 +155,7 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
       if (!ev.moveNum) return null
       const foe = ev.targetSide ?? (ev.side === 0 ? 1 : 0)
       const defender = foe + (live.doubles && ev.targetSide !== undefined && ev.targetSlot ? 2 : 0)
-      return run(load(request(ev.moveNum, false, defender)), null)
+      return run(load(request(ev.moveNum, false, defender)), null, undefined, alt)
     },
     [liveRef, run]
   )
@@ -169,11 +172,11 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
   )
 
   const ball = useCallback(
-    (item: string, request: G4BallRequest): Promise<void> =>
+    (item: string, request: G4BallRequest, onStart?: () => void): Promise<void> =>
       run(async () => {
         const data = await window.api.getPlatineBall(g4BallItem(item))
         return data && { ball: data, request }
-      }, request.kind === 'send' ? request.side + (request.doubles && request.slot ? 2 : 0) : 1 + (request.doubles && request.slot ? 2 : 0)),
+      }, ballBattler(request), onStart),
     [run]
   )
 

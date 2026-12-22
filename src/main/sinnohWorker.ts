@@ -1,23 +1,45 @@
 // Fil séparé qui dessine le décor de Sinnoh (lancé par nds/gen4/sinnohImages.ts). La ROM reste ouverte et les
-// modèles restent en mémoire d'une demande à l'autre.
+// modèles restent en mémoire d'une demande à l'autre. Le décor fixe passe tout de suite ; ce qui bouge se calcule
+// bloc par bloc entre les demandes, la plus récente d'abord.
 import { parentPort } from 'worker_threads'
-import { composeZone } from './nds/gen4/gen4Compose'
+import { composeMoving, composeZone, type SinnohMoving } from './nds/gen4/gen4Compose'
 import type { SinnohReply, SinnohRequest } from './nds/gen4/sinnohImages'
 import { openNds, type NdsRom } from './nds/ndsRom'
 
 let open: { path: string; rom: NdsRom } | null = null
+const jobs: { id: number; steps: Generator<undefined, SinnohMoving> }[] = []
+
+const reply = (r: SinnohReply): void => parentPort?.postMessage(r)
+const failed = (id: number, e: unknown): void => reply({ id, error: e instanceof Error ? e.message : String(e) })
+
+function step(): void {
+  const job = jobs[jobs.length - 1]
+  if (!job) return
+  try {
+    const r = job.steps.next()
+    if (r.done) {
+      jobs.splice(jobs.indexOf(job), 1)
+      reply({ id: job.id, moving: r.value })
+    }
+  } catch (e) {
+    jobs.splice(jobs.indexOf(job), 1)
+    failed(job.id, e)
+  }
+  if (jobs.length) setImmediate(step)
+}
 
 parentPort?.on('message', (m: SinnohRequest) => {
-  let reply: SinnohReply
   try {
     if (open?.path !== m.romPath) {
+      for (const j of jobs.splice(0)) failed(j.id, 'ROM changée')
       open?.rom.close()
       open = null
       open = { path: m.romPath, rom: openNds(m.romPath) }
     }
-    reply = { id: m.id, images: composeZone(open.rom, m.cacheDir, m.zone) }
+    if (!m.moving) return reply({ id: m.id, images: composeZone(open.rom, m.cacheDir, m.zone) })
+    jobs.push({ id: m.id, steps: composeMoving(open.rom, m.cacheDir, m.zone) })
+    if (jobs.length === 1) setImmediate(step)
   } catch (e) {
-    reply = { id: m.id, error: e instanceof Error ? e.message : String(e) }
+    failed(m.id, e)
   }
-  parentPort?.postMessage(reply)
 })

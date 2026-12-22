@@ -51,3 +51,6 @@ export function palaceMove(
   }
   return choosePalaceMove(row, low, pm, rng, pickIn)
 }
+
+// Rang de la nature dans l'ordre du jeu (0 si inconnue).
+export const natureRank = (nature: string | undefined): number => Math.max(0, GEN3_NATURES.indexOf((nature ?? '').toLowerCase()))

@@ -32,7 +32,7 @@ const SURFABLE = new Set([0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x19, 0x22, 0x2a, 
 /** Plateforme imposée par la case (octet « comportement » du terrain), dans l'ordre où le jeu teste. */
 export function groundOfTile(behavior: number): BattleGroundName | null {
   if (behavior === 0x20) return 'glace'
-  if (behavior === 0x02 || behavior === 0x03) return 'herbe'
+  if (behavior === 0x02 || behavior === 0x03 || behavior === 0x103) return 'herbe' // 0x103 : très hautes herbes, numéro de la carte
   if (behavior === 0x21) return 'sable'
   if ((behavior >= 0xa1 && behavior <= 0xa3) || behavior === 0xa8) return 'neige'
   if (behavior >= 0xa4 && behavior <= 0xa7) return 'marais'

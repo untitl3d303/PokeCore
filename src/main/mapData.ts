@@ -78,6 +78,7 @@ export async function getMapData(
       elevations?: number[]
       walls?: number[]
       wildAttr?: number[]
+      reflect?: import('@shared/stepFxRules').ReflectMask
       counters?: number[]
       script?: ScriptIR
       events?: MapEvents
@@ -249,6 +250,7 @@ export async function getMapData(
         elevations: meta.elevations,
         walls: meta.walls,
         wildAttr: meta.wildAttr,
+        reflect: meta.reflect,
         wildRates,
         counters: meta.counters,
         anim: animInfo,

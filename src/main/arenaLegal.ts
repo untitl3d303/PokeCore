@@ -30,7 +30,7 @@ const itemId = (m: StoredMon): string => (m.heldItem ? toID(showdownItem(m.heldI
 // Problèmes d'un seul monstre (vide = accepté).
 export async function arenaMonProblems(e: ArenaEntry, rules: ArenaRules): Promise<string[]> {
   const m = e.mon
-  if (m.egg) return [tr('œuf', 'egg')]
+  if (m.egg !== undefined) return [tr('œuf', 'egg')]
   if (m.dead || m.hmOnly) return [tr('ne peut pas combattre', 'cannot battle')]
   const gen = ruleGen(rules)
   const dex = Dex.forGen(Math.min(LAST_GEN, gen))

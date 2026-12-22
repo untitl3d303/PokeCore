@@ -5,6 +5,8 @@ import { tr } from '@shared/lang/tr'
 import { audio } from '../audio'
 import { getBindings } from './controls'
 import { MAX_SPECIES } from '@shared/randomizer/options'
+import { MonFrontOnce } from './gbaMonAnimCanvas'
+import type { MonAnims } from '@shared/monAnim'
 
 // Fin du jeu (special 272 GameClear) : Panthéon (l'équipe, un monstre à la fois puis tous ensemble, musique de la ROM),
 // puis le générique de la ROM page par page, puis « FIN ». Touche A / Entrée : passer plus vite.
@@ -23,6 +25,7 @@ export default function EndingScreen({ onDone }: Props) {
   const [data, setData] = useState<EndingView | null>(null)
   const [team, setTeam] = useState<TeamMonView[]>([])
   const [sprites, setSprites] = useState<(string | null)[]>([])
+  const [anims, setAnims] = useState<(MonAnims | undefined)[]>([]) // Émeraude : chaque créature présentée s'anime
   const [phase, setPhase] = useState<Phase | null>(null)
   const done = useRef(onDone)
   done.current = onDone
@@ -32,11 +35,12 @@ export default function EndingScreen({ onDone }: Props) {
     void (async () => {
       const [d, t] = await Promise.all([window.api.endingData().catch(() => null), window.api.getTeam().catch(() => [])])
       const mons = t.slice(0, 6)
-      const sp = await Promise.all(mons.map((m) => window.api.getBattleSprites(m.dex <= MAX_SPECIES ? m.dex : 0, m.shiny).then((s) => s.front).catch(() => null)))
+      const sp = await Promise.all(mons.map((m) => window.api.getBattleSprites(m.dex <= MAX_SPECIES ? m.dex : 0, m.shiny).catch(() => null)))
       if (!alive) return
       setData(d)
       setTeam(mons)
-      setSprites(sp)
+      setSprites(sp.map((s) => s?.front ?? null))
+      setAnims(sp.map((s) => s?.anim))
       if (d?.hofSong) void audio.playSong(d.hofSong, { loop: true })
       setPhase(mons.length > 0 ? { k: 'hof', i: 0 } : { k: 'team' })
     })()
@@ -86,8 +90,10 @@ export default function EndingScreen({ onDone }: Props) {
 
   const monCard = (m: TeamMonView, i: number, big: boolean) => (
     <div key={m.uid} className="flex flex-col items-center gap-1">
-      {sprites[i] ? (
-        <img src={sprites[i] as string} alt={m.species} draggable={false} style={{ imageRendering: 'pixelated', width: big ? 192 : 96, height: big ? 192 : 96 }} />
+      {sprites[i] && big ? (
+        <MonFrontOnce anim={anims[i]} src={sprites[i] as string} alt={m.species} className="h-[192px] w-[192px]" />
+      ) : sprites[i] ? (
+        <img src={sprites[i] as string} alt={m.species} draggable={false} style={{ imageRendering: 'pixelated', width: 96, height: 96 }} />
       ) : (
         <span className="block" style={{ width: big ? 192 : 96, height: big ? 192 : 96 }} />
       )}

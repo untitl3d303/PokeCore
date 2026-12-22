@@ -11,6 +11,13 @@ export interface ShownSide {
   fx: string | null // nom de l'effet visuel en cours (voir BATTLE_FX)
   fxKey: number // change à chaque effet pour le relancer
   boxHidden?: boolean // le cadre de PV est retiré (le monstre est en train d'être rappelé)
+  entry?: EntryCue // dernière entrée en combat de la place
+}
+
+// Une entrée en combat, pour l'image animée : `cry` part avec le mouvement, `done` évite de le rejouer.
+export interface EntryCue {
+  cry?: () => void
+  done?: boolean
 }
 
 // Animations de changement de monstre jouées par l'écran de combat (null = pas d'animation, on enchaîne).
@@ -118,15 +125,26 @@ export function useBattlePlayback(
         const cur = st.current.shown[side].mon
         if (cur) patch(side, { mon: { ...cur, ...ev.mon } })
       }
+      if (ev.sub !== undefined) {
+        const cur = st.current.shown[side].mon
+        if (cur) patch(side, { mon: { ...cur, sub: ev.sub } })
+        refresh()
+      }
       switch (ev.fx) {
         case 'enter': {
           const cur = st.current.shown[side]
-          // cri du monstre (cri lu dans la ROM), un peu après le début de l'entrée
+          // cri du monstre (cri lu dans la ROM) : avec son mouvement d'entrée quand il en a un (l'image le lance alors),
+          // sinon un peu après le début de l'entrée
           const dex = ev.mon?.dexNum
-          if (dex) setTimeout(() => void audio.playCry(dex), 650)
+          const entry: EntryCue = {}
+          if (dex) {
+            entry.cry = () => void audio.playCry(dex)
+            const animated = window.api.getBattleSprites(dex, Boolean(ev.mon?.shiny)).then((s) => Boolean(s.anim), () => false)
+            setTimeout(() => void animated.then((a) => !a && entry.cry?.()), 650)
+          }
           if (cur.mon === null) {
             // première entrée du combat : jouée par l'écran (Red lance sa balle)
-            patch(side, { mon: ev.mon ?? null, hidden: false })
+            patch(side, { mon: ev.mon ?? null, hidden: false, entry })
             fx(side, team === 1 ? 'enter-foe' : 'enter-player')
             break
           }
@@ -139,12 +157,13 @@ export function useBattlePlayback(
               st.current.text = ev.recallText ?? (team === 0 ? `${cur.mon.name}, reviens !` : `L'adversaire retire ${cur.mon.name} !`)
               refresh()
               await r
+              patch(side, { hidden: true, fx: null }) // rentré dans la Ball : il ne réapparaît pas pendant la pause
               await sleep(350)
               st.current.text = ev.text ?? null
             }
             patch(side, { hidden: true, fx: null })
           }
-          patch(side, { mon: ev.mon ?? null, hidden: true, boxHidden: false })
+          patch(side, { mon: ev.mon ?? null, hidden: true, boxHidden: false, entry })
           let revealed = false
           const reveal = (): void => {
             if (revealed) return

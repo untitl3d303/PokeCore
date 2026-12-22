@@ -261,6 +261,12 @@ export class Follower {
     raise(s, at(from, w ? { x: w.x1, y: w.y1 - g } : from, w ? w.t / w.dur : 0))
   }
 
+  // Image affichée et ses pieds au sol (effets de terrain) ; null = rangé ou caché.
+  ground(): { sprite: Phaser.GameObjects.Sprite; x: number; y: number } | null {
+    const s = this.sprite
+    return s?.visible ? { sprite: s, x: s.x, y: s.y - this.gap + 1 } : null
+  }
+
   destroy(): void {
     this.dead = true
     this.off()

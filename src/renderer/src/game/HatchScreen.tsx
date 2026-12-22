@@ -5,6 +5,8 @@ import { audio, SCENE_BGM, SE } from '../audio'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
 import NicknameDialog from './NicknameDialog'
+import { MonFrontOnce } from './gbaMonAnimCanvas'
+import type { MonAnims } from '@shared/monAnim'
 
 type Hatch = NonNullable<DaycareTick['hatch']>
 
@@ -37,6 +39,7 @@ const sin256 = (i: number, amp: number): number => Math.round(Math.sin(((i & 255
 export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: () => void }) {
   const [gfx, setGfx] = useState<{ hatch: string | null; shard: string | null; front: string | null } | null>(null)
   const [mon, setMon] = useState<string | null>(null)
+  const [monAnim, setMonAnim] = useState<MonAnims | undefined>(undefined) // Émeraude : la créature s'anime une fois sortie
   const [fr, setFr] = useState<Frame>({ f: 0, eggFrame: 0, dx: 0, eggHidden: false, white: 0, monY: null, shards: [] })
   const [phase, setPhase] = useState<'anim' | 'text' | 'ask' | 'nick' | 'cry'>('anim')
   const [yes, setYes] = useState(true)
@@ -45,7 +48,7 @@ export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: (
   useEffect(() => {
     let alive = true
     void window.api.getEggGfx().then((g) => alive && setGfx(g))
-    void window.api.getBattleSprites(hatch.species, hatch.shiny).then((s) => alive && setMon(s.front))
+    void window.api.getBattleSprites(hatch.species, hatch.shiny).then((s) => alive && (setMon(s.front), setMonAnim(s.anim)))
     void audio.playChain(SCENE_BGM.evolutionIntro, SCENE_BGM.evolution) // musique de l'éclosion (comme l'évolution)
     return () => {
       alive = false
@@ -102,17 +105,18 @@ export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: (
   useEffect(() => {
     if (phase !== 'cry') return
     let alive = true
-    void audio.playCry(hatch.species)
+    // avec un mouvement d'entrée, l'image lance le cri avec lui (comme la console) et le texte attend sa fin
+    if (!monAnim) void audio.playCry(hatch.species)
     const timer = setTimeout(() => {
       if (!alive) return
       void audio.playSe(SE.evolved)
       setPhase('text')
-    }, 1300)
+    }, Math.max(1300, ((monAnim?.front.ticks.length ?? 0) * 1000) / 60 + 200))
     return () => {
       alive = false
       clearTimeout(timer)
     }
-  }, [phase, hatch.species])
+  }, [phase, hatch.species, monAnim])
 
   const finish = (): void => {
     audio.stopSong(200)
@@ -150,7 +154,13 @@ export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: (
       <div className="relative overflow-hidden bg-slate-900" style={{ width: 240 * SCALE, height: 160 * SCALE }}>
         <div style={{ position: 'absolute', inset: 0, transform: `scale(${SCALE})`, transformOrigin: '0 0', width: 240, height: 160 }}>
           {mon && fr.monY !== null && (
-            <img src={mon} alt="" draggable={false} style={{ position: 'absolute', left: EGG_X - 32, top: 28 - fr.monY, width: 64, height: 64, imageRendering: 'pixelated' }} />
+            <div style={{ position: 'absolute', left: EGG_X - 32, top: 28 - fr.monY, width: 64, height: 64 }}>
+              {phase === 'anim' ? (
+                <img src={mon} alt="" draggable={false} className="h-full w-full" style={{ imageRendering: 'pixelated' }} />
+              ) : (
+                <MonFrontOnce anim={monAnim} src={mon} alt="" className="h-full w-full" onStart={() => void audio.playCry(hatch.species)} />
+              )}
+            </div>
           )}
           {!fr.eggHidden &&
             (gfx?.hatch

@@ -690,7 +690,7 @@ class GameAudio {
     if (this.ds.on && (await this.ds.cry(species, opts.mode ?? 0, (n) => this.out(n, opts.pan ?? 0)))) return
     if (!(await this.init()) || !this.rom || !this.index || this.index.cryTable < 0) return
     const ds = species > NATIONAL_COUNT // monstre récent : cri de la ROM DS
-    const i = ds ? species : cryIndex(species, this.index.dexOrder)
+    const i = ds ? species : cryIndex(species, this.index.dexOrder, this.index.cryIds)
     if (!ds && (i < 0 || i >= this.index.cryCount)) return
     const key = (ds ? 'd' : 'c') + i
     let buf = this.cache.get(key)

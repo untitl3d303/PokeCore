@@ -23,6 +23,7 @@ export interface G4Request {
   doubles: boolean
   weather?: number // 0 aucun, 1 pluie, 2 sable, 3 soleil, 4 grêle
   effectChance?: number
+  magnitude?: number // Ampleur : puissance tirée (4 à 10)
 }
 
 export interface G4Bundle {
@@ -39,6 +40,12 @@ export interface G4Bundle {
 export interface G4Mon {
   /** Ondulation : décalage de chaque ligne = amplitude * sin((ligne * step + phase) degrés). */
   wave?: G4MonWave
+  other?: boolean // montre son autre image (Morphing)
+  /** Lignes montrées : la créature s'enfonce, ressort du sol, ou se redessine depuis le bas (n pixels). */
+  draw?: { kind: 'sink' | 'rise' | 'sketch'; n: number }
+  mosaic?: number // 0 à 15 : pavés de mosaic+1 pixels
+  line?: (screenY: number) => number // décalage de chaque ligne de l'écran
+  mirage?: { amplitude: number; phase: number } // le décor ondule à travers la créature
   x: number
   y: number
   sx: number // 1 = taille normale

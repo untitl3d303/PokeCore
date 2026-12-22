@@ -16,6 +16,7 @@ import { logEvent, stampNew } from '@shared/trust'
 import { itemNumberOf } from './bagUse'
 import { buildEggMoves } from './eggMoves'
 import { stepEggCycle } from './eggHatch'
+import { eggCycleLength } from '@shared/eggSteps'
 import { loadGameNames } from './frNames'
 import { evolutionAllowed, gameDex, GEN, levelUpMoves, movesLearnedAt } from './gameData'
 import { loadGrowth } from './growthStore'
@@ -338,7 +339,8 @@ export async function daycareTick(save: SaveData): Promise<DaycareTick | null> {
   const d = save.daycare
   if (eggs.length === 0 && (!d || (d.mons.length === 0 && !d.route5))) return null
   const dd = d ?? emptyDaycare()
-  const r = daycareStep(dd, dd.mons.length === 2 && !dd.egg && (dd.counter ?? 0) === 255 ? await compatOf(dd) : 0, Math.random() * 100)
+  const len = eggCycleLength(save.region)
+  const r = daycareStep(dd, dd.mons.length === 2 && !dd.egg && (dd.counter ?? 0) === len - 1 ? await compatOf(dd) : 0, Math.random() * 100, len)
   save.daycare = dd
   const out: DaycareTick = {}
   if (r.egg) {

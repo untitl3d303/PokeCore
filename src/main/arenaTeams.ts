@@ -58,7 +58,7 @@ export async function arenaCaught(names: GameNames | null): Promise<ArenaCaughtM
   const out: ArenaCaughtMon[] = []
   for (const { mon, slotId, trainerName } of entries) {
     const sp = Dex.species.get(mon.species)
-    if (!sp.exists || mon.egg) continue
+    if (!sp.exists || mon.egg !== undefined) continue
     const live = ctx.get(slotId)
     out.push({ uid: mon.uid, name: monName(mon, names), species: spName(names, mon.species), dex: sp.num, gen: sp.gen, level: mon.level, shiny: mon.shiny, trainer: trainerName, orphan: !live, dead: !!(mon.dead || mon.hmOnly), legit: legitProblems(mon, live) })
   }

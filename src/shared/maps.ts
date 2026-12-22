@@ -1,8 +1,9 @@
 import type { DoorInfo } from './doorAnim'
+import type { SinnohAnim } from './sinnohAnim'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 157
+export const CACHE_VERSION = 159
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -116,6 +117,8 @@ export interface MapData {
   owned?: number[] // ROM DS, zones non rectangulaires : 0 = case du cadre qui appartient à une voisine (comme hors de la carte)
   lift?: number[] // ROM DS : pixels dont les personnages sont remontés à l écran, par case (hauteur du terrain)
   liftOver?: number[] // idem pour qui passe AU-DESSUS (pont, elevations = 15) ; ailleurs, même valeur que lift
+  sinnohAnim?: SinnohAnim // Sinnoh : eau, fleurs, cascades, éoliennes (vignettes par-dessus l'image)
+  sinnohAnimPending?: boolean // Sinnoh : portes et vignettes encore en calcul, à demander ensuite (sinnohMoving)
   scenery?: SceneryPiece[]
   view?: ViewBox // ROM DS, intérieurs : partie dessinée du cadre (la caméra se borne à elle, la pièce est centrée)
   dark?: boolean // grotte sombre : on n'y voit qu'autour du joueur, Flash agrandit le cercle
@@ -129,12 +132,14 @@ export interface MapData {
   collision: number[]
   counters?: number[] // indices des cases comptoir (on parle au PNJ qui est derrière)
   dsGym?: import('./sinnohGym').GymData // Sinnoh : mécanisme de l'arène
+  dw?: import('./distortion').DwData // Monde Distorsion : murs dépliés, sauts, rochers
   dsField?: Record<string, number> // Sinnoh : scripts des attaques de terrain (shared/sinnohField SCRIPT)
   ledges?: number[] // corniches : 0 rien, 1 saut vers l'est, 2 ouest, 3 nord, 4 sud
   elevations?: number[] // hauteur de chaque case 0-15 (plateaux de grotte, ponts) ; absent = une seule hauteur
   walls?: number[] // bords à sens unique (liserés de plateau), codes de shared/tileWalls ; absent = aucun
   wildAttr?: number[] // par case : comportement | type de rencontre << 9 (1 terre : herbe, sol de grotte ; 2 eau), attributs ROM
   wildRates?: { land?: number; water?: number } // taux des tables sauvages de la carte, absent = pas de sauvages
+  reflect?: import('./stepFxRules').ReflectMask // cases qui reflètent : pixels où le reflet se voit
   anim: MapAnimInfo | null // eau, rives, cascades animées
   doors?: DoorInfo // portes animées des cases de passage
   topPngBase64: string | null // décor dessiné PAR-DESSUS le joueur (toits, cimes d'arbres), fond transparent

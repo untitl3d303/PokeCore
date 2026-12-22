@@ -52,6 +52,7 @@ export interface G4MonSide {
   /** Décalage vertical du centre de l'image par rapport à la place (espèce et lévitation). */
   dy: number
   shadow: { src: string; dx: number } | null // ombre 64 x 16, 36 pixels sous la place
+  doll: { src: string; dy: number } // le leurre (attaque Clonage) et son propre décalage, à la place de celui de l'espèce
   anim: MonAnimStep[]
 }
 

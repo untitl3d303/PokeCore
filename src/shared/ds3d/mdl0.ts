@@ -1,6 +1,7 @@
 // Modèle DS (fichier BMD0) -> triangles groupés par matériau, avec leurs textures en RGBA (logique pure).
 // Le bloc MDL0 contient pour chaque modèle : nœuds (positions), matériaux, formes (listes de commandes 3D) et un petit
 // programme qui dit dans quel ordre poser nœuds, matériaux et formes.
+import type { NodePose } from './anim'
 import { g3dBlocks, g3dDict, s16, s32, u16, u32, u8 } from './g3d'
 import { identity, mul, runDisplayList, type GxVertex, type Mtx } from './gx'
 import { parseTex0, type Tex0 } from './tex0'
@@ -8,6 +9,7 @@ import { parseTex0, type Tex0 } from './tex0'
 export interface DsMeshPart {
   material: string
   texture: number // place dans DsModel.textures, -1 sans texture
+  textureName?: string // nom de la texture voulue par le matériau
   wrap: [number, number] // par axe : 0 bord étiré, 1 répété, 2 répété en miroir
   alpha: number // 0-31 (31 opaque)
   cull: 0 | 1 | 2 | 3 // faces montrées : bit 0 arrière, bit 1 avant
@@ -42,7 +44,7 @@ interface Material {
 const fx = (v: number): number => v / 4096
 
 // Position, rotation et échelle d'un nœud, en matrice.
-function nodeMatrix(b: Uint8Array, o: number): Mtx {
+function nodeMatrix(b: Uint8Array, o: number, pose?: NodePose): Mtx {
   const flag = u16(b, o)
   let p = o + 4
   const m = identity()
@@ -74,10 +76,12 @@ function nodeMatrix(b: Uint8Array, o: number): Mtx {
       p += 16
     }
   }
-  if (!(flag & 4)) {
-    const s = [fx(s32(b, p)), fx(s32(b, p + 4)), fx(s32(b, p + 8))]
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m[r * 3 + c] *= s[r]
-  }
+  let s = flag & 4 ? [1, 1, 1] : [fx(s32(b, p)), fx(s32(b, p + 4)), fx(s32(b, p + 8))]
+  // une animation remplace ce qu'elle donne (position, rotation, échelle), le reste vient du modèle
+  if (pose?.t) t = pose.t
+  if (pose?.r) for (let i = 0; i < 9; i++) m[i] = pose.r[i]
+  if (pose?.s) s = pose.s
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) m[r * 3 + c] *= s[r]
   m[9] = t[0]
   m[10] = t[1]
   m[11] = t[2]
@@ -131,7 +135,11 @@ const SBC: Record<number, number> = {
 }
 
 export interface BmdOptions {
+  /** Animation de morceaux (BCA0) : ce que chaque nœud change, par numéro. */
+  pose?: (NodePose | undefined)[]
   textures?: Tex0 // textures rangées dans un autre fichier (cherchées avant celles du modèle)
+  /** Dernier recours pour une texture que ni l'un ni l'autre ne contient. */
+  fallback?: (texture: string) => Tex0 | undefined
   /** Éclairage : couleur 0-31 d'un sommet selon sa normale et les lumières allumées pour le matériau (bits 0-3). */
   shade?: (normal: [number, number, number], lights: number) => [number, number, number]
   missing?: (texture: string) => void // texture nommée par un matériau mais introuvable
@@ -146,7 +154,7 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
   if (!first) return null
   const m = mdl + u32(b, first.at)
   const posScale = fx(s32(b, m + 0x1c))
-  const nodes = g3dDict(b, m + 0x40).map(({ at }) => nodeMatrix(b, m + 0x40 + u32(b, at)))
+  const nodes = g3dDict(b, m + 0x40).map(({ at }, i) => nodeMatrix(b, m + 0x40 + u32(b, at), opts.pose?.[i]))
   // pose de référence inversée de chaque nœud (84 octets : matrice 4x3 puis 3x3 des normales), pour les mélanges
   const evp = u32(b, m + 0x10)
   const bindInverse = (node: number): Mtx => {
@@ -169,7 +177,14 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
     let n = 0
     let t = -1
     while (n < sources.length && (t = sources[n].textures.findIndex((x) => x.name === mat.tex)) < 0) n++
-    const src = sources[n]
+    let src: Tex0 | undefined = sources[n]
+    if (!src && mat.tex) {
+      src = opts.fallback?.(mat.tex)
+      if (src) {
+        t = src.textures.findIndex((x) => x.name === mat.tex)
+        n = sources.push(src) - 1
+      }
+    }
     if (!src) {
       if (mat.tex) opts.missing?.(mat.tex)
       return -1
@@ -266,6 +281,7 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
       .filter((p) => p.pos.length)
       .map((p): DsMeshPart => ({
         material: p.mat.name,
+        textureName: p.mat.tex,
         texture: p.tex,
         wrap: [0, 1].map((i) => ((p.mat.texParam >> (16 + i)) & 1 ? ((p.mat.texParam >> (18 + i)) & 1 ? 2 : 1) : 0)) as [number, number],
         alpha: (p.mat.polyAttr >> 16) & 31,

@@ -1,7 +1,8 @@
 // Cases d'une zone DS traduites pour la scène de carte, qui ne comprend que les numéros de comportement GBA :
 // collision, comportement | type de rencontre << 9, rebords, barrières, hauteurs des ponts et remontée à l'écran.
 import { EM_MUDDY_SLOPE } from '@shared/gameProfile'
-import { DS_BIKE_BRIDGE, DS_RAMP_EAST, DS_RAMP_WEST, DS_CLIMB_EW, DS_CLIMB_NS } from '@shared/sinnohField'
+import { LONG_GRASS } from '@shared/stepFxRules'
+import { DS_BIKE_BRIDGE, DS_SNOW, DS_RAMP_EAST, DS_RAMP_WEST, DS_CLIMB_EW, DS_CLIMB_NS } from '@shared/sinnohField'
 import { LIFT } from './gen4Heights'
 import { tileKind, type Tile } from './gen4Tiles'
 
@@ -31,7 +32,8 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
     case 'herbe':
     case 'hautes-herbes':
     case 'boue-herbe':
-      if (free) Object.assign(out, { coll: 3, attr: 0x02 | (1 << 9) })
+      // très hautes herbes : leur numéro à part, pour cacher les jambes (stepFxRules)
+      if (free) Object.assign(out, { coll: 3, attr: (k.type === 'hautes-herbes' ? LONG_GRASS : 0x02) | (1 << 9) })
       break
     case 'sol-rencontre':
       if (free) out.attr = 0x08 | (1 << 9)
@@ -53,6 +55,9 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
       break
     case 'sable':
       out.attr = 0x21
+      break
+    case 'neige':
+      if (free) out.attr = DS_SNOW
       break
     case 'escalade': // mur : ESCALADE seulement (question, puis on le gravit d'une traite)
       Object.assign(out, { coll: 1, attr: k.dirs![0] === 'n' ? DS_CLIMB_NS : DS_CLIMB_EW })

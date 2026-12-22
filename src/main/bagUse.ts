@@ -18,6 +18,7 @@ import { learnOrDefer } from './moveTutor'
 import type { PendingLearn } from '@shared/moveLearn'
 import { loadGrowth } from './growthStore'
 import { loadTms } from './tmStore'
+import { appendTmName } from './tmNames'
 import { TM_FIRST_ITEM } from './gbaTms'
 import { isDsTm, isTmUsedUp, sinnohTmMove } from './sinnohItemData'
 import type { EvoInfo } from '@shared/evolution'
@@ -50,7 +51,7 @@ export interface BagEntry {
 export type TmCompat = 'apte' | 'non' | 'connue'
 
 // Attaque enseignée par l'objet n (CT/CS), ou undefined.
-async function tmMoveOf(n: number): Promise<ReturnType<typeof gameDex.moves.get> | undefined> {
+export async function tmMoveOf(n: number): Promise<ReturnType<typeof gameDex.moves.get> | undefined> {
   const ds = await sinnohTmMove(n) // CT51 à CT92, CS05 et CS08 de Platine
   if (ds === undefined && (n < TM_FIRST_ITEM || n >= TM_FIRST_ITEM + 58)) return undefined
   const num = ds ?? (await loadTms())?.[n - TM_FIRST_ITEM]
@@ -58,7 +59,7 @@ async function tmMoveOf(n: number): Promise<ReturnType<typeof gameDex.moves.get>
 }
 
 // Une attaque apparue avec la 4e génération suit la liste des CT de cette génération.
-const canLearnTm = async (species: string, moveId: string): Promise<boolean> =>
+export const canLearnTm = async (species: string, moveId: string): Promise<boolean> =>
   gameDex.moves.get(moveId).gen > 3 && !isSinnoh() ? ((await gameDex.learnsets.get(species)).learnset?.[moveId] ?? []).some((s) => s.startsWith('4M')) : learnsBy(species, moveId, 'M')
 
 // Sac complet : les CT/CS portent le nom de leur attaque (« CT01 Mitra-Poing ») et l'aptitude de chaque équipier.
@@ -67,9 +68,9 @@ export async function buildBagFull(save: SaveData, names: GameNames | null): Pro
   for (const e of bag) {
     const move = await tmMoveOf(e.num)
     if (!move) continue
-    e.name = `${e.name} ${names?.moves[move.num] || move.name}`
+    e.name = appendTmName(e.name, names?.moves[move.num] || move.name)
     e.compat = await Promise.all(
-      save.party.map(async (m) => (m.moves.includes(move.id) ? 'connue' : (await canLearnTm(m.species, move.id)) ? 'apte' : 'non'))
+      save.party.map(async (m) => (m.egg !== undefined ? 'non' : m.moves.includes(move.id) ? 'connue' : (await canLearnTm(m.species, move.id)) ? 'apte' : 'non'))
     )
   }
   return bag

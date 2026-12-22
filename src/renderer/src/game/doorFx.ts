@@ -16,8 +16,9 @@ export class DoorFx {
     private info: DoorInfo,
     image: HTMLImageElement
   ) {
-    addPaddedSheet(scene.textures, KEY, image, 16, 32)
-    this.sprites = info.cells.map((c) => scene.add.sprite(c.x * TILE, c.y * TILE - TILE, KEY, 0).setOrigin(0, 0).setDepth(0.00002).setVisible(false))
+    const { w, h } = info.frame ?? { w: 16, h: 32 }
+    addPaddedSheet(scene.textures, KEY, image, w, h)
+    this.sprites = info.cells.map((c) => scene.add.sprite(c.x * TILE + (c.ox ?? 0), c.y * TILE + (c.oy ?? -TILE), KEY, 0).setOrigin(0, 0).setDepth(0.00002).setVisible(false))
   }
 
   index(x: number, y: number): number {
@@ -34,7 +35,7 @@ export class DoorFx {
     if (i < 0) return Promise.resolve()
     // son comme GetDoorSoundEffect (0x805B424) : type 0 = porte normale (241), sinon coulissante (18) ; seule l'ouverture fait du bruit
     if (opening) audio.se(this.info.cells[i].sound === 0 ? 'door' : 'slidingDoor')
-    const steps: DoorStep[] = opening ? this.info.open : this.info.close
+    const steps: DoorStep[] = (opening ? this.info.cells[i].open : this.info.cells[i].close) ?? (opening ? this.info.open : this.info.close)
     const sprite = this.sprites[i]
     const n = this.info.cells.length
     return new Promise((resolve) => {

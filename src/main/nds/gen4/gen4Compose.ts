@@ -1,4 +1,5 @@
 // Images d'une zone : assemble les blocs dessinés (gardés sur le disque, un fichier par bloc de matrice).
+import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { deflateSync, inflateSync } from 'zlib'
@@ -6,18 +7,25 @@ import { encodePngRgba } from '../../png'
 import type { ViewBox } from '../../../shared/maps'
 import type { NdsRom } from '../ndsRom'
 import { readMatrix, readZoneHeaders, type MapMatrix, type ZoneHeader } from './gen4Maps'
+import type { AnimCell } from './gen4AnimCells'
+import type { DoorShot } from './gen4Doors'
+import { AnimPacker, decodeCells, encodeCells, type PackedAnim } from './gen4AnimPack'
 import { BLOCK_PX, renderBlock, type BlockImage } from './gen4Render'
 import { zoneBlocks } from './gen4Zone'
 
 /** À augmenter quand le dessin change : les anciens fichiers ne sont plus relus. */
-export const SINNOH_IMAGES_VERSION = 1
+export const SINNOH_IMAGES_VERSION = 3
 
 export interface SinnohImages {
   png: Buffer
   top: Buffer | null
   view?: ViewBox // carte à part (intérieur, grotte) : rectangle réellement dessiné
   scenery: { x: number; y: number; png: Buffer; top: Buffer | null }[] // x, y en cases depuis le coin du cadre
+  anim?: PackedAnim // ce qui bouge, placé en pixels depuis le coin du cadre
+  doors?: DoorShot[] // portes, en cases et pixels depuis le coin du cadre
+  pending?: boolean // ce qui bouge reste à calculer (composeMoving)
 }
+export type SinnohMoving = Pick<SinnohImages, 'anim' | 'doors'>
 
 const headers = new WeakMap<NdsRom, ZoneHeader[]>()
 function zonesOf(rom: NdsRom): ZoneHeader[] {
@@ -32,21 +40,21 @@ const SIZE = BLOCK_PX * BLOCK_PX
 interface Ctx {
   rom: NdsRom
   dir: string
-  matrixId: number
   m: MapMatrix
   areaAt: (i: number) => number
 }
 
-// le nom du fichier dit la matrice, le bloc et les réglages de décor des 9 blocs qui comptent
+// Le dessin d'un bloc ne dépend que des 9 terrains autour (avec leur décor et leur hauteur), pas de sa place : deux
+// blocs au même contenu (pleine mer...) partagent les mêmes fichiers, d'une zone à l'autre.
 function blockKey(c: Ctx, bx: number, bz: number): string {
-  const around: number[] = []
+  const around: string[] = []
   for (let z = bz - 1; z <= bz + 1; z++)
     for (let x = bx - 1; x <= bx + 1; x++) {
       const i = z * c.m.width + x
-      if (x >= 0 && z >= 0 && x < c.m.width && z < c.m.height && c.m.lands[i] !== EMPTY) around.push(c.areaAt(i))
+      const there = x >= 0 && z >= 0 && x < c.m.width && z < c.m.height && c.m.lands[i] !== EMPTY
+      around.push(there ? `${c.m.lands[i]},${c.areaAt(i)},${c.m.altitudes?.[i] ?? 0}` : 'x')
     }
-  const same = around.every((a) => a === around[0])
-  return `m${c.matrixId}_${bx}_${bz}_${same ? around[0] : around.join('-')}`
+  return createHash('sha1').update(around.join(';')).digest('hex').slice(0, 20)
 }
 
 function save(path: string, data: Buffer): void {
@@ -54,8 +62,17 @@ function save(path: string, data: Buffer): void {
   renameSync(path + '.tmp', path)
 }
 
-function block(c: Ctx, bx: number, bz: number): BlockImage {
-  const path = join(c.dir, blockKey(c, bx, bz) + '.bin')
+type Fixed = Pick<BlockImage, 'base' | 'top'>
+type Moving = Pick<BlockImage, 'cells' | 'doors'>
+
+const binOf = (c: Ctx, bx: number, bz: number): string => join(c.dir, blockKey(c, bx, bz) + '.bin')
+
+function saveFixed(path: string, img: Fixed): void {
+  save(path, deflateSync(Buffer.concat([img.base, img.top]), { level: 1 }))
+}
+
+function block(c: Ctx, bx: number, bz: number): Fixed {
+  const path = binOf(c, bx, bz)
   if (existsSync(path)) {
     try {
       const b = inflateSync(readFileSync(path))
@@ -64,13 +81,32 @@ function block(c: Ctx, bx: number, bz: number): BlockImage {
       // fichier abîmé : on redessine
     }
   }
+  const img = renderBlock(c.rom, c.m, bx, bz, c.areaAt, false)
+  saveFixed(path, img)
+  return img
+}
+
+// ce qui bouge dans un bloc ; les portes sont rangées en cases comptées depuis le coin du bloc
+const animOf = (c: Ctx, bx: number, bz: number): string => binOf(c, bx, bz).replace(/bin$/, 'anim')
+const shift = (m: Moving, tx: number, tz: number): Moving => ({ cells: m.cells, doors: m.doors.map((d) => ({ ...d, tx: d.tx + tx, tz: d.tz + tz })) })
+
+function blockMoving(c: Ctx, bx: number, bz: number): Moving {
+  const path = animOf(c, bx, bz)
+  if (existsSync(path)) {
+    try {
+      return shift(decodeCells(readFileSync(path)), bx * 32, bz * 32)
+    } catch {
+      // fichier abîmé : on redessine
+    }
+  }
   const img = renderBlock(c.rom, c.m, bx, bz, c.areaAt)
-  save(path, deflateSync(Buffer.concat([img.base, img.top]), { level: 1 }))
+  const local = shift(img, -bx * 32, -bz * 32)
+  save(path, encodeCells(local.cells, local.doors))
   return img
 }
 
 /** Copie un bloc dans une image ; renvoie vrai s'il a mis quelque chose dans la couche haute. */
-function paste(img: BlockImage, base: Buffer, top: Buffer, width: number, dx: number, dy: number): boolean {
+function paste(img: Fixed, base: Buffer, top: Buffer, width: number, dx: number, dy: number): boolean {
   let any = false
   for (let y = 0; y < BLOCK_PX; y++) {
     const to = ((dy + y) * width + dx) * 4
@@ -115,7 +151,18 @@ function picture(c: Ctx, blocks: { x: number; z: number }[], x0: number, z0: num
   return { png: encodePngRgba(width, h * BLOCK_PX, base), top: any ? encodePngRgba(width, h * BLOCK_PX, top) : null, ...(box ? { view: drawnBox(base, width) } : {}) }
 }
 
-export function composeZone(rom: NdsRom, cacheDir: string, zone: number): SinnohImages {
+interface Plan {
+  c: Ctx
+  x0: number
+  z0: number
+  x1: number
+  z1: number
+  matrix: number
+  inside: { x: number; z: number }[]
+  ring: { x: number; z: number }[]
+}
+
+function planOf(rom: NdsRom, cacheDir: string, zone: number): Plan {
   const header = zonesOf(rom)[zone]
   if (!header) throw new Error(`zone inconnue : ${zone}`)
   const m = readMatrix(rom, header.matrix)
@@ -125,7 +172,7 @@ export function composeZone(rom: NdsRom, cacheDir: string, zone: number): Sinnoh
   mkdirSync(dir, { recursive: true })
   // le remplissage (zone 0) prend le décor de la zone où l'on est, comme le jeu
   const areaAt = (i: number): number => (m.zones?.[i] ? zonesOf(rom)[m.zones[i]].area : header.area)
-  const c: Ctx = { rom, dir, matrixId: header.matrix, m, areaAt }
+  const c: Ctx = { rom, dir, m, areaAt }
   const x0 = Math.min(...own.map((b) => b.x))
   const z0 = Math.min(...own.map((b) => b.z))
   const x1 = Math.max(...own.map((b) => b.x))
@@ -138,34 +185,77 @@ export function composeZone(rom: NdsRom, cacheDir: string, zone: number): Sinnoh
       if (x < 0 || z < 0 || x >= m.width || z >= m.height || m.lands[z * m.width + x] === EMPTY) continue
       ;(x >= x0 && x <= x1 && z >= z0 && z <= z1 ? inside : ring).push({ x, z })
     }
-  const frame = picture(c, inside, x0, z0, x1 - x0 + 1, z1 - z0 + 1, header.matrix !== 0)
-  const scenery = ring.map((b) => {
-    // l'image d'un bloc du tour ne dépend que de lui : gardée toute faite
-    const key = join(dir, blockKey(c, b.x, b.z))
+  return { c, x0, z0, x1, z1, matrix: header.matrix, inside, ring }
+}
+
+// Le relief remonte l'image : une salle haute dépasse au-dessus de son cadre, là où la matrice n'a pas de bloc.
+function above(p: Plan): { x: number; z: number; view: ViewBox }[] {
+  const z = p.z0 - 1
+  const out: { x: number; z: number; view: ViewBox }[] = []
+  for (let x = p.x0; x <= p.x1; x++) {
+    if (z >= 0 && p.matrix === 0 && p.c.m.lands[z * p.c.m.width + x] !== EMPTY) continue // déjà dans le tour
+    const view = drawnBox(Buffer.from(block(p.c, x, z).base), BLOCK_PX)
+    if (view) out.push({ x, z, view })
+  }
+  return out
+}
+
+function moving(p: Plan, blocks: { x: number; z: number }[]): SinnohMoving {
+  const packer = new AnimPacker()
+  const doors: DoorShot[] = []
+  for (const b of blocks) {
+    const [dx, dy] = [(b.x - p.x0) * BLOCK_PX, (b.z - p.z0) * BLOCK_PX]
+    const m = blockMoving(p.c, b.x, b.z)
+    packer.add(m.cells, dx, dy)
+    // case et image comptées depuis le coin de la carte
+    for (const d of m.doors) doors.push({ ...d, tx: d.tx - p.x0 * 32, tz: d.tz - p.z0 * 32, x: d.x + dx, y: d.y + dy })
+  }
+  return { anim: packer.pack(), doors }
+}
+
+/** Décor fixe d'une zone ; ce qui bouge n'est joint que s'il est déjà tout calculé (sinon `pending`). */
+export function composeZone(rom: NdsRom, cacheDir: string, zone: number): SinnohImages {
+  const p = planOf(rom, cacheDir, zone)
+  const { c, x0, z0, x1, z1 } = p
+  const frame = picture(c, p.inside, x0, z0, x1 - x0 + 1, z1 - z0 + 1, p.matrix !== 0)
+  const scenery = p.ring.map((b) => {
+    // l'image d'un bloc du tour ne dépend que de son contenu : gardée toute faite
+    const key = join(c.dir, blockKey(c, b.x, b.z))
     let png: Buffer
     let top: Buffer | null = null
     if (existsSync(key + '.png')) {
       png = readFileSync(key + '.png')
       if (existsSync(key + '.top.png')) top = readFileSync(key + '.top.png')
     } else {
-      const p = picture(c, [b], b.x, b.z, 1, 1)
-      png = p.png
-      top = p.top
+      const shot = picture(c, [b], b.x, b.z, 1, 1)
+      png = shot.png
+      top = shot.top
       if (top) save(key + '.top.png', top)
       save(key + '.png', png)
     }
     return { x: (b.x - x0) * 32, y: (b.z - z0) * 32, png, top }
   })
-  // Le relief remonte l'image : une salle haute dépasse au-dessus de son cadre, là où la matrice n'a pas de bloc.
   let view = frame.view
-  for (let x = x0; x <= x1; x++) {
-    const z = z0 - 1
-    if (z >= 0 && around && m.lands[z * m.width + x] !== EMPTY) continue // déjà dans le tour
-    const p = picture(c, [{ x, z }], x, z, 1, 1, true)
-    if (!p.view) continue
-    const [dx, dy] = [(x - x0) * BLOCK_PX, -BLOCK_PX]
-    scenery.push({ x: (x - x0) * 32, y: -32, png: p.png, top: p.top })
-    if (view) view = union(view, { ...p.view, x: p.view.x + dx, y: p.view.y + dy })
+  const high = above(p)
+  for (const h of high) {
+    const shot = picture(c, [h], h.x, h.z, 1, 1)
+    const [dx, dy] = [(h.x - x0) * BLOCK_PX, -BLOCK_PX]
+    scenery.push({ x: (h.x - x0) * 32, y: -32, png: shot.png, top: shot.top })
+    if (view) view = union(view, { ...h.view, x: h.view.x + dx, y: h.view.y + dy })
   }
-  return { ...frame, view, scenery }
+  const blocks = [...p.inside, ...p.ring, ...high]
+  const ready = blocks.every((b) => existsSync(animOf(c, b.x, b.z)))
+  return { ...frame, view, scenery, ...(ready ? moving(p, blocks) : { pending: true }) }
+}
+
+/** Ce qui bouge dans la zone, calculé un bloc à la fois : la main est rendue entre deux blocs. */
+export function* composeMoving(rom: NdsRom, cacheDir: string, zone: number): Generator<undefined, SinnohMoving> {
+  const p = planOf(rom, cacheDir, zone)
+  const blocks = [...p.inside, ...p.ring, ...above(p)]
+  for (const b of blocks) {
+    if (existsSync(animOf(p.c, b.x, b.z))) continue
+    blockMoving(p.c, b.x, b.z)
+    yield
+  }
+  return moving(p, blocks)
 }

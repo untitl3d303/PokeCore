@@ -14,7 +14,10 @@ export interface BattleMon {
   shiny?: boolean
   gender?: 'M' | 'F' // affiché ♂/♀ dans le cadre de PV
   look?: import('./monLook').MonLook // forme ou taches propres à cet individu
+  natureRank?: number // rang de la nature (0-24, ordre du jeu) : mouvement d'entrée de dos (monstres du joueur)
   ball?: string // Ball d'envoi (Ball de capture)
+  landed?: number // Sinnoh : change quand une attaque en deux tours est empêchée
+  sub?: boolean // un leurre (Clonage) est à sa place
   expPct?: number // 0 à 1 : progression vers le niveau suivant (monstre du joueur)
 }
 
@@ -72,6 +75,7 @@ export interface PartyMember {
   item?: boolean // tient un objet (petite icône de l'écran Équipe de la ROM)
   shiny?: boolean
   ally?: boolean // combat multi : monstre du partenaire (jamais proposé au joueur)
+  sheet?: import('./dsSheet').MonSheet // Sinnoh : fiches RÉSUMÉ et CAPACITÉS
 }
 
 // Un événement de combat à jouer dans l'ordre : texte + effet visuel.
@@ -95,6 +99,9 @@ export interface BattleEvent {
   up?: boolean // stat : hausse ou baisse
   animArg?: number // stat : argument de l'animation « changement de stats » de la ROM (battleAnims.ts) ; absent = stat bloquée
   statusAnim?: StatusAnimKey // animation de statut de la ROM à jouer sur ce monstre
+  sub?: boolean // le leurre apparaît (true) ou disparaît (false) sur ce monstre
+  magnitude?: number // Ampleur : puissance tirée (4 à 10)
+  becomes?: { dexNum: number; shiny: boolean; gender?: 'M' | 'F'; look?: import('./monLook').MonLook } // Morphing
   charge?: boolean // premier temps d'une attaque en deux tours (Vol, Tunnel...)
   dsFx?: number // effet général Blanc 2 (battleAnims DS_FX), joué en mode « Blanc 2 uniquement »
   mon?: BattleMon // enter : le monstre qui arrive (PV comme dans le message du jeu)
@@ -182,6 +189,7 @@ export interface BattleSprites {
   frontPuppet?: PuppetSprite // animé et placé comme sur DS (images de Blanc 2 pour tous)
   backPuppet?: PuppetSprite
   gen4?: import('./gen4Scene').G4Mon // Sinnoh : images entières et places de la scène DS
+  anim?: import('./monAnim').MonAnims // Émeraude : entrée animée
 }
 
 // Monstre animé : feuille de pièces (PNG) + mannequin ; (x, y) = place de son origine dans l'image fixe.

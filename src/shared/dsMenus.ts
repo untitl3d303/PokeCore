@@ -8,6 +8,7 @@ import {
   DS_BAG_CANCEL, DS_BAG_ITEM, DS_BAG_ITEMS, DS_BAG_LAST, DS_BAG_NEXT, DS_BAG_POCKETS, DS_BAG_PREV, DS_BAG_TITLE_LINES, DS_DIGIT,
   DS_PARTY, DS_PARTY_CANCEL, DS_PARTY_SLOTS, DS_SCREEN, DS_STATUS, type DsPocket, type DsStatus, type DsText, type DsUi
 } from './dsUi'
+import { SELECT_BOXES } from './dsSheet'
 
 /** Images en plus de l'habillage, lues dans la même ROM. */
 export interface DsBattleMenus<I = string> {
@@ -25,6 +26,7 @@ export interface DsBattleMenus<I = string> {
   prevOff: I
   nextOff: I
   lastOff: I
+  sheet?: import('./dsSheet').DsSheetSkin<I> // fiches RÉSUMÉ et CAPACITÉS
 }
 export type DsMenuSkin = DsUi<Img> & { menus: DsBattleMenus<Img> }
 
@@ -201,7 +203,12 @@ export function partySelect(ui: DsMenuSkin, m: DsMon, action: string, sel: numbe
   if (m.item) centreAt(out, ui.menus.hold, 136, 80)
   centred(ui, out, ui.fonts.subscreen, action, ui.party.name, 88, 80, 102)
   blit(out, ui.party.cancel, DS_PARTY_CANCEL.x, DS_PARTY_CANCEL.y)
-  return scene(ui, ui.menus.select, out, [SHIFT_BOX, DS_PARTY_CANCEL], sel)
+  const s = ui.menus.sheet
+  if (s) {
+    blit(out, s.select, 0, 152)
+    SELECT_BOXES.forEach((b, i) => label(out, ui.fonts.subscreen, s.words[18 + i] ?? '', ui.party.name, b.x + 8, 88, 166))
+  }
+  return scene(ui, ui.menus.select, out, [SHIFT_BOX, DS_PARTY_CANCEL, ...(s ? SELECT_BOXES : [])], sel)
 }
 
 export const MOVE_BOXES: Box[] = [0, 1, 2, 3].map((i) => ({ x: (i % 2) * 128, y: 48 + (i >> 1) * 48, w: 128, h: 48 }))

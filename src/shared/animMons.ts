@@ -31,6 +31,7 @@ export interface MonState {
 const LOAD_PALETTE = '68f7b371'
 const DRAW_BATTLER_ON_BG = '005dad04' // copie l'image d'un monstre dans un fond (appelée par monbg)
 const OP_MONBG = 0x0a
+const OP_CLEARMONBG = 0x0b
 const OP_FADETOBG = 0x14
 const LOAD_MOVE_BG = '42d48954'
 const LOAD_DEFAULT_BG = 'd2f6ad5f'
@@ -46,13 +47,14 @@ export interface CmdGlobals {
   unfaded: number
   faded: number
   monGfx: number
+  monBgTasks: number // numéros des 2 tâches de fond d'un monstre (255 = aucune)
   loadMoveBg: number // LoadMoveBg : fond d'attaque -> fond 3
   loadDefaultBg: number // LoadDefaultBg : décor du combat -> fond 3 (déjà affiché par l'écran de combat : sauté)
 }
 
 export function findCmdGlobals(rom: Uint8Array, data: MoveAnimData): CmdGlobals {
   const cmds = (data.cmds ?? []).map((v) => parseInt(v, 16))
-  if (cmds.length < 0x30) return { cmds: [], scriptPtr: 0, unfaded: 0, faded: 0, monGfx: 0, loadMoveBg: 0, loadDefaultBg: 0 }
+  if (cmds.length < 0x30) return { cmds: [], scriptPtr: 0, unfaded: 0, faded: 0, monGfx: 0, monBgTasks: 0, loadMoveBg: 0, loadDefaultBg: 0 }
   const count = new Map<number, number>()
   for (const c of cmds) for (const v of romLiterals(rom, c | 1, 40)) if (isRam(v)) count.set(v, (count.get(v) ?? 0) + 1)
   const scriptPtr = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0
@@ -66,7 +68,24 @@ export function findCmdGlobals(rom: Uint8Array, data: MoveAnimData): CmdGlobals 
   const calls = task ? blTargets(rom, task, 120) : []
   const loadMoveBg = calls.find((t) => canonFp(rom, t | 1) === LOAD_MOVE_BG) ?? 0
   const loadDefaultBg = loadMoveBg ? (calls.find((t) => canonFp(rom, t | 1) === LOAD_DEFAULT_BG) ?? 0) : 0
-  return { cmds, scriptPtr, unfaded: pl[0] ?? 0, faded: pl[1] ?? 0, monGfx, loadMoveBg, loadDefaultBg }
+  return { cmds, scriptPtr, unfaded: pl[0] ?? 0, faded: pl[1] ?? 0, monGfx, monBgTasks: findMonBgTasks(rom, cmds[OP_CLEARMONBG]), loadMoveBg, loadDefaultBg }
+}
+
+// La tâche lancée par clearmonbg compare chaque numéro à 255 avant d'arrêter la tâche : « ldr rX, =table ;
+// ldrb r0, [rX] ; cmp r0, #255 ».
+function findMonBgTasks(rom: Uint8Array, cmd: number): number {
+  const task = romLiterals(rom, cmd | 1, 120).find((v) => v >>> 24 === 8 && v & 1) ?? 0
+  if (!task) return 0
+  const u16 = (o: number): number => rom[o] | (rom[o + 1] << 8)
+  const start = task & 0x1fffffe
+  for (let p = start; p < start + 200; p += 2) {
+    const h = u16(p)
+    if ((h & 0xf800) !== 0x4800 || u16(p + 2) !== (0x7800 | (((h >> 8) & 7) << 3)) || u16(p + 4) !== 0x28ff) continue
+    const at = ((p + 4) & ~3) + (h & 255) * 4
+    const v = (u16(at) | (u16(at + 2) << 16)) >>> 0
+    if (isRam(v)) return v
+  }
+  return 0
 }
 
 // Au début de chaque animation : palettes des monstres (sprites n° 0 et 1) et images décompressées.
@@ -74,6 +93,8 @@ export function loadMons(e: AnimEngine): void {
   const m = e.mem
   const { unfaded, monGfx } = e.g
   e.scriptBuf = e.alloc(16)
+  // le jeu les met à « aucune » au début du combat : à zéro, clearmonbg arrêterait la tâche n° 0 d'une attaque
+  if (e.g.monBgTasks) m.w16(e.g.monBgTasks, 0xffff)
   const gfx = monGfx ? e.alloc(0x14) : 0
   if (gfx) m.w32(monGfx, gfx)
   for (const side of [0, 1]) {
