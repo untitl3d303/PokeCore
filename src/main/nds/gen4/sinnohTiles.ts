@@ -1,0 +1,172 @@
+// Cases d'une zone DS traduites pour la scène de carte, qui ne comprend que les numéros de comportement GBA :
+// collision, comportement | type de rencontre << 9, rebords, barrières, hauteurs des ponts et remontée à l'écran.
+import { LIFT } from './gen4Heights'
+import { tileKind, type Tile } from './gen4Tiles'
+
+export interface Cell {
+  coll: number // 0 libre, 1 mur, 2 eau, 3 herbe
+  attr: number // comportement GBA | type de rencontre << 9
+  ledge: number // 0 rien, 1 est, 2 ouest, 3 nord, 4 sud
+  closed: number // côtés fermés (bits N, S, O, E)
+}
+
+const N = 1
+const S = 2
+const W = 4
+const E = 8
+const SIDE = { n: N, s: S, o: W, e: E } as const
+const LEDGE = { e: 1, o: 2, n: 3, s: 4 } as const
+const ARROW = { e: 0x62, o: 0x63, n: 0x64, s: 0x65 } as const
+
+/** Une case ; `warp` : une porte est posée dessus. */
+export function cellOf(t: Tile | null, warp: boolean): Cell {
+  const out: Cell = { coll: 1, attr: 0, ledge: 0, closed: 0 }
+  if (!t) return out
+  const k = tileKind(t.kind)
+  out.coll = t.blocked ? 1 : 0
+  const free = !t.blocked
+  switch (k.type) {
+    case 'herbe':
+    case 'hautes-herbes':
+    case 'boue-herbe':
+      if (free) Object.assign(out, { coll: 3, attr: 0x02 | (1 << 9) })
+      break
+    case 'sol-rencontre':
+      if (free) out.attr = 0x08 | (1 << 9)
+      break
+    case 'eau':
+      if (free) Object.assign(out, { coll: 2, attr: t.kind | (2 << 9) })
+      break
+    case 'cascade': // le bit « bloqué » ne compte pas : CASCADE passe
+      Object.assign(out, { coll: 2, attr: 0x13 })
+      break
+    case 'eau-basse':
+      out.attr = 0x17
+      break
+    case 'flaque':
+      out.attr = 0x16
+      break
+    case 'glace':
+      if (free) out.attr = 0x23
+      break
+    case 'sable':
+      out.attr = 0x21
+      break
+    case 'escalade': // sans script : on la monte et on la descend à pied
+      out.coll = 0
+      break
+    case 'barriere':
+      out.closed = k.dirs!.reduce((m, d) => m | SIDE[d], 0)
+      break
+    case 'rebord':
+    case 'rebord-double':
+      Object.assign(out, { coll: 1, ledge: LEDGE[k.dirs![0]], attr: 0x38 + LEDGE[k.dirs![0]] - 1 })
+      break
+    case 'porte':
+      Object.assign(out, { coll: 1, attr: 0x69 })
+      break
+    case 'sortie':
+    case 'escalier':
+      if (warp && free) out.attr = ARROW[k.dirs![0] as keyof typeof ARROW]
+      break
+    case 'teleporteur':
+    case 'escalator':
+      if (warp) out.attr = t.kind
+      break
+    default:
+      if (warp && t.kind === 0x60) out.attr = 0x60
+  }
+  return out
+}
+
+/** Codes de barrière (shared/tileWalls). Deux côtés opposés : l'un des deux est porté par la voisine. */
+export function wallCodes(closed: number[], width: number): number[] | undefined {
+  const mask = closed.slice()
+  const height = mask.length / width
+  mask.forEach((m, i) => {
+    if ((m & (N | S)) === (N | S)) {
+      mask[i] &= ~S
+      if (Math.floor(i / width) + 1 < height) mask[i + width] |= N
+    }
+    if ((mask[i] & (W | E)) === (W | E)) {
+      mask[i] &= ~W
+      if (i % width > 0) mask[i - 1] |= E
+    }
+  })
+  const CODE: Record<number, number> = { [E]: 1, [W]: 2, [N]: 3, [S]: 4, [N | E]: 5, [N | W]: 6, [S | E]: 7, [S | W]: 8 }
+  // Un report peut avoir redonné deux côtés opposés à une voisine déjà vue : on garde alors le nord et l'est.
+  const codes = mask.map((m) => CODE[(m & N ? N : m & S) | (m & E ? E : m & W)] ?? 0)
+  return codes.some((c) => c) ? codes : undefined
+}
+
+export interface Relief {
+  elevations?: number[]
+  lift: number[]
+  liftOver: number[]
+}
+
+const DECK = 16 // écart de hauteur (une case) à partir duquel deux plaques font deux étages
+
+/**
+ * Hauteurs d'une zone. `heights[i]` = hauteurs possibles de la case (unités du jeu). Ponts : 15 sur les cases à deux
+ * étages, 4 sur les cases voisines à hauteur du haut, 3 sur celles à hauteur du bas, 0 ailleurs.
+ */
+export function relief(heights: number[][], tiles: (Tile | null)[], colls: number[], width: number): Relief {
+  const n = heights.length
+  const around = (i: number): number[] =>
+    [i % width > 0 ? i - 1 : -1, i % width < width - 1 ? i + 1 : -1, i - width, i + width].filter((j) => j >= 0 && j < n)
+  const two = heights.map((h, i) => h.length > 1 && h[h.length - 1] - h[0] >= DECK && !!tiles[i] && !tiles[i]!.blocked && tileKind(tiles[i]!.kind).type !== 'arene')
+  const deck = two.map((v, i) => v && tileKind(tiles[i]!.kind).type.startsWith('pont'))
+  const queue = deck.flatMap((v, i) => (v ? [i] : []))
+  for (let q = 0; q < queue.length; q++)
+    for (const j of around(queue[q]))
+      if (two[j] && !deck[j]) {
+        deck[j] = true
+        queue.push(j)
+      }
+
+  // Hauteur unique de chaque autre case, en partant des cases sûres et de proche en proche.
+  const one: (number | undefined)[] = heights.map((h) => (h.length && h[h.length - 1] - h[0] < DECK ? h[0] : undefined))
+  const todo = one.flatMap((v, i) => (v === undefined ? [] : [i]))
+  const fill = (): void => {
+    for (let q = 0; q < todo.length; q++)
+      for (const j of around(todo[q])) {
+        if (one[j] !== undefined) continue
+        const from = one[todo[q]]!
+        one[j] = heights[j].length ? heights[j].reduce((a, b) => (Math.abs(b - from) < Math.abs(a - from) ? b : a)) : from
+        todo.push(j)
+      }
+  }
+  fill()
+  for (let i = 0; i < n; i++)
+    if (one[i] === undefined) {
+      one[i] = heights[i][0] ?? 0
+      todo.push(i)
+      fill()
+    }
+
+  const elev = new Array<number>(n).fill(0)
+  deck.forEach((v, i) => {
+    if (!v) return
+    elev[i] = 15
+    for (const j of around(i)) {
+      if (deck[j] || colls[j] === 1) continue
+      const low = heights[i][0]
+      const high = heights[i][heights[i].length - 1]
+      elev[j] = Math.abs(one[j]! - high) < Math.abs(one[j]! - low) ? 4 : 3
+    }
+  })
+  // Une case d'en haut et une d'en bas au même niveau et côte à côte se bloqueraient : on les libère.
+  const level = elev.slice()
+  level.forEach((e, i) => {
+    if (e !== 3 && e !== 4) return
+    for (const j of around(i)) if (level[j] === 7 - e && Math.abs(one[i]! - one[j]!) <= DECK / 2) elev[i] = elev[j] = 0
+  })
+
+  const px = (h: number): number => Math.round(h * LIFT) || 0
+  return {
+    elevations: elev.some((e) => e) ? elev : undefined,
+    lift: heights.map((h, i) => px(deck[i] ? h[0] : one[i]!)),
+    liftOver: heights.map((h, i) => px(deck[i] ? h[h.length - 1] : one[i]!))
+  }
+}

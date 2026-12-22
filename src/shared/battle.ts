@@ -63,7 +63,10 @@ export interface PartyMember {
   status?: StatusId
   active: boolean
   fainted: boolean
-  dexNum?: number // pour l'icône dans la liste (cadres modernes)
+  dexNum?: number // pour l'icône dans la liste
+  gender?: 'M' | 'F'
+  moves?: { name: string; pp: number; maxPp: number }[] // attaques et PP (objets à PP)
+  item?: boolean // tient un objet (petite icône de l'écran Équipe de la ROM)
   shiny?: boolean
   ally?: boolean // combat multi : monstre du partenaire (jamais proposé au joueur)
 }
@@ -112,7 +115,7 @@ export interface BattleView {
   result: BattleResult | null
   waiting: boolean
   balls: Record<string, number> // Balls disponibles (identifiant -> quantité)
-  items?: { key: string; name: string; count: number; target?: boolean; revive?: boolean }[] // objets de combat du sac (Attaque +, poupée...) ; target : se donne à un monstre choisi (Potion, Rappel)
+  items?: { key: string; name: string; count: number; target?: boolean; revive?: boolean; num?: number; pp?: 'one' | 'all' }[] // objets de combat du sac (Attaque +, poupée...) ; target : se donne à un monstre choisi (Potion, Rappel) ; pp : rend des PP à une attaque choisie ou à toutes
   wild: boolean // combat sauvage : la capture est possible
   tray?: { player: TrayBall[]; foe: TrayBall[] } // combats de dresseurs : balles du résumé d'équipe affichées à l'entrée
   captureAnim?: CaptureAnim // lancer de balle à animer (un nouvel id = un nouveau lancer)
@@ -158,7 +161,7 @@ export type BattleAction =
   | { type: 'bag' }
   | { type: 'askSwitch'; yes: boolean } // réponse à askSwitch (oui = choisir un monstre, non = continuer)
   | { type: 'learn'; forget: number } // réponse à learnPrompt : n° (0 à 3) de l'attaque à oublier, -1 = ne pas apprendre
-  | { type: 'item'; key: string; target?: number } // objet du sac (clé « item:75 ») ; target : index dans view.party
+  | { type: 'item'; key: string; target?: number; move?: number } // objet du sac (clé « item:75 ») ; target : index dans view.party ; move : attaque qui reçoit les PP
   | { type: 'ball'; ball: string } // lancer une Ball (identifiant Showdown : Ball, greatball...)
   | { type: 'target'; index: number } // combat double : cible choisie dans targetPrompt.options (-1 = retour)
   | { type: 'safari'; act: SafariAct; slot?: number } // Parc Safari ; slot = rang du bloc lancé dans le Coffret (Hoenn)

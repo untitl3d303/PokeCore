@@ -3,6 +3,7 @@ import { APP_NAME } from '@shared/constants'
 import logoUrl from './assets/logo.jpg'
 import type { RomList } from '@shared/api'
 import { MODES, REGIONS, type Region } from '@shared/game'
+import { canPlayRegion } from '@shared/romKinds'
 import { shinyLabel, type GameRules } from '@shared/rules'
 import { newSeed } from '@shared/randomizer/options'
 import RulesPanel from './settings/RulesPanel'
@@ -21,7 +22,7 @@ import LauncherOnline from './LauncherOnline'
 import LauncherArena from './arena/LauncherArena'
 import { useNet } from './net/session'
 import Modal from './ui/Modal'
-import type { MultiSave } from '@shared/coop/multiSave'
+import { onlyStarted, type MultiSave } from '@shared/coop/multiSave'
 import { useMenuNav } from './ui/useMenuNav'
 import { tr } from '@shared/lang/tr'
 import { romTitle } from '@shared/rom'
@@ -182,7 +183,7 @@ export default function Launcher(p: Props) {
   const cur: StepId | 'none' = tab === 'solo' ? steps[Math.min(step, steps.length - 1)] : 'none'
   const slotRegion = (id: string): Region => slots.find((s) => s.id === id)?.region ?? 'kanto'
   const effRegion: Region = isNew ? region : slotRegion(slot)
-  const canPlay = !!roms[effRegion]
+  const canPlay = canPlayRegion(roms, effRegion)
   const last = cur === 'go'
   const canNext = cur === 'diff' || last ? canPlay : true
   const pickSlot = (id: string): void => {
@@ -193,7 +194,7 @@ export default function Launcher(p: Props) {
   const clickSlot = (id: string): void => {
     pickSlot(id)
     if (id === NEW_SLOT) return
-    if (roms[slotRegion(id)]) void p.onLaunch(id, slotRegion(id))
+    if (canPlayRegion(roms, slotRegion(id))) void p.onLaunch(id, slotRegion(id))
     else {
       setStep(1)
       setReached(1)
@@ -306,7 +307,7 @@ export default function Launcher(p: Props) {
               className={`hud-seg hud-tab rounded-xl px-5 py-1.5 text-sm font-bold ${tab === id ? 'bg-[var(--accent)] text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
             >
               {name}
-              {id === 'multi' && p.multi.length > 0 ? ` (${p.multi.length})` : ''}
+              {id === 'multi' && onlyStarted(p.multi).length > 0 ? ` (${onlyStarted(p.multi).length})` : ''}
               {id === 'arena' && arenaInvites > 0 ? ` (${arenaInvites})` : ''}
             </button>
           ))}
@@ -338,7 +339,7 @@ export default function Launcher(p: Props) {
         <HudScroll className="min-h-0 flex-1" inner="flex flex-col gap-2 px-1 py-1">
           {tab === 'arena' && <LauncherArena onOpenRom={() => setPanel('rom')} />}
           {tab === 'multi' && (
-            <LauncherMulti saves={p.multi} slots={slots} regions={REGIONS.filter((r) => roms[r.id]).map((r) => r.id)} onOpen={p.onOpenMulti} onCreate={(r) => p.onCreateRoom(r)} onJoin={p.onJoinInvite} onDelete={(id) => { const m = p.multi.find((x) => x.id === id); p.onDeleteMulti(id); if (m?.slotId) void window.api.deleteSlot(m.slotId).then(refreshSlots) }} onToSolo={(id) => { p.onDeleteMulti(id); setTab('solo') }} />
+            <LauncherMulti saves={p.multi} slots={slots} regions={REGIONS.filter((r) => canPlayRegion(roms, r.id)).map((r) => r.id)} onOpen={p.onOpenMulti} onCreate={(r) => p.onCreateRoom(r)} onJoin={p.onJoinInvite} onDelete={(id) => { const m = p.multi.find((x) => x.id === id); p.onDeleteMulti(id); if (m?.slotId) void window.api.deleteSlot(m.slotId).then(refreshSlots) }} onToSolo={(id) => { p.onDeleteMulti(id); setTab('solo') }} />
           )}
 
           {cur === 'save' && (
@@ -356,8 +357,8 @@ export default function Launcher(p: Props) {
                   <Choice key={r.id} on={region === r.id} onClick={() => setRegion(r.id)}>
                     <div className="flex items-center gap-2 text-lg font-bold">
                       {r.name}
-                      {roms[r.id] && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{tr('ROM prête', 'ROM ready')}</span>}
-                      {r.id === 'hoenn' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
+                      {canPlayRegion(roms, r.id) && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{tr('ROM prête', 'ROM ready')}</span>}
+                      {(r.id === 'hoenn' || r.id === 'sinnoh') && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
                     </div>
                     <div className="text-sm text-slate-400">{r.game}</div>
                   </Choice>
@@ -398,7 +399,9 @@ export default function Launcher(p: Props) {
               {!canPlay && !romsBusy && (
                 <div className="flex flex-wrap items-center gap-3">
                   <p className="text-sm text-red-400">
-                    {effRegion === 'hoenn'
+                    {effRegion === 'sinnoh'
+                      ? tr('Il faut la ROM Platine et une ROM GBA pour lancer.', 'You need the Platinum ROM and a GBA ROM to launch.')
+                      : effRegion === 'hoenn'
                       ? tr('Il faut la ROM Émeraude pour lancer.', 'You need the Emerald ROM to launch.')
                       : tr('Il faut la ROM Rouge Feu ou Vert Feuille pour lancer.', 'You need the FireRed or LeafGreen ROM to launch.')}
                   </p>
@@ -435,7 +438,7 @@ export default function Launcher(p: Props) {
           {panel === 'rom' && <LauncherRoms onChange={refreshRoms} />}
           {panel === 'pc' && <LauncherPc onClose={() => setPanel(null)} />}
           {panel === 'char' && <CharacterPanel bare />}
-          {panel === 'online' && <LauncherOnline onRoomWith={(f) => p.onCreateRoom(roms[region] || !roms.hoenn ? region : 'hoenn', f)} onJoin={p.onJoinInvite} />}
+          {panel === 'online' && <LauncherOnline onRoomWith={(f) => p.onCreateRoom(canPlayRegion(roms, region) || !roms.hoenn ? region : 'hoenn', f)} onJoin={p.onJoinInvite} />}
         </Modal>
       )}
       {settingsOpen && (

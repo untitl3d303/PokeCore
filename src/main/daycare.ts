@@ -1,3 +1,4 @@
+import { seviiSpecial } from './gbaSevii'
 import { MAX_SPECIES } from '@shared/randomizer/options'
 import { NORMAL_SHINY } from '@shared/rules'
 import { tr } from '@shared/lang/tr'
@@ -23,7 +24,9 @@ import { createMon, createWithMoves, computeStats, perfectShiny } from './dex'
 import { Dex } from '@pkmn/dex'
 import { tradeEntry } from './gbaTrades'
 import { itemKey } from './storyOps'
-import { oakRating, romSpecial } from './romSpecials'
+import { activeReader, oakRating, romSpecial } from './romSpecials'
+import { extractDiploma } from './gbaDiploma'
+import { diplomaPage, HAS_ALL_KANTO, kantoComplete, nationalComplete, SHOW_DIPLOMA } from '@shared/kantoSpecials'
 import { loadRegionalDex } from './regionalDex'
 import { loadTms } from './tmStore'
 import { TM_FIRST_ITEM } from './gbaTms'
@@ -39,6 +42,7 @@ import { getRun, shinyOddsFor } from './runStore'
 import { randomTrade } from './randomizer'
 import { genderString } from './gbaGenderStrings'
 import { GENDER_STRING_SPECIALS } from '@shared/specialCoverage'
+import { kantoPartySpecial } from './kantoParty'
 
 // Specials de la pension (Route 5 : 374 à 378 ; Île Quatre : 181 à 192) et quelques specials d'équipe/argent qu'ils utilisent.
 // Numéros identifiés dans les scripts de la ROM (cartes 17-0, 35-0, 3-15) et la table gSpecials.
@@ -161,10 +165,14 @@ async function makeEgg(save: SaveData, d: DaycareData): Promise<StoredMon | null
 }
 
 export async function daycareSpecial(id: number, v8004: number, v8005: number): Promise<SpecialResult | null> {
+  const sevii = await seviiSpecial(id) // Îles Sevii : textes du menu du bateau, données de la roche (ROM)
+  if (sevii) return sevii
   if (ROM_SPECIALS.includes(id)) {
     const vars = await romSpecial(id)
     return vars ? { result: 0, vars } : null
   }
+  const kanto = await kantoPartySpecial(id, v8004) // Kanto : équipe, dex, fossiles du musée
+  if (kanto) return kanto
   const hoenn = await hoennSpecial(id, v8004, v8005) // Hoenn : starter dans l'équipe...
   if (hoenn) return hoenn
   const berry = await berrySpecial(id, v8004, v8005) // arbres à baies (Émeraude) : v8004 = numéro d'arbre, v8005 = baie à planter
@@ -197,6 +205,12 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
     return done({ result: numOf(m), str: { 0: c.nick(m) } })
   }
   switch (id) {
+    case HAS_ALL_KANTO: return { result: kantoComplete(save.dex.caught) ? 1 : 0 } // HasAllKantoMons (Rouge Feu)
+    case SHOW_DIPLOMA: { // image et textes de la ROM, affichés par l'hôte (DiplomaScreen)
+      const reader = await activeReader()
+      const found = reader ? extractDiploma(reader) : null
+      return { result: 0, str: found ? { 0: JSON.stringify(diplomaPage(found, nationalComplete(save.dex.caught))) } : {} }
+    }
     // HealPlayerParty (maman, lits, zone sanctuaire...). Défi de la Tente en cours (statut 1) : le jeu soigne les monstres
     // loués, l'équipe gardée par SavePlayerParty revient telle quelle -> la vraie équipe n'est pas soignée.
     // Fosse de Combat : les soins du défi soignent les COPIES (save.tent.run), jamais la vraie équipe.
@@ -209,9 +223,9 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
     case 132: return { result: save.party.filter((p) => p.egg === undefined).length } // CountPartyNonEggMons
     case COUNT_ALIVE_NON_EGG: return { result: save.party.filter((p) => p.egg === undefined && p.currentHp > 0).length }
     case 133: return { result: save.party.filter((p, i) => i !== v8004 && p.egg === undefined && p.currentHp > 0).length }
-    case 212: { // GetDexCount ; renvoie « dex national actif » : pas encore géré -> 0
+    case 212: { // GetDexCount ; renvoie « dex national actif » (évaluation du Prof. Chen)
       const n = dexCount(save.dex, v8004 !== 0, await loadRegionalDex())
-      return { result: 0, vars: { 0x8005: n.seen, 0x8006: n.caught } }
+      return { result: save.story.flags.includes(sysIds(save.region).nationalDex) ? 1 : 0, vars: { 0x8005: n.seen, 0x8006: n.caught } }
     }
     case PC_BOX_TO_SEND: { // boîte du dernier monstre envoyé au PC (sinon la boîte courante)
       const b = save.pc.boxes.findIndex((box) => box.some((m) => m !== null && m.uid === save.lastToPc))

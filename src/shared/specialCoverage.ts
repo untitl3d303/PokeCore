@@ -3,7 +3,11 @@
 // un special atteint par les scripts d'un tronçon doit être géré, sans effet voulu, ou prévu pour une étape nommée.
 import { BOX_MON_NICKNAME, MAIN_SPECIALS, ROM_SPECIALS, SHOW_STRING_VAR4 } from './daycare'
 import { GAME_CLEAR_SPECIAL, STARTER_SPECIAL } from './ending'
+import { IS_NATIONAL_DEX, SET_POSTGAME_FLAGS } from './kantoPostgame'
 import { LEAGUE_SPECIALS } from './leagueSpecials'
+import { KANTO_HOST_SPECIALS } from './kantoSpecials'
+import { BIG_GUY_OR_GIRL, FACING_DIRECTION, KANTO_PARTY_SPECIALS, NAME_RATER_CHANGED, SET_HIDDEN_ITEM_FLAG } from './kantoServices'
+import { KANTO_SIZE_SPECIALS } from './kantoSize'
 import { EM_SPECIAL_ONLY, specialFromEmerald } from './specialMap'
 import { WALLCLOCK_EM } from './wallClock'
 import { PC_OFF_SPECIALS, PC_ON_SPECIALS, PLAYER_PC_SPECIALS } from './pcAnim'
@@ -32,6 +36,9 @@ import { EM_START_REGI_BATTLE, POST_LEAGUE_HOST, POST_LEAGUE_NO_EFFECT, ROAMER_A
 import { LILYCOVE_SPECIALS } from './lilycove'
 import { EM_GET_WEEK_COUNT, EM_POKEBLOCK_BY_NATURE, EM_UPDATE_SHOAL_TIDE } from './hoennRepaires'
 
+import { CREATE_EVENT_MON, ISLAND_HOST_SPECIALS } from './eventIslands'
+import { SEVII_FERRY_SPECIALS } from './seviiFerry'
+
 const em = (n: number): number => EM_SPECIAL_ONLY + n
 
 // Specials d'Émeraude sans équivalent Rouge Feu traités par l'hôte (numéros Émeraude dans gSpecials, vérifiés FR/USA).
@@ -46,10 +53,10 @@ export const MOVE_TUTOR = 397 // ChooseMonForMoveTutor (Émeraude 477) : donneur
 export const ENABLE_NATIONAL_DEX = 367 // EnableNational{#Dex} (Émeraude 499) : pose le drapeau « dex national »
 
 // Textes choisis selon le sexe du joueur (table extraite de la ROM : gbaGenderStrings).
-export const GENDER_STRING_SPECIALS = [EM_PLAYER_BIG_GUY_GIRL, EM_RIVAL_SON_DAUGHTER]
+export const GENDER_STRING_SPECIALS = [EM_PLAYER_BIG_GUY_GIRL, EM_RIVAL_SON_DAUGHTER, BIG_GUY_OR_GIRL]
 
 // Gérés par la machine à scripts elle-même (scriptVm.ts).
-export const VM_SPECIALS = [...SIZE_SPECIALS, ...CAMERA_SPECIALS.spawn, ...CAMERA_SPECIALS.remove, EM_STORE_PLAYER_COORDS, EM_LEGENDARY_BATTLE, EM_START_REGI_BATTLE, CH.hallWarp, CH.multiplayerId, CH.rand, ...LINK_REFUSED, EM_CABLE_CAR, 287, 312, 342, GAME_CLEAR_SPECIAL, ...BLENDER_RECORD_SPECIALS, 391, 379, SHOW_STRING_VAR4, 180, ENABLE_NATIONAL_DEX, EM_WALDA_NAMING, ROCK_SMASH_WILD, ...LEAGUE_SPECIALS]
+export const VM_SPECIALS = [CREATE_EVENT_MON, ...KANTO_SIZE_SPECIALS, SET_HIDDEN_ITEM_FLAG, FACING_DIRECTION, ...SIZE_SPECIALS, ...CAMERA_SPECIALS.spawn, ...CAMERA_SPECIALS.remove, EM_STORE_PLAYER_COORDS, EM_LEGENDARY_BATTLE, EM_START_REGI_BATTLE, CH.hallWarp, CH.multiplayerId, CH.rand, ...LINK_REFUSED, EM_CABLE_CAR, 287, 312, 342, GAME_CLEAR_SPECIAL, ...BLENDER_RECORD_SPECIALS, 391, 379, SHOW_STRING_VAR4, 180, ENABLE_NATIONAL_DEX, EM_WALDA_NAMING, ROCK_SMASH_WILD, ...LEAGUE_SPECIALS]
 
 // Gérés par l'hôte (GameView.tsx) ou le processus principal.
 export const HOST_SPECIALS = [
@@ -111,6 +118,12 @@ export const HOST_SPECIALS = [
   ...LILYCOVE_SPECIALS, // Nénucrique : loterie, Fan Club, dames du Centre (renderer lilycoveHost, shared/lilycove, main/lilycoveSpecials)
   ...POST_LEAGUE_HOST, // Régis (énigmes, secousses, équipe), errant, dex de Hoenn, météo anormale, menu du ferry (renderer postLeagueHost, main/postLeague)
   ...Object.values(ROAMER_API),
+  ...KANTO_PARTY_SPECIALS, // Rouge Feu : équipe et dex (main/kantoParty)
+  NAME_RATER_CHANGED, // Noteur de surnoms : surnom changé ?
+  ...KANTO_HOST_SPECIALS, // Rouge Feu : Îles Écume, téléporteur de Léo, lumières de la Ligue, diplôme (renderer kantoHost)
+  ...SEVII_FERRY_SPECIALS, // bateau des Îles Sevii (renderer seviiHost, main/gbaSevii)
+  ...ISLAND_HOST_SPECIALS, // Île Aurore et Roc Nombril (renderer seviiHost, shared/eventIslands)
+  IS_NATIONAL_DEX, // Rouge Feu : dex national reçu ? (VM)
   CH.showPic, CH.hidePic // image du monstre qui entre en salle (renderer contestHost)
 ]
 
@@ -122,7 +135,12 @@ export const NO_EFFECT: Record<number, string> = {
   ...SCENE_NO_EFFECT, // effets visuels de la Tour Mirage
   ...DEPT_STORE_NO_EFFECT, // cadre de l'ascenseur du grand magasin
   ...Object.fromEntries(BERRY_NO_EFFECT.map((n) => [n, 'baies : animation de l arrosoir, compteurs de la télé (sans effet ici)'])),
+  [SET_POSTGAME_FLAGS]: 'SetPostgameFlags : options de liaison entre cartouches et point de reprise après la Ligue (rien chez nous)',
   385: 'SetUnlocked{#Dex}Flags : options du {#Dex} débloquées, le nôtre les a toujours',
+  421: 'DoCredits : script du Plateau Indigo jamais déclenché chez nous, le générique est déjà joué par 272',
+  359: 'UpdateTrainerCardPhotoIcons : icônes de la photo du Corner ; notre carte Dresseur est refaite, pas de photo',
+  360: 'StickerManGetBragFlags : autocollants de la carte Dresseur, absents de la nôtre (0 = rien à montrer)',
+  196: 'ShowBattleRecords : la sauvegarde ne garde pas de records de combat entre joueurs',
   357: 'ShouldShowBoxWasFullMessage : 0 = pas de message « boîte pleine »',
   [em(65)]: 'TurnOffTVScreen : écran de télé (décor seul)',
   [em(502)]: 'TurnOnTVScreen : écran de télé (décor seul)',
@@ -162,6 +180,7 @@ export const LATER: Record<number, string> = {
   [em(70)]: `InterviewBefore : ${TV} ; 0 = pas encore interviewé, puis l'écran de mots est abandonné (95)`,
   [em(71)]: `InterviewAfter : ${TV}`,
   ...Object.fromEntries([412, 413, 416, 418, em(465), em(466)].map((n) => [n, BERRY_POWDER])),
+  286: 'GetRandomSlotMachineId : la machine à sous de Rouge Feu n\'est pas faite (seule celle d\'Émeraude existe)',
   [EASY_CHAT_SCREEN]: `ShowEasyChatScreen : ${EASY_CHAT}`,
   [em(99)]: `ShowEasyChatProfile : ${EASY_CHAT}`,
   [EM_PLAY_BARD_SONG]: `PlayBardSong : ${MAUVILLE_MAN} ; l'hôte rend la main tout de suite`,

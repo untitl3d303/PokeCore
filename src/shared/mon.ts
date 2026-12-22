@@ -91,6 +91,7 @@ export interface SaveData {
   pcItems?: Record<string, number> // PC du joueur (objets rangés) ; absent = objets de départ de la ROM pas encore posés
   dex: { seen: number[]; caught: number[] } // numéros du dex
   visited?: string[] // cartes de l'extérieur déjà visitées ("groupe-carte"), destinations du Vol
+  visitedZones?: number[] // zones déjà visitées (villes, routes, grottes ; coop/seenZones) : on ne rejoint un ami que là
   location?: SaveLocation // où le joueur se trouvait à la dernière sauvegarde manuelle
   savedAt?: string // date de la dernière sauvegarde manuelle (ISO)
   playSeconds?: number // temps de jeu cumulé (secondes), mis à jour à chaque sauvegarde

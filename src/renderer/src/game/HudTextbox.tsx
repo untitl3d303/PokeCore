@@ -1,12 +1,14 @@
 import { effectLabel } from '@shared/battle'
 import type { ModernItem } from './ModernTextbox'
 import { tr } from '@shared/lang/tr'
+import ItemIcon from './ItemIcon'
 
 // Bande de texte du combat au style HUD de l'interface (step 391), mêmes emplacements que celle du jeu :
-// layout 0 = message sur toute la largeur, 1 = message à gauche + menu 2x2 à droite, 2 = attaques 2x2.
+// layout 0 = message sur toute la largeur, 1 = message à gauche + menu 2x2 à droite, 2 = attaques 2x2,
+// 3 = page du Sac : 6 objets (3x2), puis une colonne « page » et « retour » (les deux dernières cases).
 // Fond sombre quadrillé, cadre à équerres, boutons à coins coupés ; couleurs = variables CSS du HUD (assets/hud.css).
 interface Props {
-  layout: 0 | 1 | 2
+  layout: 0 | 1 | 2 | 3
   lines: string[]
   items?: ModernItem[]
   cursor?: number
@@ -14,6 +16,7 @@ interface Props {
 }
 
 const BIG = 'clamp(13px, 2.1cqw, 24px)'
+const MID = 'clamp(12px, 1.6cqw, 20px)'
 const SMALL = 'clamp(10px, 1.45cqw, 16px)'
 const line = (a: number): string => `rgb(var(--hud-rgb) / ${a})`
 const soft = (a: number): string => `rgb(var(--hud-soft-rgb) / ${a})`
@@ -66,7 +69,7 @@ export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }
       }}
     >
       <div className="flex h-full gap-2 p-2">
-        {layout !== 2 && (
+        {layout < 2 && (
           <div
             className="relative overflow-hidden whitespace-pre-line px-5 py-3"
             style={{
@@ -85,8 +88,9 @@ export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }
           </div>
         )}
         {layout !== 0 && items && (
-          <div className="grid flex-1 grid-cols-2 grid-rows-2 gap-2">
-            {items.slice(0, 4).map((it, i) => {
+          <div className="grid min-w-0 flex-1 grid-rows-2 gap-2" style={{ gridTemplateColumns: layout === 3 ? 'repeat(3, minmax(0, 1fr)) minmax(0, 0.42fr)' : 'repeat(2, minmax(0, 1fr))' }}>
+            {items.slice(0, layout === 3 ? 8 : 4).map((it, i, all) => {
+              const nav = layout === 3 ? i - (all.length - 2) : -1 // 0 = page, 1 = retour
               const on = i === cursor && !it.disabled
               const c = it.color
               return (
@@ -99,6 +103,7 @@ export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }
                   className="relative flex min-w-0 flex-col justify-center gap-1 px-4 py-1 text-left disabled:opacity-35"
                   style={{
                     clipPath: CUT,
+                    ...(nav >= 0 ? { gridColumn: 4, gridRow: nav + 1 } : layout === 3 ? { gridColumn: (i % 3) + 1, gridRow: Math.floor(i / 3) + 1 } : {}),
                     color: on ? '#fff' : soft(0.95),
                     background: [
                       on ? brackets('#fff', 10) : '',
@@ -117,9 +122,17 @@ export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }
                     it.onPick()
                   }}
                 >
-                  <span className="truncate font-bold uppercase" style={{ fontSize: BIG, letterSpacing: '0.08em', textShadow: on ? '0 0 8px rgba(255,255,255,.5)' : undefined }}>
-                    {on ? '▸ ' : ''}
-                    {it.label}
+                  <span className={`flex min-w-0 items-center gap-2 ${it.center ? 'justify-center' : ''}`}>
+                    {it.icon !== undefined && <ItemIcon n={it.icon} size={48} />}
+                    <span className="truncate font-bold uppercase" style={{ fontSize: layout === 3 ? MID : BIG, letterSpacing: '0.08em', textShadow: on ? '0 0 8px rgba(255,255,255,.5)' : undefined }}>
+                      {on && !it.center && it.icon === undefined ? '▸ ' : ''}
+                      {it.label}
+                    </span>
+                    {it.note && (
+                      <span className="ml-auto shrink-0 font-semibold" style={{ fontSize: SMALL, fontVariantNumeric: 'tabular-nums', color: on ? '#fff' : soft(0.9) }}>
+                        {it.note}
+                      </span>
+                    )}
                   </span>
                   {(it.type || it.mult !== undefined || it.pp || it.power !== undefined) && (
                     <span className="flex min-w-0 items-center gap-1.5" style={{ fontSize: SMALL }}>

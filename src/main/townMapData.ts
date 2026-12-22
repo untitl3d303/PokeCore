@@ -1,3 +1,5 @@
+import { canJoin, seenZones } from '@shared/coop/seenZones'
+import { getMapZones } from './mapLabels'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { cellCenter, cellsOf, spotOf, type RegionMapInfo, type TownMapData } from '@shared/townMap'
@@ -5,6 +7,7 @@ import { profileOf } from '@shared/gameProfile'
 import { cacheDirFor } from './mapCache'
 import { activeRom, getActiveRegion } from './romStore'
 import { loadSave, writeSave } from './saveStore'
+import { isSinnoh } from './sinnohPlay'
 
 interface IndexMap {
   group: number
@@ -85,6 +88,7 @@ async function buildFixed(sha1: string): Promise<Fixed | null> {
 }
 
 export async function getTownMap(here?: { group: number; index: number; x: number; y: number } | null): Promise<TownMapData | null> {
+  if (isSinnoh()) return null // pas de carte de la région ni de Vol pour l'instant
   const rom = await activeRom()
   if (!rom) return null
   if (memo?.sha1 !== rom.sha1 || memo.data.region !== regionOf().name) {
@@ -99,12 +103,22 @@ export async function getTownMap(here?: { group: number; index: number; x: numbe
   return { ...data, visited: (await loadSave()).visited ?? [], here: spot }
 }
 
-// Note qu'on est passé par une carte de l'extérieur (pour pouvoir y voler plus tard).
+// Note qu'on est passé par une carte : l'extérieur (pour pouvoir y voler plus tard) et la zone (pour y rejoindre un ami).
 export async function markVisited(group: number, index: number): Promise<void> {
-  if (group !== regionOf().group || !Number.isInteger(index) || index < 0 || index > 255) return
+  if (!Number.isInteger(index) || index < 0 || index > 255) return
+  const zones = await getMapZones()
   const save = await loadSave()
   const key = `${group}-${index}`
-  if (save.visited?.includes(key)) return
-  save.visited = [...(save.visited ?? []), key]
+  const fly = !isSinnoh() && group === regionOf().group && !save.visited?.includes(key)
+  const zone = zones[key]
+  const newZone = zone !== undefined && !save.visitedZones?.includes(zone)
+  if (!fly && !newZone) return
+  if (newZone) save.visitedZones = [...new Set([...seenZones(save, zones), zone])]
+  if (fly) save.visited = [...(save.visited ?? []), key]
   await writeSave(save)
+}
+
+// Peut-on rejoindre un ami sur cette carte ? Seulement si on est déjà allé dans sa zone.
+export async function canJoinMap(group: number, map: number): Promise<boolean> {
+  return canJoin(await loadSave(), await getMapZones(), group, map)
 }

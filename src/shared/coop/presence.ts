@@ -24,6 +24,7 @@ export interface PlayerState {
   nameColor?: number // couleur choisie pour le pseudo (0-7), absente = au hasard
   spectator?: boolean // run finie (Mode K.O.) : spectateur invisible, ne compte plus pour le PvP ni les bonus
   base?: string // Émeraude : dans la base secrète de ce joueur (deux bases de même forme = la même carte)
+  girl?: boolean // Sinnoh : héroïne (vrai) ou héros (faux), planche de la ROM DS
   pet?: number // espèce du monstre qui le suit sur la carte (absente = rangé)
 }
 
@@ -54,6 +55,7 @@ export function cleanState(raw: unknown): PlayerState | null {
   if (r.bike === true) out.bike = true
   if (r.dive === true) out.dive = true
   if (r.run === true) out.run = true
+  if (typeof r.girl === 'boolean') out.girl = r.girl
   const look = cleanLook(r.look)
   if (look) out.look = look
   const nc = cleanNameColor(r.nameColor)

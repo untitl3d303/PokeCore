@@ -37,6 +37,7 @@ interface Props {
   pick?: { noEgg: boolean; exclude?: number[]; hint?: string } // mode « choisir un monstre » (pension, échanges, tente) : Entrée choisit, Échap annule ; exclude = places déjà prises
   onPick?: (slot: number) => void
   onFieldMove?: (moveId: string) => void // utiliser une attaque hors combat (Flash...)
+  extraMoves?: string[] // attaques utilisables seulement à l'endroit où est le joueur (Coupe devant une porte)
   onClose: () => void
 }
 
@@ -76,7 +77,7 @@ function TypeBadge({ type }: { type: string }) {
   )
 }
 
-export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props) {
+export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onPick }: Props) {
   const [team, setTeam] = useState<TeamMonView[] | null>(null)
   const [sel, setSel] = useState(0)
   const [swapFrom, setSwapFrom] = useState<number | null>(null) // mode « échanger » : place choisie en premier
@@ -549,7 +550,7 @@ export default function TeamScreen({ onClose, onFieldMove, pick, onPick }: Props
                   <div className="d">
                     <TypeBadge type={m.type} />
                     {m.category} · {tr('Puiss.', 'Pow.')} {m.power || '—'} · {tr('Préc.', 'Acc.')} {m.accuracy || '—'}
-                    {onFieldMove && FIELD_MOVES.has(m.id) && (
+                    {onFieldMove && (FIELD_MOVES.has(m.id) || extraMoves?.includes(m.id)) && (
                       <button type="button" tabIndex={-1} className="tm-act" onClick={() => onFieldMove(m.id)}>
                         {tr('Utiliser', 'Use')}
                       </button>

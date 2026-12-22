@@ -16,6 +16,10 @@ import GbaTextbox from './GbaTextbox'
 import ModernTextbox from './ModernTextbox'
 import ChoiceBox from './ChoiceBox'
 import { gbaUpper } from './gameText'
+import type { MenuScreens } from '@shared/menuScreens'
+import RomPartyMenu from './RomPartyMenu'
+import RomBagMenu from './RomBagMenu'
+import { BAG_CATEGORIES, BAG_PAGE, bagCategories, bagPages, moveBagCursor, type BagCategory } from '@shared/battleBag'
 
 // Petit sprite de face d'un monstre de l'équipe (cadres modernes), image de la ROM mise en cache.
 const iconCache = new Map<string, string | null>()
@@ -46,9 +50,12 @@ interface Props {
   // mode cadre GBA : le menu principal et les attaques se dessinent dans la boîte de texte de la ROM
   gbaSlot?: HTMLElement | null
   ui?: BattleUi | null
+  // écrans Équipe et Sac de la ROM, dessinés sur tout l'écran de combat (screenSlot)
+  menus?: MenuScreens | null
+  screenSlot?: HTMLElement | null
 }
 
-type Screen = 'main' | 'moves' | 'party' | 'bag' | 'target' | 'blocks'
+type Screen = 'main' | 'moves' | 'party' | 'bag' | 'bagItems' | 'target' | 'ppMove' | 'blocks'
 
 // Cases au style de l'écran Équipe : carte arrondie, bordure de 2 px, fond teinté par le type s'il y en a un.
 const card = 'rounded-xl border-2 px-3 py-2 text-left text-sm font-semibold text-slate-100 disabled:opacity-40'
@@ -60,6 +67,14 @@ function cardTint(color: string | undefined, on: boolean): { className: string; 
 // Couleurs des 4 cases du menu principal : Combat / Sac / monstre / Fuite.
 const MAIN_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6']
 
+// Catégories du Sac (cadres modernes) : libellé, couleur et icône d'un objet de la ROM.
+const BAG_LOOK: Record<BagCategory, { fr: string; en: string; color: string; icon: number }> = {
+  hp: { fr: 'Soins PV / PP', en: 'HP / PP restore', color: '#2ec86e', icon: 22 },
+  balls: { fr: 'Balls', en: 'Balls', color: '#eb5046', icon: 4 },
+  status: { fr: 'Soins statut', en: 'Status healers', color: '#f0b432', icon: 18 },
+  battle: { fr: 'Objets combat', en: 'Battle items', color: '#aa64f0', icon: 75 }
+}
+
 // Une case du menu : ce qu'elle affiche, si elle est utilisable, et ce qu'elle fait.
 interface Entry {
   key: string
@@ -67,6 +82,10 @@ interface Entry {
   sub?: ReactNode
   color?: string // couleur du type (cases d'attaques)
   disabled?: boolean
+  text?: string // libellé sans numéro (cases du Sac moderne)
+  icon?: number
+  note?: string
+  center?: boolean
   short?: string // libellé dans la boîte de texte du jeu (menu du Parc Safari)
   run: () => void
 }
@@ -74,14 +93,27 @@ interface Entry {
 // Menu du combat : COMBAT / SAC / monstre / FUITE, puis le choix de l'attaque ou du monstre.
 // Au clavier : flèches, WASD ou ZQSD pour se déplacer, Entrée / Espace pour valider, Échap pour revenir,
 // et les chiffres 1 à 6 restent des raccourcis.
-export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
+export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot }: Props) {
   const [screen, setScreen] = useState<Screen>('main')
   const [cursor, setCursor] = useState(0)
-  const [using, setUsing] = useState<{ key: string; name: string; revive: boolean } | null>(null) // objet à donner : choix du monstre
+  const [using, setUsing] = useState<{ key: string; name: string; revive: boolean; pp?: 'one' | 'all' } | null>(null) // objet à donner : choix du monstre
+  const [ppTarget, setPpTarget] = useState(0) // Huile : monstre choisi (index dans view.party), reste à choisir l'attaque
+  const [category, setCategory] = useState<BagCategory>('hp') // Sac moderne
+  const [page, setPage] = useState(0)
+  const [ballNums, setBallNums] = useState<Record<string, number>>({}) // Ball -> numéro d'objet (icônes)
   const showEffect = useSyncExternalStore(subscribeDisplay, () => getDisplay().showEffect)
   const t = UI_MSG[useSyncExternalStore(subscribeLang, getLang)] // langue des libellés (réglage Texte)
   const glass = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
   const ask = view.askSwitch
+  const hudBag = glass && Boolean(gbaSlot) // Sac moderne en 4 catégories, dans la bande du bas
+  useEffect(() => {
+    if (!hudBag) return
+    let alive = true
+    void window.api.getBag().then((all) => alive && setBallNums(Object.fromEntries(all.map((e) => [e.id, e.num])))).catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [hudBag])
   const current: Screen = view.mustSwitch || ask?.picking ? 'party' : screen
   // Balles disponibles (stock > 0) ; la capture n'est possible que contre un monstre sauvage.
   const balls = view.wild ? BALL_IDS.filter((id) => (view.balls[id] ?? 0) > 0).map((id): [string, number] => [id, view.balls[id]]) : []
@@ -96,6 +128,20 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
     go('main')
     onAct(action)
   }
+
+  const pickItem = (it: NonNullable<BattleView['items']>[number]): void => {
+    if (!it.target) return act({ type: 'item', key: it.key })
+    setUsing({ key: it.key, name: it.name, revive: Boolean(it.revive), pp: it.pp })
+    go('target')
+  }
+  // objets d'une catégorie du Sac moderne
+  const inCategory = (c: BagCategory): Entry[] =>
+    c === 'balls'
+      ? balls.map(([id, count]) => ({ key: id, label: t.balls[id], text: t.balls[id], icon: ballNums[id], note: `×${count}`, run: () => act({ type: 'ball', ball: id }) }))
+      : (view.items ?? []).filter((it) => bagCategories(it.num ?? -1).includes(c)).map((it) => ({ key: it.key, label: it.name, text: it.name, icon: it.num, note: `×${it.count}`, run: () => pickItem(it) }))
+  const pageItems = current === 'bagItems' ? inCategory(category) : []
+  const pages = bagPages(pageItems.length)
+  const pageAt = Math.min(page, pages - 1)
 
   let entries: Entry[]
   if (ask && !ask.picking) {
@@ -133,6 +179,52 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
       disabled: m.disabled || m.pp === 0,
       run: () => act({ type: 'move', index: i })
     }))
+  } else if (current === 'bag' && hudBag) {
+    entries = BAG_CATEGORIES.map((c) => {
+      const l = BAG_LOOK[c]
+      const n = inCategory(c).length
+      return {
+        key: c,
+        label: tr(l.fr, l.en),
+        text: tr(l.fr, l.en),
+        icon: l.icon,
+        color: l.color,
+        note: String(n),
+        disabled: n === 0,
+        run: () => {
+          setCategory(c)
+          setPage(0)
+          go('bagItems')
+        }
+      }
+    })
+  } else if (current === 'bagItems') {
+    entries = [
+      ...pageItems.slice(pageAt * BAG_PAGE, (pageAt + 1) * BAG_PAGE).map((e) => ({ ...e, color: BAG_LOOK[category].color })),
+      {
+        key: 'page',
+        label: '',
+        text: `◂ ${pageAt + 1} / ${pages} ▸`,
+        center: true,
+        disabled: pages < 2,
+        run: () => {
+          const next = (pageAt + 1) % pages
+          setPage(next)
+          setCursor(Math.min(BAG_PAGE, pageItems.length - next * BAG_PAGE)) // le curseur reste sur « page »
+        }
+      },
+      { key: 'back', label: '', text: tr('Retour', 'Back'), center: true, run: () => back() }
+    ]
+  } else if (current === 'ppMove') {
+    entries = (view.party[ppTarget]?.moves ?? []).map((m, i) => ({
+      key: `${m.name}-${i}`,
+      label: `${i + 1}. ${m.name}`,
+      text: m.name,
+      note: `PP ${m.pp}/${m.maxPp}`,
+      sub: `PP ${m.pp}/${m.maxPp}`,
+      disabled: m.pp >= m.maxPp,
+      run: () => using && act({ type: 'item', key: using.key, target: ppTarget, move: i })
+    }))
   } else if (current === 'bag') {
     entries = [
       ...balls.map(([id, count]) => ({ key: id, name: t.balls[id], count, run: (): void => act({ type: 'ball', ball: id }) })),
@@ -140,11 +232,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
         key: it.key,
         name: it.name,
         count: it.count,
-        run: (): void => {
-          if (!it.target) return act({ type: 'item', key: it.key })
-          setUsing({ key: it.key, name: it.name, revive: Boolean(it.revive) })
-          go('target')
-        }
+        run: (): void => pickItem(it)
       }))
     ].map((e, i) => ({ key: e.key, label: `${i + 1}. ${e.name}`, sub: `x${e.count}`, run: e.run }))
   } else {
@@ -162,10 +250,18 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
         </span>
       ),
       sub: `${p.fainted ? tr('K.O.', 'FNT') : `${tr('PV', 'HP')} ${p.hp}/${p.maxHp}`}${p.active ? tr(' · au combat', ' · in battle') : ''}`,
-      disabled: picking ? (picking.revive ? !p.fainted : p.fainted) : p.active || p.fainted,
-      run: () => (picking ? act({ type: 'item', key: picking.key, target: i }) : act({ type: 'switch', index: i }))
+      disabled: picking ? (picking.pp ? false : picking.revive ? !p.fainted : p.fainted) : p.active || p.fainted,
+      run: () => {
+        if (!picking) return act({ type: 'switch', index: i })
+        if (picking.pp !== 'one') return act({ type: 'item', key: picking.key, target: i })
+        setPpTarget(i)
+        go('ppMove')
+      }
     }))
   }
+
+  // cadres ROM : Équipe et Sac s'ouvrent en plein écran, avec leur propre clavier
+  const romScreen = !glass && !!menus && !!screenSlot && !!ui?.fontNormal && !!ui.font && !learn && !(ask && !ask.picking) && (current === 'party' || current === 'target' || current === 'bag')
 
   // « Voulez-vous changer de monstre ? » : le curseur démarre sur NON (case 2), le joueur va sur OUI lui-même.
   const askOpen = Boolean(ask && !ask.picking)
@@ -176,7 +272,13 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
   const back = (): void => {
     if (ask)onAct({ type: 'askSwitch', yes: false })
     else if (learn) onAct({ type: 'learn', forget: -1 })
-    else if (!view.mustSwitch) go(current === 'target' ? 'bag' : 'main')
+    else if (view.mustSwitch) return
+    else if (current === 'ppMove') go('target')
+    else if (current === 'target') go(hudBag ? 'bagItems' : 'bag')
+    else if (current === 'bagItems') {
+      go('bag')
+      setCursor(BAG_CATEGORIES.indexOf(category))
+    } else go('main')
   }
 
   // Question « apprendre une attaque » / « changer de monstre » : touches ignorées 400 ms après l'ouverture
@@ -188,6 +290,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
   }, [promptKey])
 
   useEffect(() => {
+    if (romScreen) return
     const onKey = (e: KeyboardEvent): void => {
       if (promptKey && (e.repeat || performance.now() - promptOpenedAt.current < 400)) return
       if (isBackKey(e)) {
@@ -198,7 +301,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
       if (dir) {
         e.preventDefault()
         audio.se('select')
-        setCursor((c) => (askOpen ? yesNoCursor(dir) : moveCursor(c, dir, entries.length, 2)))
+        setCursor((c) => (askOpen ? yesNoCursor(dir) : current === 'bagItems' ? moveBagCursor(Math.min(c, entries.length - 1), dir, entries.length - 2) : moveCursor(c, dir, entries.length, 2)))
         return
       }
       if (isConfirmKey(e.keyCode)) {
@@ -243,6 +346,44 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui }: Props) {
   )
   const link = 'mt-2 text-sm text-slate-300 underline'
 
+  if (romScreen && menus && ui && screenSlot) {
+    return createPortal(
+      current === 'bag' ? (
+        <RomBagMenu
+          ui={ui}
+          menus={menus}
+          balls={balls.map(([id, count]) => ({ key: id, name: t.balls[id], count }))}
+          items={view.items ?? []}
+          onUse={(key) => entries.find((e) => e.key === key)?.run()}
+          onBack={back}
+        />
+      ) : (
+        <RomPartyMenu
+          ui={ui}
+          menus={menus}
+          party={view.party.map((p, index) => ({ ...p, index })).filter((p) => !p.ally)}
+          doubles={Boolean(view.doubles && !view.partner)}
+          use={current === 'target' ? using : null}
+          sendOut={Boolean(view.mustSwitch || ask?.picking)}
+          onPick={(i, move) => (current === 'target' && using ? act({ type: 'item', key: using.key, target: i, move }) : act({ type: 'switch', index: i }))}
+          onBack={view.mustSwitch && !ask ? null : back}
+        />
+      ),
+      screenSlot
+    )
+  }
+  if (hudBag && gbaSlot && !learn && !ask && (current === 'bag' || current === 'bagItems' || current === 'ppMove')) {
+    return createPortal(
+      <ModernTextbox
+        layout={current === 'bagItems' ? 3 : 1}
+        lines={[current === 'ppMove' ? tr('Quelle attaque ?', 'Which move?') : tr("Quel type d'objet ?", 'What kind of item?')]}
+        items={entries.map((en) => ({ label: en.text ?? '', icon: en.icon, note: en.note, center: en.center, color: en.color, disabled: en.disabled, onPick: en.run }))}
+        cursor={selected}
+        onHover={setCursor}
+      />,
+      gbaSlot
+    )
+  }
   if (glass && gbaSlot && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
     return createPortal(
       <ModernTextbox

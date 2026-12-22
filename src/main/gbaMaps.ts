@@ -225,7 +225,7 @@ export interface RenderedMap {
   objects: ObjectEvent[]
 }
 
-export function renderMap(r: Reader, headerOffset: number, extraIds: number[] = [], layoutPtr?: number): RenderedMap | null {
+export function renderMap(r: Reader, headerOffset: number, extraIds: number[] = [], layoutPtr?: number, palette7?: number[]): RenderedMap | null {
 function s16(r: Reader, o: number): number {
   const v = r.u16(o)
   return v & 0x8000 ? v - 0x10000 : v
@@ -333,6 +333,7 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
   const mapOff = r.off(r.u32(layout + 12))
   const primary = readTileset(r, r.u32(layout + 16))
   const secondary = readTileset(r, r.u32(layout + 20))
+  if (palette7) secondary.palettes[7] = palette7 // lumières de la Ligue (main/gbaLeagueLight)
 
   const pw = width * 16
   const ph = height * 16

@@ -87,6 +87,7 @@ export function drawTransition(ctx: CanvasRenderingContext2D, kind: TransitionKi
     case 'sliced': {
       // une ligne sur deux part à gauche, l'autre à droite, de plus en plus vite
       const off = ease(t) * W * 1.05
+      ctx.fillStyle = '#000'
       if (snap) rows(ctx, snap, (y) => (y % 2 ? off : -off))
       else for (let y = 0; y < H; y++) ctx.fillRect(y % 2 ? W - off : 0, y, off, 1)
       break
@@ -214,6 +215,8 @@ export function drawTransition(ctx: CanvasRenderingContext2D, kind: TransitionKi
       }
       break
     }
+    case 'aqua':
+    case 'magma':
     case 'bigBall': {
       // une grande Ball apparaît par-dessus la carte, puis le noir se referme sur elle
       const r = 70

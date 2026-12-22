@@ -39,7 +39,7 @@ export function cleanMulti(raw: unknown): MultiSave[] {
       kicked: !!e.kicked,
       createdAt: String(e.createdAt ?? new Date(0).toISOString()),
       lastPlayedAt: e.lastPlayedAt ? String(e.lastPlayedAt) : null,
-      ...(e.region === 'hoenn' ? { region: 'hoenn' as const } : {}),
+      ...(e.region === 'hoenn' || e.region === 'sinnoh' ? { region: e.region } : {}),
       ...(e.settings && typeof e.settings === 'object' ? { settings: { ...DEFAULT_SETTINGS, ...cleanRulesPatch(e.settings) } } : {})
     })
   }
@@ -48,7 +48,7 @@ export function cleanMulti(raw: unknown): MultiSave[] {
 
 export function newMulti(id: string, slotId: string, hostName: string, now = new Date(), region: Region = 'kanto'): MultiSave {
   const h = normalizeUsername(hostName)
-  return { id, slotId, hostName: h, players: [h], banned: [], started: false, kicked: false, createdAt: now.toISOString(), lastPlayedAt: null, ...(region === 'hoenn' ? { region } : {}) }
+  return { id, slotId, hostName: h, players: [h], banned: [], started: false, kicked: false, createdAt: now.toISOString(), lastPlayedAt: null, ...(region !== 'kanto' ? { region } : {}) }
 }
 
 // L'hôte lance : la liste des joueurs est figée.
@@ -65,6 +65,9 @@ export function banPlayer(m: MultiSave, name: string): MultiSave {
 
 // Une sauvegarde ne rejoint qu'une partie de sa région : les cartes, les badges et l'histoire sont ceux d'un autre jeu.
 export const sameRegion = (a: Region | undefined, b: Region | undefined): boolean => (a ?? 'kanto') === (b ?? 'kanto')
+
+// Salons ouverts mais jamais lancés : rien n'a été joué, on ne les garde pas (la partie choisie pour rejoindre redevient libre).
+export const onlyStarted = (l: MultiSave[]): MultiSave[] => l.filter((m) => m.started)
 
 export const isHost = (m: MultiSave, me: string): boolean => m.hostName === normalizeUsername(me)
 

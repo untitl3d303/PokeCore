@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BattleMon } from '@shared/battle'
 import { drawGameText, gbaUpper, loadImage as load } from './gameText'
 import { tr } from '@shared/lang/tr'
 import {
   filledPixels,
   hpColorRow,
+  nameLine,
   textWidth,
   tileFill,
   UI,
@@ -20,7 +21,6 @@ interface Props {
 
 const STATUS_ICON: Record<string, number> = { psn: 0, tox: 0, par: 1, slp: 2, frz: 3, brn: 4 }
 
-const S = 4 // la boîte est dessinée 4 fois plus grande que sur la console, puis réduite par CSS
 const W = 128
 
 // Découpe une icône de statut (24x8) et rend transparent le blanc pur relié aux bords (les lettres blanches restent).
@@ -91,6 +91,31 @@ export default function HealthBox({ mon, side, ui, caught }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const expShown = useAnimatedExp(mon.level, mon.expPct ?? 0)
   const H = healthBoxHeight(side)
+  // agrandissement entier le plus proche de la place prévue : tous les pixels du cadre ont la même taille.
+  // Adversaire calé en haut à gauche, joueur en bas à droite (il ne déborde pas sur la boîte de texte).
+  const slot = useRef<HTMLDivElement>(null)
+  const [fit, setFit] = useState({ k: 4, dpr: 1, x: 0, y: 0 })
+  const S = fit.k
+  useLayoutEffect(() => {
+    const el = slot.current
+    if (!el) return
+    const measure = (): void => {
+      const dpr = window.devicePixelRatio || 1
+      const r = el.getBoundingClientRect()
+      if (!r.width) return
+      const k = Math.max(1, Math.round((r.width * dpr) / W))
+      const snap = (start: number, size: number, n: number): number => Math.round((side === 'player' ? start + size : start) * dpr - (side === 'player' ? n * k : 0)) / dpr - start
+      setFit({ k, dpr, x: snap(r.left, r.width, W), y: snap(r.top, r.height, H) })
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    window.addEventListener('resize', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [side, H])
   const showCaught = Boolean(caught && side === 'foe' && ui.caught)
 
   useEffect(() => {
@@ -138,13 +163,16 @@ export default function HealthBox({ mon, side, ui, caught }: Props) {
         const ink = '#424242'
         const shade = '#ded6b5'
         const name = gbaUpper(mon.name)
-        const end = drawGameText(ctx, font, name, 12, 4, ink, shade, S)
-        // symbole du sexe, en bleu ou rose comme dans le jeu
-        if (mon.gender) drawGameText(ctx, font, mon.gender === 'M' ? '♂' : '♀', end, 4, mon.gender === 'M' ? '#4a9cf7' : '#f77373', shade, S)
-        // le cadre porte l'étiquette anglaise « Lv » : le jeu français écrit par-dessus « N. » + niveau
+        const gender = mon.gender ? (mon.gender === 'M' ? '♂' : '♀') : ''
+        const prefix = tr('N.', 'Lv.')
+        const { levelX, squeeze } = nameLine(font, name, gender, prefix, mon.level)
+        // le cadre porte l'étiquette anglaise « Lv » : effacée avant le nom, qui peut passer dessus
         ctx.fillStyle = '#ffffde'
         ctx.fillRect(63 * S, 9 * S, 30 * S, 7 * S)
-        drawGameText(ctx, font, tr('N.', 'Lv.') + mon.level, 64, 4, ink, shade, S)
+        const end = drawGameText(ctx, font, name, UI.nameX, 4, ink, shade, S, squeeze)
+        // symbole du sexe, en bleu ou rose comme dans le jeu
+        if (gender) drawGameText(ctx, font, gender, end, 4, mon.gender === 'M' ? '#4a9cf7' : '#f77373', shade, S)
+        drawGameText(ctx, font, prefix + mon.level, levelX, 4, ink, shade, S)
         if (side === 'player') {
           drawGameText(ctx, font, String(mon.hp), 64 - textWidth(font, String(mon.hp)), 20, ink, shade, S)
           drawGameText(ctx, font, String(mon.maxHp), 73, 20, ink, shade, S)
@@ -154,15 +182,17 @@ export default function HealthBox({ mon, side, ui, caught }: Props) {
     return () => {
       alive = false
     }
-  }, [mon.name, mon.gender, mon.level, mon.hp, mon.hpBar, mon.maxHp, mon.status, mon.shiny, expShown, side, ui, H, showCaught])
+  }, [mon.name, mon.gender, mon.level, mon.hp, mon.hpBar, mon.maxHp, mon.status, mon.shiny, expShown, side, ui, H, S, showCaught])
 
   return (
-    <canvas
-      ref={ref}
-      width={W * S}
-      height={H * S}
-      className="block w-full"
-      style={{ imageRendering: 'pixelated' }}
-    />
+    <div ref={slot} className="relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
+      <canvas
+        ref={ref}
+        width={W * S}
+        height={H * S}
+        className="absolute max-w-none"
+        style={{ left: fit.x, top: fit.y, width: (W * S) / fit.dpr, height: (H * S) / fit.dpr, imageRendering: 'pixelated' }}
+      />
+    </div>
   )
 }

@@ -4,13 +4,30 @@ import BattleScreen from './BattleScreen'
 import { isDarkUnlit, isSurfing } from './MapScene'
 import { drawTransition, snapshotMap, transitionWidth } from './transitionDraw'
 import MugshotTransition from './MugshotTransition'
-import type { MugshotView } from '@shared/api'
-import { SCREEN_H, SCREEN_W, chooseTransition, transitionEnv, transitionPhase, type TransitionKind } from '@shared/battleTransition'
+import { drawRomTransition, type TransitionArt } from './transitionRom'
+import type { BattleTransitionInfo, MugshotView } from '@shared/api'
+import { GRAY, effectFrames, grayAt, introFrames } from '@shared/transitionFrames'
+import { SCREEN_H, SCREEN_W, chooseTransition, effectMs, transitionEnv, type TransitionKind } from '@shared/battleTransition'
 
 type BattleProps = React.ComponentProps<typeof BattleScreen>
 
-// Dessine la transition par-dessus la carte (éclairs blancs puis l'effet choisi).
-function TransitionOverlay({ kind, onDone }: { kind: TransitionKind; onDone: () => void }) {
+// Images de la ROM (PNG base64) prêtes à dessiner.
+async function loadArt(art: BattleTransitionInfo['art']): Promise<TransitionArt | null> {
+  if (!art) return null
+  const pics: TransitionArt['pics'] = {}
+  await Promise.all(
+    Object.entries(art.pics).map(async ([name, b64]) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${b64}`
+      await img.decode().then(() => (pics[name] = img)).catch(() => undefined)
+    })
+  )
+  return { meta: art.meta, pics }
+}
+
+// Dessine la transition par-dessus la carte (voiles gris, puis l'effet choisi, puis un court écran noir).
+const HOLD = 6 // images
+function TransitionOverlay({ kind, art, onDone }: { kind: TransitionKind; art: TransitionArt | null; onDone: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     let alive = true
@@ -21,20 +38,30 @@ function TransitionOverlay({ kind, onDone }: { kind: TransitionKind; onDone: () 
     if (cv) cv.width = W
     const ctx = cv?.getContext('2d')
     const snap = snapshotMap(W) // image de la carte, prise une fois au début
+    const side = Math.random() < 0.5 ? 0 : 1
+    const fades = art?.meta.fades ?? 2
+    const intro = introFrames(fades)
+    const frames = art ? effectFrames(kind, art.meta, W) : Math.round((effectMs(kind) * 60) / 1000)
     const start = performance.now()
     const tick = (): void => {
       if (!alive) return
-      const ms = performance.now() - start
-      const f = transitionPhase(kind, ms)
+      const f = Math.floor(((performance.now() - start) * 60) / 1000)
+      const e = f - intro
       if (ctx) {
         ctx.clearRect(0, 0, W, SCREEN_H)
-        if (f.t > 0) drawTransition(ctx, kind, f.t, ms, snap)
-        if (f.flash > 0) {
-          ctx.fillStyle = `rgba(255,255,255,${f.flash})`
+        if (e < 0) {
+          ctx.fillStyle = `rgba(${GRAY},${GRAY},${GRAY},${grayAt(f, fades)})`
           ctx.fillRect(0, 0, W, SCREEN_H)
+        } else if (e >= frames) {
+          ctx.fillStyle = '#000'
+          ctx.fillRect(0, 0, W, SCREEN_H)
+        } else {
+          // la carte figée sert de fond : l'effet s'y mélange
+          if (snap) ctx.drawImage(snap, 0, 0)
+          if (!(art && drawRomTransition({ ctx, snap, art, side }, kind, e))) drawTransition(ctx, kind, e / frames, (e * 1000) / 60, snap)
         }
       }
-      if (f.done) onDone()
+      if (e >= frames + HOLD) onDone()
       else raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
@@ -61,6 +88,7 @@ function TransitionOverlay({ kind, onDone }: { kind: TransitionKind; onDone: () 
 export default function BattleTransition(props: BattleProps) {
   const [playing, setPlaying] = useState(true)
   const [kind, setKind] = useState<TransitionKind | null>(null)
+  const [art, setArt] = useState<TransitionArt | null>(null)
   const [mug, setMug] = useState<MugshotView | null>(null) // Conseil 4 / Champion
   // la musique de combat démarre avec la transition (comme le jeu) ; la carte reprend la sienne à la fin du combat
   useEffect(() => {
@@ -71,11 +99,12 @@ export default function BattleTransition(props: BattleProps) {
     void window.api
       .getBattleTransition(props.group, props.index, props.trainerId ?? null, props.forced?.level ?? null)
       .catch(() => null)
-      .then((info) => {
+      .then(async (info) => {
+        setArt(await loadArt(info?.art))
         if (info?.mugshot) setMug(info.mugshot)
         const where = transitionEnv({ ...env, mapType: info?.mapType ?? 0 })
         // capture guidée de Timmy (Émeraude) : transition « découpée » imposée (StartWallyTutorialBattle), quel que soit le lieu
-        setKind(props.forced?.wally ? 'sliced' : chooseTransition(trainer, where, info?.foeLevel ?? 1, info?.playerLevel ?? 1))
+        setKind(props.forced?.wally ? 'sliced' : info?.team ?? chooseTransition(trainer, where, info?.foeLevel ?? 1, info?.playerLevel ?? 1))
       })
     return () => void audio.restoreMapMusic(props.group, props.index)
     // une seule fois par combat
@@ -83,6 +112,6 @@ export default function BattleTransition(props: BattleProps) {
   }, [])
   if (!playing) return <BattleScreen {...props} />
   if (!kind) return null
-  if (mug) return <MugshotTransition view={mug} onDone={() => setPlaying(false)} />
-  return <TransitionOverlay kind={kind} onDone={() => setPlaying(false)} />
+  if (mug) return <MugshotTransition view={mug} fades={art?.meta.fades ?? 2} onDone={() => setPlaying(false)} />
+  return <TransitionOverlay kind={kind} art={art} onDone={() => setPlaying(false)} />
 }

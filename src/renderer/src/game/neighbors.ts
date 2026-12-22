@@ -1,6 +1,7 @@
 import type { MapData, MapDataResult } from '@shared/maps'
 import type { Region } from '@shared/game'
 import { neighborOrigin } from '@shared/transition'
+import { coveredBy } from '@shared/mapFrame'
 import type { NeighborView } from './MapScene'
 import { LruCache, cached } from './lruCache'
 import { loadBerryField, markBerryObjects } from './berryField'
@@ -56,7 +57,7 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
         const r = await getMapCached(c.group, c.index)
         if (r.status !== 'ok') return null
         const m = r.map
-        const { ox, oy } = neighborOrigin(c.dir, c.offset, cur.width, cur.height, m.width, m.height)
+        const { ox, oy } = c.at ? { ox: c.at.x, oy: c.at.y } : neighborOrigin(c.dir, c.offset, cur.width, cur.height, m.width, m.height)
         const blocked = new Set<number>()
         for (const o of m.objects ?? []) {
           // PNJ qui restent en place (pas de drapeau) : on ne marche pas dessus avant de les voir
@@ -76,7 +77,7 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
         const berryField = await loadBerryField(m.objects ?? [], m.scriptIr?.scripts).catch(() => null)
         if (berryField) Object.assign(sprites, berryField.sprites)
         const objects = markBerryObjects(m.objects ?? [], m.scriptIr?.scripts, berryField)
-        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, wildAttr: m.wildAttr, blocked, objects, sprites, image, topImage, anim, berry: berryField?.trees }
+        return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, owned: m.owned, lift: m.lift, liftOver: m.liftOver, wildAttr: m.wildAttr, blocked, objects, sprites, image, topImage, anim, berry: berryField?.trees }
       } catch (e) {
         console.error('Carte voisine illisible', c, e)
         return null
@@ -84,6 +85,30 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
     })
   )
   return views.filter((v): v is NeighborView => v !== null)
+}
+
+// Décor autour d'une carte (images seulement), décodé ; les pièces cachées entièrement sous une voisine sont laissées.
+export interface SceneryView {
+  x: number // cases de la carte
+  y: number
+  image: HTMLImageElement
+  topImage: HTMLImageElement | null
+}
+
+export async function loadScenery(cur: MapData, neighbors: NeighborView[]): Promise<SceneryView[]> {
+  const views = await Promise.all(
+    (cur.scenery ?? []).map(async (p): Promise<SceneryView | null> => {
+      try {
+        const [image, topImage] = await Promise.all([decodeCached(p.pngBase64), p.topPngBase64 ? decodeCached(p.topPngBase64) : null])
+        if (coveredBy(neighbors, p.x, p.y, Math.ceil(image.width / 16), Math.ceil(image.height / 16))) return null
+        return { x: p.x, y: p.y, image, topImage }
+      } catch (e) {
+        console.error('Décor illisible', p.x, p.y, e)
+        return null
+      }
+    })
+  )
+  return views.filter((v): v is SceneryView => v !== null)
 }
 
 // Toutes les images dont la carte a besoin quand elle devient la carte actuelle.
@@ -94,6 +119,7 @@ function mapImages(m: MapData): string[] {
   if (m.doors) out.push(m.doors.pngBase64)
   if (m.scriptIr?.meta?.pngBase64) out.push(m.scriptIr.meta.pngBase64)
   for (const s of Object.values(m.sprites ?? {})) out.push(s.pngBase64)
+  for (const p of m.scenery ?? []) out.push(p.pngBase64, ...(p.topPngBase64 ? [p.topPngBase64] : []))
   return out
 }
 

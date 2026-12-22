@@ -11,7 +11,8 @@ export function drawGameText(
   y: number,
   ink: string,
   shadow: string,
-  s: number
+  s: number,
+  squeeze = 1 // moins de 1 : lettres resserrées en largeur (noms trop longs)
 ): number {
   let px = x
   for (const ch of text) {
@@ -22,9 +23,12 @@ export function drawGameText(
       const v = glyph[i]
       if (v !== '1' && v !== '2') continue
       ctx.fillStyle = v === '1' ? ink : shadow
-      ctx.fillRect((px + (i % gw)) * s, (y + Math.floor(i / gw)) * s, s, s)
+      // bords arrondis au pixel du canevas : pas de trait clair entre deux pixels resserrés
+      const left = Math.round((px + (i % gw) * squeeze) * s)
+      const right = Math.round((px + ((i % gw) + 1) * squeeze) * s)
+      ctx.fillRect(left, (y + Math.floor(i / gw)) * s, right - left, s)
     }
-    px += font.widths[code] ?? 0
+    px += (font.widths[code] ?? 0) * squeeze
   }
   return px
 }

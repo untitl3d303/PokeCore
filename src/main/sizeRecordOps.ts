@@ -6,6 +6,7 @@ import { activeReader } from './romSpecials'
 import { findSizeTable } from './sizeRecordRom'
 import type { SizeStep } from '@shared/sizeRecord'
 import { extractDex } from './gbaDex'
+import { sizeFormat } from './kantoServicesRom'
 
 const personalityOf = (uid: string): number => {
   let h = 0
@@ -36,6 +37,10 @@ export async function sizeOp(op: string, a: number[]): Promise<number | null> {
   if (op === 'sizeof') {
     const t = await sizeTable()
     return t ? monSize(t, heights?.[a[0]] ?? 5, a[1]) : 0
+  }
+  if (op === 'sizefmt') {
+    const r = await activeReader()
+    return (r ? sizeFormat(r) : null) ?? 46
   }
   return null
 }

@@ -109,7 +109,7 @@ export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate,
                 ) : (
                   <span className="text-xs text-slate-400">{tr('nouvelle histoire', 'new story')}</span>
                 )}
-                {REGIONS.length > 1 && <span className="text-xs text-slate-400">{m.region === 'hoenn' ? 'Hoenn' : 'Kanto'}</span>}
+                {REGIONS.length > 1 && <span className="text-xs text-slate-400">{REGIONS.find((r) => r.id === (m.region ?? 'kanto'))?.name}</span>}
                 <span className="text-xs text-slate-400">{tr('Hôte ', 'Host ')}{m.hostName}</span>
               </div>
               <div className="text-xs text-slate-500">

@@ -1,8 +1,9 @@
-// Émeraude, après la Ligue : monstre errant (Latios / Latias), météo anormale, dex de Hoenn complet, ferry de Nénucrique.
+// Après la Ligue. Émeraude : monstre errant (Latios / Latias ; Kanto : voir roamerKanto), météo anormale, dex de Hoenn complet, ferry de Nénucrique.
 // Numéros de specials = index dans la table gSpecials de la ROM (vérifiés FR/USA) : EM_SPECIAL_ONLY + n, sauf InitRoamer
 // qui a le même rôle à Rouge Feu (297, voir specialMap).
 import { EM_SPECIAL_ONLY, specialFromEmerald } from './specialMap'
 import { REGI_SPECIALS } from './regiPuzzles'
+import type { StoredMon } from './mon'
 
 const em = (n: number): number => EM_SPECIAL_ONLY + n
 export const INIT_ROAMER = specialFromEmerald(299) // InitRoamer : VAR_0x8004 = 1 Latios, 0 Latias
@@ -30,6 +31,9 @@ export interface RoamerState {
   active: boolean
   map: number // carte du groupe 0 où il se trouve
   history: number[] // les 3 dernières cartes du joueur (la plus récente d'abord)
+  level?: number // absent = ROAMER_LEVEL (Latios / Latias)
+  group?: number // absent = ROAMER_GROUP
+  mon?: StoredMon // Kanto : le monstre lui-même (PV et statut gardés)
 }
 // Zones : chaque ligne = une carte de départ puis les cartes voisines (lues dans la ROM, main/gbaRoamer) ; 0xff = vide
 export const ROAMER_EMPTY = 0xff
@@ -55,7 +59,7 @@ export function roamerMove(r: RoamerState, sets: RoamerSets, rnd: () => number =
   if (options.length > 0) r.map = options[pick(options.length, rnd)]
 }
 export function roamerHere(r: RoamerState | undefined, group: number, map: number): boolean {
-  return !!r && r.active && group === ROAMER_GROUP && map === r.map
+  return !!r && r.active && group === (r.group ?? ROAMER_GROUP) && map === r.map
 }
 // Le joueur change de carte : la plus récente d'abord, 3 gardées
 export function roamerNoteMap(r: RoamerState, map: number): void {

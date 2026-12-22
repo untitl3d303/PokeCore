@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { DIFFICULTIES, difficultyInfo, type Difficulty } from '@shared/difficulty'
 import { MODES, type GameMode, type Region } from '@shared/game'
 import { defaultLevelCaps, playerLevelCap, regionLevelCaps } from '@shared/coop/levelCap'
-import { cleanShinyOdds, SHINY_STEPS, type GameRules } from '@shared/rules'
+import { cleanShinyOdds, coopModePatch, isCoopMode, SHINY_STEPS, type GameRules } from '@shared/rules'
 import { defaultRandom } from '@shared/randomizer/options'
 import RandomPanel from './RandomPanel'
 import NuzlockePanel from './NuzlockePanel'
@@ -135,7 +135,7 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
               onClick={() => set({ shinyPerfectIvs: !value.shinyPerfectIvs })}
             />
           </div>
-          <Help>{tr('Les amis proches donnent encore un bonus en coop.', 'Close friends still give a bonus in co-op.')}</Help>
+          {coop && value.shinyBonus && <Help>{tr('Doublé quand un ami est dans la même zone (fiche Coop).', 'Doubled when a friend is in the same area (Co-op card).')}</Help>}
         </Card>
 
         <Card title={tr('Options', 'Options')} className={coop ? 'rp-span2' : 'rp-wide'}>
@@ -177,10 +177,29 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
         </Card>
         {coop && (
           <Card title={tr('Coop', 'Co-op')}>
-            <div className="rp-cols">
+            <Opt
+              on={isCoopMode(value)}
+              label={tr('Mode coop', 'Co-op mode')}
+              note={tr('avancer ensemble', 'progress together')}
+              title={tr('Équipes, PvP et bonus entre amis proches', 'Teams, PvP and bonuses between nearby friends')}
+              onClick={() => set(coopModePatch(!isCoopMode(value)))}
+            />
+            {isCoopMode(value) && (
+            <div className="rp-subs">
               <Opt on={value.teams} label={tr('Jouer en équipes', 'Play in teams')} note={tr('4 équipes de 2 max', 'up to 4 teams of 2')} title={tr('Jusqu’à 4 équipes de 2 joueurs', 'Up to 4 teams of 2 players')} onClick={() => set({ teams: !value.teams })} />
               <Opt on={value.pvp} label="PvP" note={tr('combat au regard', 'battle on eye contact')} title={tr('Combat automatique quand deux joueurs se croisent du regard', 'Automatic battle when two players look at each other')} onClick={() => set({ pvp: !value.pvp })} />
+              <Opt on={value.xpBonus} label={tr('Bonus XP ×2', 'EXP bonus ×2')} note={tr('ami dans la zone', 'friend in the area')} onClick={() => set({ xpBonus: !value.xpBonus })} />
+              <Opt on={value.shinyBonus} label={tr('Bonus Shiny ×2', 'Shiny bonus ×2')} note={tr('ami dans la zone', 'friend in the area')} onClick={() => set({ shinyBonus: !value.shinyBonus })} />
             </div>
+            )}
+            {(value.xpBonus || value.shinyBonus) && (
+              <Help>
+                {tr(
+                  'Bonus de proximité : actifs quand un ami est sur la même route ou dans la même ville que toi (bâtiments compris).',
+                  'Proximity bonus: active when a friend is on the same route or in the same town as you (buildings included).'
+                )}
+              </Help>
+            )}
             {value.teams && (
               <Help>
                 {tr(

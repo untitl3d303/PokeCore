@@ -6,6 +6,7 @@ import { TOP_LAYER_DEPTH } from '@shared/elevation'
 import { behind, bottomGap, followerIndex, followStep } from '@shared/follower'
 import { isPaused } from './controls'
 import { isDialogOpen } from './dialogBus'
+import { raise } from './liftSprite'
 
 const TILE = 16
 const ICON = 32
@@ -248,6 +249,16 @@ export class Follower {
     if (!this.sprite || this.walk) return
     const f = this.feet(this.x, this.y)
     this.sprite.setPosition(f.x, f.y)
+  }
+
+  // Relief : affiché plus haut, d'après son sol (mêmes repères de pieds que le joueur).
+  applyLift(at: (from: { x: number; y: number }, to: { x: number; y: number }, p: number) => number): void {
+    const s = this.sprite
+    if (!s) return
+    const g = this.gap - 1
+    const w = this.walk
+    const from = w ? { x: w.x0, y: w.y0 - g } : { x: s.x, y: s.y - g }
+    raise(s, at(from, w ? { x: w.x1, y: w.y1 - g } : from, w ? w.t / w.dur : 0))
   }
 
   destroy(): void {

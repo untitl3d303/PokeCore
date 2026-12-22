@@ -166,7 +166,7 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
     case 'region': {
       if (msg.id !== s.hostId) return fail(s, 'not-host')
       if (s.required.length > 0) return s // sauvegarde déjà lancée : sa région est figée
-      if (msg.region !== 'kanto' && msg.region !== 'hoenn') return s
+      if (msg.region !== 'kanto' && msg.region !== 'hoenn' && msg.region !== 'sinnoh') return s
       if (msg.region === (s.region ?? 'kanto')) return s
       return { ...s, region: msg.region, players: s.players.map((p) => ({ ...p, ready: false })) }
     }

@@ -43,6 +43,7 @@ import { extractDex } from './gbaDex'
 import { findHoennDex } from './gbaDexOrder'
 import { extractBattleUi } from './gbaBattleUi'
 import { extractBattleTextbox } from './gbaBattleTextbox'
+import { extractMenuScreens } from './gbaMenuScreens'
 import { extractDialogFrame, extractMenuFrame } from './gbaDialogFrame'
 import { extractBalls } from './gbaBalls'
 import { extractItemIcons } from './gbaItemIcons'
@@ -62,6 +63,7 @@ import { extractNurse } from './gbaNurse'
 import { extractHealFx } from './gbaHealFx'
 import { extractFieldFx } from './gbaFieldFx'
 import { extractMugshots } from './gbaMugshot'
+import { extractTransitions } from './gbaTransitionGfx'
 import { extractBerries, packBerries } from './gbaBerries'
 import { extractEnding } from './gbaEnding'
 import { PC_ON_SPECIALS, pcBlocks, pcPairs, type PcEffect } from '@shared/pcAnim'
@@ -99,6 +101,7 @@ import { GRID_SPECIALS } from '@shared/mauville'
 import { extractStepCallbacks } from './gbaStepCallbacks'
 import { stepBlocks } from '@shared/stepFx'
 import { layoutCells } from './gbaLayouts'
+import { addKantoExtras } from './kantoCache'
 import type { LayoutCell } from '@shared/maps'
 import type { BattleBgMapInfo, BattleBgMeta } from '@shared/battleBg'
 
@@ -199,6 +202,7 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
                 if (cells && cells.length > 0) layouts[ins[1] as number] = cells
               }
           for (const cells of Object.values(layouts)) for (const c of cells) metaIds.add(c.id)
+          if (prof.engine === 'firered') addKantoExtras(reader, table.groups[g][i], g, i, script, metaIds) // téléporteur, lumières de la Ligue
           if (metaIds.size > 0) m = renderMap(reader, table.groups[g][i], [...metaIds].sort((a, b) => a - b)) ?? m
           if (baseMap && m.meta) {
             // ballons : les images « éclaté » sont les 3 blocs qui suivent (reconnus au comportement du bloc)
@@ -427,6 +431,11 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
       if (mug) {
         for (const f of mug.files) await writeFile(join(dir, f.name), f.data)
         await writeFile(join(dir, 'mugshot.json'), JSON.stringify(mug.meta))
+        const tr = extractTransitions(reader, mug.src)
+        if (tr) {
+          for (const f of tr.files) await writeFile(join(dir, f.name), f.data)
+          await writeFile(join(dir, 'transition.json'), JSON.stringify(tr.meta))
+        }
       }
     } catch {
       // portraits illisibles : transition normale contre le Conseil 4
@@ -596,6 +605,15 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
       if (balls) for (const f of balls) await writeFile(join(dir, f.name), f.data)
     } catch {
       // cadres de PV illisibles : le combat garde les cadres simples
+    }
+    try {
+      const screens = extractMenuScreens(reader)
+      if (screens) {
+        for (const f of screens.files) await writeFile(join(dir, f.name), f.data)
+        await writeFile(join(dir, 'menu-screens.json'), JSON.stringify(screens.info))
+      }
+    } catch {
+      // écrans Équipe et Sac illisibles : le combat garde les listes simples
     }
     try {
       const badges = extractBadges(reader)

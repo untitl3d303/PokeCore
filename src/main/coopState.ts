@@ -1,6 +1,6 @@
 import type { SaveData } from '@shared/mon'
 import { countBadges, playerLevelCap, regionLevelCaps, teamLevelCap } from '@shared/coop/levelCap'
-import { boostedCatchRate, boostedShinyChance, friendsNearby, proximityBonus, type PlayerPos, type ProximityBonus } from '@shared/coop/proximity'
+import { boostedCatchRate, boostedShinyChance, friendsNearby, namesNearby, proximityBonus, proximityConfig, type CoopBonusInfo, type PlayerPos, type ProximityBonus } from '@shared/coop/proximity'
 import { NO_XP_POLICY, type XpPolicy } from '@shared/coop/xpPolicy'
 import { getRun } from './runStore'
 import { difficultyInfo } from '@shared/difficulty'
@@ -16,16 +16,23 @@ export function setPlayerPositions(list: PlayerPos[]): void {
 }
 
 // Appelé par le rendu à chaque changement réseau. Le rendu est exposé au réseau : on ne garde que des entiers valides.
-export function setCoopState(list: PlayerPos[], badges: number[]): void {
+// `zones` : zone de chaque carte (mapLabels.getMapZones), pour que la ville et ses bâtiments comptent ensemble.
+export function setCoopState(list: PlayerPos[], badges: number[], zones: Record<string, number> = {}): void {
   const int = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
-  positions = list.filter((p) => typeof p?.id === 'string' && int(p.group) && int(p.map)).slice(0, 8)
+  positions = list.filter((p) => typeof p?.id === 'string' && int(p.group) && int(p.map)).slice(0, 8).map((p) => ({ id: p.id, group: p.group, map: p.map, zone: zones[`${p.group}-${p.map}`] }))
   friendBadgeCounts = badges.filter((b) => int(b) && b >= 0 && b <= 16).slice(0, 8)
 }
 
-// Bonus actif : null tant qu'aucun ami n'est sur la même carte (donc toujours null en solo).
+// Bonus actif : null tant qu'aucun ami n'est dans la même zone (donc toujours null en solo).
 export function currentBonus(): ProximityBonus | null {
   if (friendsNearby(LOCAL_ID, positions) === 0) return null
-  return proximityBonus(LOCAL_ID, positions)
+  return proximityBonus(LOCAL_ID, positions, proximityConfig(getRun()))
+}
+
+// Pour l'affichage en jeu ; null = rien à montrer (personne dans la zone, ou bonus coupés dans les règles).
+export function coopBonusInfo(): CoopBonusInfo | null {
+  const b = currentBonus()
+  return b && (b.xpMult > 1 || b.shinyMult > 1) ? { names: namesNearby(LOCAL_ID, positions), xp: b.xpMult, shiny: b.shinyMult } : null
 }
 
 // Niveau maximum : table des réglages, selon MES badges (par défaut) ou ceux du joueur le plus en retard (option coop).

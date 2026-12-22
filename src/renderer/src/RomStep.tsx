@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { romTitle, type RomEntry } from '@shared/rom'
 import type { RomKind } from '@shared/romKinds'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
+import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { tr } from '@shared/lang/tr'
 import ExtractLog from './ExtractLog'
 import { NoticeLine, pickRom, type Notice } from './LauncherRoms'
@@ -47,6 +48,7 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
   const show = (k: RomKind): boolean => (!only || only.includes(k)) && (k !== 'hoenn' || HOENN_PLAYABLE)
   const [gba, setGba] = useState<RomEntry | null>(null)
   const [emerald, setEmerald] = useState<RomEntry | null>(null)
+  const [platinum, setPlatinum] = useState<RomEntry | null>(null)
   const { ds, refresh: refreshDs } = useDsRom()
   const [notice, setNotice] = useState<Notice>(null)
   const [busy, setBusy] = useState(false)
@@ -56,6 +58,7 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
       const kanto = l.find((e) => e.region === 'kanto' && e.status === 'ok') ?? null
       setGba(kanto)
       setEmerald(l.find((e) => e.region === 'hoenn' && e.status === 'ok') ?? null)
+      setPlatinum(l.find((e) => e.region === 'sinnoh' && e.status === 'ok') ?? null)
       onOk(!!kanto)
     })
   }
@@ -100,6 +103,18 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
         {tr(
           'Nécessaire pour jouer à Hoenn (bêta), seul ou avec tes amis. Versions française et USA acceptées.',
           'Required to play in Hoenn (beta), alone or with friends. French and USA versions accepted.'
+        )}
+      </RomCard>}
+      {!only && SINNOH_PLAYABLE && <RomCard
+        title={tr('Platine (.nds)', 'Platinum (.nds)')}
+        tag={tr('Région de Sinnoh', 'Sinnoh region')}
+        picked={platinum ? romTitle(platinum.info) : undefined}
+        busy={busy}
+        onPick={() => void choose('ds')}
+      >
+        {tr(
+          'Facultative : nécessaire pour te promener à Sinnoh (bêta), avec une ROM GBA. Version française.',
+          'Optional: needed to explore Sinnoh (beta), together with a GBA ROM. French version.'
         )}
       </RomCard>}
       {show('ds') && <RomCard

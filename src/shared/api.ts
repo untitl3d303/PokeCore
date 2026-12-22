@@ -12,6 +12,7 @@ import type { PerfSettings, PerfStatus } from './perf'
 import type { LangSetting, LangState } from './lang'
 import type { EvoInfo, EvoResult } from './evolution'
 import type { MoveLearnView, PendingLearn, TutorView } from './moveLearn'
+import type { CoopLive } from './coop/proximity'
 import type { BrokerConfig, FriendEntry } from './coop/netProtocol'
 import type { TradeOffer, TradeOpRequest, TradeResult } from './coop/tradeProtocol'
 
@@ -37,6 +38,7 @@ import type { DsBattleScene } from './ds3d/battleScene'
 import type { DsAnimBundle, DsAnimRequest } from './dsEffect/bundle'
 import type { MoveAnimData } from './moveAnimTypes'
 import type { ShopAct, ShopView } from './shopTypes'
+import type { TransitionMeta } from './transitionFrames'
 
 // Raccourci d'objet (touches 1 à 0) : clé du sac, nom, numéro ROM (icône), quantité
 export interface HotbarSlot {
@@ -50,6 +52,8 @@ export interface BattleTransitionInfo {
   mapType: number // octet 0x17 de l'en-tête de carte
   foeLevel: number
   playerLevel: number
+  team?: 'aqua' | 'magma' | null // logo de Team (Émeraude)
+  art?: { meta: TransitionMeta; pics: Record<string, string> } | null // réglages et images lus dans la ROM (PNG base64)
   mugshot?: MugshotView | null // Conseil 4 / Champion : transition « portrait »
 }
 
@@ -57,6 +61,7 @@ export interface MugshotView {
   bg: string // bandes 256x160 (PNG base64)
   foe: string | null // image de l'adversaire 64x64
   player: string | null // image de face du joueur 64x64
+  scale: number // agrandissement de l'adversaire (2 = double)
   coord: [number, number] // décalage de départ de l'adversaire
   se: number | null
 }
@@ -158,6 +163,7 @@ export const IPC = {
   battleBackground: 'battle:background',
   battleTransition: 'battle:transition',
   battleUi: 'battle:ui',
+  menuScreens: 'battle:menuScreens',
   hudFont: 'hud:font',
   itemIcon: 'item:icon',
   monIcon: 'mon:icon',
@@ -210,6 +216,7 @@ export const IPC = {
   multiSet: 'multi:set',
   runGet: 'run:get',
   coopSet: 'coop:set',
+  coopCanJoin: 'coop:can-join',
   levelCapNow: 'run:level-cap',
   runSet: 'run:set',
   runForceGroup: 'run:force-group',
@@ -367,6 +374,7 @@ export interface PreloadApi {
   onBattleUpdate: (cb: (view: BattleView) => void) => () => void
   getBattleSprites: (dexNum: number, shiny: boolean) => Promise<BattleSprites>
   getBattleUi: () => Promise<BattleUi | null>
+  getMenuScreens: () => Promise<import('./menuScreens').MenuScreens | null> // écrans Équipe et Sac de la ROM
   getHudFont: () => Promise<PixelFont | null> // police en pixels du cadre de PV (System de Windows), null si absente
   getBadgeImage: (n: number) => Promise<string | null> // sprite 16x16 du badge n (0-7), lu dans la ROM
   getItemIcon: (n: number) => Promise<string | null> // icône 24x24 de l'objet n (PNG en data URL), lue dans la ROM
@@ -418,7 +426,8 @@ export interface PreloadApi {
   setMulti: (list: MultiSave[]) => Promise<MultiSave[]>
   getRun: () => Promise<GameRules>
   // Position des amis (réseau) -> bonus de proximité et plafond de niveau côté jeu. Liste vide = solo.
-  setCoop: (positions: { id: string; group: number; map: number }[], friendBadges: number[]) => Promise<void>
+  setCoop: (positions: { id: string; group: number; map: number }[], friendBadges: number[]) => Promise<CoopLive> // -> bonus de proximité et amis à rejoindre en ce moment
+  coopCanJoin: (group: number, map: number) => Promise<boolean> // zone de cette carte déjà visitée (revérifié au clic)
   setRun: (r: Partial<GameRules>) => Promise<GameRules>
   forceGroupRules: (r: GameRules) => Promise<boolean> // coop : la sauvegarde prend le mode, le Mode K.O., le Nuzlocke et le Random du groupe
   saveGame: (location: SaveLocation | null) => Promise<SaveStatus>

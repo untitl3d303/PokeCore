@@ -13,6 +13,7 @@ import {
   pathAt,
   whiteAt
 } from '@shared/mugshot'
+import { GRAY, grayAt, introFrames } from '@shared/transitionFrames'
 import { audio } from '../audio'
 import { transitionWidth } from './transitionDraw'
 
@@ -40,17 +41,17 @@ function bgRow(ctx: CanvasRenderingContext2D, bg: HTMLImageElement, y: number, x
   }
 }
 
-// Moitié haute (64x32) de l'image, agrandie 2x, centrée sur (cx, cy).
-function portrait(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, cx: number, cy: number, flip: boolean): void {
+// Moitié haute (64x32) de l'image, agrandie (2x sauf certains portraits d'Émeraude), centrée sur (cx, cy).
+function portrait(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, cx: number, cy: number, flip: boolean, scale = 2): void {
   if (!img) return
   ctx.save()
   ctx.translate(cx, cy)
   if (flip) ctx.scale(-1, 1)
-  ctx.drawImage(img, 0, 0, 64, 32, -64, -32, 128, 64)
+  ctx.drawImage(img, 0, 0, 64, 32, -32 * scale, -16 * scale, 64 * scale, 32 * scale)
   ctx.restore()
 }
 
-export default function MugshotTransition({ view, onDone }: { view: MugshotView; onDone: () => void }) {
+export default function MugshotTransition({ view, fades, onDone }: { view: MugshotView; fades: number; onDone: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     let alive = true
@@ -71,10 +72,20 @@ export default function MugshotTransition({ view, onDone }: { view: MugshotView;
       }
       ctx.imageSmoothingEnabled = false
       const start = performance.now()
+      const intro = introFrames(fades)
       let sounded = false
       const tick = (): void => {
         if (!alive) return
-        const f = Math.floor(((performance.now() - start) * 60) / 1000)
+        const g = Math.floor(((performance.now() - start) * 60) / 1000)
+        const f = g - intro
+        if (f < 0) {
+          // voiles gris sur la carte, comme avant toutes les transitions
+          ctx.clearRect(0, 0, W, MUG_H)
+          ctx.fillStyle = `rgba(${GRAY},${GRAY},${GRAY},${grayAt(g, fades)})`
+          ctx.fillRect(0, 0, W, MUG_H)
+          raf = requestAnimationFrame(tick)
+          return
+        }
         if (!sounded && f >= tl.foeStart) {
           sounded = true
           if (view.se !== null) void audio.playSe(view.se)
@@ -97,7 +108,7 @@ export default function MugshotTransition({ view, onDone }: { view: MugshotView;
           }
           const fx = pathAt(tl.foe, tl.foeStart, f, foeStart[0])
           const px = pathAt(tl.player, tl.playerStart, f, PLAYER_START[0])
-          if (fx !== null) portrait(ctx, foe, Math.round(fx * k), foeStart[1], false)
+          if (fx !== null) portrait(ctx, foe, Math.round(fx * k), foeStart[1], false, view.scale)
           if (px !== null) portrait(ctx, player, Math.round(px * k), PLAYER_START[1], true)
           if (f >= tl.whiteStart)
             for (let y = 0; y < MUG_H; y++) {

@@ -46,7 +46,7 @@ export default function JoinSavePicker({ host, multi, onPick, onBack }: Props) {
                   {s.introDone ? s.trainerName : tr('Partie pas commencée', 'Not started')} <span className="text-sm font-normal text-[var(--accent)]">⏱ {playTime(s.playSeconds)}</span>
                 </span>
                 <span className="text-xs text-slate-400">
-                  {REGIONS.length > 1 && `${s.region === 'hoenn' ? 'Hoenn' : 'Kanto'} · `}🏅 {s.badges}/8 · {tr('équipe', 'team')} {s.party.length}
+                  {REGIONS.length > 1 && `${REGIONS.find((r) => r.id === s.region)?.name ?? 'Kanto'} · `}🏅 {s.badges}/8 · {tr('équipe', 'team')} {s.party.length}
                   {g ? tr(` · multi avec ${g.hostName}`, ` · co-op with ${g.hostName}`) : tr(' · solo', ' · solo')}
                 </span>
               </button>

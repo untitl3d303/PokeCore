@@ -32,6 +32,8 @@ export interface GxState {
   stack: Mtx[] // pile des matrices (remplie par le programme du modèle)
   color: [number, number, number] // couleur de départ des sommets
   posScale: number
+  /** Éclairage facultatif : couleur d'un sommet d'après sa normale (repère du terrain). Absent : normales ignorées. */
+  shade?: (normal: [number, number, number]) => [number, number, number]
 }
 
 // Nombre de paramètres (mots de 32 bits) de chaque commande.
@@ -102,6 +104,17 @@ export function runDisplayList(b: Uint8Array, start: number, size: number, st: G
         case 0x1b: m = mul(Float64Array.from([fx(w | 0), 0, 0, 0, fx(u32(b, p + 4) | 0), 0, 0, 0, fx(u32(b, p + 8) | 0), 0, 0, 0]), m); break
         case 0x1c: m = mul(Float64Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1, fx(w | 0), fx(u32(b, p + 4) | 0), fx(u32(b, p + 8) | 0)]), m); break
         case 0x20: color = [w & 31, (w >> 5) & 31, (w >> 10) & 31]; break
+        case 0x21: {
+          if (!st.shade) break
+          const n: [number, number, number] = [s10(w, 0) / 512, s10(w, 10) / 512, s10(w, 20) / 512]
+          const t = apply(m, n[0], n[1], n[2])
+          const x = t[0] - m[9]
+          const y = t[1] - m[10]
+          const z = t[2] - m[11]
+          const l = Math.hypot(x, y, z) || 1
+          color = st.shade([x / l, y / l, z / l])
+          break
+        }
         case 0x22: tex = [s16(b, p) / 16, s16(b, p + 2) / 16]; break
         case 0x23: pos = [fx(s16(b, p)), fx(s16(b, p + 2)), fx(s16(b, p + 4))]; vertex(); break
         case 0x24: pos = [s10(w, 0) / 64, s10(w, 10) / 64, s10(w, 20) / 64]; vertex(); break

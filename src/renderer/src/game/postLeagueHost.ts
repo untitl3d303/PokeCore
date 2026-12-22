@@ -4,8 +4,9 @@ import { tr } from '@shared/lang/tr'
 import type { SpecialCtx } from '@shared/scriptVm'
 import {
   abnormalInfo, createAbnormalWeather, EM_ABNORMAL_WEATHER_INFO, EM_CREATE_ABNORMAL_WEATHER, EM_FERRY_MENU, FERRY_EXIT, FERRY_FRONTIER, FERRY_SLATEPORT, ferryChoices,
-  FLAG_DEFEATED_GROUDON, FLAG_DEFEATED_KYOGRE, FLAG_MET_SCOTT_SS_TIDAL, FRONTIER_MAP, POST_LEAGUE_HOST, ROAMER_API, ROAMER_GROUP, SLATEPORT_HARBOR, VAR_ABNORMAL_LOCATION, VAR_ABNORMAL_STEPS
+  FLAG_DEFEATED_GROUDON, FLAG_DEFEATED_KYOGRE, FLAG_MET_SCOTT_SS_TIDAL, FRONTIER_MAP, INIT_ROAMER, POST_LEAGUE_HOST, ROAMER_API, ROAMER_GROUP, SLATEPORT_HARBOR, VAR_ABNORMAL_LOCATION, VAR_ABNORMAL_STEPS
 } from '@shared/postLeague'
+import { VAR_STARTER } from '@shared/roamerKanto'
 import { EM_REGICE_PUZZLE, EM_SHAKE_LONG, EM_SHAKE_SHORT, FLAG_REGICE_PUZZLE, fieldMovePuzzle, regiceOpening, regicePuzzleStep, regiceWatching, type PuzzleEffect } from '@shared/regiPuzzles'
 
 const VAR_RESULT = 0x800d
@@ -63,7 +64,8 @@ export async function postLeagueHostSpecial(id: number, ctx: SpecialCtx | undefi
     return vars[VAR_RESULT]
   }
   // Wailord / Relicanth, dex de Hoenn, InitRoamer : processus principal
-  const r = await window.api.daycareSpecial(id, vars[0x8004] ?? 0, vars[0x8005] ?? 0)
+  // InitRoamer : Kanto a besoin du starter choisi (Émeraude ne lit que VAR_0x8004)
+  const r = await window.api.daycareSpecial(id, vars[0x8004] ?? 0, vars[id === INIT_ROAMER ? VAR_STARTER : 0x8005] ?? 0)
   return r?.result ?? 0
 }
 
@@ -82,11 +84,12 @@ export function regiceStepOpens(here: { group: number; index: number }, x: numbe
 export const regiceDone = FLAG_REGICE_PUZZLE
 
 // --- Monstre errant ---
-export async function roamerEncounter(group: number, index: number): Promise<number> {
-  return (await window.api.daycareSpecial(ROAMER_API.encounter, group, index))?.result ?? 0
+export async function roamerEncounter(group: number, index: number): Promise<{ species: number; level: number } | null> {
+  const r = await window.api.daycareSpecial(ROAMER_API.encounter, group, index)
+  return r?.result ? { species: r.result, level: Number(r.str?.[0]) || 40 } : null
 }
-export async function roamerMoved(group: number, index: number): Promise<void> {
-  await window.api.daycareSpecial(ROAMER_API.move, group, index)
+export async function roamerMoved(group: number, index: number, warped = false): Promise<void> {
+  await window.api.daycareSpecial(ROAMER_API.move, group, warped ? index | 0x100 : index)
 }
 export async function roamerResult(outcome: number): Promise<void> {
   await window.api.daycareSpecial(ROAMER_API.result, outcome, 0)

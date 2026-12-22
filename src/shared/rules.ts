@@ -20,6 +20,8 @@ export interface GameRules {
   nuzlocke: NuzlockeRules // règles du Nuzlocke (utilisées si mode = nuzlocke ; soulLink = option coop)
   pvp: boolean // coop : combat automatique quand deux joueurs se croisent du regard (après le dex)
   teams: boolean // coop : équipes de 2 (pas de PvP entre alliés, notifs de capture aux alliés, classement Shiny Rival par équipe)
+  xpBonus: boolean // coop : XP x2 quand un ami est dans la même zone (route, ville et ses bâtiments)
+  shinyBonus: boolean // coop : chances de Shiny x2 quand un ami est dans la même zone
   shinyHunt: ShinyHuntRules // réglages du Shiny Hunt (utilisés si mode = shinyhunt)
   trainerReset: boolean // dresseurs battus rebattables 6 h après (en leur parlant, « ! » au-dessus) ; non = jeu d'origine
 }
@@ -28,7 +30,7 @@ export const NORMAL_SHINY = 8192
 export const MAX_SHINY_ODDS = 65536
 export const SHINY_STEPS = [8192, 4096, 2048, 1024, 512, 256, 128]
 
-export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, shinyPerfectIvs: false, levelCap: false, levelCaps: [...LEVEL_CAPS_BY_BADGES], capRule: 'own', random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false, shinyHunt: DEFAULT_SHINY_HUNT, trainerReset: false }
+export const DEFAULT_RULES: GameRules = { mode: 'classic', difficulty: DEFAULT_DIFFICULTY, shinyOdds: NORMAL_SHINY, shinyPerfectIvs: false, levelCap: false, levelCaps: [...LEVEL_CAPS_BY_BADGES], capRule: 'own', random: null, permadeath: false, nuzlocke: DEFAULT_NUZLOCKE, pvp: false, teams: false, xpBonus: true, shinyBonus: true, shinyHunt: DEFAULT_SHINY_HUNT, trainerReset: false }
 
 export function cleanShinyOdds(v: unknown, d = NORMAL_SHINY): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(MAX_SHINY_ODDS, Math.round(v))) : d
@@ -54,6 +56,8 @@ export function cleanRulesPatch(v: unknown): Partial<GameRules> {
   if (r.mode === 'soullink') out.nuzlocke = { ...(out.nuzlocke ?? DEFAULT_NUZLOCKE), soulLink: true }
   if (typeof r.pvp === 'boolean') out.pvp = r.pvp
   if (typeof r.teams === 'boolean') out.teams = r.teams
+  if (typeof r.xpBonus === 'boolean') out.xpBonus = r.xpBonus
+  if (typeof r.shinyBonus === 'boolean') out.shinyBonus = r.shinyBonus
   if ('shinyHunt' in r) out.shinyHunt = cleanShinyHunt(r.shinyHunt)
   if (typeof r.trainerReset === 'boolean') out.trainerReset = r.trainerReset
   return out
@@ -66,6 +70,12 @@ export function cleanRules(v: unknown, base: GameRules = DEFAULT_RULES): GameRul
 export function shinyLabel(odds: number): string {
   return odds <= 1 ? tr('Toujours', 'Always') : `1/${odds}`
 }
+
+// Mode coop : allumé dès qu'un de ses sous-modes ou de ses bonus l'est ; l'allumer propose les deux bonus, l'éteindre coupe tout.
+export function isCoopMode(r: Pick<GameRules, 'pvp' | 'teams' | 'xpBonus' | 'shinyBonus'>): boolean {
+  return r.pvp || r.teams || r.xpBonus || r.shinyBonus
+}
+export const coopModePatch = (on: boolean): Partial<GameRules> => (on ? { xpBonus: true, shinyBonus: true } : { pvp: false, teams: false, xpBonus: false, shinyBonus: false })
 
 // Un monstre K.O. est-il mort pour toujours ? (mode K.O. ou Nuzlocke avec la règle de base)
 export function isPermadeath(r: Pick<GameRules, 'mode' | 'permadeath' | 'nuzlocke'>): boolean {

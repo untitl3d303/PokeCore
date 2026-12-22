@@ -16,7 +16,7 @@ export default function RomWelcome({ broken, onDone }: { broken: RomEntry[]; onD
     setNotice(null)
     const r = await pickRom()
     setBusy(false)
-    if (r.rom) onDone()
+    if (r.rom && r.rom.region !== 'sinnoh') onDone() // la ROM Platine ne suffit pas : il faut aussi une ROM GBA
     else setNotice(r.notice)
   }
 

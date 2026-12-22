@@ -15,7 +15,7 @@ import type { GrowthData } from '@shared/growth'
 import { expProgress } from '@shared/exp'
 import type { StoredMon } from '@shared/mon'
 import { pickFoeMove, type AiMove, type DifficultyInfo } from '@shared/difficulty'
-import { applyItem, BATTLE_ITEMS, ITEM_EFFECTS, itemNumber } from '@shared/itemUse'
+import { applyItem, BATTLE_ITEMS, ITEM_EFFECTS, itemNumber, PP_ITEMS } from '@shared/itemUse'
 import { FOE_ITEMS,bestReplacement, decideFoeAction, itemCures } from '@shared/trainerAi'
 import { buildFoeContext } from './battleFoe'
 import { PalaceFlags, palaceMove } from './battlePalace'
@@ -26,10 +26,12 @@ import { chooseAiMove, type AiSetup } from './battleAi'
 import { smartChoice, switchThreat } from './battleAiSmart'
 import { fillText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
 import { throwBall } from './battleCatch'
+import type { RoamerFlight } from './roamerBattle'
 import { giveExp, mergeRewards, type RewardIo } from './battleExp'
 import { baseExp, ExpLedger } from './battleReward'
 import { levelUpSim, syncSimMoves } from './battleLevelUp'
 import { translateLine } from './battleText'
+import { refusal } from './battleRefusal'
 import { AbilityTrail } from './battleAbility'
 import { msg } from './gameLang'
 import { DS_FX, dsFxFor, statAnimArg, statusAnimFor } from '@shared/battleAnims'
@@ -59,6 +61,7 @@ interface RequestMon {
   details: string
   condition: string
   active: boolean
+  item?: string // objet tenu (identifiant Showdown, vide = rien)
 }
 
 interface Request {
@@ -132,6 +135,8 @@ function parseMember(m: RequestMon, label: (uid: string) => string, meta?: Map<s
     fainted,
     dexNum: meta?.get(uid)?.dexNum,
     shiny: meta?.get(uid)?.shiny,
+    gender: meta?.get(uid)?.gender,
+    ...(m.item ? { item: true } : {}),
     ...(meta?.get(uid)?.ally ? { ally: true } : {})
   }
 }
@@ -177,6 +182,7 @@ export class BattleSession {
   // Réglages de la capture : taux par numéro d'espèce (ROM), dresseur, hasard (injectable pour les tests).
   catchRates: number[] | null = null
   noCatch = false // combat scripté non capturable (special 342 : Ossatueur de la Tour de Lavanville)
+  roamer: RoamerFlight | null = null // monstre errant de Kanto : il fuit (roamerBattle.ts)
   // 1er combat d'Émeraude (BATTLE_TYPE_FIRST_BATTLE, après le sac du Prof. Seko) : fuite refusée (texte de la ROM),
   // pas de coup critique, et l'adversaire s'enfuit quand mon monstre tombe à 20 % de ses PV ou moins (script d'IA AI_FirstBattle)
   firstBattle = false
@@ -249,20 +255,37 @@ export class BattleSession {
     this.view.balls = { ...balls }
     this.view.items = Object.entries(balls)
       .map(([key, count]) => ({ key, count, num: itemNumber(key) ?? -1 }))
-      .filter((e) => e.count > 0 && (e.num in BATTLE_ITEMS || e.num in ITEM_EFFECTS))
+      .filter((e) => e.count > 0 && (e.num in BATTLE_ITEMS || e.num in ITEM_EFFECTS || e.num in PP_ITEMS))
       .sort((a, b) => a.num - b.num)
-      .map((e) => ({ key: e.key, count: e.count, name: this.itemNames[e.num] || e.key, target: e.num in ITEM_EFFECTS, revive: Boolean(ITEM_EFFECTS[e.num]?.revive) }))
+      .map((e) => ({ key: e.key, count: e.count, name: this.itemNames[e.num] || e.key, num: e.num, target: e.num in ITEM_EFFECTS || e.num in PP_ITEMS, revive: Boolean(ITEM_EFFECTS[e.num]?.revive), ...(PP_ITEMS[e.num] ? { pp: PP_ITEMS[e.num].all ? ('all' as const) : ('one' as const) } : {}) }))
     if (!this.finished) this.emit()
   }
 
   // Objet de combat : applique l'effet et prend le tour. Renvoie faux (rien consommé) s'il n'aurait aucun effet.
   // target : index dans view.party (= ordre de l'équipe du simulateur) ; absent = monstre au combat.
-  useItem(key: string, target?: number): boolean {
+  // move : attaque qui reçoit les PP (Huile).
+  useItem(key: string, target?: number, move?: number): boolean {
     const n = itemNumber(key)
     const battle = this.core.battle
     const slot = this.view.doubles ? this.curSlot : 0
     const mine = battle?.sides[0].active[slot]
     const effect = n === null ? undefined : ITEM_EFFECTS[n]
+    const ppItem = n === null ? undefined : PP_ITEMS[n]
+    if (ppItem && battle && mine && !this.view.mustSwitch) {
+      const mon = target === undefined ? mine : battle.sides[0].pokemon[target]
+      const all = mon?.baseMoveSlots ?? []
+      const low = (ppItem.all ? all : all.filter((_, i) => i === move)).filter((s) => s.pp < s.maxpp)
+      if (!low.length) {
+        this.pushLog(msg().noEffect)
+        this.emit()
+        return false
+      }
+      for (const s of low) s.pp = Math.min(s.maxpp, s.pp + ppItem.amount)
+      this.pushLog(msg().ppRestored)
+      mine.addVolatile('mustrecharge')
+      this.commit('move 1')
+      return true
+    }
     if (effect && battle && mine && !this.view.mustSwitch) {
       // potion, rappel ou soin de statut sur un monstre de l'équipe (au combat ou non)
       const mon = target === undefined ? mine : battle.sides[0].pokemon[target]
@@ -388,6 +411,11 @@ export class BattleSession {
   }
 
   private emit(): void {
+    // PP de l'équipe, pour choisir l'attaque qui reçoit une Huile
+    if (this.view.items?.some((i) => i.pp)) {
+      const mine = this.core.battle?.sides[0]?.pokemon ?? []
+      this.view.party.forEach((p, i) => (p.moves = mine[i]?.baseMoveSlots.map((s) => ({ name: s.move, pp: s.pp, maxPp: s.maxpp }))))
+    }
     this.view.player = this.activeMon(0)
     this.view.foe = this.activeMon(1)
     if (this.view.doubles) {
@@ -612,9 +640,12 @@ export class BattleSession {
   private async watchPlayer(): Promise<void> {
     for await (const chunk of this.streams.p1) {
       let req = parseRequest(chunk)
-      // choix refusé par Showdown (ex. changer pendant Ligotage) : il ne redemande rien, on rouvre le menu
+      // choix refusé par Showdown (ex. changer pendant Ligotage) : on rouvre le menu, sauf s'il renvoie lui-même une demande
       if (!req && chunk.includes('|error|') && this.lastReq && !this.finished) {
         console.warn('[combat] choix du joueur refusé :', chunk.trim(), '· tour', this.view.turn) // trace dans le journal (combat figé)
+        const todo = refusal(this.core.battle?.sides[0], chunk)
+        if (todo === 'updated' && !this.autoSent) this.pushLog(msg().notNow)
+        if (todo !== 'retry') continue
         // une attaque imposée refusée : on laisse le simulateur choisir, sinon on rouvre le menu
         if (this.autoSent) {
           this.autoSent = false
@@ -811,10 +842,11 @@ export class BattleSession {
   private async playFoe(): Promise<void> {
     for await (const chunk of this.streams.p2) {
       const req = parseRequest(chunk)
-      // choix de l'ennemi refusé par Showdown : il ne redemande rien, on laisse le simulateur choisir (sinon le combat se fige)
+      // choix de l'ennemi refusé par Showdown : s'il attend encore un choix sans renvoyer de demande, on le laisse choisir
       if (!req && chunk.includes('|error|') && !this.finished) {
         console.warn('[combat] choix adverse refusé :', chunk.trim(), '· tour', this.view.turn)
-        void this.streams.p2.write('default')
+        this.voluntarySwitch = null // changement refusé : pas de « retire X » au prochain monstre
+        if (refusal(this.core.battle?.sides[1], chunk) === 'retry') void this.streams.p2.write('default')
         continue
       }
       if (!req || req.wait) continue
@@ -859,6 +891,18 @@ export class BattleSession {
       const moves = req.active?.[0]?.moves ?? []
       // attaque imposée (Danse-Fleur, Ultralaser à recharger, Lutte...) : pas d'objet ni de changement, on la joue
       if (forcedMove(moves)) {
+        void this.streams.p2.write('move 1')
+        continue
+      }
+      const runner = this.roamer && sides?.[1].active[0]
+      const run = runner ? this.roamer!.foeTurn(runner) : 'act'
+      if (runner && run === 'flee') {
+        this.roamerFled(runner.name)
+        continue
+      }
+      if (runner && run === 'wait') {
+        runner.addVolatile('mustrecharge') // il ne fait rien ce tour
+        this.suppressRecharge = true
         void this.streams.p2.write('move 1')
         continue
       }
@@ -998,6 +1042,7 @@ export class BattleSession {
     if ((this.firstBattle || this.wally) && this.core.battle) this.core.battle.onEvent('CriticalHit', this.core.battle.format, () => false)
     if (this.arena && this.core.battle) installArena(this.core.battle) // avant la 1re demande d'attaque (arrivée du 2e joueur)
     await this.streams.omniscient.write(`>player p2 ${JSON.stringify({ name: FOE_NAME, team: t2 })}`)
+    if (this.roamer && this.core.battle) restoreSide(this.core.battle, 1, foes) // PV et statut laissés à la dernière rencontre
     this.startFieldWeather()
   }
 
@@ -1170,7 +1215,20 @@ export class BattleSession {
     this.emit()
   }
 
+  private roamerFled(name: string): void {
+    this.pushLog(msg().wildFled(this.label(name)))
+    this.end('flee')
+  }
+
+  // PV et statut de l'adversaire (gardés pour le monstre errant)
+  foeState(): { hp: number; status?: string } | null {
+    const m = this.core.battle?.sides[1].active[0]
+    return m ? { hp: m.fainted ? 0 : m.hp, status: m.status || undefined } : null
+  }
+
   private send(command: string): void {
+    const battle = this.core.battle
+    if (this.roamer && battle && !this.view.mustSwitch && this.roamer.beforePlayer(battle, command, this.rng)) return this.roamerFled(battle.sides[1].active[0]!.name)
     this.view.waiting = true
     this.view.moves = []
     this.emit()

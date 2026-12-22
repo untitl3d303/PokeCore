@@ -5,7 +5,9 @@ import { activeRom } from './romStore'
 import type { BattleMusic } from './gbaBattleMusic'
 import { loadSave } from './saveStore'
 import { mugshotIndex, type MugshotMeta } from '@shared/mugshot'
-import type { MugshotView } from '@shared/api'
+import type { BattleTransitionInfo, MugshotView } from '@shared/api'
+import { teamTransition } from '@shared/battleTransition'
+import type { TransitionMeta } from '@shared/transitionFrames'
 import { TENT_TRAINER, tentOpponent } from './battleTent'
 import { hillTrainerOf } from '@shared/trainerHill'
 import { hillOpponent } from './trainerHill'
@@ -92,6 +94,26 @@ export async function getWildMusic(): Promise<{ wild: number; victoryWild: numbe
   return { wild: m.wild, victoryWild: m.victoryWild, caught: m.caught, songs, kyogreGroudon: m.kyogreGroudon, regi: m.regi }
 }
 
+// Transitions de dresseur : réglages et images lus dans la ROM (cache), et logo de Team du dresseur (Émeraude).
+export async function getTransitionArt(trainerId: number | null): Promise<Pick<BattleTransitionInfo, 'team' | 'art'>> {
+  const rom = await activeRom()
+  if (!rom) return {}
+  const dir = cacheDirFor(rom.sha1)
+  try {
+    const meta = JSON.parse(await readFile(join(dir, 'transition.json'), 'utf-8')) as TransitionMeta
+    const pics: Record<string, string> = {}
+    for (const n of ['bigball', 'ball', 'grid', ...(meta.teams ? ['aqua', 'magma'] : [])]) pics[n] = (await readFile(join(dir, `tr-${n}.png`))).toString('base64')
+    let team: BattleTransitionInfo['team'] = null
+    if (meta.teams && trainerId !== null) {
+      const table = JSON.parse(await readFile(join(dir, 'trainers.json'), 'utf-8')) as { cls: number }[]
+      team = table[trainerId] ? teamTransition(table[trainerId].cls) : null
+    }
+    return { team, art: { meta, pics } }
+  } catch {
+    return {} // vieux cache : dessins de secours
+  }
+}
+
 // Transition « portrait » (Conseil 4 / Champion) : bandes, portrait de l'adversaire et du joueur, lus dans le cache.
 export async function getMugshot(trainerId: number): Promise<MugshotView | null> {
   const rom = await activeRom()
@@ -112,6 +134,7 @@ export async function getMugshot(trainerId: number): Promise<MugshotView | null>
       bg,
       foe: await b64(`tp-${t.pic}.png`),
       player: await b64(`tp-${meta.playerPics[gender]}.png`),
+      scale: (meta.scales[k]?.[0] ?? 0x200) / 0x100,
       coord: meta.coords[k] ?? [0, 0],
       se: meta.se
     }

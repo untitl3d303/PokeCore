@@ -365,8 +365,15 @@ class GameAudio {
 
   /** Numéro de la musique d'une carte (null si inconnu). */
   async mapMusic(group: number, index: number): Promise<number | null> {
-    if (!(await this.init()) || !this.index) return null
+    if (this.silentMaps || !(await this.init()) || !this.index) return null
     return this.mapOverride ?? this.index.mapMusic[`${group}-${index}`] ?? null
+  }
+
+  /** Cartes sans musique (Sinnoh : la table des chansons de la ROM GBA parle d'autres cartes). */
+  private silentMaps = false
+  setSilentMaps(on: boolean): void {
+    this.silentMaps = on
+    if (on) this.stopSong()
   }
 
   /** Chanson qui remplace celle des cartes (vélo : comme la « musique sauvegardée » de la ROM) ; null = musique de la carte. */

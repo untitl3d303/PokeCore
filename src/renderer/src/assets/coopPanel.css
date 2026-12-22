@@ -1,0 +1,16 @@
+/* Panneau coop en jeu, en haut à droite (game/CoopPanel, step 576) : barres penchées sombres, couleurs du thème HUD.
+   Les valeurs de repli servent au style Classique (variables --hud-* absentes). */
+.cp { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: min(46vw, 560px); font-size: 0.8rem; line-height: 1rem; color: #e8dcdc; }
+.cp-bar, .cp-row { display: flex; align-items: center; justify-content: flex-end; background: color-mix(in srgb, var(--hud-base2, #0b1220) 80%, transparent); }
+.cp-bar { flex-wrap: wrap; gap: 2px 12px; padding: 6px 14px 6px 24px; clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%); border-bottom: 2px solid var(--hud-line, var(--accent)); }
+.cp-bar strong { font-size: 0.88rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #fff; }
+.cp-near { font-weight: 600; color: #6ee7b7; }
+button.cp-near:hover { text-decoration: underline; }
+.cp-x { font-weight: 700; white-space: nowrap; color: var(--hud-soft, var(--accent)); }
+.cp-row { gap: 10px; padding: 4px 14px 4px 20px; clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%); }
+.cp-row b { font-weight: 600; color: #fff; }
+.cp-row span { color: #b3a5a8; }
+.cp-row em { font-style: normal; color: #8f8387; }
+.cp-row.is-off { opacity: 0.5; }
+.cp-join { font-weight: 700; color: var(--hud-soft, var(--accent)); }
+.cp-join:hover { color: #fff; }

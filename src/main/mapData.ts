@@ -20,7 +20,10 @@ import type { WildTables } from '@shared/wild'
 import { EMPTY_EVENTS, type MapEvents } from '@shared/mapEvents'
 import { cacheDirFor } from './mapCache'
 import { setsOpponentGfx } from '@shared/battleTent'
-import { listRoms } from './romStore'
+import { listRoms, romPathOf } from './romStore'
+import { canPlayRegion } from '@shared/romKinds'
+import { getSinnohMapData } from './sinnohData'
+import { sinnohGirl } from './sinnohPlay'
 import { ACRO_BIKE_SHEET, ACRO_BIKE_SHEET_GIRL } from '@shared/bike'
 import { EM_FISH_GFX } from '@shared/fishing'
 import { ROM_VAR_SPECIALS } from '@shared/daycare'
@@ -43,15 +46,24 @@ async function decorSprites(): Promise<number[]> {
   }
 }
 
+// Sinnoh : la carte vient de la ROM Platine, et le jeu a aussi besoin d'une ROM GBA.
+async function sinnohMapData(group: number, index: number): Promise<MapDataResult> {
+  const roms = await listRoms()
+  const path = canPlayRegion(roms, 'sinnoh') ? await romPathOf('sinnoh') : null
+  if (!roms.sinnoh || !path) return { status: 'error', message: tr('Il faut la ROM Platine et une ROM GBA pour jouer à Sinnoh.', 'You need the Platinum ROM and a GBA ROM to play in Sinnoh.') }
+  return getSinnohMapData(path, roms.sinnoh.sha1, group, index, sinnohGirl())
+}
+
 export async function getMapData(
   region: Region,
   group: number,
   index: number
 ): Promise<MapDataResult> {
   const valid = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 255
-  if ((region !== 'kanto' && region !== 'hoenn') || !valid(group) || !valid(index)) {
+  if ((region !== 'kanto' && region !== 'hoenn' && region !== 'sinnoh') || !valid(group) || !valid(index)) {
     return { status: 'error', message: tr('Carte invalide.', 'Invalid map.') }
   }
+  if (region === 'sinnoh') return sinnohMapData(group, index)
   const rom = (await listRoms())[region]
   if (!rom) return { status: 'error', message: tr('Aucune ROM importée pour cette région.', 'No ROM imported for this region.') }
   const dir = cacheDirFor(rom.sha1)

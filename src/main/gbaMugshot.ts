@@ -3,6 +3,7 @@ import { encodePngRgba } from './pngRgba'
 import { pictureOf, trainerPicTables } from './gbaOakIntro'
 import { MUG_BG_W, MUG_H, type MugshotMeta } from '@shared/mugshot'
 import { extractMugshotsEm } from './gbaMugshotEm'
+import type { TransitionSrc } from './gbaTransitionGfx'
 
 // Transition « portrait » du Conseil 4 / Champion, retrouvée par structure dans la ROM :
 //  - table des palettes : 7 pointeurs vers des palettes qui se suivent (0x20 octets) : 5 adversaires puis garçon, fille ;
@@ -76,6 +77,7 @@ export { render as renderMugshots }
 export interface MugshotOut {
   meta: MugshotMeta
   files: { name: string; data: Buffer }[]
+  src: TransitionSrc // emplacements réutilisés par les autres transitions
 }
 
 export function extractMugshots(r: Reader): MugshotOut | null {
@@ -206,7 +208,7 @@ function render(r: Reader, inp: RenderIn): MugshotOut {
     const png = pictureOf(r, picTable, pals, id)
     if (png) files.push({ name: `tp-${id}.png`, data: png })
   }
-  return { meta: inp.meta, files }
+  return { meta: inp.meta, files, src: { tiles, map, pal: palOffs[0] } }
 }
 
 // La fonction qui crée les portraits lit la table des positions (mot littéral) ; parmi les fonctions qu'elle appelle,

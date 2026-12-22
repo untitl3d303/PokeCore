@@ -4,6 +4,7 @@
 import { specialFromEmerald } from './specialMap'
 
 export const DELETER_CHOOSE = specialFromEmerald(223) // MoveDeleterChooseMoveToForget : VAR_0x8005 = attaque choisie (4 = annulé)
+export const KANTO_DELETER_CHOOSE = 220 // SelectMoveDeleterMove (Rouge Feu) : même effet
 export const DELETER_FORGET = specialFromEmerald(224) // MoveDeleterForgetMove : retire l'attaque, les suivantes remontent
 export const DELETER_BUFFER = specialFromEmerald(225) // BufferMoveDeleterNicknameAndMove : {STR_VAR_1} = surnom, {STR_VAR_2} = attaque
 export const DELETER_COUNT = specialFromEmerald(226) // GetNumMovesSelectedMonHas : VAR_RESULT

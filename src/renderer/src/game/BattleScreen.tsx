@@ -10,6 +10,7 @@ import { getLang, subscribeLang } from '../settings/langStore'
 import type { CaptureAnim } from '@shared/battle'
 import { TERRAIN } from '@shared/battleBg'
 import BattleMenu from './BattleMenu'
+import type { MenuScreens } from '@shared/menuScreens'
 import CaptureAnimation from './CaptureAnimation'
 import HealthBox from './HealthBox'
 import ModernHealthBox from './ModernHealthBox'
@@ -180,6 +181,14 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
     return () => clearTimeout(k)
   }, [failText])
   const [ui, setUi] = useState<BattleUi | null>(null)
+  const [menus, setMenus] = useState<MenuScreens | null>(null) // écrans Équipe et Sac de la ROM
+  useEffect(() => {
+    let alive = true
+    void window.api.getMenuScreens().then((m) => alive && setMenus(m)).catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
   const [uiReady, setUiReady] = useState(false) // cadres ROM lus (ou absents) : avant, on ne sait pas encore où dessiner le menu
   const [gbaSlot, setGbaSlot] = useState<HTMLDivElement | null>(null) // menu dessiné dans la boîte de texte ROM
   const hudScale = useSyncExternalStore(subscribeDisplay, () => getDisplay().hudScale)
@@ -1167,7 +1176,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
         )}
         {canPick && view && !view.targetPrompt && !stripPending && (!gbaBox || gbaSlot) && (
           // en double, le menu repart de zéro pour chaque monstre qui choisit
-          <BattleMenu key={view.choosing ?? 0} view={view} onAct={(a) => (pvp ? pvp.act(a) : void window.api.battleAct(a))} gbaSlot={gbaBox ? gbaSlot : null} ui={ui} />
+          <BattleMenu key={view.choosing ?? 0} view={view} onAct={(a) => (pvp ? pvp.act(a) : void window.api.battleAct(a))} gbaSlot={gbaBox ? gbaSlot : null} ui={ui} menus={menus} screenSlot={frameEl} />
         )}
         {(finished || gate) && !leaving && (
           <button

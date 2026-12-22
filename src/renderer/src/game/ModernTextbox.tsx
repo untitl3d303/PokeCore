@@ -7,6 +7,9 @@ export interface ModernItem extends GbaMenuItem {
   mult?: number // efficacité contre l'adversaire (attaques offensives)
   pp?: [number, number]
   power?: number // puissance (0 = statut ou variable : « — »)
+  icon?: number // numéro d'objet de la ROM (Sac)
+  note?: string // petit texte à droite : quantité, nombre d'objets
+  center?: boolean // case « page » ou « retour »
   accuracy?: number // précision en % (0 = ne rate jamais : « — »)
 }
 

@@ -9,10 +9,21 @@ import { getRenderScale } from './gameScale'
 import { SurfBlob } from './surfBlob'
 import type { BlobDir } from '@shared/fieldFx'
 import { Follower } from './follower'
+import { getMapRegion } from './neighbors'
+import { bikeGirl } from './bikeState'
+import { raise } from './liftSprite'
 import { lastElevation, spriteDepth } from '@shared/elevation'
 
 const TILE = 16
 const IDLE_MS = 120 // délai avant la pose fixe : un pas qui arrive un peu en retard ne fait pas « clignoter » l'ami
+
+type GhostState = PlayerState & { girl?: boolean }
+type Sheet = { key: string; frames: number } | null
+export interface HeroSheets {
+  foot: Sheet
+  bike: Sheet
+  surf: Sheet
+}
 
 interface Ghost {
   sprite: Phaser.GameObjects.Sprite
@@ -53,7 +64,8 @@ export class GhostLayer {
     private surfSheet: { key: string; frames: number } | null = null,
     private bikeSheet: { key: string; frames: number } | null = null,
     private blobDirs: BlobDir[] | null = null, // monture de Surf sous l'ami assis sur sa planche
-    private diveSheet: { key: string; frames: number } | null = null // plongeur (image de la ROM) : ami sous l'eau
+    private diveSheet: { key: string; frames: number } | null = null, // plongeur (image de la ROM) : ami sous l'eau
+    private otherHero: HeroSheets | null = null // Sinnoh : planches de l'autre héros
   ) {
     scene.input?.mouse?.disableContextMenu() // clic droit sur un ami = menu du jeu, pas celui du navigateur
   }
@@ -94,7 +106,8 @@ export class GhostLayer {
     const g = this.items.get(name)
     if (!g) {
       const [px, py] = pixel(s)
-      const sprite = this.scene.add.sprite(px, py, (s.look && ensureAvatarTexture(this.scene, s.look)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(spriteDepth(py, this.startZ(s.x, s.y))).setAlpha(0.9).setData('player', true)
+      const look = composed(s)
+      const sprite = this.scene.add.sprite(px, py, (look && ensureAvatarTexture(this.scene, look)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(spriteDepth(py, this.startZ(s.x, s.y))).setAlpha(0.9).setData('player', true)
       const label = this.scene.add
         .text(px, py - 22, name, { fontFamily: 'Arial, sans-serif', fontStyle: 'bold', fontSize: '7px', color: '#ffffff', stroke: '#000000', strokeThickness: 1.6, resolution: Math.max(2, getRenderScale() * 2) })
         .setOrigin(0.5, 1)
@@ -197,18 +210,26 @@ export class GhostLayer {
     this.scene.tweens.add({ targets: g.label, x: px, y: py - 22, duration })
   }
 
-  private pose(g: Ghost, s: PlayerState, walk: 0 | 1 | null, run = false): void {
+  private pose(g: Ghost, s: GhostState, walk: 0 | 1 | null, run = false): void {
     if (!g.sprite.active) return
     g.sprite.setFlipX(s.dir === 'right')
     const kind = ghostSheet(s, !!this.surfSheet, !!this.bikeSheet, !!this.diveSheet)
     const ride = kind === 'dive' ? this.diveSheet : kind === 'surf' ? this.surfSheet : kind === 'bike' ? this.bikeSheet : null
-    const key = s.look && !ride ? ensureAvatarTexture(this.scene, s.look) : null
+    const look = composed(s)
+    const key = look && !ride ? ensureAvatarTexture(this.scene, look) : null
     if (key) {
       if (g.sprite.texture.key !== key) g.sprite.setTexture(key)
       g.sprite.setFrame(poseFrame(g.sprite.texture.frameTotal - 1, s.dir, walk, run)) // frameTotal compte __BASE
       return
     }
     if (!this.sheet) return
+    // ami qui a choisi l'autre héros : sa planche, si la carte la fournit (sinon la nôtre)
+    const other = typeof s.girl === 'boolean' && s.girl !== bikeGirl() ? this.otherHero?.[kind === 'dive' ? 'foot' : kind] : null
+    if (other) {
+      if (g.sprite.texture.key !== other.key) g.sprite.setTexture(other.key)
+      g.sprite.setFrame(kind === 'foot' ? poseFrame(other.frames, s.dir, walk, run) : frameFor(other.frames, s.dir, kind === 'surf' ? null : walk))
+      return
+    }
     if (ride) {
       if (g.sprite.texture.key !== ride.key) g.sprite.setTexture(ride.key)
       g.sprite.setFrame(frameFor(ride.frames, s.dir, kind === 'surf' || kind === 'dive' ? null : walk))
@@ -223,9 +244,25 @@ export class GhostLayer {
     for (const g of this.items.values()) g.pet.update(delta)
   }
 
+  // Relief : amis, pseudos et compagnons affichés plus haut selon la case sous leurs pieds.
+  applyLift(at: (from: { x: number; y: number }, to: { x: number; y: number }, p: number, z: number) => number): void {
+    for (const g of this.items.values()) {
+      const here = { x: g.sprite.x, y: g.sprite.y }
+      const lift = at(here, here, 0, g.z)
+      raise(g.sprite, lift)
+      raise(g.label, lift)
+      g.pet.applyLift((from, to, p) => at(from, to, p, g.z))
+    }
+  }
+
   clear(): void {
     this.set([])
   }
+}
+
+// Sinnoh : on montre les planches de la carte, jamais le personnage composé à partir des morceaux d'une autre ROM.
+function composed(s: PlayerState): PlayerState['look'] {
+  return (getMapRegion() as string) === 'sinnoh' ? undefined : s.look
 }
 
 function pixel(s: { x: number; y: number }): [number, number] {

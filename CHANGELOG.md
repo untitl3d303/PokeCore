@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.8.4
+- Îles Sevii ouvertes
+- Légendaires errants à Kanto
+- Nouveau mode coop
+- Écrans de combat ROM
+- Blocage avec Possessif corrigé
+
 ## 0.8.3
 - Règles en fiches HUD
 - Salon coop refait

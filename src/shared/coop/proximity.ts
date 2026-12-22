@@ -1,12 +1,13 @@
-// Bonus de proximité : joueurs sur la même carte (groupe, index). Logique pure.
+// Bonus de proximité : joueurs dans la même zone (route, ville et ses bâtiments). Logique pure.
 export interface PlayerPos {
   id: string
   group: number
   map: number
+  zone?: number // section de la carte (route, ville...) ; inconnue = on compare la carte elle-même
 }
 
 export interface ProximityConfig {
-  xpPerFriend: number // ex. 0.1 = +10 % d'XP par ami présent
+  xpPerFriend: number // ex. 1 = +100 % d'XP par ami présent
   catchPerFriend: number
   shinyPerFriend: number
   maxXpMult: number // plafonds du multiplicateur final
@@ -15,12 +16,30 @@ export interface ProximityConfig {
 }
 
 export const DEFAULT_PROXIMITY: ProximityConfig = {
-  xpPerFriend: 0.1,
-  catchPerFriend: 0.1,
-  shinyPerFriend: 0.25,
-  maxXpMult: 1.3,
-  maxCatchMult: 1.3,
-  maxShinyMult: 1.75
+  xpPerFriend: 1,
+  catchPerFriend: 0,
+  shinyPerFriend: 1,
+  maxXpMult: 2, // x2 dès le premier ami, jamais plus
+  maxCatchMult: 1,
+  maxShinyMult: 2
+}
+
+// Bonus choisis dans les règles de la partie (fiche Coop).
+export function proximityConfig(r: { xpBonus: boolean; shinyBonus: boolean }): ProximityConfig {
+  return { ...DEFAULT_PROXIMITY, xpPerFriend: r.xpBonus ? DEFAULT_PROXIMITY.xpPerFriend : 0, shinyPerFriend: r.shinyBonus ? DEFAULT_PROXIMITY.shinyPerFriend : 0 }
+}
+
+// Ce que le jeu affiche à côté du lieu : amis dans la zone et multiplicateurs réellement appliqués.
+export interface CoopBonusInfo {
+  names: string[]
+  xp: number
+  shiny: number
+}
+
+// Réponse du jeu à chaque changement de position : bonus en cours et amis que je peux rejoindre (zone déjà visitée).
+export interface CoopLive {
+  bonus: CoopBonusInfo | null
+  join: string[]
 }
 
 export interface ProximityBonus {
@@ -30,12 +49,16 @@ export interface ProximityBonus {
   shinyMult: number
 }
 
-// Nombre d'AUTRES joueurs sur la même carte que `playerId`.
-export function friendsNearby(playerId: string, players: PlayerPos[]): number {
+const sameZone = (a: PlayerPos, b: PlayerPos): boolean =>
+  (a.group === b.group && a.map === b.map) || (a.zone !== undefined && a.zone === b.zone)
+
+// Les AUTRES joueurs dans la même zone que `playerId`.
+export function namesNearby(playerId: string, players: PlayerPos[]): string[] {
   const me = players.find((p) => p.id === playerId)
-  if (!me) return 0
-  return players.filter((p) => p.id !== playerId && p.group === me.group && p.map === me.map).length
+  return me ? players.filter((p) => p.id !== playerId && sameZone(p, me)).map((p) => p.id) : []
 }
+
+export const friendsNearby = (playerId: string, players: PlayerPos[]): number => namesNearby(playerId, players).length
 
 function mult(per: number, friends: number, max: number): number {
   const m = 1 + Math.max(0, per) * friends

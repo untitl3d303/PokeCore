@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { REGIONS } from '@shared/game'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
+import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { ROM_STATUS_LABEL, romLanguage, romTitle, type RomEntry, type RomInfo } from '@shared/rom'
 import { reloadLang } from './settings/langStore'
 import { tr } from '@shared/lang/tr'
@@ -138,6 +139,14 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
         clearRomCaches()
         setDs(v)
       })} />}
+      {SINNOH_PLAYABLE && (
+        <p className="text-xs text-slate-400">
+          {tr(
+            'Facultatif : la ROM Platine (.nds) ajoute la région de Sinnoh (il faut aussi une ROM GBA).',
+            'Optional: the Platinum ROM (.nds) adds the Sinnoh region (a GBA ROM is also needed).'
+          )}
+        </p>
+      )}
       <p className="text-xs text-slate-400">
         {tr(
           'Facultatif : une ROM DS Blanc 2 ou Noir 2 (.nds) ajoute les {#Mon} des générations 4 et 5 au Random, et ses images animées.',

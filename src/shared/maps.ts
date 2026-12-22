@@ -2,7 +2,7 @@ import type { DoorInfo } from './doorAnim'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 151
+export const CACHE_VERSION = 155
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -29,6 +29,7 @@ export interface WarpEvent {
 
 export interface MapConnection {
   dir: Direction
+  at?: { x: number; y: number } // ROM DS : coin haut-gauche de la voisine dans nos cases (remplace dir + offset ; les cadres peuvent se chevaucher, voir owned)
   offset: number
   group: number
   index: number
@@ -94,7 +95,28 @@ export interface LayoutCell {
   attr: number
 }
 
+// Décor autour d une carte (ROM DS) : image seulement, on n y marche pas. Position en cases de la carte.
+export interface SceneryPiece {
+  x: number
+  y: number
+  pngBase64: string
+  topPngBase64: string | null
+}
+
+/** Rectangle en pixels de carte. */
+export interface ViewBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export interface MapData {
+  owned?: number[] // ROM DS, zones non rectangulaires : 0 = case du cadre qui appartient à une voisine (comme hors de la carte)
+  lift?: number[] // ROM DS : pixels dont les personnages sont remontés à l écran, par case (hauteur du terrain)
+  liftOver?: number[] // idem pour qui passe AU-DESSUS (pont, elevations = 15) ; ailleurs, même valeur que lift
+  scenery?: SceneryPiece[]
+  view?: ViewBox // ROM DS, intérieurs : partie dessinée du cadre (la caméra se borne à elle, la pièce est centrée)
   dark?: boolean // grotte sombre : on n'y voit qu'autour du joueur, Flash agrandit le cercle
   bikeOk?: boolean // vélo permis (octet 0x18 de l'en-tête de carte) ; absent = permis
   runOk?: boolean // course permise (octet 0x19 bit 1 de l'en-tête) ; absent = permise

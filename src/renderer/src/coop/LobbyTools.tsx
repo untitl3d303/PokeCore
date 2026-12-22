@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { RomList } from '@shared/api'
 import { REGIONS, type Region } from '@shared/game'
+import { canPlayRegion } from '@shared/romKinds'
 import { tr } from '@shared/lang/tr'
 import Modal from '../ui/Modal'
 import LauncherRoms from '../LauncherRoms'
@@ -55,7 +56,7 @@ export function RegionPicker({ value, canEdit, onPick }: { value: Region; canEdi
       <div className="grid grid-cols-2 gap-2">
         {REGIONS.map((r) => {
           const on = r.id === value
-          const ok = !!roms[r.id]
+          const ok = canPlayRegion(roms, r.id)
           return (
             <button
               key={r.id}
@@ -76,7 +77,7 @@ export function RegionPicker({ value, canEdit, onPick }: { value: Region; canEdi
                 ) : (
                   <span className="rounded bg-rose-500/20 px-2 py-0.5 text-xs text-rose-300">{tr('ROM manquante', 'ROM missing')}</span>
                 )}
-                {r.id === 'hoenn' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
+                {(r.id === 'hoenn' || r.id === 'sinnoh') && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
               </div>
               <div className="text-sm text-slate-400">{r.game}</div>
             </button>

@@ -17,6 +17,7 @@ import { IPC, type BattleStartResult, type BirchIntroPayload, type IntroPayload,
 import type { ShopAct } from '@shared/shopTypes'
 import type { BattleAction, BattleResult, BattleSprites, PartyResult } from '@shared/battle'
 import type { BattleUi, FontData, MonCoords } from '@shared/battleUi'
+import { MENU_IMAGES, type MenuScreenInfo, type MenuScreens } from '@shared/menuScreens'
 import { chooseTerrain, chooseVariant, type BattleBackground, type BattleBgMeta } from '@shared/battleBg'
 import type { Region } from '@shared/game'
 import type { SaveData, SaveLocation, StoredMon } from '@shared/mon'
@@ -39,15 +40,19 @@ import { loadRegionalDex } from './regionalDex'
 import { pcItemsAct, pcItemStoryOp, pcItemsView } from './pcItems'
 import type { PcItemsAction } from '@shared/pcItems'
 import { getMapData } from './mapData'
-import { getTownMap, markVisited } from './townMapData'
+import { canJoinMap, getTownMap, markVisited } from './townMapData'
 import { ferryDest } from './gbaFerry'
 import { cableCarDest } from './gbaCableCar'
 import type { LavaFxMeta, LavaSheet } from '@shared/lavaFx'
 import type { CableCarMeta } from '@shared/cableCarScene'
-import { getMapLabels } from './mapLabels'
+import { getMapLabels, getMapZones } from './mapLabels'
+import { canJoin } from '@shared/coop/seenZones'
 import { computeStats, createWithMoves, perfectShiny } from './dex'
-import { readRomInfo } from './rom'
-import { activeRom, activeRomPath, getActiveRegion, listRomEntries, listRoms, removeRom, romPathOf, saveRom } from './romStore'
+import { dsCodeOf, readRomInfo } from './rom'
+import { isPlatinumCode } from '@shared/rom'
+import { isSinnoh } from './sinnohPlay'
+import { sinnohStart } from './sinnohData'
+import { activeRom, activeRomPath, getActiveRegion, getPlayRegion, listRomEntries, listRoms, removeRom, romPathOf, saveRom } from './romStore'
 import { loadGrowth } from './growthStore'
 import { addCaptured, markSeen, takeBall } from './captureSave'
 import { getProfile, setProfile, type Profile } from './profileStore'
@@ -56,11 +61,11 @@ import { getMulti, setMulti } from './multiStore'
 import { currentDifficulty, getRun, setRun, shinyOddsFor } from './runStore'
 import { balancedPrice, pickupTable, randomShop, randomStarters, randomStatic, starterSwaps as randomStarterSwaps } from './randomizer'
 import { rollPickup } from '@shared/randomizer/itemsRandom'
-import { boostCatchRates, boostedShinyOdds, currentLevelCap, setCoopState, xpPolicyFor } from './coopState'
+import { boostCatchRates, boostedShinyOdds, coopBonusInfo, currentLevelCap, LOCAL_ID, setCoopState, xpPolicyFor } from './coopState'
 import type { PlayerPos } from '@shared/coop/proximity'
 import { setXpPolicy } from './battleExp'
 import { loadAi } from './aiStore'
-import { getMugshot, getPlayerBack, getTrainerMusic, getTrainerPic, getWildMusic } from './trainerPicStore'
+import { getMugshot, getPlayerBack, getTransitionArt, getTrainerMusic, getTrainerPic, getWildMusic } from './trainerPicStore'
 import { STEVEN_FOE_A, STEVEN_FOE_B } from '@shared/stevenBattle'
 import { stevenDone, stevenPartner, stevenPending, stevenSelection } from './stevenBattle'
 import { TENT_TRAINER, tentBattle, tentPick, tentSpecial, tentView } from './battleTent'
@@ -73,6 +78,8 @@ import { scaleLevel, type Difficulty } from '@shared/difficulty'
 import { itemKey, storyOp } from './storyOps'
 import type { GameNames } from '@shared/names'
 import { daycareSpecial, daycareTick } from './daycare'
+import { keepRoamer, takeRoamer } from './roamerKanto'
+import { RoamerFlight } from './roamerBattle'
 import { berryView, waterFromBag } from './berries'
 import { blockCaseView, blockGive, tossBlock } from './pokeblockCase'
 import { extractPokeblock } from './gbaPokeblock'
@@ -90,7 +97,7 @@ import { mergeSetups } from './battleTwo'
 import { WALLY_ATTACK_TURNS } from '@shared/wallyBattle'
 import { registerArenaBattleIpc } from './arenaBattle'
 import { arenaCaught, arenaCatalog, arenaCheck, arenaLearn, arenaTeamsGet, arenaTeamsSet } from './arenaTeams'
-import { devTaint, setClockStart, finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
+import { activeSeen, devTaint, setClockStart, finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
 import { gameDex } from './gameData'
 import { loadFishTexts, pickEncounter, rockRate } from './wildStore'
 import { rateTest, type FluteState } from '@shared/wild'
@@ -227,7 +234,7 @@ async function throwFromBag(ball: string): Promise<void> {
 const ESCAPE_ROPE = 'item:85' // Corde Sortie (vérifié dans names.json)
 
 async function loadHealInfo(): Promise<HealInfo | null> {
-  const rom = await activeRom()
+  const rom = isSinnoh() ? null : await activeRom() // les Centres de la ROM GBA ne sont pas à Sinnoh
   try {
     if (rom) return JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'heal.json'), 'utf-8')) as HealInfo
   } catch {
@@ -241,17 +248,26 @@ function spotOf(info: HealInfo | null, save: SaveData): { group: number; map: nu
 }
 
 async function respawnSpot(save: SaveData): Promise<{ group: number; map: number; x: number; y: number }> {
-  return spotOf(await loadHealInfo(), save)
+  return (await sinnohSpot()) ?? spotOf(await loadHealInfo(), save)
 }
 
+// À Sinnoh, pas encore de Centres : on se réveille devant la maison.
+async function sinnohSpot(): Promise<{ group: number; map: number; x: number; y: number } | null> {
+  const home = isSinnoh() ? await sinnohStart() : null
+  return home && { group: home.group, map: home.index, x: home.x, y: home.y }
+}
+
+// Clé « groupe-carte » dans les tables de la ROM GBA ; rien à Sinnoh (ces numéros y désignent d'autres lieux).
+const mapKey = (group: number, index: number): string => (isSinnoh() ? '' : `${group}-${index}`)
+
 // Objet de combat (Attaque +, poupée...) : consommé seulement s'il a eu un effet.
-async function useItemFromBag(key: string, target?: number): Promise<void> {
+async function useItemFromBag(key: string, target?: number, move?: number): Promise<void> {
   const session = current
   if (!session || !session.canAct()) return
   if (session.refuse('item', key)) return
   const save = await loadSave()
   if ((save.items[key] ?? 0) < 1) return
-  if (!session.useItem(key, target)) return
+  if (!session.useItem(key, target, move)) return
   save.items[key] -= 1
   if (save.items[key] <= 0) delete save.items[key]
   await writeSave(save)
@@ -294,7 +310,8 @@ export function registerIpc(): void {
     const res = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
     if (res.canceled || res.filePaths.length === 0) return { status: 'canceled' }
     const filePath = res.filePaths[0]
-    if (/\.nds$/i.test(filePath)) {
+    // .nds : la ROM de Sinnoh passe comme une ROM de région (ci-dessous), les autres sont la ROM DS facultative
+    if (/\.nds$/i.test(filePath) && !isPlatinumCode(await dsCodeOf(filePath))) {
       const ds = await importDs(filePath)
       return ds.ok ? { status: 'ds', title: ds.title } : { status: 'error', message: ds.message }
     }
@@ -302,6 +319,7 @@ export function registerIpc(): void {
     if (result.status === 'ok') {
       await saveRom(result.rom.region, filePath, result.rom)
       await refreshLang() // langue auto = celle de la nouvelle ROM
+      if (result.rom.region === 'sinnoh') return result // ROM DS : ses cartes sont dessinées à la demande
       // Kanto et Hoenn : cache construit dès l'import (les extracteurs pas encore prêts pour Émeraude n'écrivent rien)
       event.sender.send(IPC.romExtract)
       const cache = await buildMapCache(filePath, result.rom.sha1)
@@ -330,7 +348,7 @@ export function registerIpc(): void {
   })
   ipcMain.handle(IPC.romEntries, () => listRomEntries())
   ipcMain.handle(IPC.romRemove, async (_event, region: Region) => {
-    if (region === 'kanto' || region === 'hoenn') await removeRom(region)
+    if (region === 'kanto' || region === 'hoenn' || region === 'sinnoh') await removeRom(region)
     await refreshLang()
     return listRomEntries()
   })
@@ -414,8 +432,10 @@ export function registerIpc(): void {
       }
       const diff = currentDifficulty()
       const pikeW = !forced && !wally ? await pikeWildSetup(group, index) : null // salle sauvage de la Fosse : monstre de la table, équipe = copies du défi
-      const foe = pikeW?.foe ?? await createWithMoves(enc.species, wally ? enc.level : scaleLevel(enc.level, diff, saveBadges(save)), { nature: safariNature(save, !!forced), growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
-      if (foe) perfectShiny(foe, getRun().shinyPerfectIvs)
+      const built = pikeW?.foe ?? await createWithMoves(enc.species, wally ? enc.level : scaleLevel(enc.level, diff, saveBadges(save)), { nature: safariNature(save, !!forced), growthRate: rateOf(enc.species), shinyOdds: boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds))) })
+      if (built) perfectShiny(built, getRun().shinyPerfectIvs)
+      const roam = built && forced && !wally ? takeRoamer(save, forced.species, built) : null // errant de Kanto : toujours le même
+      const foe = roam ?? built
       if (save.party.length === 0 || !foe) return { status: 'error', message: tr('Impossible de créer le combat.', 'Could not create the battle.') }
       if (!wally && !pikeW && !save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
       const nzMsg = wally || pikeW ? '' : await nzWildStart(save, group, index, foe, forced ? 'forced' : save.safari ? 'safari' : 'wild')
@@ -467,10 +487,15 @@ export function registerIpc(): void {
         },
         (result, party, captured) => {
           if (pikeW) void pikeKeep(party, result, true) // Fosse : PV, PP et statut des copies gardés
-          else if (!wally) void saveBattleResult(result, party, captured, 0, true) // combat de Timmy : rien ne change pour le joueur
+          else if (!wally) { // combat de Timmy : rien ne change pour le joueur
+            const state = roam ? session.foeState() : null
+            const saved = saveBattleResult(result, party, captured, 0, true)
+            if (roam) void saved.then(() => keepRoamer(state))
+          }
         }
       )
       session.wally = wally ? { attackTurns: WALLY_ATTACK_TURNS } : null
+      if (roam) session.roamer = new RoamerFlight()
       session.catchRates = boostCatchRates((await loadGrowth())?.catchRate ?? null)
       session.texts = await loadBattleTexts()
       setXpPolicy(xpPolicyFor(save))
@@ -598,7 +623,7 @@ export function registerIpc(): void {
     if (action.type === 'safari') return ['ball', 'bait', 'rock', 'run', 'block', 'near'].includes(action.act) ? safariCur?.act(action.act, action.slot) : undefined
     if ((action.type === 'move' || action.type === 'switch') && !(Number.isInteger(action.index) && action.index >= 0 && action.index < 6)) return
     if (action.type === 'ball') return throwFromBag(action.ball)
-    if (action.type === 'item') return useItemFromBag(action.key, Number.isInteger(action.target) && action.target! >= 0 && action.target! < 6 ? action.target : undefined)
+    if (action.type === 'item') return useItemFromBag(action.key, Number.isInteger(action.target) && action.target! >= 0 && action.target! < 6 ? action.target : undefined, Number.isInteger(action.move) && action.move! >= 0 && action.move! < 4 ? action.move : undefined)
     if (action.type === 'target' && !(Number.isInteger(action.index) && action.index >= -1 && action.index < 4)) return
     if (action.type === 'move' || action.type === 'switch' || action.type === 'run' || action.type === 'bag' || action.type === 'learn' || action.type === 'askSwitch' || action.type === 'target') current?.act(action)
   })
@@ -640,7 +665,7 @@ export function registerIpc(): void {
     let mapType = 0
     try {
       const meta = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'battle-bg.json'), 'utf-8')) as BattleBgMeta
-      mapType = meta.maps[`${group}-${index}`]?.type ?? 0
+      mapType = meta.maps[mapKey(group, index)]?.type ?? 0
     } catch {
       // pas d'infos de carte : lieu « normal »
     }
@@ -666,7 +691,7 @@ export function registerIpc(): void {
       }
     }
     const mugshot = Number.isInteger(trainerId) ? await getMugshot(trainerId as number) : null
-    return { mapType, foeLevel, playerLevel, mugshot }
+    return { mapType, foeLevel, playerLevel, mugshot, ...(await getTransitionArt(Number.isInteger(trainerId) ? (trainerId as number) : null)) }
   })
 
   ipcMain.handle(
@@ -678,7 +703,7 @@ export function registerIpc(): void {
       const dir = cacheDirFor(rom.sha1)
       try {
         const meta = JSON.parse(await readFile(join(dir, 'battle-bg.json'), 'utf-8')) as BattleBgMeta
-        const info = meta.maps[`${group}-${index}`]
+        const info = meta.maps[mapKey(group, index)]
         const terrain = chooseTerrain(info, onTallGrass === true, onWater === true, Number.isInteger(tileBeh) ? tileBeh : undefined)
         const variant = chooseVariant(meta, info, Number.isInteger(trainerId) ? trainerId : undefined, Number.isInteger(species) ? species : undefined)
         if (variant) {
@@ -754,7 +779,7 @@ export function registerIpc(): void {
     save.money -= lost
     healParty(save)
     if (save.region === 'hoenn') resetEliteFour(save.story)
-    const h = spotOf(info, save)
+    const h = (await sinnohSpot()) ?? spotOf(info, save)
     await writeSave(save)
     // phrase de la ROM (paye / panique et perd ... est hors-jeu) ; vide si le texte n'est pas dans le cache
     const bt = await loadBattleTexts()
@@ -1002,7 +1027,7 @@ export function registerIpc(): void {
     return { active: left - 1 > 0, ended, steps: left - 1, max, again, rate, daycare, safari, safariEnd }
   })
   ipcMain.handle(IPC.vsSeekerGet, () => vsSeekerData())
-  ipcMain.handle(IPC.vsSeekerCheck, (_e, group: number, index: number) => vsSeekerCheck(Number(group), Number(index)))
+  ipcMain.handle(IPC.vsSeekerCheck, (_e, group: number, index: number) => (isSinnoh() ? { status: 'notHere', left: 0 } : vsSeekerCheck(Number(group), Number(index))))
   ipcMain.handle(IPC.vsSeekerDrain, () => vsSeekerDrain())
   ipcMain.handle(IPC.repelStatus, async () => {
     const save = await loadSave()
@@ -1100,7 +1125,7 @@ export function registerIpc(): void {
     Number.isFinite(frames) && Number.isFinite(collisions) ? cyclingResults(Math.max(0, Math.floor(frames)) >>> 0, Math.max(0, Math.floor(collisions))) : null
   )
   ipcMain.handle(IPC.cyclingRoadState, (_e, from: { group: number; index: number }, vars: Record<number, number>) =>
-    from && Number.isInteger(from.group) && Number.isInteger(from.index) && vars && typeof vars === 'object' ? cyclingRoadState(from, vars) : null
+    !isSinnoh() && from && Number.isInteger(from.group) && Number.isInteger(from.index) && vars && typeof vars === 'object' ? cyclingRoadState(from, vars) : null
   )
   // specials Émeraude qui lisent drapeaux / variables / carte : exécutés dans la ROM (romStateSpecials)
   ipcMain.handle(IPC.stateSpecial, (_e, id: number, st: StoryStateIn) =>
@@ -1238,7 +1263,7 @@ export function registerIpc(): void {
       let type = 0
       try {
         const bg = JSON.parse(await readFile(join(dir, 'battle-bg.json'), 'utf-8')) as BattleBgMeta
-        type = bg.maps[`${group}-${index}`]?.type ?? 0
+        type = bg.maps[mapKey(group, index)]?.type ?? 0
       } catch {
         // type inconnu : intérieur
       }
@@ -1360,7 +1385,15 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.multiGet, () => getMulti())
   ipcMain.handle(IPC.multiSet, (_e, list: unknown) => setMulti(list))
   ipcMain.handle(IPC.runGet, () => getRun())
-  ipcMain.handle(IPC.coopSet, (_e, positions: PlayerPos[], badges: number[]) => setCoopState(Array.isArray(positions) ? positions : [], Array.isArray(badges) ? badges : []))
+  ipcMain.handle(IPC.coopSet, async (_e, positions: PlayerPos[], badges: number[]) => {
+    const zones = await getMapZones()
+    const list = Array.isArray(positions) ? positions : []
+    setCoopState(list, Array.isArray(badges) ? badges : [], zones)
+    if (list.length === 0) return { bonus: null, join: [] }
+    const save = activeSeen()
+    return { bonus: coopBonusInfo(), join: list.filter((p) => p?.id !== LOCAL_ID && canJoin(save, zones, p?.group, p?.map)).map((p) => p.id) }
+  })
+  ipcMain.handle(IPC.coopCanJoin, (_e, g: number, m: number) => canJoinMap(g, m))
   ipcMain.handle(IPC.runSet, (_e, r: unknown) => setRun(r ?? {}))
   ipcMain.handle(IPC.runForceGroup, (_e, r: unknown) => forceGroupRules(cleanRules(r)))
   ipcMain.handle(IPC.saveStatus, () => saveStatus())
@@ -1373,11 +1406,11 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.updateInstall, () => installUpdate())
   ipcMain.handle(IPC.saveNow, (_e, location: SaveLocation | null) => commitSave(location))
   ipcMain.handle(IPC.saveReload, () => reloadSave())
-  ipcMain.handle(IPC.saveReset, () => newSlot(getActiveRegion()))
+  ipcMain.handle(IPC.saveReset, () => newSlot(getPlayRegion()))
   ipcMain.handle(IPC.levelCapNow, async () => currentLevelCap(await loadSave()))
   ipcMain.handle(IPC.slotList, async () => listSlots(await loadGameNames()))
   ipcMain.handle(IPC.slotSelect, async (_e, id: string | null, region?: Region) => {
-    const st = id ? await selectSlot(String(id)) : await newSlot(region === 'hoenn' ? 'hoenn' : 'kanto')
+    const st = id ? await selectSlot(String(id)) : await newSlot(region === 'hoenn' || region === 'sinnoh' ? region : 'kanto')
     await refreshLang() // langue auto = celle de la ROM de la partie choisie
     return st
   })
@@ -1438,6 +1471,24 @@ export function registerIpc(): void {
     const rom = await activeRom()
     if (!rom || !Number.isInteger(n) || n < 0 || n > 7) return null
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `badge-${n}.png`))
+  })
+
+  ipcMain.handle(IPC.menuScreens, async (): Promise<MenuScreens | null> => {
+    const rom = await activeRom()
+    if (!rom) return null
+    const dir = cacheDirFor(rom.sha1)
+    try {
+      const info = JSON.parse(await readFile(join(dir, 'menu-screens.json'), 'utf-8')) as MenuScreenInfo
+      const girl = (await loadSave().catch(() => null))?.intro?.gender === 1 ? 'f' : 'm' // fond et sac selon le personnage
+      const images: MenuScreens['images'] = {}
+      for (const n of MENU_IMAGES) {
+        const file = n.startsWith('bag') ? `${n}-${girl}` : n
+        images[n] = (await readPngDataUrl(join(dir, `${file}.png`))) ?? undefined
+      }
+      return { info, images }
+    } catch {
+      return null
+    }
   })
 
   ipcMain.handle(IPC.battleUi,async (): Promise<BattleUi | null> => {

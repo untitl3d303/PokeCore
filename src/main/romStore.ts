@@ -4,6 +4,8 @@ import type { RomList } from '@shared/api'
 import type { Region } from '@shared/game'
 import type { RomEntry, RomInfo } from '@shared/rom'
 import { checkAll, dropRom, loadStore, putRom } from './romCheck'
+import { supportRegion } from '@shared/romKinds'
+import { setSinnohPlay } from './sinnohPlay'
 
 function storePath(): string {
   return join(app.getPath('userData'), 'roms.json')
@@ -18,23 +20,42 @@ export async function removeRom(region: Region): Promise<void> {
 }
 
 // Région de la partie active (posée par saveStore à chaque changement de partie) : toutes les lectures de ROM passent par elle.
-let activeRegion: Region = 'kanto'
+let playRegion: Region = 'kanto'
+// À Sinnoh : la ROM GBA d'appui (menus, sons, images, combats, textes). Jamais la ROM DS.
+let support: 'kanto' | 'hoenn' = 'kanto'
 
-export function setActiveRegion(r: Region | undefined): void {
-  activeRegion = r === 'hoenn' ? 'hoenn' : 'kanto'
+// La promesse ne sert qu'à Sinnoh : attendre qu'elle finisse avant de lire getActiveRegion.
+export async function setActiveRegion(r: Region | undefined): Promise<void> {
+  playRegion = r === 'hoenn' || r === 'sinnoh' ? r : 'kanto'
+  setSinnohPlay(playRegion === 'sinnoh')
+  if (playRegion === 'sinnoh') await refreshSupport()
 }
 
-export function getActiveRegion(): Region {
-  return activeRegion
+async function refreshSupport(): Promise<RomList> {
+  const roms = await listRoms()
+  support = supportRegion(roms)
+  return roms
 }
 
-// ROM de la région jouée (undefined = pas importée, disparue ou modifiée).
+// Région où se passe la partie (Sinnoh compris).
+export function getPlayRegion(): Region {
+  return playRegion
+}
+
+// Région de la ROM GBA lue par le jeu : à Sinnoh, celle de la ROM d'appui.
+export function getActiveRegion(): 'kanto' | 'hoenn' {
+  return playRegion === 'sinnoh' ? support : playRegion
+}
+
+// ROM GBA de la partie (undefined = pas importée, disparue ou modifiée).
 export async function activeRom(): Promise<RomInfo | undefined> {
-  return (await listRoms())[activeRegion]
+  const roms = playRegion === 'sinnoh' ? await refreshSupport() : await listRoms()
+  return roms[getActiveRegion()]
 }
 
 export async function activeRomPath(): Promise<string | null> {
-  return romPathOf(activeRegion)
+  if (playRegion === 'sinnoh') await refreshSupport()
+  return romPathOf(getActiveRegion())
 }
 
 export async function romPathOf(region: Region): Promise<string | null> {

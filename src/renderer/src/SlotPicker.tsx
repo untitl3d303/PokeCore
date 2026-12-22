@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SlotSummary } from '@shared/mon'
+import { REGIONS } from '@shared/game'
 import { tr, trLang } from '@shared/lang/tr'
 import { word } from '@shared/lang/words'
 
@@ -62,7 +63,7 @@ export default function SlotPicker({ slots, selected, onSelect, onDelete }: Prop
                 <span className="mp-name text-base font-bold">{s.trainerName}</span>
                 <span className="text-sm text-[var(--accent)]">⏱ {playTime(s.playSeconds)}</span>
                 <span className="text-xs text-slate-400">🏅 {s.badges}/8 · {word('Dex')} {s.dexCaught}</span>
-                <span className="text-xs text-slate-400">{s.region === 'hoenn' ? 'Hoenn' : 'Kanto'}</span>
+                <span className="text-xs text-slate-400">{REGIONS.find((r) => r.id === s.region)?.name ?? 'Kanto'}</span>
               </div>
               <div className="text-xs text-slate-500">{tr('Sauvegardé : ', 'Saved: ')}{when(s.savedAt)}</div>
               <div className="mt-1 flex flex-wrap gap-1">

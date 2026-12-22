@@ -7,6 +7,7 @@ import { LAND_WEIGHTS, ROCK_WEIGHTS, ROD_FIRST_SLOT, ROD_WEIGHTS, WATER_WEIGHTS,
 import { cacheDirFor } from './mapCache'
 import { activeRom, listRoms } from './romStore'
 import { randomWild } from './randomizer'
+import { isSinnoh } from './sinnohPlay'
 import { FISH_TEXT_FALLBACK, ROD_NAMES, type FishTexts, type Rod } from '@shared/fishing'
 
 // Textes de pêche lus dans la ROM au moment du cache (fishing.json), sinon ceux de secours.
@@ -52,7 +53,7 @@ export function rollEncounter(area: WildArea, kind: WildKind | 'fish' | 'rock', 
 }
 
 async function loadWild(region: Region): Promise<Record<string, WildTables> | null> {
-  if (region !== 'kanto' && region !== 'hoenn') return null
+  if (isSinnoh() || (region !== 'kanto' && region !== 'hoenn')) return null // pas encore de sauvages à Sinnoh
   const rom = (await listRoms())[region]
   if (!rom) return null
   try {

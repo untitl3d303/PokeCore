@@ -2,8 +2,11 @@ import { decodeMovements, type Dir, type MoveAct } from './movement'
 import { ROM_BASE, type IrInstr, type ScriptIR } from './scriptIr'
 import type { RotArrows } from './rotatingTiles'
 import { EM_CABLE_CAR } from './hoennScenes'
+import { CREATE_EVENT_MON } from './eventIslands'
+import { ticketGift } from './eventTickets'
 import { isPartyPick, LoopGuard, PARTY_CANCEL, VAR_PARTY_SLOT } from './scriptGuards'
 import { GAME_CLEAR_SPECIAL } from './ending'
+import { IS_NATIONAL_DEX } from './kantoPostgame'
 import { EM_BLENDER_RECORDS } from './blenderSpecials'
 import { recordsText } from './blenderRecords'
 import { EM_WALDA_NAMING, ENABLE_NATIONAL_DEX } from './specialCoverage'
@@ -15,6 +18,8 @@ import { BIRCH_RATING_SPECIAL, OAK_RATING_SPECIAL } from './daycare'
 import { dailyReset, todayNumber } from './dailyFlags'
 import { withWords } from './lang/words'
 import type { RematchState } from './emRematch'
+import { KANTO_SIZE_SPECIALS, kantoSize } from './kantoSize'
+import { FACING_DIRECTION, SET_HIDDEN_ITEM_FLAG } from './kantoServices'
 import { LEAGUE_SPECIALS, leagueSpecial } from './leagueSpecials'
 import { EM_START_REGI_BATTLE } from './postLeague'
 import { CH, LINK_REFUSED, LINKUP_FAILED, MAX_LINK_PLAYERS, PARTY_NOTHING_CHOSEN } from './contestHall'
@@ -191,7 +196,10 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
     outcome = vars[VAR_RESULT]
     // Retour du combat : le jeu joue le script ON_RESUME de la carte tant que FLAG_SYS_SPECIAL_WILD_BATTLE est posé ;
     // pour les monstres fixes (Électhor, Ronflex, Mewtwo...) il retire l'objet parlé s'il a été capturé. Sans ça, il reste là.
-    if (outcome === OUTCOME_CAUGHT && flags.has(host.sys?.ctrlObjDelete ?? FLAG_SPECIAL_WILD)) hideObject(vars[VAR_LAST_TALKED] ?? 0)
+    if (outcome === OUTCOME_CAUGHT && flags.has(host.sys?.ctrlObjDelete ?? FLAG_SPECIAL_WILD)) {
+      caughtHere = true
+      hideObject(vars[VAR_LAST_TALKED] ?? 0)
+    }
   }
   // removeobject : cache l'objet et pose son drapeau « caché » (il ne revient pas au prochain chargement de la carte)
   const hideObject = (id: number): void => {
@@ -228,6 +236,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
   const CABLE_RIDE_MS = 3000
   const FACING_SPECIAL = 287 // GetPlayerFacingDirection (Émeraude 289)
   let outcome = 0
+  let caughtHere = false // monstre fixe capturé pendant ce script
   let lastTrainer = 0 // gTrainerBattleOpponent_A
   let pendingWarp: { group: number; map: number; warpId: number; x: number; y: number } | null = null // setwarp : destination prise par le special du Hall des concours
   let messages = 0
@@ -248,6 +257,14 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
   const std = (id: number): Frame | null => (ir.std[id] === undefined ? null : { script: String(ir.std[id]), index: 0 })
 
   try {
+    // Célio après la quête : les deux tickets d'abord, puis son dialogue (shared/eventTickets)
+    const owns = async (op: string, item: number): Promise<boolean> => (await host.story?.(op, [item, 1])) === 1
+    const gift = (host.sys ?? sysIds('firered')) !== sysIds('emerald') ? await ticketGift(ir, cur.script, flags, vars, (i) => owns('checkitem', i), (i) => owns('checkitemspace', i)) : null
+    if (gift) {
+      ir = { ...ir, scripts: gift.scripts }
+      stack.push(cur)
+      cur = { script: gift.key, index: 0 }
+    }
     for (let step = 0; step < MAX_STEPS; step++) {
       const code: IrInstr[] | undefined = ir.scripts[cur.script]
       const ins = code?.[cur.index]
@@ -370,7 +387,11 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'loadword': words[a[0] & 3] = a[1]; break
         case 'loadbyte': locals[a[0] & 3] = a[1]; break
         case 'copylocal': locals[a[0] & 3] = locals[a[1] & 3]; break
-        case 'setvar': vars[a[0]] = a[1]; break
+        case 'setvar':
+          vars[a[0]] = a[1]
+          // Ho-Oh (Roc Nombril) : le script ne désigne l'objet qu'après le combat (le jeu le retire au retour sur la carte)
+          if (a[0] === VAR_LAST_TALKED && caughtHere && (host.sys ?? sysIds('firered')) !== sysIds('emerald')) hideObject(a[1])
+          break
         case 'addvar': vars[a[0]] = ((vars[a[0]] ?? 0) + a[1]) & 0xffff; break
         case 'subvar': vars[a[0]] = ((vars[a[0]] ?? 0) - a[1]) & 0xffff; break
         case 'copyvar': case 'setorcopyvar': vars[a[0]] = getVar(a[1]); break
@@ -556,6 +577,9 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'special':
           if (known(a[0])) loop.decision()
           if (a[0] === 312 || a[0] === EM_LEGENDARY_BATTLE || a[0] === EM_START_REGI_BATTLE) await startWild(true)
+          else if (a[0] === CREATE_EVENT_MON && (host.sys ?? sysIds('firered')) !== sysIds('emerald')) {
+            wild = { species: nat(vars[0x8004] ?? 0), level: vars[0x8005] ?? 0, item: vars[0x8006] ?? 0 } // seteventmon des îles d'événement
+          }
           else if (CAMERA_SPECIALS.spawn.includes(a[0])) host.camera?.spawn()
           else if (CAMERA_SPECIALS.remove.includes(a[0])) host.camera?.remove()
           else if (SIZE_SPECIALS.includes(a[0])) {
@@ -582,6 +606,13 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
                 }
               }
             }
+          }
+          else if (KANTO_SIZE_SPECIALS.includes(a[0]))
+            await kantoSize(a[0], { vars, buffers, story: async (s, args) => (await host.story?.(s, args)) ?? 0, speciesName: async (n) => (await host.name?.('species', n)) ?? '...' })
+          else if (a[0] === SET_HIDDEN_ITEM_FLAG && (host.sys ?? sysIds('firered')) === sysIds('firered')) {
+            // SetHiddenItemFlag : drapeau VAR_0x8004 (objets cachés, portes à carte de la Sylphe)
+            flags.add(vars[0x8004] ?? 0)
+            host.flagChanged?.(vars[0x8004] ?? 0, true)
           }
           else if (a[0] === EM_STORE_PLAYER_COORDS) {
             const p = host.playerPos?.()
@@ -666,7 +697,8 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           break
         case 'specialvar':
           if (a[1] === OUTCOME_SPECIAL) { vars[a[0]] = outcome; break }
-          if (a[1] === FACING_SPECIAL) { vars[a[0]] = host.facing?.() ?? 1; break }
+          if (a[1] === FACING_SPECIAL || a[1] === FACING_DIRECTION) { vars[a[0]] = host.facing?.() ?? 1; break }
+          if (a[1] === IS_NATIONAL_DEX) { vars[a[0]] = flags.has((host.sys ?? sysIds('firered')).nationalDex) ? 1 : 0; break }
           if (LEAGUE_SPECIALS.includes(a[1])) { vars[a[0]] = (leagueCall(a[1]) ?? 0) & 0xffff; break }
           if (known(a[1])) loop.decision(); vars[a[0]] = (await host.special(a[1], vars[0x8004] ?? 0, { vars, buffers, flags, trainer: lastTrainer })) & 0xffff; break
         default:

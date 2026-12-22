@@ -12,6 +12,8 @@ import { findRoamerSets } from './gbaRoamer'
 import { loadRegionalDex } from './regionalDex'
 import { EM_RELICANTH_WAILORD, wailordFirstRelicanthLast } from '@shared/regiPuzzles'
 import { gameDex } from './gameData'
+import { CELIO_QUEST_DONE, newKantoRoamer, VAR_CELIO_QUEST, VAR_STARTER } from '@shared/roamerKanto'
+import { announceRoamer } from './roamerKanto'
 
 let setsMemo: { sha1: string; sets: RoamerSets | null } | null = null
 async function roamerSets(): Promise<RoamerSets | null> {
@@ -57,30 +59,39 @@ export async function postLeagueSpecial(id: number, v8004: number, v8005: number
   }
   if (id === ROAMER_API.mapName) return { result: 0, str: { 0: await mapName(v8004, v8005) } }
   if (id === INIT_ROAMER) {
-    // InitRoamer : le monstre errant naît (VAR_0x8004 : 1 Latios, 0 Latias)
+    // InitRoamer : le monstre errant naît. Émeraude : VAR_0x8004 = 1 Latios, 0 Latias ; Kanto : v8005 = starter choisi
     const reader = await activeReader()
-    const sets = reader && engineOf(reader) === 'emerald' ? await roamerSets() : null // Rouge Feu a le même special : rien ici
-    if (!sets) return { result: 0 }
+    const sets = reader ? await roamerSets() : null
+    if (!reader || !sets) return { result: 0 }
     const save = await loadSave()
-    save.roamer = newRoamer(v8004 === 1, sets)
+    save.roamer = engineOf(reader) === 'emerald' ? newRoamer(v8004 === 1, sets) : newKantoRoamer(v8005, sets)
     await writeSave(save)
     return { result: 0 }
   }
   if (id === ROAMER_API.encounter) {
-    // TryStartRoamerEncounter : sur sa carte, une fois sur 4 ; v8004 = groupe, v8005 = carte. Résultat = numéro national, 0 = pas de rencontre
+    // TryStartRoamerEncounter : sur sa carte, une fois sur 4 ; v8004 = groupe, v8005 = carte. Résultat = numéro national, 0 = pas de rencontre ; str 0 = niveau
+    announceRoamer(0)
     const save = await loadSave()
     if (!save.roamer || !roamerHere(save.roamer, v8004, v8005) || Math.floor(Math.random() * 4) !== 0) return { result: 0 }
     const lead = save.party.find((p) => p.currentHp > 0 && p.egg === undefined)
-    if (!lead || ((save.repelSteps ?? 0) > 0 && lead.level > ROAMER_LEVEL)) return { result: 0 } // le Repousse le tient à distance
-    return { result: save.roamer.species }
+    if (!lead || ((save.repelSteps ?? 0) > 0 && lead.level > (save.roamer.level ?? ROAMER_LEVEL))) return { result: 0 } // le Repousse le tient à distance
+    if (save.roamer.group !== undefined) announceRoamer(save.roamer.species)
+    return { result: save.roamer.species, str: { 0: String(save.roamer.level ?? ROAMER_LEVEL) } }
   }
   if (id === ROAMER_API.move) {
-    // le joueur change de carte : l'errant bouge (v8004 = groupe, v8005 = carte)
+    // le joueur change de carte : l'errant bouge (v8004 = groupe, v8005 = carte, +0x100 = arrivée par une porte ou un vol)
     const sets = await roamerSets()
     const save = await loadSave()
+    const reader = await activeReader()
+    const kanto = !!reader && engineOf(reader) !== 'emerald'
+    // partie de Kanto qui a fini la quête avant l'arrivée de l'errant : il est lâché maintenant
+    if (sets && kanto && !save.roamer && (save.story.vars[VAR_CELIO_QUEST] ?? 0) >= CELIO_QUEST_DONE) save.roamer = newKantoRoamer(save.story.vars[VAR_STARTER] ?? 0, sets)
     if (!sets || !save.roamer?.active) return { result: 0 }
-    if (v8004 === ROAMER_GROUP) roamerNoteMap(save.roamer, v8005)
-    roamerMove(save.roamer, sets)
+    const map = v8005 & 0xff
+    if (v8004 === (save.roamer.group ?? ROAMER_GROUP)) roamerNoteMap(save.roamer, map)
+    // Kanto : par un bord de carte il passe chez un voisin, sinon il change de zone (comme le jeu)
+    if (kanto && v8005 > 0xff) roamerOtherSet(save.roamer, sets)
+    else roamerMove(save.roamer, sets)
     await writeSave(save)
     return { result: 0 }
   }

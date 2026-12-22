@@ -1,0 +1,161 @@
+// Une zone de la ROM DS -> carte jouable par la scène 2D (sans les images, qui sont dessinées ailleurs).
+import { EMPTY_EVENTS } from '@shared/mapEvents'
+import type { MapConnection, MapData, WarpEvent } from '@shared/maps'
+import { SINNOH_HOME_ZONE, sinnohMapId } from '@shared/sinnoh'
+import type { NdsRom } from '../ndsRom'
+import { readEvents, type Door } from './gen4Events'
+import { blockAltitude, readPlates, tileHeights } from './gen4Heights'
+import { ARCHIVES, findHeaderTables, readMatrix, readZoneHeaders, type MapMatrix, type ZoneHeader } from './gen4Maps'
+import { readZone, zoneBlocks, type ZoneMap } from './gen4Zone'
+import { cellOf, relief, wallCodes } from './sinnohTiles'
+
+export type SinnohMap = Omit<MapData, 'pngBase64' | 'topPngBase64' | 'sprites' | 'scenery'>
+
+const DYNAMIC = 0xfff // porte dont la destination est choisie pendant le jeu (ascenseurs)
+const WEATHER_DARK = 16 // grotte noire sans Flash
+
+interface World {
+  zones: ZoneHeader[]
+  doors: (zone: number) => Door[]
+  flags: (zone: number) => number // drapeaux de fin d'en-tête (vélo, course...)
+}
+
+const worlds = new WeakMap<NdsRom, World>()
+
+function world(rom: NdsRom): World {
+  let w = worlds.get(rom)
+  if (w) return w
+  const zones = readZoneHeaders(rom)
+  const h = rom.read(0x20, 0x10)
+  const code = rom.read(h.readUInt32LE(0), h.readUInt32LE(12))
+  const counts = {
+    area: rom.narc(ARCHIVES.area).length,
+    matrix: rom.narc(ARCHIVES.matrix).length,
+    scripts: rom.narc(ARCHIVES.scripts).length,
+    events: rom.narc(ARCHIVES.events).length,
+    wild: rom.narc(ARCHIVES.wild).length,
+    text: rom.narc(ARCHIVES.text).length
+  }
+  const [table] = findHeaderTables(code, zones.length, counts)
+  const cache = new Map<number, Door[]>()
+  w = {
+    zones,
+    doors: (z) => {
+      let d = cache.get(z)
+      if (!d) cache.set(z, (d = readEvents(rom, zones[z].events).doors))
+      return d
+    },
+    flags: (z) => code.readUInt16LE(table + z * 24 + 22)
+  }
+  worlds.set(rom, w)
+  return w
+}
+
+/** Porte vers une destination variable : la première zone qui mène ici, et sa porte qui le fait. */
+function sourceOf(w: World, zone: number): { zone: number; door: number } | null {
+  for (const z of w.zones) {
+    const at = w.doors(z.id).findIndex((d) => d.zone === zone)
+    if (at >= 0) return { zone: z.id, door: at }
+  }
+  return null
+}
+
+function warpsOf(w: World, zone: number, map: ZoneMap): WarpEvent[] {
+  // Toutes les portes, dans l'ordre : le numéro d'arrivée est le rang dans cette liste.
+  return w.doors(zone).map((d, i) => {
+    let to = { zone: d.zone, door: d.door }
+    if (d.zone === DYNAMIC || d.zone >= w.zones.length) to = sourceOf(w, zone) ?? { zone, door: i }
+    return { x: d.x - map.originX, y: d.z - map.originZ, warpId: to.door, ...sinnohMapId(to.zone) }
+  })
+}
+
+/** Zones voisines : celles qui possèdent un bloc collé à l'un des nôtres dans la même matrice. */
+function connectionsOf(w: World, zone: ZoneHeader, m: MapMatrix, map: ZoneMap): MapConnection[] {
+  if (!m.zones) return []
+  const found = new Map<number, MapConnection>()
+  const sides = [['up', 0, -1], ['down', 0, 1], ['left', -1, 0], ['right', 1, 0]] as const
+  for (const b of zoneBlocks(m, zone.id))
+    for (const [dir, dx, dz] of sides) {
+      const x = b.x + dx
+      const z = b.z + dz
+      if (x < 0 || z < 0 || x >= m.width || z >= m.height) continue
+      const other = m.zones[z * m.width + x]
+      if (!other || other === zone.id || found.has(other) || m.lands[z * m.width + x] === 0xffff || w.zones[other]?.matrix !== zone.matrix) continue
+      const blocks = zoneBlocks(m, other)
+      const at = { x: Math.min(...blocks.map((k) => k.x)) * 32 - map.originX, y: Math.min(...blocks.map((k) => k.z)) * 32 - map.originZ }
+      found.set(other, { dir, at, offset: dir === 'up' || dir === 'down' ? at.x : at.y, ...sinnohMapId(other) })
+    }
+  return [...found.values()]
+}
+
+/** Hauteurs possibles de chaque case de la zone (altitude du bloc comprise). */
+function heightsOf(rom: NdsRom, m: MapMatrix, map: ZoneMap): number[][] {
+  return map.tiles.map((t, i) => {
+    if (!t) return []
+    const x = map.originX + (i % map.width)
+    const z = map.originZ + Math.floor(i / map.width)
+    const block = (z >> 5) * m.width + (x >> 5)
+    const up = blockAltitude(m.altitudes?.[block])
+    return tileHeights(readPlates(rom, m.lands[block]), x & 31, z & 31).map((h) => h + up)
+  })
+}
+
+export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
+  const w = world(rom)
+  const zone = w.zones[zoneId]
+  if (!zone || zoneId === 0) throw new Error(`zone sans carte : ${zoneId}`)
+  const map = readZone(rom, zone)
+  const m = readMatrix(rom, zone.matrix)
+  const warps = warpsOf(w, zoneId, map)
+  const { width, height } = map
+  const warped = new Set(warps.filter((p) => p.x >= 0 && p.y >= 0 && p.x < width && p.y < height).map((p) => p.y * width + p.x))
+  const cells = map.tiles.map((t, i) => cellOf(t, warped.has(i)))
+
+  // Porte posée sur un mur qui n'est pas une vraie porte : porte si on peut y entrer par le bas, sinon case libre.
+  for (const i of warped) {
+    const c = cells[i]
+    if (c.coll !== 1 || c.attr !== 0 || !map.tiles[i]) continue
+    const open = (j: number): boolean => cells[j]?.coll === 0 || cells[j]?.coll === 3
+    if (open(i + width)) c.attr = 0x69
+    else if ([i - width, i - 1, i + 1].some(open)) c.coll = 0
+  }
+
+  const collision = cells.map((c) => c.coll)
+  const ledges = cells.map((c) => c.ledge)
+  const { elevations, lift, liftOver } = relief(heightsOf(rom, m, map), map.tiles, collision, width)
+  const flags = w.flags(zoneId)
+  return {
+    width,
+    height,
+    collision,
+    ledges: ledges.some((l) => l) ? ledges : undefined,
+    elevations,
+    lift,
+    liftOver,
+    owned: map.tiles.some((t) => !t) ? map.tiles.map((t) => (t ? 1 : 0)) : undefined,
+    wildAttr: cells.map((c) => c.attr),
+    walls: wallCodes(cells.map((c) => c.closed), width),
+    warps,
+    connections: connectionsOf(w, zone, m, map),
+    bikeOk: (flags & 0x1000) !== 0,
+    runOk: (flags & 0x2000) !== 0,
+    dark: zone.weather === WEATHER_DARK || undefined,
+    mapsec: zone.place,
+    objects: [],
+    scriptIr: null,
+    events: EMPTY_EVENTS,
+    anim: null,
+    pcs: []
+  }
+}
+
+const HERO_HOUSE = 414
+
+/** Case de départ : juste devant la porte de la maison du héros, dans la ville de départ. */
+export function sinnohHome(rom: NdsRom): { zone: number; x: number; y: number } {
+  const zone = SINNOH_HOME_ZONE
+  const home = sinnohMapId(HERO_HOUSE)
+  const door = sinnohMap(rom, zone).warps.find((p) => p.group === home.group && p.index === home.index)
+  if (!door) throw new Error('porte de la maison du héros introuvable')
+  return { zone, x: door.x, y: door.y + 1 }
+}

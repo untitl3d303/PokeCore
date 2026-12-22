@@ -2,7 +2,7 @@ import { tr } from './lang/tr'
 import { trRecord } from './trLazy'
 import type { Region } from './game'
 
-export type RomGameId = 'firered' | 'emerald'
+export type RomGameId = 'firered' | 'emerald' | 'platinum'
 
 export interface RomSupport {
   game: RomGameId
@@ -67,11 +67,17 @@ const GAME_NAME_EN: Record<string, string> = {
   BPGE: 'LeafGreen (USA)',
   BPGF: 'LeafGreen (FR)',
   BPEE: 'Emerald (USA)',
-  BPEF: 'Emerald (FR)'
+  BPEF: 'Emerald (FR)',
+  CPUF: 'Platinum (FR)'
 }
 export function romTitle(info: { gameCode: string; gameName: string }): string {
   return tr(info.gameName, GAME_NAME_EN[info.gameCode] ?? info.gameName)
 }
+
+// ROM DS de Sinnoh : code de jeu CPU + langue. Les autres langues ne passent que si les lecteurs les lisent (romCheck).
+export const PLATINUM_PREFIX = 'CPU'
+export const isPlatinumCode = (code: string): boolean => code.length === 4 && code.startsWith(PLATINUM_PREFIX)
+export const platinumSupport = (code: string): RomSupport => ({ game: 'platinum', gameName: code === 'CPUF' ? 'Platine (FR)' : 'Platine', region: 'sinnoh' })
 
 export type HeaderParse =
   | { ok: true; title: string; gameCode: string; version: number; support: RomSupport }

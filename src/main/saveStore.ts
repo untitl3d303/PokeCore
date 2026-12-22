@@ -16,7 +16,11 @@ import type { VaultMonView } from '@shared/vault'
 import { vaultEntries, vaultSyncSlot, vaultView } from './vaultStore'
 import type { VaultEntry } from '@shared/vault'
 import type { LegitContext } from '@shared/arena/legit'
-import { activeRom, setActiveRegion } from './romStore'
+import { activeRom, getActiveRegion, setActiveRegion } from './romStore'
+import { sinnohStart } from './sinnohData'
+import { setSinnohGirl } from './sinnohPlay'
+import { sysIds } from '@shared/gameProfile'
+import { BICYCLE_ITEM, MACH_BIKE_ITEM } from '@shared/bike'
 import type { Region } from '@shared/game'
 import { cacheDirFor } from './mapCache'
 import type { NewGameState } from './gbaNewGame'
@@ -47,6 +51,7 @@ function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
 // Script de nouvelle partie de la ROM (drapeaux qui cachent des PNJ au départ, ex. le Prof. Chen dans Bourg Palette).
 // Appliqué une fois ; une ancienne sauvegarde qui a déjà un monstre est laissée telle quelle (son histoire a avancé sans).
 async function initNewGame(d: SaveData): Promise<SaveData> {
+  if (d.region === 'sinnoh') return initSinnoh(d)
   if (d.newGameInit) return d
   if (d.party.length > 0) {
     d.newGameInit = true
@@ -63,6 +68,41 @@ async function initNewGame(d: SaveData): Promise<SaveData> {
     // cache pas encore construit : on réessaiera au prochain chargement
   }
   return d
+}
+
+// Sinnoh : pas de discours d'ouverture. On part devant la maison, avec les Chaussures de course et un vélo
+// (l'objet vélo de la ROM GBA d'appui). Sans ROM Platine, on réessaiera au prochain chargement.
+async function initSinnoh(d: SaveData): Promise<SaveData> {
+  setSinnohGirl(d.intro?.gender === 1)
+  if (d.newGameInit) return d
+  const location = await sinnohStart()
+  if (!location) return d
+  lockRules(d)
+  d.intro = { gender: 0, rivalName: 'Blue' }
+  d.location = location
+  const shoes = sysIds(d.region).runShoes
+  if (!d.story.flags.includes(shoes)) d.story.flags.push(shoes)
+  const bike = `item:${getActiveRegion() === 'hoenn' ? MACH_BIKE_ITEM : BICYCLE_ITEM}`
+  d.items[bike] = 1
+  d.quickItem = bike
+  d.newGameInit = true
+  return d
+}
+
+// Random, mode de jeu, Mode K.O. et règles du Nuzlocke : figés au début de l'aventure, pour toute la partie.
+function lockRules(d: SaveData): void {
+  if (d.random === undefined) {
+    const r = getRun().random
+    if (r) d.random = r
+  }
+  if (!d.lockedRules) {
+    const run = getRun()
+    const nz = nuzlockeOf(run)
+    d.gameMode = run.mode
+    d.lockedRules = { permadeath: isPermadeath(run), koMode: run.permadeath, nuzlocke: nz }
+    d.nuzlocke = newNuzlockeState(nz)
+    if (nz?.rareCandies) d.items[`item:${RARE_CANDY_ITEM}`] = 999 // mode Super Bonbon (objet 68 de la 3e génération)
+  }
 }
 
 const saveDir = (): string => join(app.getPath('userData'), 'pokecoop-save')
@@ -108,6 +148,11 @@ export function activeRandom(): RandomOptions | null {
   return mem?.random ?? null
 }
 setPlayGens(() => mem?.random?.gens ?? null)
+
+// Traces de passage de la partie en cours, sans copier toute la sauvegarde (lu à chaque pas d'un ami en coop).
+export function activeSeen(): Pick<SaveData, 'visited' | 'visitedZones' | 'location'> {
+  return { visited: mem?.visited, visitedZones: mem?.visitedZones, location: mem?.location }
+}
 
 // Mode K.O. + Nuzlocke figés dans la partie active (undefined = pas encore figés : on lit run.json).
 export function activeLockedRules(): SaveData['lockedRules'] {
@@ -157,7 +202,7 @@ export function setPlaying(on: boolean): void {
 
 async function ensureLoaded(trainerName = getProfile().trainerName): Promise<SaveData> {
   if (mem) {
-    setActiveRegion(mem.region) // les lectures de ROM suivent la région de la partie
+    await setActiveRegion(mem.region) // les lectures de ROM suivent la région de la partie
     return initNewGame(mem)
   }
   if (!activeId) {
@@ -171,7 +216,7 @@ async function ensureLoaded(trainerName = getProfile().trainerName): Promise<Sav
   }
   mem = (await readSlot(activeId)) ?? newSave(trainerName)
   savedKey = saveKey(mem)
-  setActiveRegion(mem.region)
+  await setActiveRegion(mem.region)
   return initNewGame(mem)
 }
 
@@ -405,20 +450,7 @@ export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?:
   const mem = await ensureLoaded()
   if (playerName !== undefined) mem.trainerName = cleanName(playerName) || 'Red'
   mem.intro = { gender, rivalName: rivalName.trim().slice(0, 10) || 'Blue' }
-  // Le Random choisi dans le menu des règles est figé ici, pour toute la partie.
-  if (mem.random === undefined) {
-    const r = getRun().random
-    if (r) mem.random = r
-  }
-  // Mode de jeu, Mode K.O. et règles du Nuzlocke : figés eux aussi.
-  if (!mem.lockedRules) {
-    const run = getRun()
-    const nz = nuzlockeOf(run)
-    mem.gameMode = run.mode
-    mem.lockedRules = { permadeath: isPermadeath(run), koMode: run.permadeath, nuzlocke: nz }
-    mem.nuzlocke = newNuzlockeState(nz)
-    if (nz?.rareCandies) mem.items[`item:${RARE_CANDY_ITEM}`] = 999 // mode Super Bonbon (objet 68 de la 3e génération)
-  }
+  lockRules(mem)
   mem.location = (await startLocation()) ?? START_LOCATION
   dirty = true
   return saveStatus()

@@ -4,6 +4,8 @@ import { buildMapLabels, type HealSpot, type LabelMap } from '@shared/mapLabel'
 import type { ScriptIR } from '@shared/scriptIr'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
+import { isSinnoh } from './sinnohPlay'
+import { sinnohPlaces } from './sinnohData'
 import { trLang } from '@shared/lang/tr'
 
 let memo: { sha1: string; lang: string; labels: Record<string, string> } | null = null
@@ -42,7 +44,22 @@ export async function loadMapLabels(sha1: string): Promise<Record<string, string
   return buildMapLabels(maps, sections, heal)
 }
 
+// Zone de chaque carte (clé « groupe-carte ») : la route ou la ville, bâtiments compris.
+let zoneMemo: { sha1: string; zones: Record<string, number> } | null = null
+export async function getMapZones(): Promise<Record<string, number>> {
+  if (isSinnoh()) return (await sinnohPlaces()).zones
+  const rom = await activeRom()
+  if (!rom) return {}
+  if (zoneMemo?.sha1 !== rom.sha1) {
+    const index = await readJson<{ maps: { group: number; index: number; mapsec: number }[] }>(join(cacheDirFor(rom.sha1), 'index.json'))
+    if (!index) return {}
+    zoneMemo = { sha1: rom.sha1, zones: Object.fromEntries(index.maps.map((m) => [`${m.group}-${m.index}`, m.mapsec])) }
+  }
+  return zoneMemo.zones
+}
+
 export async function getMapLabels(): Promise<Record<string, string>> {
+  if (isSinnoh()) return (await sinnohPlaces()).labels
   const rom = await activeRom()
   if (!rom) return {}
   const lang = trLang() // les libellés écrits par l'appli suivent la langue

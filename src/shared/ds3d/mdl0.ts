@@ -3,7 +3,7 @@
 // programme qui dit dans quel ordre poser nœuds, matériaux et formes.
 import { g3dBlocks, g3dDict, s16, s32, u16, u32, u8 } from './g3d'
 import { identity, mul, runDisplayList, type GxVertex, type Mtx } from './gx'
-import { parseTex0 } from './tex0'
+import { parseTex0, type Tex0 } from './tex0'
 
 export interface DsMeshPart {
   material: string
@@ -130,8 +130,15 @@ const SBC: Record<number, number> = {
   0x07: 2, 0x27: 3, 0x47: 3, 0x67: 4, 0x08: 2, 0x28: 3, 0x48: 3, 0x68: 4, 0x0a: 9, 0x0b: 1, 0x2b: 1, 0x0c: 3, 0x0d: 3
 }
 
+export interface BmdOptions {
+  textures?: Tex0 // textures rangées dans un autre fichier (cherchées avant celles du modèle)
+  /** Éclairage : couleur 0-31 d'un sommet selon sa normale et les lumières allumées pour le matériau (bits 0-3). */
+  shade?: (normal: [number, number, number], lights: number) => [number, number, number]
+  missing?: (texture: string) => void // texture nommée par un matériau mais introuvable
+}
+
 /** Premier modèle du fichier BMD0 (avec ses textures), ou null si le fichier n'en est pas un. */
-export function parseBmd(b: Uint8Array): DsModel | null {
+export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
   const blocks = g3dBlocks(b)
   const mdl = blocks.get('MDL0')
   if (mdl === undefined) return null
@@ -157,15 +164,22 @@ export function parseBmd(b: Uint8Array): DsModel | null {
   const tex0 = tex0At === undefined ? null : parseTex0(b, tex0At)
   const textures: DsTextureImage[] = []
   const texKey = new Map<string, number>()
+  const sources = [opts.textures, tex0].filter((x): x is Tex0 => !!x)
   const texOf = (mat: Material): number => {
-    const t = tex0 ? tex0.textures.findIndex((x) => x.name === mat.tex) : -1
-    if (!tex0 || t < 0) return -1
-    const p = Math.max(0, tex0.palettes.findIndex((x) => x.name === mat.pal))
-    const key = `${t}:${p}`
+    let n = 0
+    let t = -1
+    while (n < sources.length && (t = sources[n].textures.findIndex((x) => x.name === mat.tex)) < 0) n++
+    const src = sources[n]
+    if (!src) {
+      if (mat.tex) opts.missing?.(mat.tex)
+      return -1
+    }
+    const p = Math.max(0, src.palettes.findIndex((x) => x.name === mat.pal))
+    const key = `${n}:${t}:${p}`
     let i = texKey.get(key)
     if (i === undefined) {
-      const info = tex0.textures[t]
-      const rgba = tex0.decode(t, p)
+      const info = src.textures[t]
+      const rgba = src.decode(t, p)
       i = rgba ? textures.push({ w: info.w, h: info.h, rgba }) - 1 : -1
       texKey.set(key, i)
     }
@@ -193,7 +207,9 @@ export function parseBmd(b: Uint8Array): DsModel | null {
       out.uv.push((v.st[0] / w) * ma.scale[0] + ma.trans[0], (v.st[1] / h) * ma.scale[1] + ma.trans[1])
       out.color.push(v.c[0] / 31, v.c[1] / 31, v.c[2] / 31)
     }
-    runDisplayList(b, shp.dl, shp.size, { mtx: cur, stack, color: ma.color, posScale }, (a, b2, c) => {
+    const shade = opts.shade
+    const light = shade && ((n: [number, number, number]) => shade(n, ma.polyAttr & 15))
+    runDisplayList(b, shp.dl, shp.size, { mtx: cur, stack, color: ma.color, posScale, shade: light }, (a, b2, c) => {
       put(a)
       put(b2)
       put(c)

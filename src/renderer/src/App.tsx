@@ -5,7 +5,8 @@ import GameView from './game/GameView'
 import LobbyScreen from './coop/LobbyScreen'
 import type { CoopLaunch } from './game/GameView'
 import { REGIONS, type Region } from '@shared/game'
-import { addPlayer, markStarted, newMulti, sameRegion, setHost, type MultiSave } from '@shared/coop/multiSave'
+import { canPlayRegion } from '@shared/romKinds'
+import { addPlayer, markStarted, newMulti, onlyStarted, sameRegion, setHost, type MultiSave } from '@shared/coop/multiSave'
 import { DEFAULT_START, teamMap, type LobbyState } from '@shared/coop/lobby'
 import { fromLobby, soloRoom, teamsOf, type GameRoomState } from '@shared/coop/gameRoom'
 import { dismissInvite, getTransport, useNet } from './net/session'
@@ -62,11 +63,14 @@ export default function App() {
   useEffect(() => {
     window.api
       .romEntries()
-      .then((list) => setRomGate(list.some((e) => e.status === 'ok') ? 'done' : list))
+      .then((list) => setRomGate(list.some((e) => e.status === 'ok' && e.region !== 'sinnoh') ? 'done' : list)) // il faut au moins une ROM GBA
       .catch(() => setRomGate('done'))
   }, [])
   useEffect(() => {
+    // salons jamais lancés restés d'une fermeture brutale (ou d'une ancienne version) : effacés
     void window.api.getMulti().then((l) => {
+      const kept = onlyStarted(l)
+      if (kept.length !== l.length) return setMulti(kept)
       multiRef.current = l
       setMultiState(l)
     })
@@ -150,7 +154,9 @@ export default function App() {
   }
   // Raison de ne pas entrer (ROM de la région absente chez moi), ou null.
   async function regionRefusal(region: Region): Promise<string | null> {
-    if (REGIONS.some((r) => r.id === region) && (await window.api.listRoms())[region]) return null
+    if (REGIONS.some((r) => r.id === region) && canPlayRegion(await window.api.listRoms(), region)) return null
+    if (region === 'sinnoh')
+      return tr('Cette partie se joue à Sinnoh : il te faut la ROM Platine et une ROM GBA (bouton ROM du lanceur).', 'This game takes place in Sinnoh: you need the Platinum ROM and a GBA ROM (ROM button in the launcher).')
     return region === 'hoenn'
       ? tr('Cette partie se joue à Hoenn : il te faut la ROM Émeraude (bouton ROM du lanceur).', 'This game takes place in Hoenn: you need the Emerald ROM (ROM button in the launcher).')
       : tr('Cette partie se joue à Kanto : il te faut la ROM Rouge Feu ou Vert Feuille (bouton ROM du lanceur).', 'This game takes place in Kanto: you need the FireRed or LeafGreen ROM (ROM button in the launcher).')
@@ -350,7 +356,7 @@ export default function App() {
         onGuestGroup={guestGroup}
         onKicked={kicked}
         onRegion={changeRegion}
-        onBack={() => { pendingSlot.current = undefined; setLobbyOpen(false); setRoom(null) }}
+        onBack={() => { pendingSlot.current = undefined; setLobbyOpen(false); setRoom(null); setMulti(onlyStarted(multiRef.current)) }}
         onLaunch={(lobby, me) => {
           const g = lobby && multiRef.current.find((m) => m.id === lobby.groupId)
           if (g && lobby) upsert({ ...markStarted(g, lobby.players.map((p) => p.name)), settings: lobby.settings })

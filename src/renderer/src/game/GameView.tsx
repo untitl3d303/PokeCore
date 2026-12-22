@@ -1,7 +1,14 @@
 import { diveDestination } from '@shared/dive'
+import { isKantoHostSpecial, kantoHostSpecial } from './kantoHost'
+import MuseumFossil from './MuseumFossil'
+import { KANTO_PARTY_SPECIALS, massageStep, NAME_RATER_CHANGED, type FossilPic } from '@shared/kantoServices'
+import { startLeagueLight, type LeagueLightFx } from './leagueLightFx'
+import DiplomaScreen from './DiplomaScreen'
+import type { DiplomaPage } from '@shared/kantoSpecials'
 import { useEffect, useRef, useState } from 'react'
 import { recordDynamic, resolveDynamic, type DynamicWarp } from '@shared/dynamicWarp'
 import { useMapLabels } from '../useMapLabels'
+import CoopPanel from './CoopPanel'
 import Phaser from 'phaser'
 import { loadAvatarParts } from './avatarTexture'
 import { resolveSpawn, type Spawn, type TransitionRequest } from '@shared/transition'
@@ -22,13 +29,13 @@ import type { StageOp } from '@shared/scriptVm'
 import { audio } from '../audio'
 import { BERRY_SPECIALS, berryItemText, isBerryItem, EM_BERRY_PICK, EM_BERRY_PLANT, EM_BERRY_REMOVE, EM_BERRY_WATER, VAR_ITEM_ID } from '@shared/berryTree'
 import { loadBerryField, markBerryObjects, type BerryField } from './berryField'
-import MapScene, { animateFlashLevel, enterMapFlash, isFlashOn, isSeamlessPending, isSurfing, setFlash, setFlashLevel, waitBorderStep, type SpriteImage } from './MapScene'
+import MapScene, { animateFlashLevel, enterMapFlash, isFlashOn, isSeamlessPending, isSurfing, setFlash, setFlashLevel, takeHoleArrival, waitBorderStep, type SpriteImage } from './MapScene'
 import { loadRotGate, rotGateOf } from './rotGateFx'
 import { coordWeather, enterMapWeather, loadWeatherData, resetWeatherData, scriptWeather, showSavedWeather } from './weatherFx'
 import { mapTexture } from './mapTextures'
 import { planVoyagePath } from './voyagePlan'
 import { setVoyageCarry, type VoyageReq } from './voyage'
-import { decodeCached, getMapCached, loadNeighbors, prefetchAround, setMapRegion } from './neighbors'
+import { decodeCached, getMapCached, getMapRegion, loadNeighbors, loadScenery, prefetchAround, setMapRegion } from './neighbors'
 import SettingsMenu from '../settings/SettingsMenu'
 import type { RestartFn } from '../settings/RestartPanel'
 import DialogBox from './DialogBox'
@@ -151,7 +158,10 @@ import { DevMoveHint } from '../dev/DevMovePanel'
 import { isPostLeagueSpecial, postLeagueHostSpecial, puzzleFor, regiceStepOpens, regiceWatchOn, roamerEncounter, roamerMoved, roamerResult } from './postLeagueHost'
 import { isClosedFacility } from '@shared/frontier'
 import { abnormalStep, VAR_ABNORMAL_LOCATION } from '@shared/postLeague'
+import { birthIslandStep, FLDEFF_DESTROY_DEOXYS_ROCK, SE_TRIANGLE_RESET } from '@shared/eventIslands'
+import { isSeviiSpecial, seviiHostSpecial } from './seviiHost'
 import { PUZZLE_MOVE_NUM, type PuzzleEffect, type PuzzleMove } from '@shared/regiPuzzles'
+import { CUT_MOVE_NUM, cutBrailleDoor, cutOpensHere, FLAG_CUT_BRAILLE_DOOR, type CutDoor } from '@shared/kantoPostgame'
 import { CRUISE_MAX_STEPS, FLAG_CRUISE_MODE as CRUISE_FLAG, VAR_CRUISE_STEPS as CRUISE_STEPS_VAR } from '@shared/leagueSpecials'
 
 // Sortie d'ascenseur retenue (gardée après un rechargement : on peut sauvegarder dans l'ascenseur).
@@ -276,6 +286,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const [wallClock, setWallClock] = useState<{ mode: 'start' | 'view'; gender: 0 | 1; done: () => void } | null>(null)
   const [starterPick, setStarterPick] = useState<{ done: (i: number) => void } | null>(null) // sac du Prof. Seko (Émeraude)
   const [pcItems, setPcItems] = useState<{ done: () => void } | null>(null) // PC du joueur (objets), ouvert par un script
+  const [diploma, setDiploma] = useState<{ page: DiplomaPage; done: () => void } | null>(null) // special 264
+  const [fossil, setFossil] = useState<FossilPic | null>(null) // specials 395/396 : image de fossile du musée
+  const leagueLight = useRef<LeagueLightFx | null>(null) // special 417 : lumières de la Ligue
   const [ending, setEnding] = useState<{ resolve: () => void } | null>(null) // Panthéon + générique (special 272)
   const [trainerFight, setTrainerFight] = useState<{ id: number; id2?: number; tent?: boolean; defeat?: string; resolve: (won: boolean) => void } | null>(null) // combat de dresseur lancé par un script
   const [tentScreen, setTentScreen] = useState<{ mode: 'rent' | 'swap'; done: (ok: boolean) => void } | null>(null) // Tente de Poivressel : location / échange
@@ -394,6 +407,29 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     await openRegiWall(fx)
     return true
   }
+  // Kanto : porte en braille devant le joueur, ouverte par Coupe (utilisée depuis l'écran Équipe)
+  const cutDoorHere = (): CutDoor | null => {
+    const map = res0.current
+    const t = sceneRef.current?.getTile()
+    const facing = sceneRef.current?.getFacing()
+    if (!map?.scriptIr || !t || !facing || sys.current !== sysIds('firered')) return null
+    const door = cutBrailleDoor(map.scriptIr.scripts, map.events?.scripts.load ?? 0)
+    return door && cutOpensHere(door, t.x, t.y, facing, story.current?.flags ?? []) ? door : null
+  }
+  const tryCutDoor = async (id: string): Promise<boolean> => {
+    const door = id === 'cut' ? cutDoorHere() : null
+    if (!door) return false
+    setTeamOpen(false)
+    const st = await loadStory()
+    if (!st.flags.includes(sys.current.badgeBase + 1)) {
+      openDialog(tr('Il faut un nouveau badge pour utiliser cette capacité.', 'You need a new Badge to use this move.'))
+      return true
+    }
+    const slot = await window.api.storyOp('checkpartymove', [CUT_MOVE_NUM])
+    if (slot < 6) await playFieldMove(slot)
+    await openRegiWall({ tiles: [{ ...door, impassable: door.impassable !== 0 }], flag: FLAG_CUT_BRAILLE_DOOR })
+    return true
+  }
   const playFieldMove = async (slot: number): Promise<FieldFxMeta | null> => {
     const d = destRef.current
     const [info, fx] = await Promise.all([
@@ -415,7 +451,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   // Joue un script ; renvoie le nombre de messages affichés. `silent` : les messages sont sautés.
   // Positions/apparitions décidées par les scripts de chargement : rejouées quand la scène de la carte est créée.
   const stageOps = useRef<StageOp[]>([])
-  const res0 = useRef<{ height?: number; collision?: number[]; blocks?: number[]; warps?: { x: number; y: number }[]; width?: number; wildAttr?: number[]; scriptIr?: ScriptIR | null; layouts?: Record<number, LayoutCell[]>; stepFx?: import('@shared/stepFx').StepCallbacks } | null>(null) // données de la carte affichée
+  const res0 = useRef<{ height?: number; collision?: number[]; blocks?: number[]; warps?: { x: number; y: number }[]; width?: number; wildAttr?: number[]; scriptIr?: ScriptIR | null; events?: { scripts: { load?: number } }; layouts?: Record<number, LayoutCell[]>; stepFx?: import('@shared/stepFx').StepCallbacks } | null>(null) // données de la carte affichée
   const curObjects = useRef<{ localId: number; flag: number; graphicsId: number }[]>([]) // objets de la carte courante (pour leurs drapeaux)
   const diveWarpRef = useRef<{ group: number; map: number; x: number; y: number } | null>(null) // setdivewarp de la carte
   const holeWarp = useRef<{ group: number; map: number } | null>(null) // setholewarp de la carte (trous, sols fendus)
@@ -643,6 +679,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       },
       slotMachine: (luck) => (silent ? Promise.resolve() : new Promise<void>((done) => setSlotScreen({ luck, done }))),
       fieldEffect: async (id, args) => {
+        // Île Aurore : la roche éclate (secousse, puis elle disparaît sans drapeau : la carte la retire à l'entrée suivante)
+        if (id === FLDEFF_DESTROY_DEOXYS_ROCK && sys.current !== sysIds('emerald')) {
+          if (silent) return
+          void audio.playSe(SE_TRIANGLE_RESET)
+          await capWait(sceneRef.current?.shakeScreen(1200, 0.008), 3000, 'deoxys')
+          sceneRef.current?.showObject(args[0] ?? 1, false)
+          return
+        }
         if (silent || (id !== FLDEFF.cutTree && id !== FLDEFF.rockSmash && id !== FLDEFF.strength)) return
         const meta = await playFieldMove(args[0] ?? 0)
         // son du rappel de la ROM : arbre coupé (121) / rocher brisé (124) ; Force n'en joue pas
@@ -759,6 +803,17 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             bag: () => back(new Promise<number | null>((resolve) => setBagChoose({ pocket: -1, resolve }))),
             blocks: () => back(new Promise<number>((resolve) => setMenu({ options: [], cancelable: true, blocks: true, resolve }))),
             say: (text) => new Promise<void>((done) => openDialog(text, done))
+          })
+        }
+        if (isSeviiSpecial(id)) {
+          // Îles Sevii : menu du bateau, roche de l'Île Aurore, ailes de Ho-Oh
+          return seviiHostSpecial(id, ctx, {
+            silent,
+            menu: (options) => new Promise<number>((resolve) => setMenu({ options, cancelable: true, resolve })),
+            pos: () => sceneRef.current?.getTile(),
+            map: () => (destRef.current ? { group: destRef.current.group, index: destRef.current.index } : undefined),
+            se: (n) => void audio.playSe(n),
+            rock: (...a) => capWait(sceneRef.current?.moveRock(...a), 3000, 'deoxys')
           })
         }
         if (isPostLeagueSpecial(id)) {
@@ -966,7 +1021,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           if (ctx && r?.vars) Object.assign(ctx.vars, r.vars)
           return r?.result ?? 0
         }
-        if (GENDER_STRING_SPECIALS.includes(id) || DEWFORD_SPECIALS.includes(id) || PARTY_SPECIALS.includes(id)) {
+        if (GENDER_STRING_SPECIALS.includes(id) || DEWFORD_SPECIALS.includes(id) || PARTY_SPECIALS.includes(id) || KANTO_PARTY_SPECIALS.includes(id)) {
           // texte selon le sexe du joueur (Émeraude) -> {STR_VAR_1}, phrase à la mode de Myokara, monstre de l'équipe
           // (Notateur, ruban d'effort, Fan Club) : processus principal
           const r = await window.api.daycareSpecial(id, slot ?? 0, 0)
@@ -974,7 +1029,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           if (ctx && r?.vars) Object.assign(ctx.vars, r.vars)
           return r?.result ?? 0
         }
-        if (id === EM_NAME_RATER_SHOW) {
+        if (id === EM_NAME_RATER_SHOW || id === NAME_RATER_CHANGED) {
           // TryPutNameRaterShowOnTheAir : 1 si le surnom a changé ({STR_VAR_3} = ancien surnom gardé par 158) ; émission de télé plus tard
           const info = await window.api.partySlot(slot ?? 0)
           if (!info || !ctx) return 0
@@ -1015,6 +1070,22 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           // ShowEasyChatScreen : pas encore d'écran de mots (étape Easy Chat) -> abandonné (VAR_RESULT 0), comme B dans le jeu
           if (ctx) ctx.vars[VAR_RESULT] = 0
           return 0
+        }
+        if (isKantoHostSpecial(id)) {
+          // Rouge Feu : Îles Écume, téléporteur de Léo, lumières de la Ligue, diplôme
+          return kantoHostSpecial(id, ctx, {
+            silent,
+            scene: () => sceneRef.current,
+            setMetatile: (x, y, m) => putMetatile(false, x, y, m, true),
+            startLight: (flags) => {
+              leagueLight.current?.stop()
+              const light = res0.current?.scriptIr?.light
+              leagueLight.current = light ? startLeagueLight(light, flags ?? state.flags, () => sceneRef.current) : null
+            },
+            diploma: (page) => new Promise<void>((done) => setDiploma({ page, done })),
+            fanfare: (song) => void audio.fanfare(song),
+            fossil: setFossil
+          })
         }
         if (MAIN_SPECIALS.includes(id)) {
           // pension (dépôt, niveaux, prix, retrait, oeuf) et équipe/argent : traités par le processus principal
@@ -1136,6 +1207,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       },
       flagChanged: (flag, on) => {
         if (flag === sys.current.dexGet) setHasDex(on)
+        leagueLight.current?.flag(flag, on)
         if (silent) stageOps.current.push({ k: 'flag', flag, on })
         else sceneRef.current?.flagChanged(flag, on)
       },
@@ -1666,9 +1738,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       const st = await window.api.getSaveStatus()
       if (!alive) return
       setMapRegion(st.region)
+      audio.setSilentMaps(st.region === 'sinnoh') // pas encore de musique à Sinnoh : le silence, pas la chanson d'une autre carte
       sys.current = sysIds(st.region)
       setBikeMusic(sys.current.bike.song, sys.current.bike.quiet)
       setBikeGirl(st.girl === true)
+      if (st.region === 'sinnoh' && !st.location) {
+        setError(tr('Sinnoh : il faut la ROM Platine et une ROM GBA (bouton ROM du lanceur).', 'Sinnoh: you need the Platinum ROM and a GBA ROM (ROM button in the launcher).'))
+        return
+      }
       if (!st.introDone) {
         // nouvelle partie : le discours d'ouverture du Prof. d'abord (s'il a pu être lu dans la ROM)
         const data = await window.api.getOakIntro()
@@ -1752,6 +1829,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           m.borderPngBase64 ? decodeCached(m.borderPngBase64).catch(() => null) : null // bordure illisible : fond noir
         ])
         const animData = m.anim && animImg ? { image: animImg, cells: m.anim.cells, phases: m.anim.phases, cols: m.anim.cols, slot: m.anim.slot, tickMs: m.anim.tickMs } : null
+        const scenery = m.scenery ? await loadScenery(m, neighbors) : undefined
         const doorData = m.doors && doorImg ? { info: m.doors, image: doorImg } : null
         const rotPay = await loadRotGate(here.group, here.index) // portes tournantes (Émeraude) ; null hors de leurs cartes
         const rotPuzzle = rotGateOf(rotPay, here.group, here.index)
@@ -1801,7 +1879,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         enterMapWeather(res.map.weather ?? 0) // météo de l'en-tête, avant les scripts (comme le jeu)
         enterMapFlash(!!res.map.dark) // obscurité de la grotte, avant les scripts (setflashlevel peut la changer)
         clearTempFieldData(await loadStory())
-        if (sys.current === sysIds('emerald')) void roamerMoved(here.group, here.index) // Latios / Latias errant : il change de carte avec le joueur
+        setFossil(null)
+        leagueLight.current?.stop() // nouvelle carte : la boucle de lumières de l'ancienne s'arrête
+        leagueLight.current = null
+        // Îles Écume (Rouge Feu) : chute dans l'eau -> VAR_TEMP_1 = 1, le script de la carte fait suivre le courant
+        if (takeHoleArrival() && sys.current !== sysIds('emerald') && here.spawn && res.map.collision?.[here.spawn.y * res.map.width + here.spawn.x] === 2 && story.current) story.current.vars[0x4001] = 1
+        // monstre errant : il change de carte avec le joueur (Kanto distingue porte / vol et bord de carte)
+        void roamerMoved(here.group, here.index, sys.current !== sysIds('emerald') && !isSeamlessPending())
         gridRef.current = res.map.blocks ? { width: res.map.width, height: res.map.height, blocks: res.map.blocks.slice() } : null
         resetCyclingChallenge() // ResetCyclingRoadChallengeData : à chaque carte
         if (ir) {
@@ -1858,6 +1942,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           meta: metaData,
           blocks: res.map.blocks,
           neighbors,
+          owned: res.map.owned,
+          lift: res.map.lift,
+          liftOver: res.map.liftOver,
+          scenery,
+          view: res.map.view,
           pcs: res.map.pcs,
           pcFx: await pcEffect(),
           onPc: () => {
@@ -2120,6 +2209,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             return w ? { kind: 'pos', group: w.group, index: w.map, x: w.x, y: w.y } : null
           },
           askWaterfall: async (): Promise<boolean> => {
+            if (getMapRegion() === 'sinnoh') return true // Sinnoh : Cascade et Surf permis sans monstre ni badge
             const st = await loadStory()
             const who = await window.api.storyOp('checkpartymove', [127])
             if (!st.flags.includes(0x86e) || who >= 6) {
@@ -2131,6 +2221,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             return yes
           },
           canSurf: async (): Promise<boolean> => {
+            if (getMapRegion() === 'sinnoh') return true
             const st = await loadStory()
             const who = await window.api.storyOp('checkpartymove', [57])
             if (!st.flags.includes(0x824) || who >= 6) {
@@ -2169,6 +2260,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             const r = await window.api.repelTick(here && curMap.current ? { map: curMap.current.index, x: here.x, y: here.y } : undefined)
             fluteRate.current = r.rate
             if (story.current && sys.current === sysIds('emerald') && (story.current.vars[VAR_ABNORMAL_LOCATION] ?? 0) !== 0) abnormalStep(story.current.vars) // météo anormale : 1000 pas
+            if (story.current && sys.current === sysIds('firered')) massageStep(story.current.vars) // Daisy : 500 pas entre deux massages
+            if (story.current && destRef.current && sys.current !== sysIds('emerald')) birthIslandStep(destRef.current.group, destRef.current.index, story.current.vars) // Île Aurore : pas comptés
             emStep() // Émeraude : pas comptés pour les revanches, appel du Match Call
             if (vs.current.step()) void refreshRematch() // Cherche VS : 100 pas après, plus personne n'attend
             setSafari(r.safari)
@@ -2183,11 +2276,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           encounterRate: () => fluteRate.current,
           fish: (rod: Rod, roll: boolean) => window.api.fish(dest?.group ?? 3, dest?.index ?? 0, rod, roll),
           repelAllows: async (kind: 'land' | 'water') => {
-            // Émeraude : Latios / Latias errant sur sa carte (une fois sur 4) ; combat comme un légendaire scripté, niveau 40
-            if (sys.current === sysIds('emerald') && dest) {
-              const species = await roamerEncounter(dest.group, dest.index)
-              if (species > 0) {
-                const outcome = await new Promise<number>((resolve) => setScriptedWild({ species, level: 40, item: 0, legendary: false, resolve }))
+            // monstre errant sur sa carte (une fois sur 4) ; combat comme un légendaire scripté
+            if (dest) {
+              const roam = await roamerEncounter(dest.group, dest.index)
+              if (roam) {
+                const outcome = await new Promise<number>((resolve) => setScriptedWild({ ...roam, item: 0, legendary: false, resolve }))
                 await roamerResult(outcome)
                 return false
               }
@@ -2232,6 +2325,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     void start()
     return () => {
       cancelled = true
+      leagueLight.current?.stop()
       // Passage d'un bord relié : l'ancienne carte reste à l'écran (joueur bloqué) jusqu'à ce que la nouvelle la remplace.
       // Sinon (porte, vol, chargement...) on l'enlève tout de suite : plus personne ne doit pouvoir y marcher.
       const game = gameRef.current
@@ -2450,33 +2544,21 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         )}
       </div>
       <div className={`absolute right-3 top-3 flex-col items-end gap-2 ${bareScreen ? 'hidden' : 'flex'}`}>
-      {coopRt.active && (
-        <div className="flex flex-col gap-1 rounded-lg bg-slate-800/80 p-2 text-xs text-slate-100">
-          {coopRt.players.filter((p) => p !== coop?.me).map((p) => {
-            const f = coopRt.table[p]?.state
-            const here = !!f && !!dest && f.group === dest.group && f.map === dest.index
-            return (
-              <div key={p} className="flex items-center gap-2">
-                <span className={`h-2 w-2 rounded-full ${f ? 'bg-emerald-400' : 'bg-slate-500'}`} />
-                <span className="font-semibold">{p}</span>
-                <span className="text-slate-400">{!f ? tr('hors ligne', 'offline') : here ? tr('avec toi', 'with you') : placeName(f.group, f.map)}</span>
-                {f && !here && (
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.currentTarget.blur()
-                      setDest({ group: f.group, index: f.map, spawn: { x: f.x, y: f.y } })
-                    }}
-                    className="rounded-full bg-[var(--accent)] px-2 py-0.5 font-semibold text-slate-950 hover:brightness-110"
-                  >
-                    {tr('Rejoindre', 'Join')}
-                  </button>
-                )}
-              </div>
-            )
-          })}
-        </div>
+      {coopRt.active && dest && (
+        <CoopPanel
+          here={dest}
+          friends={coopRt.players.filter((p) => p !== coop?.me)}
+          table={coopRt.table}
+          live={coopRt.live}
+          placeName={placeName}
+          onJoin={(name) => {
+            const f = coopRef.current.table[name]?.state
+            if (!f) return
+            void window.api.coopCanJoin(f.group, f.map).then((ok) => {
+              if (ok) setDest({ group: f.group, index: f.map, spawn: { x: f.x, y: f.y } })
+            })
+          }}
+        />
       )}
       <ChainBadge />
       </div>
@@ -2520,6 +2602,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           }}
         />
       )}
+      {fossil && <MuseumFossil pic={fossil} />}
       {slotScreen && (
         <SlotMachineScreen
           luck={slotScreen.luck}
@@ -2638,9 +2721,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         <MenuTabsContext.Provider value={tabsValue}>
         <TeamScreen
           onClose={() => setTeamOpen(false)}
+          extraMoves={cutDoorHere() ? ['cut'] : undefined}
           onFieldMove={(id) => {
             void (async () => {
               if (await tryPuzzleMove(id)) return
+              if (await tryCutDoor(id)) return
               if (id === 'flash') {
                 const st = await loadStory()
                 setTeamOpen(false)
@@ -2833,6 +2918,15 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       )}
       {hofPopup && !inBattle && !ending && evoQueue.length === 0 && (
         <HallOfFamePopup popup={hofPopup} group={dest?.group ?? 3} index={dest?.index ?? 0} onClose={closeHofPopup} />
+      )}
+      {diploma && (
+        <DiplomaScreen
+          page={diploma.page}
+          onDone={() => {
+            diploma.done()
+            setDiploma(null)
+          }}
+        />
       )}
       {ending && (
         <EndingScreen

@@ -66,6 +66,9 @@
 .hud .rp-it[aria-pressed='true'] .rp-note { color: #c9d9f5; }
 .hud .rp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); column-gap: 30px; }
 
+/* Sous-modes et bonus du mode Coop : décalés sous la case Mode coop */
+.hud .rp-subs { display: flex; flex-direction: column; margin-left: 16px; border-left: 1px solid var(--hud-dim); }
+
 /* Voyant carré d'une option : éteint = carré gris, allumé = carré néon */
 .hud .rp-led { width: 11px; height: 11px; flex-shrink: 0; border: 1px solid #8193ad; }
 .hud .rp-it[aria-pressed='true'] .rp-led { border-color: #fff; background: var(--hud-line); box-shadow: 0 0 6px 1px rgb(var(--hud-rgb)); }
