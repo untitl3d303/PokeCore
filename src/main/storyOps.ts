@@ -1,6 +1,7 @@
 import { MAX_SPECIES } from '@shared/randomizer/options'
 import { Dex } from '@pkmn/dex'
 import { addCaptured } from './captureSave'
+import { sinnohService } from './sinnohServices'
 import { loadGameNames } from './frNames'
 import { gameDex } from './gameData'
 import { loadGrowth } from './growthStore'
@@ -9,6 +10,7 @@ import { getRun, shinyOddsFor } from './runStore'
 import { loadSave, writeSave } from './saveStore'
 import { noteShinyGift } from './shinyHunt'
 import { sizeOp } from './sizeRecordOps'
+import { setSinnohAlly } from './sinnohPartner'
 import { randomFieldItem, randomStatic } from './randomizer'
 
 // Opérations de l'histoire qui touchent à la partie (équipe, sac) : givemon, additem...
@@ -89,6 +91,18 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
     }
     case 'checkitem':
       return (save.items[itemKey(a[0])] ?? 0) >= Math.max(1, a[1]) ? 1 : 0
+    case 'countitem':
+      return save.items[itemKey(a[0])] ?? 0
+    case 'hasheld':
+      return save.party.some((p) => p.heldItem === itemKey(a[0])) ? 1 : 0
+    case 'partyspecies': { // numéro national de la case (0 : rien)
+      const p = save.party[a[0]]
+      return p ? gameDex.species.get(p.species).num : 0
+    }
+    case 'partymoveat': { // numéro de l'attaque a[1] de la case a[0]
+      const move = save.party[a[0]]?.moves[a[1]]
+      return move ? gameDex.moves.get(move).num : 0
+    }
     case 'checkitemtype': {
       const key = itemKey(a[0])
       const n = BALLS.indexOf(key) >= 0 ? BALLS.indexOf(key) + 1 : a[0]
@@ -135,7 +149,22 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       const at = move ? save.party.findIndex((p) => p.egg === undefined && p.moves.includes(move.id)) : -1
       return at >= 0 ? at : 6 // indice dans l'équipe, 6 = personne (les scripts comparent avec 6)
     }
+    case 'sinnohalive':
+      return save.party.filter((p, i) => i !== a[0] && p.egg === undefined && p.currentHp > 0).length
+    case 'sinnohfirst': // place du premier monstre qui n’est pas un œuf
+      return Math.max(0, save.party.findIndex((p) => p.egg === undefined))
+    case 'sinnohhas':
+      return save.party.some((p) => p.egg === undefined && Dex.species.get(p.species).num === a[0]) ? 1 : 0
+    case 'sinnohseen':
+      return save.dex.seen.length
+    case 'sinnohspecies': {
+      const mon = save.party[a[0]]
+      return mon && mon.egg === undefined ? Dex.species.get(mon.species).num : 0
+    }
+    case 'sinnohally': // combat à deux : partenaire du prochain combat de dresseur
+      setSinnohAlly(a[0])
+      return 1
     default:
-      return (await sizeOp(op, a)) ?? 0
+      return (await sinnohService(op, a, save)) ?? (await sizeOp(op, a)) ?? 0
   }
 }

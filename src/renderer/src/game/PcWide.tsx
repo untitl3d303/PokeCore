@@ -180,7 +180,7 @@ export function PcSummary({ mon, tags, footer }: { mon: TeamMonView | null | und
         ) : (
           <>
             <div className="flex items-center gap-3">
-              <MonSprite dex={mon.dex} shiny={mon.shiny} className="h-[92px] w-[92px] shrink-0" />
+              <MonSprite dex={mon.dex} shiny={mon.shiny} female={mon.gender === 'F'} className="h-[92px] w-[92px] shrink-0" />
               <div className="flex min-w-0 flex-col items-start gap-1">
                 <div className={`max-w-full truncate text-[25px] leading-7 font-bold ${mon.shiny ? 'text-[var(--accent)]' : ''}`}>
                   {mon.shiny ? '★ ' : ''}

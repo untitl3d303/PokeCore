@@ -1,5 +1,7 @@
 // Effets des objets de soin du sac (logique pure). Numéros d'objets de la ROM FR vérifiés
 // dans names.json (13 POTION ... 25 RAPPEL MAX) ; la clé du sac est « item:N ».
+import { DS_ITEM_BASE } from './sinnohItems'
+
 export interface ItemEffect {
   heal?: number // PV rendus (Infinity = tous)
   cure?: string[] | 'all' // statuts guéris
@@ -31,7 +33,8 @@ export const ITEM_EFFECTS: Record<number, ItemEffect> = {
   33: { revive: 'full' }, // Herbe Rappel
   38: { cure: 'all' }, // Lava Cookie
   39: { cure: ['slp'] }, // Flute Bleue
-  44: { heal: 20 } // Jus De Baie
+  44: { heal: 20 }, // Jus De Baie
+  [DS_ITEM_BASE + 54]: { cure: 'all' } // Vieux Gâteau (Platine)
 }
 
 // Repousse (nombre de pas) : 86 Repousse, 83 Superepousse, 84 Max Repousse.
@@ -53,7 +56,7 @@ export function maxPpOf(base: number, ups: number): number {
 }
 // Objets utilisables en combat (numéros de la ROM FR, vérifiés dans names.json : 73 Défense Spec, 74 Muscle +,
 // 75-79 Attaque + / Défense + / Vitesse + / Précision + / Spécial +, 80 poupée).
-export type BattleItemKind = { volatile: 'confusion' | 'attract' } | { boost: 'atk' | 'def' | 'spe' | 'accuracy' | 'spa' } | { crit: true } | { mist: true } | { doll: true }
+export type BattleItemKind = { volatile: 'confusion' | 'attract' } | { boost: 'atk' | 'def' | 'spe' | 'accuracy' | 'spa' | 'spd' } | { crit: true } | { mist: true } | { doll: true }
 export const BATTLE_ITEMS: Record<number, BattleItemKind> = {
   40: { volatile: 'confusion' }, // Flûte Jaune
   41: { volatile: 'attract' }, // Flûte Rouge
@@ -64,7 +67,8 @@ export const BATTLE_ITEMS: Record<number, BattleItemKind> = {
   77: { boost: 'spe' },
   78: { boost: 'accuracy' },
   79: { boost: 'spa' },
-  80: { doll: true }
+  80: { doll: true },
+  [DS_ITEM_BASE + 62]: { boost: 'spd' } // Déf. Spé. + (Platine)
 }
 export const SACRED_ASH = 45
 export const PP_UP = 69

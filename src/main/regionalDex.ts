@@ -4,10 +4,13 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
+import { platineRegionalDex } from './source/platine'
 
 export const KANTO_DEX = Array.from({ length: 151 }, (_, i) => i + 1)
 
 export async function loadRegionalDex(): Promise<number[]> {
+  const sinnoh = await platineRegionalDex()
+  if (sinnoh) return sinnoh
   const rom = await activeRom()
   if (!rom) return KANTO_DEX
   try {

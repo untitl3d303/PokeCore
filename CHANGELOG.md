@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.8.5
+- Une seule ROM suffit
+- Cadres d'Émeraude à Hoenn
+- Pixels nets en combat
+- Random selon tes ROM
+- Vol corrigé à Hoenn
+
 ## 0.8.4
 - Îles Sevii ouvertes
 - Légendaires errants à Kanto

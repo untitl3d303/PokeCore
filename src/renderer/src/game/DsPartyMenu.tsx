@@ -1,0 +1,147 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { BattleUi } from '@shared/battleUi'
+import type { PartyMember } from '@shared/battle'
+import type { MenuScreens } from '@shared/menuScreens'
+import { cut, type Img } from '@shared/dsImg'
+import { moveOn, partyList, partyMoves, partySelect, withMessage, type DsMenuSkin, type DsMon, type DsScene } from '@shared/dsMenus'
+import { tr } from '@shared/lang/tr'
+import { audio } from '../audio'
+import DsScreen, { useDsKeys, useImages } from './DsScreen'
+import { useDsSkin } from './dsSkin'
+
+// Écran Équipe de Platine pendant un combat (mêmes propriétés que RomPartyMenu : `ui` et `menus` ne servent pas ici).
+interface Props {
+  ui: BattleUi
+  menus: MenuScreens
+  party: (PartyMember & { index: number })[]
+  doubles: boolean
+  use: { name: string; revive: boolean; pp?: 'one' | 'all' } | null
+  sendOut: boolean
+  trapped?: boolean // piégé : la console le dit au moment d'envoyer
+  onPick: (index: number, move?: number) => void
+  onBack: (() => void) | null
+}
+
+type View = 'list' | 'select' | 'moves'
+type DsApi = { getDsMonIcon?: (dex: number) => Promise<string | null> }
+
+// Icônes de la créature (2 images de 32x32 l'une sous l'autre) : celles de Platine si le canal existe.
+const icons = new Map<number, Promise<string | null>>()
+function iconOf(dex: number): Promise<string | null> {
+  let p = icons.get(dex)
+  if (!p) {
+    const ds = (window.api as unknown as DsApi).getDsMonIcon
+    p = Promise.resolve(ds ? ds(dex) : null)
+      .then((u) => u ?? window.api.getMonIcon(dex))
+      .catch(() => null)
+    icons.set(dex, p)
+  }
+  return p
+}
+
+export default function DsPartyMenu(props: Props) {
+  const skin = useDsSkin() as DsMenuSkin | null | undefined
+  return skin?.menus ? <Party {...props} skin={skin} /> : null
+}
+
+function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & { skin: DsMenuSkin }) {
+  const mons = party.slice(0, 6)
+  const [view, setView] = useState<View>('list')
+  const [chosen, setChosen] = useState(0)
+  const [cursor, setCursor] = useState(0)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [urls, setUrls] = useState<Record<number, string>>({})
+  const [pose, setPose] = useState(0)
+
+  const dexKey = mons.map((m) => m.dexNum ?? 0).join()
+  useEffect(() => {
+    let alive = true
+    for (const n of new Set(mons.map((m) => m.dexNum ?? 0)))
+      if (n > 0) void iconOf(n).then((u) => alive && u && setUrls((o) => ({ ...o, [n]: u })))
+    const t = setInterval(() => setPose((p) => p ^ 1), 133)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dexKey])
+  const sheets = useImages(mons.map((m) => urls[m.dexNum ?? 0]))
+  const frames = useMemo(() => sheets.map((s) => (s ? [cut(s, 0, 0, 32, 32), cut(s, 0, s.height >= 64 ? 32 : 0, 32, 32)] : null)), [...sheets])
+  const list: DsMon[] = mons.map((m, i) => ({ ...m, icon: frames[i]?.[m.fainted ? 0 : pose] as Img | undefined }))
+
+  const none = tr('Ça n’aura aucun effet.', "It won't have any effect.")
+  const open = (v: View, at = 0): void => {
+    setView(v)
+    setCursor(at)
+  }
+  const toList = (): void => open('list', chosen)
+  const pickMon = (i: number): void => {
+    const m = mons[i]
+    if (!m) return
+    setChosen(i)
+    setCursor(i)
+    if (use?.pp) {
+      if (!(m.moves ?? []).some((v) => v.pp < v.maxPp)) setNotice(none)
+      else if (use.pp === 'all') onPick(m.index)
+      else open('moves')
+    } else if (use) {
+      if (use.revive ? m.fainted : !m.fainted) onPick(m.index)
+      else setNotice(none)
+    } else open('select')
+  }
+  const send = (): void => {
+    const m = mons[chosen]
+    if (!m) return
+    if (m.fainted) setNotice(tr(`${m.name} n’a plus d’énergie\npour combattre!`, `${m.name} has no energy\nleft to battle!`))
+    else if (m.active) setNotice(tr(`${m.name} est déjà au\ncombat!`, `${m.name} is already\nin battle!`))
+    else if (trapped && !sendOut) setNotice(tr(`${mons.find((v) => v.active)?.name ?? m.name} ne peut pas être\néchangé!`, `${mons.find((v) => v.active)?.name ?? m.name} can’t be switched\nout!`))
+    else onPick(m.index)
+  }
+  const moves = mons[chosen]?.moves ?? []
+  const pickMove = (i: number): void => {
+    const v = moves[i]
+    if (!v) return
+    if (v.pp >= v.maxPp) setNotice(none)
+    else onPick(mons[chosen].index, i)
+  }
+  const pick = (i: number): void => {
+    audio.se('select')
+    if (view === 'list') {
+      if (i === 6) onBack?.()
+      else pickMon(i)
+    } else if (view === 'select') {
+      if (i === 0) send()
+      else toList()
+    } else if (i === 4) toList()
+    else pickMove(i)
+  }
+
+  const shown = list[chosen] ?? list[0]
+  const base: DsScene =
+    view === 'select' && shown
+      ? partySelect(skin, shown, sendOut ? tr('ENVOYER', 'SEND OUT') : tr('ECHANGER', 'SHIFT'), cursor)
+      : view === 'moves' && shown
+        ? partyMoves(skin, shown, moves, tr('Laquelle restaurer?', 'Restore which move?'), cursor)
+        : partyList(skin, list, cursor, use ? tr('Utiliser sur quel {#Mon}?', 'Use on which {#Mon}?') : tr('Choisir un {#Mon}.', 'Choose a {#Mon}.'), Boolean(onBack))
+  const scene = notice ? withMessage(skin, base, notice) : base
+
+  useDsKeys({
+    dir: (d) => {
+      if (notice) return
+      const next = moveOn(base.boxes, cursor, d)
+      if (next !== cursor) audio.se('select')
+      setCursor(next)
+    },
+    confirm: () => (notice ? setNotice(null) : pick(cursor)),
+    back: () => (notice ? setNotice(null) : view === 'list' ? onBack?.() : toList()),
+    digit: (n) => !notice && view === 'list' && n <= mons.length && pickMon(n - 1)
+  })
+
+  const labels =
+    view === 'list'
+      ? [0, 1, 2, 3, 4, 5].map((i) => mons[i]?.name ?? '').concat(tr('Retour', 'Back'))
+      : view === 'select'
+        ? [sendOut ? tr('ENVOYER', 'SEND OUT') : tr('ECHANGER', 'SHIFT'), tr('Retour', 'Back')]
+        : [0, 1, 2, 3].map((i) => moves[i]?.name ?? '').concat(tr('Retour', 'Back'))
+  return <DsScreen scene={scene} labels={notice ? [tr('Suite', 'Next')] : labels} onHover={setCursor} onPick={pick} onAny={notice ? () => setNotice(null) : undefined} />
+}

@@ -4,6 +4,9 @@ import { dismissInvite, getFriends, getTransport, useNet } from '../net/session'
 import { LobbyClient, LobbyHost } from '../net/lobbyService'
 import { shinyLabel } from '@shared/rules'
 import RulesPanel from '../settings/RulesPanel'
+import DsWarning, { readGenCap, useGenCap } from '../settings/DsWarning'
+import { clampRandom, genBlock, lobbyGenCap, ownedGens } from '@shared/randomizer/gens'
+import { canPlayRegion, romNeeded } from '@shared/romKinds'
 import { MODES, type Region } from '@shared/game'
 import { canLaunch, canLaunchWithout, createLobby, missingPlayers, reduce, type LobbyError, type LobbyMessage, type LobbyState } from '@shared/coop/lobby'
 import { normalizeUsername } from '@shared/coop/netProtocol'
@@ -17,7 +20,7 @@ import { useMapLabels } from '../useMapLabels'
 import { useMenuNav } from '../ui/useMenuNav'
 import { tr } from '@shared/lang/tr'
 import HudFrame from '../ui/HudFrame'
-import { LobbyMenu, RegionPicker } from './LobbyTools'
+import { LobbyMenu, RegionPicker, romsChanged } from './LobbyTools'
 
 // Salon d'attente coop LOCAL (démonstration) : tout passe par des messages sérialisables (LobbyMessage)
 // que reduce() applique. Plus tard, ces messages iront sur le réseau au lieu de send() local.
@@ -133,7 +136,6 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
   const [alert, setAlert] = useState<{ title: string; text: string; leave?: boolean } | null>(null)
   const [kickAsk, setKickAsk] = useState<string | null>(null)
   const [goWithout, setGoWithout] = useState(false) // confirmation : lancer sans les absents
-  const [regionBlock, setRegionBlock] = useState('') // invité sans la ROM de la région choisie par l'hôte : pas de « Prêt »
   // Partie multi déjà commencée : son Random est figé (celui de la sauvegarde de l'hôte).
   const [saved, setSaved] = useState<{ introDone: boolean; random: LobbyState['settings']['random']; slotId: string } | null>(null)
   useEffect(() => {
@@ -166,6 +168,34 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
     send({ type: 'settings', id: ME, settings: { random: saved?.random ?? null } })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [role, lockedRandom, shownRandom])
+
+  // Générations : chacun annonce les siennes ; une nouvelle partie prend celles que tous possèdent (rognage au lancement).
+  // Qui n'a pas la région ou les images ne peut pas être « Prêt ».
+  const { cap, roms, refresh: refreshCap } = useGenCap()
+  useEffect(() => {
+    romsChanged.addEventListener('change', refreshCap)
+    return () => romsChanged.removeEventListener('change', refreshCap)
+  }, [refreshCap])
+  const mine = lobby?.players.find((p) => p.id === ME)
+  const hostKnowsGens = !!lobby?.players.find((p) => p.id === lobby.hostId)?.gens // ancienne version chez l'hôte : rien à lui envoyer
+  useEffect(() => {
+    if (cap === null || !mine || !hostKnowsGens || lobbyGenCap([mine]) === cap) return
+    send({ type: 'gens', id: ME, gens: ownedGens(cap) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role, cap, mine?.id, mine?.gens?.join(), hostKnowsGens])
+  const startedGame = !lobby || lobby.required.length > 0 || (role !== 'client' && randomLocked) || !hostKnowsGens
+  const rnd = lobby?.settings.random
+  const effective = rnd && !startedGame ? clampRandom(rnd, lobbyGenCap(lobby!.players)) : rnd
+  const gensBlock = cap === null ? null : genBlock(effective, cap)
+  const region = lobby?.region ?? 'kanto'
+  const regionBlock =
+    role === 'client' && roms && lobby && !canPlayRegion(roms, region)
+      ? tr('L’hôte a choisi une région que tu n’as pas. ', 'The host chose a region you don’t have. ') + romNeeded(region)
+      : ''
+  useEffect(() => {
+    if ((regionBlock || gensBlock) && mine?.ready) send({ type: 'ready', id: ME, ready: false })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regionBlock, gensBlock, mine?.ready])
 
   // Salon en ligne : l'hôte est l'autorité, les invités reçoivent son état.
   function createOnline(): void {
@@ -204,6 +234,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
       }
     })
     dismissInvite(hostName)
+    c.gens = ownedGens(await readGenCap())
     await c.join()
   }
   function quit(): void {
@@ -258,16 +289,16 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
   // Invité : l'hôte a changé la région -> ma sauvegarde de ce groupe repart dans la nouvelle région.
   const seenRegion = useRef<Region | null>(null)
   useEffect(() => {
-    if (role !== 'client' || !lobby?.groupId) return
+    if (role !== 'client' || !lobby?.groupId || regionBlock) return
     const r = lobby.region ?? 'kanto'
     if (seenRegion.current === null || seenRegion.current === r) {
       seenRegion.current = r
       return
     }
     seenRegion.current = r
-    void onRegion?.(lobby.groupId, r).then((why) => setRegionBlock(why ?? ''))
+    void onRegion?.(lobby.groupId, r)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [role, lobby?.region, lobby?.groupId])
+  }, [role, lobby?.region, lobby?.groupId, regionBlock])
   function pickRegion(r: Region): void {
     send({ type: 'region', id: ME, region: r })
     if (lobby?.groupId) void onRegion?.(lobby.groupId, r).then((why) => why && setAlert({ title: tr('Région', 'Region'), text: why }))
@@ -435,7 +466,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
               type="button"
               tabIndex={-1}
               data-nav-default={role === 'client' ? true : undefined}
-              disabled={!!regionBlock && !me?.ready}
+              disabled={(!!regionBlock || !!gensBlock) && !me?.ready}
               onClick={(e) => { e.currentTarget.blur(); send({ type: 'ready', id: ME, ready: !me?.ready }) }}
               aria-pressed={!!me?.ready}
               title={me?.ready ? tr('Cliquer pour annuler', 'Click to cancel') : undefined}
@@ -449,7 +480,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
                 type="button"
                 tabIndex={-1}
                 data-nav-default
-                onClick={() => (without ? setGoWithout(true) : send({ type: 'launch', id: ME }))}
+                onClick={() => (without ? setGoWithout(true) : send({ type: 'launch', id: ME, keepRandom: randomLocked }))}
                 className={`hud-ear-r font-bold ${canGo ? '' : 'is-off'}`}
               >
                 {tr('Lancer ▸', 'Launch ▸')}
@@ -472,7 +503,8 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
         )}
         <RegionPicker value={lobby.region ?? 'kanto'} canEdit={role !== 'client' && !frozen && lobby.required.length === 0} onPick={pickRegion} />
         {regionBlock && <p className="text-sm text-red-400">{regionBlock}</p>}
-        <RulesPanel region={lobby.region} value={lobby.settings} onChange={set} coop readOnly={role === 'client' || frozen} modeLocked={frozen} randomLocked={randomLocked} />
+        <DsWarning random={effective} onDone={refreshCap} />
+        <RulesPanel region={lobby.region} value={lobby.settings} onChange={set} coop readOnly={role === 'client' || frozen} modeLocked={frozen} randomLocked={randomLocked} others={startedGame ? undefined : lobby.players.filter((p) => p.id !== ME)} />
         <details className="lb-log">
           <summary>{tr('Messages (prêts pour le réseau)', 'Messages (network-ready)')}</summary>
           <pre className="mt-1 whitespace-pre-wrap">{log.map((m) => JSON.stringify(m)).join('\n')}</pre>
@@ -611,7 +643,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
           onCancel={() => setGoWithout(false)}
           onConfirm={() => {
             setGoWithout(false)
-            send({ type: 'launch', id: ME, force: true })
+            send({ type: 'launch', id: ME, force: true, keepRandom: randomLocked })
           }}
         />
       )}

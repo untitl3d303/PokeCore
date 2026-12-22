@@ -1,4 +1,5 @@
 import { toID } from '@pkmn/dex'
+import { DS_ITEM_BASE } from '@shared/sinnohItems'
 import type { SaveData, StoredMon } from '@shared/mon'
 import { msg } from './gameLang'
 import type { GameNames } from '@shared/names'
@@ -11,6 +12,10 @@ import { learnOrDefer } from './moveTutor'
 import { currentRules } from './nuzlocke'
 import { BEAUTY_EVO } from '@shared/pokeblock'
 import { noteShinyEvolution } from './shinyHunt'
+import { placeMethod, sinnohEvoData } from './source/evoData'
+import { itemFromDs } from '@shared/sinnohItems'
+import { itemKey as bagKey } from './storyOps'
+import type { Gen4EvoMethod } from './nds/gen4/gen4LevelMoves'
 
 // Pierres d'évolution de la 3e génération (numéros d'objet vérifiés dans la ROM FR : 93 à 98).
 const STONES: Record<string, number> = {
@@ -25,6 +30,8 @@ const STONES: Record<string, number> = {
   'Dawn Stone': 93,
   'Dusk Stone': 94
 }
+
+const DS_STONES: Record<number, string> = { [DS_ITEM_BASE + 107]: 'Shiny Stone', [DS_ITEM_BASE + 108]: 'Dusk Stone', [DS_ITEM_BASE + 109]: 'Dawn Stone' }
 
 // Évolutions dont le lieu ou l'objet n'existe pas sur GBA (champ magnétique, roche, Griffe Rasoir...) : remplacées.
 const ADAPTED: Record<string, Pick<EvoOption, 'kind' | 'level' | 'item' | 'when'>> = {
@@ -43,10 +50,42 @@ export interface EvoOption {
   kind: 'level' | 'stone' | 'friend' | 'trade'
   level?: number
   item?: number // numéro d'objet de la pierre
-  held?: number // échange : numéro de l'objet que le monstre doit tenir
+  held?: number // échange (ou niveau à Sinnoh) : numéro de l'objet que le monstre doit tenir
+  place?: Gen4EvoMethod // Sinnoh : lieu exigé
+  partner?: number // Sinnoh : numéro national d'une espèce à avoir dans l'équipe
   move?: string // niveau : attaque que le monstre doit connaître
   when?: 'day' | 'night' // moment de la journée exigé
   beauty?: number // niveau : Beauté de concours exigée (Barpau), donnée par les blocs du Coffret
+}
+
+// Sinnoh : les méthodes propres à la ROM Platine (lieu, objet tenu le jour / la nuit, équipe) ; undefined = méthode ordinaire.
+function sinnohOption(from: number, to: number, id: string): EvoOption | undefined {
+  const x = sinnohEvoData()?.table[from]?.find((e) => e.to === to)
+  if (!x) return undefined
+  if (x.method === 'heldDay' || x.method === 'heldNight') return { to: id, kind: 'level', level: 1, held: itemFromDs(x.param), when: x.method === 'heldDay' ? 'day' : 'night' }
+  if (x.method === 'partySpecies') return { to: id, kind: 'level', level: 1, partner: x.param }
+  if (x.method === 'magneticField' || x.method === 'mossRock' || x.method === 'iceRock') return { to: id, kind: 'level', level: 1, place: x.method }
+  return undefined
+}
+
+const isDay = (now: Date): boolean => now.getHours() >= 4 && now.getHours() < 20
+
+// Conditions d'une évolution par niveau à Sinnoh (objet tenu, partenaire, lieu).
+function sinnohMet(o: EvoOption, mon: StoredMon, party: StoredMon[], at?: SaveData['location']): boolean {
+  if (o.held && mon.heldItem !== bagKey(o.held)) return false
+  if (o.partner && !party.some((m) => m.uid !== mon.uid && m.egg === undefined && gameDex.species.get(m.species).num === o.partner)) return false
+  return !o.place || placeMethod(at) === o.place
+}
+
+// Ninjask laisse sa mue (Munja) : une place libre dans l'équipe et une Ball dans le Sac.
+function leaveShell(save: SaveData, mon: StoredMon): StoredMon | null {
+  if (!sinnohEvoData() || save.party.length >= 6 || (save.items[bagKey(4)] ?? 0) < 1) return null
+  const sp = gameDex.species.get('shedinja')
+  const shell: StoredMon = { ...structuredClone(mon), uid: `${mon.uid}-mue`, species: sp.id, ability: sp.abilities[0], nickname: undefined, heldItem: undefined, gender: 'N', evoBlock: undefined }
+  shell.currentHp = computeStats(shell)?.hp ?? 1
+  save.party.push(shell)
+  for (const list of [save.dex.seen, save.dex.caught]) if (!list.includes(sp.num)) list.push(sp.num)
+  return shell
 }
 
 function hash(s: string): number {
@@ -75,8 +114,11 @@ export function evolutionOptions(mon: StoredMon): EvoOption[] {
     const evo = gameDex.species.get(id)
     if (!evo.exists || !evolutionAllowed(sp, evo)) continue
     if ((evo.gender === 'M' || evo.gender === 'F') && mon.gender !== evo.gender) continue
-    if (evo.id in ADAPTED) out.push({ to: evo.id, ...ADAPTED[evo.id] })
-    else if (evo.id === 'milotic' && modernRules()) out.push({ to: evo.id, kind: 'trade' })
+    if (evo.id === 'shedinja' && sinnohEvoData()) continue // à Sinnoh : apparaît avec Ninjask (leaveShell)
+    const special = sinnohOption(sp.num, evo.num, evo.id)
+    if (special) out.push(special)
+    else if (evo.id in ADAPTED) out.push({ to: evo.id, ...ADAPTED[evo.id] })
+    else if (evo.id === 'milotic' && (modernRules() || sinnohEvoData())) out.push({ to: evo.id, kind: 'trade' }) // Sinnoh : pas de Poffins, donc pas de Beauté
     else if (evo.id === 'milotic') out.push({ to: evo.id, kind: 'level', level: 1, beauty: BEAUTY_EVO }) // Émeraude : à la montée de niveau avec assez de Beauté
     else if (evo.evoType === 'levelMove') out.push({ to: evo.id, kind: 'level', level: 1, move: toID(evo.evoMove) })
     else if (evo.evoType === 'useItem') {
@@ -112,11 +154,10 @@ function info(mon: StoredMon, to: string, names: GameNames | null, item?: string
 }
 
 // Évolution par niveau possible maintenant (null si aucune). Quand deux existent (Chenipan), on en choisit une par monstre.
-export function levelEvolution(mon: StoredMon, names: GameNames | null, now: Date = new Date()): EvoInfo | null {
+export function levelEvolution(mon: StoredMon, names: GameNames | null, now: Date = new Date(), party: StoredMon[] = [], at?: SaveData['location']): EvoInfo | null {
   const opts = evolutionOptions(mon).filter((o) => o.kind === 'level' && mon.level >= (o.level ?? 999))
   const stats = computeStats(mon)
-  const hour = now.getHours()
-  const day = hour >= 4 && hour < 20
+  const day = isDay(now)
   const ok = opts.filter((o) => {
     if (o.beauty !== undefined) return (mon.cond?.beauty ?? 0) >= o.beauty
     const cond = gameDex.species.get(o.to).evoCondition ?? ''
@@ -124,6 +165,7 @@ export function levelEvolution(mon: StoredMon, names: GameNames | null, now: Dat
     if (/Defense higher than Attack/i.test(cond)) return !!stats && stats.def > stats.atk
     if (/Attack and Defense are equal/i.test(cond)) return !!stats && stats.atk === stats.def
     if (o.move && !mon.moves.includes(o.move)) return false
+    if (!sinnohMet(o, mon, party, at)) return false
     return !o.when || (o.when === 'day') === day
   })
   for (const o of evolutionOptions(mon)) {
@@ -133,7 +175,9 @@ export function levelEvolution(mon: StoredMon, names: GameNames | null, now: Dat
     ok.push(o)
   }
   if (ok.length === 0) return null
-  return info(mon, ok[hash(mon.uid) % ok.length].to, names)
+  const placed = ok.filter((o) => o.place) // comme le jeu : le lieu passe avant le bonheur
+  const list = placed.length > 0 ? placed : ok
+  return info(mon, list[hash(mon.uid) % list.length].to, names)
 }
 
 // Évolution par échange possible (null si aucune) : appelée par l'échange entre joueurs (coop).
@@ -145,12 +189,13 @@ export function tradeEvolution(mon: StoredMon, names: GameNames | null): EvoInfo
 
 // Évolution par pierre (null si cette pierre ne fait rien sur ce monstre).
 export function stoneEvolution(mon: StoredMon, itemNum: number, key: string, names: GameNames | null): EvoInfo | null {
-  const o = evolutionOptions(mon).find((x) => x.kind === 'stone' && x.item === itemNum)
+  const ds = DS_STONES[itemNum] // pierres de Sinnoh : l'évolution d'origine
+  const o = evolutionOptions(mon).find((x) => x.kind === 'stone' && (ds ? gameDex.species.get(x.to).evoItem === ds : x.item === itemNum))
   return o ? info(mon, o.to, names, key) : null
 }
 
 export function isStone(itemNum: number | null): boolean {
-  return itemNum !== null && itemNum >= 93 && itemNum <= 98
+  return itemNum !== null && ((itemNum >= 93 && itemNum <= 98) || itemNum in DS_STONES)
 }
 
 // monstre de l'équipe qui évoluent maintenant, sauf ceux dont le joueur a refusé l'évolution à ce niveau.
@@ -158,7 +203,7 @@ export function pendingEvolutions(save: SaveData, names: GameNames | null): EvoI
   const out: EvoInfo[] = []
   for (const mon of save.party) {
     if (mon.evoBlock === mon.level || mon.egg !== undefined) continue
-    const e = levelEvolution(mon, names)
+    const e = levelEvolution(mon, names, new Date(), save.party, save.location)
     if (e) out.push(e)
   }
   return out
@@ -171,16 +216,18 @@ export function findMon(save: SaveData, uid: string): StoredMon | undefined {
 // Évolution demandée à la main (menu Équipe ou PC) : ignore un refus précédent.
 export function manualEvolution(save: SaveData, uid: string, names: GameNames | null): EvoInfo | null {
   const mon = findMon(save, uid)
-  return mon ? levelEvolution(mon, names) : null
+  return mon ? levelEvolution(mon, names, new Date(), save.party, save.location) : null
 }
 
 // Fait évoluer le monstre : même niveau, mêmes IV/nature ; PV max recalculés, talent gardé par rang, attaques du niveau apprises.
 export async function applyEvolution(save: SaveData, uid: string, to: string, itemKey: string | undefined, names: GameNames | null, trade = false): Promise<EvoResult> {
   const mon = findMon(save, uid)
   if (!mon) return { ok: false, message: msg().impossible }
+  let used: EvoOption | undefined
   const valid = evolutionOptions(mon).some((o) => {
     if (o.to !== to) return false
-    if (o.kind === 'level') return mon.level >= (o.level ?? 999) && (o.beauty === undefined || (mon.cond?.beauty ?? 0) >= o.beauty)
+    used = o
+    if (o.kind === 'level') return mon.level >= (o.level ?? 999) && (o.beauty === undefined || (mon.cond?.beauty ?? 0) >= o.beauty) && (!(o.held || o.partner || o.place) || (sinnohMet(o, mon, save.party, save.location) && (!o.when || (o.when === 'day') === isDay(new Date()))))
     if (o.kind === 'friend') return (mon.friendship ?? START_FRIENDSHIP) >= FRIENDSHIP_EVO
     if (o.kind === 'trade') return trade && tradeEvolution(mon, names)?.to === to
     return !!itemKey
@@ -192,6 +239,7 @@ export async function applyEvolution(save: SaveData, uid: string, to: string, it
     save.items[itemKey] -= 1
     if (save.items[itemKey] <= 0) delete save.items[itemKey]
   }
+  if (used?.kind === 'level' && used.held) mon.heldItem = undefined // l'objet tenu est consommé
   const before = info(mon, to, names)
   const oldSp = gameDex.species.get(mon.species)
   const newSp = gameDex.species.get(to)
@@ -205,8 +253,10 @@ export async function applyEvolution(save: SaveData, uid: string, to: string, it
   logEvent(mon, 'evolve', `${oldSp.id} -> ${newSp.id} (niveau ${mon.level})`)
   for (const list of [save.dex.seen, save.dex.caught]) if (!list.includes(newSp.num)) list.push(newSp.num)
   noteShinyEvolution(save, mon, trade) // dex Shiny : la nouvelle espèce compte (sauf Shiny reçu par échange)
+  const shell = oldSp.id === 'nincada' && newSp.id === 'ninjask' ? leaveShell(save, mon) : null
 
   const out = [msg().evolved(before.fromName, before.toName)]
+  if (shell) out.push(msg().evolved(before.fromName, speciesName(names, shell.species) || 'Shedinja'))
   const label = (id: string): string => names?.moves[gameDex.moves.get(id).num] || gameDex.moves.get(id).name
   const deferred = learnOrDefer(mon, await movesLearnedAt(mon.species, mon.level), names, out)
   for (const mv of deferred) out.push(msg().wantsLearn(label(mv)))

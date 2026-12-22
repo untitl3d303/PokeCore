@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { RomList } from '@shared/api'
 import type { DsRomView } from '@shared/dsRom'
 import { tr } from '@shared/lang/tr'
-import { needsDsRom, type RandomOptions } from '@shared/randomizer/options'
+import type { RandomOptions } from '@shared/randomizer/options'
+import { genBlock, genCap } from '@shared/randomizer/gens'
 import { pickRom } from '../LauncherRoms'
 
 // État de la ROM DS facultative, relu à la demande.
@@ -12,6 +14,26 @@ export function useDsRom(): { ds: DsRomView | null; refresh: () => void } {
   }, [])
   useEffect(refresh, [refresh])
   return { ds, refresh }
+}
+
+export async function readGenCap(): Promise<number> {
+  const [roms, ds] = await Promise.all([window.api.listRoms().catch(() => ({})), window.api.getDsRom().catch(() => null)])
+  return genCap(roms, ds?.status === 'ok')
+}
+
+// Dernière génération dont les ROM présentes donnent les images ; null tant que les ROM ne sont pas lues.
+export function useGenCap(): { cap: number | null; ds: DsRomView | null; roms: RomList | null; refresh: () => void } {
+  const { ds, refresh: refreshDs } = useDsRom()
+  const [roms, setRoms] = useState<RomList | null>(null)
+  const refreshRoms = useCallback(() => {
+    void window.api.listRoms().then(setRoms).catch(() => setRoms({}))
+  }, [])
+  useEffect(refreshRoms, [refreshRoms])
+  const refresh = useCallback(() => {
+    refreshDs()
+    refreshRoms()
+  }, [refreshDs, refreshRoms])
+  return { cap: ds && roms ? genCap(roms, ds.status === 'ok') : null, ds, roms, refresh }
 }
 
 // Bouton « choisir la ROM DS », avec l'erreur éventuelle.
@@ -41,19 +63,20 @@ export function AddDsButton({ onDone }: { onDone: () => void }) {
   )
 }
 
-// Avertissement : la partie a des monstres que seule la ROM DS peut montrer, et elle manque sur cet ordinateur.
-export default function DsWarning({ random }: { random: RandomOptions | null | undefined }) {
-  const { ds, refresh } = useDsRom()
-  if (!needsDsRom(random) || !ds || ds.status === 'ok') return null
+// Avertissement : la partie a des monstres qu'aucune ROM de cet ordinateur ne peut montrer. On ne la lance pas.
+export default function DsWarning({ random, onDone }: { random: RandomOptions | null | undefined; onDone?: () => void }) {
+  const { cap, refresh } = useGenCap()
+  const why = cap === null ? null : genBlock(random, cap)
+  if (!why) return null
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/60 bg-amber-950/30 px-3 py-2 text-sm text-amber-200">
-      <span>
-        {tr(
-          'Cette partie contient des {#Mon} des générations 4 et 5 : sans la ROM DS Blanc 2 ou Noir 2 sur cet ordinateur, ils seront invisibles et sans cri.',
-          'This game has {#Mon} from generations 4 and 5: without the White 2 or Black 2 DS ROM on this computer, they will be invisible and silent.'
-        )}
-      </span>
-      <AddDsButton onDone={refresh} />
+      <span>{why}</span>
+      <AddDsButton
+        onDone={() => {
+          refresh()
+          onDone?.()
+        }}
+      />
     </div>
   )
 }

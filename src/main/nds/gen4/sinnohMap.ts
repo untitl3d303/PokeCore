@@ -1,6 +1,7 @@
 // Une zone de la ROM DS -> carte jouable par la scène 2D (sans les images, qui sont dessinées ailleurs).
 import { EMPTY_EVENTS } from '@shared/mapEvents'
 import type { MapConnection, MapData, WarpEvent } from '@shared/maps'
+import { DYNAMIC_MAP } from '../../../shared/dynamicWarp'
 import { SINNOH_HOME_ZONE, sinnohMapId } from '@shared/sinnoh'
 import type { NdsRom } from '../ndsRom'
 import { readEvents, type Door } from './gen4Events'
@@ -13,6 +14,7 @@ export type SinnohMap = Omit<MapData, 'pngBase64' | 'topPngBase64' | 'sprites' |
 
 const DYNAMIC = 0xfff // porte dont la destination est choisie pendant le jeu (ascenseurs)
 const WEATHER_DARK = 16 // grotte noire sans Flash
+const PC_KIND = 0x83
 
 interface World {
   zones: ZoneHeader[]
@@ -64,7 +66,9 @@ function warpsOf(w: World, zone: number, map: ZoneMap): WarpEvent[] {
   // Toutes les portes, dans l'ordre : le numéro d'arrivée est le rang dans cette liste.
   return w.doors(zone).map((d, i) => {
     let to = { zone: d.zone, door: d.door }
-    if (d.zone === DYNAMIC || d.zone >= w.zones.length) to = sourceOf(w, zone) ?? { zone, door: i }
+    // ascenseur : la sortie est celle que le panneau a choisie, sinon celle par où l'on est entré
+    if (d.zone === DYNAMIC) return { x: d.x - map.originX, y: d.z - map.originZ, warpId: d.door, group: DYNAMIC_MAP, index: DYNAMIC_MAP }
+    if (d.zone >= w.zones.length) to = sourceOf(w, zone) ?? { zone, door: i }
     return { x: d.x - map.originX, y: d.z - map.originZ, warpId: to.door, ...sinnohMapId(to.zone) }
   })
 }
@@ -138,6 +142,7 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
     warps,
     connections: connectionsOf(w, zone, m, map),
     bikeOk: (flags & 0x1000) !== 0,
+    flyOk: (flags & 0x8000) !== 0, // VOL : dehors seulement, comme sur DS
     runOk: (flags & 0x2000) !== 0,
     dark: zone.weather === WEATHER_DARK || undefined,
     mapsec: zone.place,
@@ -145,7 +150,8 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
     scriptIr: null,
     events: EMPTY_EVENTS,
     anim: null,
-    pcs: []
+    // PC : cases dont le comportement de terrain est celui d'un ordinateur (Centres, chambres)
+    pcs: map.tiles.flatMap((t, i) => (t?.kind === PC_KIND ? [{ x: i % width, y: Math.floor(i / width), id: 0 }] : []))
   }
 }
 

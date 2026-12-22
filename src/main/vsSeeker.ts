@@ -8,6 +8,7 @@ import type { SaveData } from '@shared/mon'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
 import { loadSave, writeSave } from './saveStore'
+import { isSinnoh } from './sinnohPlay'
 
 const ITEM_KEY = `item:${VS_SEEKER_ITEM}`
 let cached: { sha1: string; data: VsSeekerData | null; types: Record<string, number> } | null = null
@@ -48,9 +49,11 @@ export function vsSeekerStep(save: SaveData): boolean {
 
 // Utilisation depuis le Sac : 'notHere' (grotte, forêt, bâtiment...), 'battery' (left = pas qui manquent) ou 'ready'.
 export async function vsSeekerCheck(group: number, index: number): Promise<{ status: 'notHere' | 'battery' | 'ready'; left: number }> {
-  const c = await load()
   const save = await loadSave()
-  if (!c?.data || (save.items[ITEM_KEY] ?? 0) < 1 || !vsSeekerAllowed(c.types[`${group}-${index}`] ?? 0, group, index)) return { status: 'notHere', left: 0 }
+  const sinnoh = isSinnoh() // pas de table de revanche : partout, les dresseurs déjà battus
+  if (sinnoh && (save.items[ITEM_KEY] ?? 0) < 1) return { status: 'notHere', left: 0 }
+  const c = sinnoh ? null : await load()
+  if (!sinnoh && (!c?.data || (save.items[ITEM_KEY] ?? 0) < 1 || !vsSeekerAllowed(c.types[`${group}-${index}`] ?? 0, group, index))) return { status: 'notHere', left: 0 }
   const left = VS_CHARGE_STEPS - (save.vsSeekerSteps ?? 0)
   return left > 0 ? { status: 'battery', left } : { status: 'ready', left: 0 }
 }

@@ -4,7 +4,7 @@ import { join } from 'path'
 import { normalizeLangSetting, resolveLang, type Lang, type LangSetting, type LangState } from '@shared/lang'
 import { setTrLang } from '@shared/lang/tr'
 import { BATTLE_MSG, type BattleMsg } from '@shared/lang/battleMsg'
-import { getActiveRegion, listRoms } from './romStore'
+import { getActiveRegion, getPlayRegion, listRoms } from './romStore'
 
 // Réglage « Langue du jeu » (lang.json) et langue en cours, recalculée au démarrage, au changement de réglage et de ROM.
 const file = (): string => join(app.getPath('userData'), 'lang.json')
@@ -34,7 +34,8 @@ export async function refreshLang(): Promise<LangState> {
   let code: string | undefined
   try {
     const roms = await listRoms() // ROM de la partie active, sinon n'importe laquelle
-    code = (roms[getActiveRegion()] ?? roms.kanto ?? roms.hoenn)?.gameCode
+    // à Sinnoh, la langue est celle de la ROM Platine (ses textes) ; sans ROM GBA, elle sert aussi hors partie
+    code = ((getPlayRegion() === 'sinnoh' ? roms.sinnoh : undefined) ?? roms[getActiveRegion()] ?? roms.kanto ?? roms.hoenn ?? roms.sinnoh)?.gameCode
   } catch {
     code = undefined
   }

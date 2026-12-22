@@ -1,5 +1,7 @@
 import { decodeMovements, type Dir, type MoveAct } from './movement'
 import { ROM_BASE, type IrInstr, type ScriptIR } from './scriptIr'
+import { fillDs, newDsState, runDsOp } from './sinnohOps'
+import { isSinnohLocalFlag, SINNOH_HIGH_LOCAL_VARS } from './sinnohFlags'
 import type { RotArrows } from './rotatingTiles'
 import { EM_CABLE_CAR } from './hoennScenes'
 import { CREATE_EVENT_MON } from './eventIslands'
@@ -36,14 +38,26 @@ export interface ScriptState {
 // Comme ClearTempFieldEventData du jeu à chaque changement de carte : drapeaux 0x00-0x1F et variables 0x4000-0x400F remis à zéro
 // (ex. « premier verrou levé » de l'Arène de Carmin, qui se retire en sortant).
 export function clearTempFieldData(state: ScriptState): void {
-  state.flags = state.flags.filter((f) => f >= 0x20)
+  state.flags = state.flags.filter((f) => f >= 0x20 && !isSinnohLocalFlag(f))
+  for (let v = SINNOH_HIGH_LOCAL_VARS[0]; v <= SINNOH_HIGH_LOCAL_VARS[1]; v++) delete state.vars[v] // Sinnoh : suite des variables locales
   for (let v = 0x4000; v < 0x4010; v++) delete state.vars[v]
+}
+
+/** Sinnoh : fiche d'un personnage (position, sens, mouvement de sa prochaine apparition) ou simple visibilité. */
+export interface ObjectHome {
+  x?: number
+  y?: number
+  dir?: Dir
+  movement?: number
+  visible?: boolean
 }
 
 // Changement d'un objet de la carte demandé par un script de chargement (la scène n'existe pas encore) : rejoué à sa création.
 export type StageOp =
   | { k: 'show'; id: number; on: boolean; gfx?: number }
   | { k: 'pos'; id: number; x: number; y: number }
+  | { k: 'warp'; index: number; x: number; y: number }
+  | { k: 'home'; id: number; home: ObjectHome }
   | { k: 'turn'; target: number; dir: Dir }
   | { k: 'movement'; id: number; type: number }
   | { k: 'flag'; flag: number; on: boolean }
@@ -76,6 +90,7 @@ export interface VmHost {
   special: (id: number, arg?: number, ctx?: SpecialCtx) => Promise<number>
   sys?: SysIds // drapeaux/variables système du jeu de la partie (absent = Rouge Feu)
   unsupported?: (op: string) => void
+  ds?: (op: string, ...args: unknown[]) => Promise<number> // Sinnoh : demandes propres aux scripts DS (renderer game/sinnohHost)
   knowsSpecial?: (id: number) => boolean // vrai = l'hôte gère vraiment ce special (menu, écran...) ; absent = on suppose que oui
   // --- scènes (tous facultatifs : un hôte de test peut les ignorer) ---
   showText?: (text: string) => Promise<void> // affiche le texte, résolu quand tout est écrit (message + waitmessage)
@@ -85,6 +100,9 @@ export interface VmHost {
   waitMovement?: (target: number) => Promise<void> // waitmovement (0 = tous)
   showObject?: (localId: number, visible: boolean) => void // addobject / removeobject
   setObjectPos?: (localId: number, x: number, y: number) => void
+  setWarpPos?: (index: number, x: number, y: number) => void // Sinnoh : déplace une porte de la carte
+  setSignPos?: (index: number, x: number, y: number) => void // Sinnoh : déplace un panneau
+  setObjectHome?: (localId: number, home: ObjectHome) => void
   turnObject?: (target: number, dir: Dir) => void
   warp?: (w: { kind: string; group: number; map: number; warpId: number; x: number; y: number }) => Promise<void>
   ending?: () => Promise<void> // special 272 GameClear : Panthéon + générique (le script reprend après)
@@ -177,6 +195,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
   const locals: number[] = [0, 0, 0, 0]
   const words: number[] = [0, 0, 0, 0]
   let cmp = 1
+  const ds = newDsState()
   // Changement de carte : la nouvelle carte lit les drapeaux posés juste avant (comme la ROM), puis ses scripts
   // de chargement ont le dernier mot (sans ça, la fin du script rétablissait les drapeaux temporaires 0x00-0x1F effacés).
   const warpTo = async (w: Parameters<NonNullable<VmHost['warp']>>[0]): Promise<void> => {
@@ -353,10 +372,11 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'dowildbattle': loop.decision(); await startWild(false); break
         case 'setworldmapflag': flags.add(a[0]); host.flagChanged?.(a[0], true); break // marque la zone comme visitée sur la carte de la ville
         case 'bufferleadmonspeciesname': buffers[a[0] % 3] = (await host.name?.('partymon', 0)) ?? '...'; break
-        case 'warp': case 'warpsilent': case 'warpdoor': case 'warphole': case 'warpteleport': case 'warpteleport2': case 'warpmossdeepgym': case 'warpwhitefade': {
+        case 'warp': case 'warpsilent': case 'warpdoor': case 'warphole': case 'warpteleport': case 'warpteleport2': case 'warpmossdeepgym': case 'warpwhitefade': case 'warpstay': {
           const hole = op === 'warphole'
           const p = hole ? host.playerPos?.() : undefined // trou : même case à l'étage du dessous
           await warpTo({ kind: op, group: a[0], map: a[1], warpId: hole ? 255 : a[2], x: hole ? (p?.x ?? 0) : getVar(a[3]), y: hole ? (p?.y ?? 0) : getVar(a[4]) })
+          if (op === 'warpstay') break // Sinnoh : le script continue sur la nouvelle carte
           return // le script s'arrête avec le changement de carte
         }
         case 'end': case 'killscript': case 'gotoram':
@@ -568,7 +588,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
             return
           }
           // texte en RAM (msgbox gStringVar4, Tente de combat) : celui que le special précédent a préparé
-          const text = withWords((ptr >>> 24 === 2 ? buffers[3] : textAt(ptr)).replace(/\{STR([1-3])\}/g, (_m, n: string) => buffers[Number(n) - 1]))
+          const text = withWords(fillDs(ptr >>> 24 === 2 ? buffers[3] : textAt(ptr), ds).replace(/\{STR([1-3])\}/g, (_m, n: string) => buffers[Number(n) - 1]))
           if (host.showText) await host.showText(text)
           else await host.message(text)
           break
@@ -701,8 +721,12 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           if (a[1] === IS_NATIONAL_DEX) { vars[a[0]] = flags.has((host.sys ?? sysIds('firered')).nationalDex) ? 1 : 0; break }
           if (LEAGUE_SPECIALS.includes(a[1])) { vars[a[0]] = (leagueCall(a[1]) ?? 0) & 0xffff; break }
           if (known(a[1])) loop.decision(); vars[a[0]] = (await host.special(a[1], vars[0x8004] ?? 0, { vars, buffers, flags, trainer: lastTrainer })) & 0xffff; break
-        default:
-          host.unsupported?.(op)
+        default: {
+          const show = async (t: string): Promise<void> => (host.showText ?? host.message)(withWords(fillDs(t, ds)))
+          const done = await runDsOp(op, a, { vars, host, state: ds, flags, textAt, show, decision: () => loop.decision() })
+          if (done === 'end') return
+          if (!done) host.unsupported?.(op)
+        }
       }
     }
     host.unsupported?.('MAX_STEPS') // le script boucle : on le coupe plutôt que de geler le jeu

@@ -7,6 +7,7 @@ import type { ShownSide } from './useBattlePlayback'
 import { tr } from '@shared/lang/tr'
 import HealthBox from './HealthBox'
 import MonPicture from './MonPicture'
+import type { G4Enter } from './Gen4Mon'
 import { monCenter, picSize } from './monPlace'
 import ModernHealthBox from './ModernHealthBox'
 
@@ -18,23 +19,26 @@ const PLAYER_BOXES = [{ x: 140, y: 47 }, { x: 140, y: 78 }]
 const MODERN_W = 100
 
 // Images de combat d'un monstre (face / dos), rechargées quand il change.
-export function useMonSprites(mon: BattleMon | null | undefined): BattleSprites {
+export function useMonSprites(mon: BattleMon | null | undefined, scene = false): BattleSprites {
   const [s, setS] = useState<BattleSprites>({ front: null, back: null })
   const dex = mon?.dexNum
   const shiny = Boolean(mon?.shiny)
+  const female = mon?.gender === 'F'
+  const form = mon?.look?.form
+  const seed = mon?.look?.seed
   useEffect(() => {
     if (!dex) {
       setS({ front: null, back: null })
       return
     }
     let alive = true
-    void window.api.getBattleSprites(dex, shiny).then((r) => {
+    void window.api.getBattleSprites(dex, shiny, { female, form, seed, scene }).then((r) => {
       if (alive) setS(r)
     })
     return () => {
       alive = false
     }
-  }, [dex, shiny])
+  }, [dex, shiny, female, form, seed, scene])
   return s
 }
 
@@ -51,10 +55,11 @@ interface MonProps {
   off: MonFx | null // décalage pendant une animation d'attaque
   sceneW: number
   sceneH: number
+  enter?: G4Enter
 }
 
 // Second monstre d'un côté (place 1) : sprite et effets simples (entrée, coup, K.O.).
-export function SecondMon({ side, mon, shown, sprites, off, sceneW, sceneH }: MonProps) {
+export function SecondMon({ side, mon, shown, sprites, off, sceneW, sceneH, enter }: MonProps) {
   const img = useRef<HTMLDivElement>(null)
   const played = useRef(0)
   useEffect(() => {
@@ -79,6 +84,7 @@ export function SecondMon({ side, mon, shown, sprites, off, sceneW, sceneH }: Mo
       doubles
       mon={mon}
       override={off?.src}
+      enter={enter}
       colors={off?.colors}
       style={{
         left: `${((x - size / 2) / sceneW) * 100}%`,
@@ -122,7 +128,7 @@ export function DoubleHud({ mons, shown, hold, ui, modernHud, hudScale, edge, sc
         const kind = side === 0 ? 'player' : 'foe'
         return (
           <div key={pos} className="absolute" style={style}>
-            {modernHud ? <ModernHealthBox mon={mon} side={kind} /> : <HealthBox mon={mon} side={kind} ui={ui} />}
+            {modernHud ? <ModernHealthBox mon={mon} side={kind} /> : <HealthBox mon={mon} side={kind} ui={ui} doubles />}
           </div>
         )
       })}

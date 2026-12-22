@@ -5,6 +5,7 @@ import type { SpriteSheet } from '../../../shared/maps'
 import { encodePngRgba } from '../../pngRgba'
 import type { NdsRom } from '../ndsRom'
 import { overworldImages, spriteTable, type Image } from './gen4Overworld'
+import { propSheet } from './gen4PropSheet'
 import { drawMount, surfMountModel } from './gen4SurfMount'
 
 // Apparences du héros et de l'héroïne (numéros des personnages du jeu) : à pied, à vélo, assis en Surf.
@@ -101,7 +102,7 @@ export function sinnohSheets(rom: NdsRom, girl: boolean): Record<number, SpriteS
 
 const npcCache = new WeakMap<NdsRom, Map<number, SpriteSheet | null>>()
 
-/** Planche d'un personnage ou d'un objet ; null s'il n'a pas d'image (objet en 3D, numéro inconnu). */
+/** Planche d'un personnage ou d'un objet (dessiné en 3D compris) ; null s'il n'a pas d'image. */
 export function npcSheet(rom: NdsRom, look: number): SpriteSheet | null {
   let cache = npcCache.get(rom)
   if (!cache) npcCache.set(rom, (cache = new Map()))
@@ -109,7 +110,7 @@ export function npcSheet(rom: NdsRom, look: number): SpriteSheet | null {
   if (sheet === undefined) {
     const images = imagesOf(rom, look)
     // moins de 16 images : objet ou créature posée, la première image sert dans toutes les directions
-    sheet = !images.length ? null : images.length >= 16 ? toSheet(pick(images, WALK_ORDER)) : toSheet(images.slice(0, 1), true)
+    sheet = !images.length ? propSheet(rom, look) : images.length >= 16 ? toSheet(pick(images, WALK_ORDER)) : toSheet(images.slice(0, 1), true)
     cache.set(look, sheet)
   }
   return sheet

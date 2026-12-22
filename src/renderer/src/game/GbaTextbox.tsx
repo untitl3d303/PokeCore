@@ -1,8 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BattleUi } from '@shared/battleUi'
+import { hudInk, ppState, romHud, type Ink, type MenuGrid } from '@shared/romHud'
+import { fillFit, snapTo } from '@shared/pixelFit'
 import { drawGameText, loadImage } from './gameText'
+import { usePixelBox } from './usePixelBox'
+import { textWidth } from '@shared/battleUi'
 
-// Boîte de texte du combat dessinée comme sur la console (240x48), à partir des images de la ROM.
+// Boîte de texte du combat dessinée comme sur la console, à partir des images de la ROM ; places et couleurs : romHud.
 // layout : 0 = message, 1 = « Que doit faire ? » + menu, 2 = attaques + PP/type.
 export interface GbaMenuItem {
   label: string
@@ -17,66 +21,109 @@ interface Props {
   items?: GbaMenuItem[] // 4 cases au plus, en grille 2x2
   cursor?: number
   onHover?: (i: number) => void
-  info?: [string, string] // disposition 2 : « PP x/y » et « TYPE/... »
+  info?: { pp: number; maxPp: number; type: string } // disposition 2 : PP et type de l'attaque visée
 }
 
-const S = 4
-const W = 240
-const H = 48
-// Position (pixels console) de chaque case du menu, par disposition : [x, y] de la première case, écart en x et en y.
-const GRID: Record<1 | 2, { x: number; y: number; dx: number; dy: number }> = {
-  1: { x: 136, y: 8, dx: 60, dy: 16 },
-  2: { x: 16, y: 8, dx: 72, dy: 16 }
+// Colonne unie de chaque disposition, répétée quand la bande est plus large que la console (message, question, attaques).
+const CUT_X = [120, 60, 120]
+const CUT_Y = 24
+
+// Image de w x h rallongée à cols x rows : la colonne cx et la rangée du milieu sont répétées, rien n'est étiré.
+function drawLonger(g: CanvasRenderingContext2D, img: HTMLImageElement, sy: number, w: number, h: number, cx: number, cols: number, rows: number, s: number): void {
+  const xs = [[0, 0, cx, cx], [cx, cx, 1, cols - w], [cx, cx + cols - w, w - cx, w - cx]]
+  const ys = [[0, 0, CUT_Y, CUT_Y], [CUT_Y, CUT_Y, 1, rows - h], [CUT_Y, CUT_Y + rows - h, h - CUT_Y, h - CUT_Y]]
+  for (const [y, dy, sh, dh] of ys) for (const [x, dx, sw, dw] of xs) if (dw > 0 && dh > 0) g.drawImage(img, x, sy + y, sw, sh, dx * s, dy * s, dw * s, dh * s)
 }
 
 export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHover, info }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const pal = ui.textboxPalette ?? []
   const key = JSON.stringify([layout, lines, items?.map((i) => [i.label, i.disabled]), cursor, info])
+  const hud = romHud(ui.game).textbox
+  const { width: W, height: H } = hud
+  const narrow = hud.narrow ? (ui.fontNarrow ?? null) : null
+  // pixels tous égaux : agrandissement entier, et cadre rallongé dans ses parties unies pour remplir la bande
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  const box = usePixelBox(slot, (r, dpr) => {
+      const f = fillFit(r.width, r.height, dpr, W, H, window.innerWidth)
+      // centré, calé en bas : ce qui dépasse va dans les marges et sur le bas du décor
+      const x = (r.width - (f.cols * f.k) / dpr) / 2
+      const y = r.height - (f.rows * f.k) / dpr
+      return { k: f.k, x: x + snapTo(r.left + x, dpr), y: y + snapTo(r.top + y, dpr) }
+    }, `${W}x${H}`)
+  const S = box?.k ?? 0
+  const { cols, rows } = box ? fillFit(box.width, box.height, box.dpr, W, H, window.innerWidth) : { cols: W, rows: H }
+  const ex = cols - W
+  const oy = Math.floor((rows - H) / 2) // textes gardés au milieu de la hauteur
+  const mid = Math.floor(ex / 2)
+  const base: MenuGrid | null = layout === 0 ? null : layout === 1 ? hud.actions : hud.moves
+  const grid: MenuGrid | null = base && { x: base.x + (layout === 1 ? ex : 0), y: base.y + oy, dx: base.dx + (layout === 2 ? mid : 0), dy: base.dy }
 
   useEffect(() => {
     let alive = true
-    if (!ui.textbox) return
+    if (!ui.textbox || !S) return
     void loadImage(ui.textbox).then((img) => {
       const ctx = ref.current?.getContext('2d')
       const font = ui.fontNormal
       if (!alive || !ctx) return
       ctx.imageSmoothingEnabled = false
-      ctx.drawImage(img, 0, layout * H, W, H, 0, 0, W * S, H * S)
+      drawLonger(ctx, img, layout * H, W, H, CUT_X[layout], cols, rows, S)
       if (!font) return
-      // couleurs de la palette de la boîte : blanc ombré de violet sur le bleu, gris foncé ombré de clair sur le blanc
-      const light: [string, string] = [pal[1] ?? '#f8f8f8', pal[6] ?? '#685870']
-      const dark: [string, string] = [pal[24] ?? '#585050', pal[23] ?? '#d8d0d8']
-      const msg = layout === 2 ? dark : light
-      if (layout !== 2) lines.slice(0, 2).forEach((l, i) => drawGameText(ctx, font, l, 16, 8 + i * 16, msg[0], msg[1], S))
-      if (layout !== 0 && items) {
-        const g = GRID[layout]
-        // attaques : petite police du jeu, 1 pixel plus bas (fenêtres de 64 pixels de large : « LANCE-FLAMME » y tient)
-        const itemFont = layout === 2 ? (ui.font ?? font) : font
-        const dy = layout === 2 && ui.font ? 1 : 0
+      const dark = hudInk(hud.ink, pal)
+      if (layout !== 2) {
+        const msg = hudInk(hud.message.ink, pal)
+        const at = layout === 1 ? hud.prompt : hud.message
+        lines.slice(0, 2).forEach((l, i) => drawGameText(ctx, font, l, at.x, at.y + oy + i * hud.message.lineH, msg[0], msg[1], S))
+      }
+      if (grid && items) {
+        const g = grid
+        // attaques : police étroite, sinon petite police un peu plus bas (fenêtres de 64 pixels : « LANCE-FLAMME » y tient)
+        const itemFont = layout === 2 ? (narrow ?? ui.font ?? font) : font
+        const dy = layout === 2 && !narrow && ui.font ? hud.moves.smallDy : 0
         items.slice(0, 4).forEach((it, i) => {
           const x = g.x + (i % 2) * g.dx
           const y = g.y + Math.floor(i / 2) * g.dy
-          const c = it.disabled ? [pal[23] ?? '#b0b0b0', pal[16 + 9] ?? '#e0e0e0'] : dark
+          const c = it.disabled ? hudInk(hud.disabled, pal) : dark
           if (i === cursor) drawGameText(ctx, font, '▶', x - 8, y, dark[0], dark[1], S)
           drawGameText(ctx, itemFont, it.label, x, y + dy, c[0], c[1], S)
         })
       }
       if (layout === 2 && info) {
-        drawGameText(ctx, font, info[0], 168, 8, dark[0], dark[1], S)
-        drawGameText(ctx, ui.font ?? font, info[1], 168, 24 + (ui.font ? 1 : 0), dark[0], dark[1], S) // type : petite police aussi
+        const write = (f: typeof font, t: string, x: number, y: number, c: Ink, squeeze = 1): number => drawGameText(ctx, f, t, x, y, c[0], c[1], S, squeeze)
+        const pp = { ...hud.pp, x: hud.pp.x + ex, y: hud.pp.y + oy, numbersX: (hud.pp.numbersX ?? 0) + ex }
+        const type = { ...hud.type, x: hud.type.x + ex, y: hud.type.y + oy }
+        if (pp.ppColors) {
+          const c = pp.ppColors[ppState(info.pp, info.maxPp)]
+          write(narrow ?? ui.font ?? font, 'PP', pp.x, pp.y + (!narrow && ui.font ? hud.moves.smallDy : 0), c)
+          const digit = textWidth(font, '0')
+          const slash = pp.numbersX + digit * 2
+          write(font, String(info.pp), slash - textWidth(font, String(info.pp)), pp.y, c)
+          const after = write(font, '/', slash, pp.y, c)
+          write(font, String(info.maxPp), after + digit * 2 - textWidth(font, String(info.maxPp)), pp.y, c)
+        } else write(font, `PP   ${info.pp}/${info.maxPp}`, pp.x, pp.y, dark)
+        const label = narrow ?? ui.font ?? font // type : petite police aussi
+        const smallDy = !narrow && ui.font ? type.smallDy : 0
+        if (!type.bigName) write(label, `TYPE/${info.type}`, type.x, type.y + smallDy, dark)
+        else {
+          const end = write(label, 'TYPE/', type.x, type.y + smallDy, dark)
+          const room = type.x + type.width - end
+          const name = narrow && textWidth(font, info.type) > room ? narrow : font
+          write(name, info.type, end, type.y, dark, Math.min(1, room / textWidth(name, info.type)))
+        }
       }
     })
     return () => {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, ui])
+  }, [key, ui, S, cols, rows])
 
-  const g = layout === 0 ? null : GRID[layout]
+  const g = grid
   return (
-    <div className="relative h-full w-full">
-      <canvas ref={ref} width={W * S} height={H * S} className="block h-full w-full" style={{ imageRendering: 'pixelated' }} />
+    <div ref={setSlot} className="relative h-full w-full">
+      {box && (
+      <div className="absolute" style={{ left: box.x, top: box.y, width: (cols * S) / box.dpr, height: (rows * S) / box.dpr }}>
+      <canvas ref={ref} width={cols * S} height={rows * S} className="block h-full w-full" style={{ imageRendering: 'pixelated' }} />
       {g &&
         items?.slice(0, 4).map((it, i) => (
           <button
@@ -87,10 +134,10 @@ export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHov
             disabled={it.disabled}
             className="absolute cursor-pointer bg-transparent"
             style={{
-              left: `${((g.x - 8 + (i % 2) * g.dx) / W) * 100}%`,
-              top: `${((g.y + Math.floor(i / 2) * g.dy) / H) * 100}%`,
-              width: `${(g.dx / W) * 100}%`,
-              height: `${(g.dy / H) * 100}%`
+              left: `${((g.x - 8 + (i % 2) * g.dx) / cols) * 100}%`,
+              top: `${((g.y + Math.floor(i / 2) * g.dy) / rows) * 100}%`,
+              width: `${(g.dx / cols) * 100}%`,
+              height: `${(g.dy / rows) * 100}%`
             }}
             onMouseEnter={() => onHover?.(i)}
             onClick={(e) => {
@@ -99,6 +146,8 @@ export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHov
             }}
           />
         ))}
+      </div>
+      )}
     </div>
   )
 }

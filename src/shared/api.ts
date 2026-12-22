@@ -29,6 +29,7 @@ import type { LavaFxMeta, LavaSheet } from './lavaFx'
 import type { BattleAction, BattleSprites, BattleView } from './battle'
 import type { BattleBackground } from './battleBg'
 import type { BattleUi } from './battleUi'
+import type { DsUi } from './dsUi'
 import type { GameNames } from './names'
 import type { SaveLocation, SaveStatus, SlotSummary } from './mon'
 import type { GameRules } from './rules'
@@ -55,6 +56,15 @@ export interface BattleTransitionInfo {
   team?: 'aqua' | 'magma' | null // logo de Team (Émeraude)
   art?: { meta: TransitionMeta; pics: Record<string, string> } | null // réglages et images lus dans la ROM (PNG base64)
   mugshot?: MugshotView | null // Conseil 4 / Champion : transition « portrait »
+  platine?: import('./gen4Scene').G4Transition // Sinnoh : transition et écran VS de la DS
+}
+
+// Où commence le combat (transition de Sinnoh : terrain sous les pieds, créature imposée).
+export interface BattleWhere {
+  tile?: number
+  grass?: boolean
+  water?: boolean
+  species?: number
 }
 
 export interface MugshotView {
@@ -139,7 +149,7 @@ import type { PokenavTutorial } from './pokenav'
 import type { RematchView } from './emRematch'
 
 // Parc Safari : Safari Balls et pas restants
-export type SafariStatus = { balls: number; steps: number }
+export type SafariStatus = { balls: number; steps: number; from?: SaveLocation }
 
 export const IPC = {
   romImport: 'rom:import',
@@ -163,10 +173,16 @@ export const IPC = {
   battleBackground: 'battle:background',
   battleTransition: 'battle:transition',
   battleUi: 'battle:ui',
+  dsUi: 'ds:ui',
   menuScreens: 'battle:menuScreens',
   hudFont: 'hud:font',
   itemIcon: 'item:icon',
   monIcon: 'mon:icon',
+  g4Scene: 'ds:g4Scene',
+  platineAnim: 'platine:anim',
+  platineBall: 'platine:ball',
+  dsItem: 'ds:item',
+  dsMonIcon: 'ds:monIcon',
   eggGfx: 'egg:gfx',
   badgeImage: 'badge:image',
   moveAnim: 'battle:moveanim',
@@ -321,6 +337,10 @@ export const IPC = {
   rockSmash: 'wild:rockSmash',
   repelAllows: 'repel:allows',
   fish: 'fish:cast',
+  sinnohStarter: 'sinnoh:starter',
+  sinnohHealed: 'sinnoh:healed',
+  sinnohFly: 'sinnoh:fly',
+  sinnohGender: 'sinnoh:gender',
   shopGet: 'shop:get',
   shopAct: 'shop:act',
   windowGet: 'window:get',
@@ -372,8 +392,15 @@ export interface PreloadApi {
   duelCall: (req: import('./coop/duelProtocol').DuelRequest) => Promise<unknown> // combat entre joueurs (renderer : net/duelApi.ts)
   onDuelUpdate: (cb: (u: import('./coop/duelProtocol').DuelUpdate) => void) => () => void
   onBattleUpdate: (cb: (view: BattleView) => void) => () => void
-  getBattleSprites: (dexNum: number, shiny: boolean) => Promise<BattleSprites>
+  getBattleSprites: (dexNum: number, shiny: boolean, look?: import('./monLook').MonLook) => Promise<BattleSprites>
   getBattleUi: () => Promise<BattleUi | null>
+  /** Habillage DS (partie à Sinnoh, ROM Platine) ; null sinon. */
+  getDsUi: () => Promise<DsUi | null>
+  getPlatineAnim: (req: import('./gen4Effect/types').G4Request) => Promise<import('./gen4Effect/types').G4Bundle | null> // Sinnoh : animation de la ROM Platine
+  getPlatineBall: (item: number) => Promise<(import('./gen4Effect/ball').G4BallData & { positions: Int32Array }) | null>
+  getGen4Scene: (query: import('./gen4Scene').G4SceneQuery) => Promise<import('./gen4Scene').G4SceneData | null> // Sinnoh ; null ailleurs
+  getDsItem: (num: number) => Promise<{ icon: string | null; desc: string } | null> // objet du Sac, image et texte de Platine
+  getDsMonIcon: (dex: number) => Promise<string | null> // icône Platine de l'écran Équipe en combat
   getMenuScreens: () => Promise<import('./menuScreens').MenuScreens | null> // écrans Équipe et Sac de la ROM
   getHudFont: () => Promise<PixelFont | null> // police en pixels du cadre de PV (System de Windows), null si absente
   getBadgeImage: (n: number) => Promise<string | null> // sprite 16x16 du badge n (0-7), lu dans la ROM
@@ -534,6 +561,11 @@ export interface PreloadApi {
   rockSmash: (group: number, index: number, buff: number, flute: number) => Promise<boolean> // rocher cassé : rencontre tirée dans la table Éclate-Roc (après le test du taux), Repousse compris
   repelAllows: (group: number, index: number, kind?: 'land' | 'water') => Promise<boolean> // tire la rencontre (terre/eau) ; false = Repousse ou table vide
   fish: (group: number, index: number, rod: number, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts }> // pêche : ok = l'eau de la carte a des monstres ; roll : tire celui qui mord
+  // Sinnoh, équipe vide : sans numéro, les trois monstres proposés (null = rien à choisir) ; avec, le monstre est donné
+  sinnohStarter: (pick?: number) => Promise<string[] | null>
+  sinnohGender: (pick?: 0 | 1) => Promise<string | null> // sans choix : la question de la ROM ; avec : retenu
+  sinnohFly: () => Promise<{ name: string; group: number; index: number; x: number; y: number }[]> // villes déjà visitées
+  sinnohHealed: (at: SaveLocation) => Promise<void> // soin à Sinnoh : retenu comme lieu de retour si c'est un Centre
   getBag: () => Promise<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number; field?: boolean; desc?: string; compat?: ('apte' | 'non' | 'connue')[] }[]>
   getShop: (items: number[]) => Promise<ShopView>
   shopAct: (items: number[], act: ShopAct) => Promise<ShopView>
@@ -568,9 +600,10 @@ export interface PreloadApi {
   hofRecord: (entry: import('./coop/hallOfFame').HofEntry) => Promise<{ entry: import('./coop/hallOfFame').HofEntry; first: boolean }> // gardée la 1re fois seulement
   blackout: (vsTrainer?: boolean) => Promise<{ lost: number; group: number; index: number; x: number; y: number; text: string }>
   getAudioIndex: () => Promise<import("./m4a/index").AudioIndex | null>
+  platineSound: (req: import('./gen4Songs').PlatineRequest) => Promise<unknown> // son de la ROM Platine (parties de Sinnoh), null ailleurs
   getBattleBackground: (group: number, index: number, onTallGrass: boolean, onWater?: boolean, trainerId?: number, species?: number, tileBeh?: number) => Promise<BattleBackground>
   // infos pour choisir la transition d'entrée en combat comme le jeu (tire aussi la rencontre sauvage à l'avance)
-  getBattleTransition: (group: number, index: number, trainerId: number | null, forcedLevel: number | null) => Promise<BattleTransitionInfo | null>
+  getBattleTransition: (group: number, index: number, trainerId: number | null, forcedLevel: number | null, where?: BattleWhere) => Promise<BattleTransitionInfo | null>
 }
 
 
@@ -586,5 +619,6 @@ export interface TrainerCard {
   wildBattles: number // combats sauvages (Safari compris)
   wildKos: number // sauvages mis K.O.
   gender: 0 | 1 // 0 garçon, 1 fille (portrait de l'intro)
+  gymLeaders?: string[] // Sinnoh : Champion de chaque badge, lu dans la ROM Platine
   flags: number[] // drapeaux de l'histoire (badges 0x820 + n ; dresseurs battus 0x500 + numéro)
 }

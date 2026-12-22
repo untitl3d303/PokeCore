@@ -36,6 +36,7 @@ import { safariSpecial } from './safari'
 import { hoennSpecial } from './hoennSpecials'
 import { berrySpecial } from './berries'
 import { activeRom } from './romStore'
+import { platineDaycare } from './source/platine'
 import { loadSave, writeSave } from './saveStore'
 import { noteShinyGift } from './shinyHunt'
 import { getRun, shinyOddsFor } from './runStore'
@@ -52,6 +53,8 @@ const LAX_INCENSE = 221
 
 let texts: { sha1: string; data: DaycareTexts | null } | null = null
 async function loadTexts(): Promise<DaycareTexts | null> {
+  const sinnoh = await platineDaycare()
+  if (sinnoh) return sinnoh
   const rom = await activeRom()
   if (!rom) return null
   if (texts?.sha1 === rom.sha1) return texts.data

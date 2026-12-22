@@ -2,6 +2,7 @@
 import { tr } from '../lang/tr'
 import type { Region } from '../game'
 import { cleanRulesPatch, DEFAULT_RULES, type GameRules } from '../rules'
+import { clampRandom, cleanOwnedGens, lobbyGenCap, ownedGens } from '../randomizer/gens'
 
 export const MIN_PLAYERS = 2
 export const MAX_PLAYERS = 8
@@ -27,6 +28,7 @@ export interface LobbyPlayer {
   name: string
   ready: boolean
   team: number // équipe 1-4 (0 = aucune) ; utilisée si settings.teams
+  gens?: number[] // générations dont ses ROM donnent les images (absent = ancienne version : 1 à 3)
 }
 
 export type LobbyError =
@@ -60,13 +62,14 @@ export interface LobbyState {
 }
 
 export type LobbyMessage =
-  | { type: 'join'; id: string; name: string }
+  | { type: 'join'; id: string; name: string; gens?: unknown }
+  | { type: 'gens'; id: string; gens: unknown } // mes ROM ont changé (ou premier envoi de l'hôte)
   | { type: 'leave'; id: string }
   | { type: 'ready'; id: string; ready: boolean }
   | { type: 'settings'; id: string; settings: Partial<LobbySettings> }
   | { type: 'capacity'; id: string; capacity: number }
   | { type: 'region'; id: string; region: Region } // hôte : région d'une partie jamais lancée
-  | { type: 'launch'; id: string; force?: boolean } // force : sauvegarde déjà lancée, on part sans les absents
+  | { type: 'launch'; id: string; force?: boolean; keepRandom?: boolean } // force : sauvegarde déjà lancée, on part sans les absents ; keepRandom : Random déjà figé
   | { type: 'kick'; id: string; target: string }
   | { type: 'team'; id: string; target: string; team: number } // un joueur choisit son équipe (l'hôte peut placer les autres)
   | { type: 'shuffle-teams'; id: string; seed: number } // hôte : équipes au hasard
@@ -98,7 +101,7 @@ export function createLobby(
     hostId,
     capacity: clampCapacity(capacity),
     settings: { ...DEFAULT_SETTINGS, ...cleanRulesPatch(settings) },
-    players: [{ id: hostId, name: cleanName(hostName) || tr('Hôte', 'Host'), ready: false, team: 0 }],
+    players: [{ id: hostId, name: cleanName(hostName) || tr('Hôte', 'Host'), ready: false, team: 0, gens: ownedGens(3) }],
     start: { ...start },
     groupId: group.groupId ?? '',
     region: group.region ?? 'kanto',
@@ -130,6 +133,14 @@ export function canLaunchWithout(s: LobbyState): boolean {
   return s.phase === 'waiting' && s.required.length > 0 && missingPlayers(s).length > 0 && allReady(s)
 }
 
+// Partie pas encore commencée : si l'arrivée ou les ROM d'un joueur changent les générations possibles, on reconfirme.
+function recount(before: LobbyState, after: LobbyState): LobbyState {
+  const r = after.settings.random
+  if (after.required.length > 0 || !r) return after
+  const gens = (s: LobbyState): string => clampRandom(r, lobbyGenCap(s.players)).gens.join()
+  return gens(before) === gens(after) ? after : { ...after, players: after.players.map((p) => ({ ...p, ready: false })) }
+}
+
 // Nouvel état après un message ; en cas de refus, seul lastError change.
 export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
   const s: LobbyState = { ...state, lastError: null }
@@ -143,7 +154,11 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
       if (s.players.some((p) => p.id === msg.id)) return fail(s, 'already-joined')
       if (s.players.length >= s.capacity) return fail(s, 'full')
       if (s.players.some((p) => nameKey(p.name) === nameKey(name))) return fail(s, 'name-taken')
-      return { ...s, players: [...s.players, { id: msg.id, name, ready: false, team: 0 }] }
+      return recount(s, { ...s, players: [...s.players, { id: msg.id, name, ready: false, team: 0, gens: cleanOwnedGens(msg.gens) }] })
+    }
+    case 'gens': {
+      if (!s.players.some((p) => p.id === msg.id)) return fail(s, 'unknown-player')
+      return recount(s, { ...s, players: s.players.map((p) => (p.id === msg.id ? { ...p, gens: cleanOwnedGens(msg.gens) } : p)) })
     }
     case 'leave': {
       if (!s.players.some((p) => p.id === msg.id)) return fail(s, 'unknown-player')
@@ -205,7 +220,10 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
       if (missingPlayers(s).length > 0 && !without) return fail(s, 'missing-players')
       if (!allReady(s)) return fail(s, 'not-ready')
       // Mode équipe : ceux qui n'ont pas choisi sont placés dans les équipes incomplètes.
-      return { ...s, phase: 'started', players: s.settings.teams ? fillTeams(s.players) : s.players }
+      // Nouvelle partie : le Random est rogné aux générations que tous les joueurs possèdent.
+      const r = s.settings.random
+      const settings = r && s.required.length === 0 && !msg.keepRandom ? { ...s.settings, random: clampRandom(r, lobbyGenCap(s.players)) } : s.settings
+      return { ...s, settings, phase: 'started', players: s.settings.teams ? fillTeams(s.players) : s.players }
     }
   }
 }

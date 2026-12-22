@@ -33,6 +33,11 @@ const header = (rom: NdsRom): Buffer => rom.read(0, 0x60)
 
 export const overlayCount = (rom: NdsRom): number => header(rom).readUInt32LE(0x54) >> 5
 
+/** Adresse à laquelle le jeu charge le module. */
+export function overlayAddress(rom: NdsRom, id: number): number {
+  return rom.read(header(rom).readUInt32LE(0x50) + id * 32, 32).readUInt32LE(4)
+}
+
 export function readOverlay(rom: NdsRom, id: number): Buffer {
   const h = header(rom)
   const e = rom.read(h.readUInt32LE(0x50) + id * 32, 32)

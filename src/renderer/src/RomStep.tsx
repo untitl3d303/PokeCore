@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { romTitle, type RomEntry } from '@shared/rom'
-import type { RomKind } from '@shared/romKinds'
+import { canPlayRegion, type RomKind } from '@shared/romKinds'
+import { REGIONS } from '@shared/game'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { tr } from '@shared/lang/tr'
@@ -11,19 +12,18 @@ import { useDsRom } from './settings/DsWarning'
 interface RomCardProps {
   title: string
   tag: string
-  required?: boolean
   picked?: string // titre de la ROM déjà choisie
   busy: boolean
   onPick: () => void
   children: ReactNode
 }
 
-function RomCard({ title, tag, required, picked, busy, onPick, children }: RomCardProps) {
+function RomCard({ title, tag, picked, busy, onPick, children }: RomCardProps) {
   return (
     <div className={`flex flex-col gap-2 rounded-xl border-2 p-3 ${picked ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-slate-700 bg-slate-900'}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold">{title}</span>
-        <span className={`rounded px-2 py-0.5 text-xs ${required ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-700/60 text-slate-300'}`}>{tag}</span>
+        <span className="rounded bg-slate-700/60 px-2 py-0.5 text-xs text-slate-300">{tag}</span>
       </div>
       <p className="text-xs text-slate-300">{children}</p>
       <div className="flex flex-wrap items-center gap-3">
@@ -42,7 +42,7 @@ function RomCard({ title, tag, required, picked, busy, onPick, children }: RomCa
 }
 
 // Noms des jeux sans {#Mon} : ce mot est lu dans la ROM, pas encore choisie ici.
-// Page « ROM » du premier lancement : toutes les ROM au même endroit (Rouge Feu obligatoire, Émeraude et Blanc 2 en plus).
+// Page « ROM » du premier lancement : toutes les ROM au même endroit (une ROM suffit, les autres en plus).
 // `only` : seulement celles-là (RomsWelcome, pour ceux qui jouaient déjà).
 export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk: (ok: boolean) => void; onBusy: (busy: boolean) => void }) {
   const show = (k: RomKind): boolean => (!only || only.includes(k)) && (k !== 'hoenn' || HOENN_PLAYABLE)
@@ -55,11 +55,11 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
   const refresh = (): void => {
     refreshDs()
     void window.api.romEntries().then((l) => {
-      const kanto = l.find((e) => e.region === 'kanto' && e.status === 'ok') ?? null
-      setGba(kanto)
+      const usable = Object.fromEntries(l.filter((e) => e.status === 'ok').map((e) => [e.region, e.info]))
+      setGba(l.find((e) => e.region === 'kanto' && e.status === 'ok') ?? null)
       setEmerald(l.find((e) => e.region === 'hoenn' && e.status === 'ok') ?? null)
       setPlatinum(l.find((e) => e.region === 'sinnoh' && e.status === 'ok') ?? null)
-      onOk(!!kanto)
+      onOk(REGIONS.some((r) => canPlayRegion(usable, r.id)))
     })
   }
   useEffect(refresh, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -82,16 +82,23 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
           'Le jeu lit seulement tes fichiers : ils restent chez toi, jamais copiés.',
           'The game only reads your files: they stay on your computer, never copied.'
         )}
+        {!only && (
+          <>
+            {' '}
+            {SINNOH_PLAYABLE
+              ? tr('Une seule ROM de région suffit (.gba, ou Platine en .nds) : tu joueras dans sa région.', 'A single region ROM is enough (.gba, or Platinum .nds): you will play in its region.')
+              : tr('Une seule ROM de région suffit (.gba) : tu joueras dans sa région.', 'A single region ROM is enough (.gba): you will play in its region.')}
+          </>
+        )}
       </p>
       {show('kanto') && <RomCard
         title={tr('Rouge Feu ou Vert Feuille (.gba)', 'FireRed or LeafGreen (.gba)')}
-        tag={tr('Nécessaire', 'Required')}
-        required
+        tag={tr('Région de Kanto', 'Kanto region')}
         picked={gba ? romTitle(gba.info) : undefined}
         busy={busy}
         onPick={() => void choose('gba')}
       >
-        {tr('Sans elle, le jeu ne peut pas se lancer. Versions française et USA acceptées.', 'The game cannot start without it. French and USA versions accepted.')}
+        {tr('Pour jouer à Kanto, seul ou avec tes amis. Versions française et USA acceptées.', 'To play in Kanto, alone or with friends. French and USA versions accepted.')}
       </RomCard>}
       {show('hoenn') && <RomCard
         title={tr('Émeraude (.gba)', 'Emerald (.gba)')}
@@ -101,8 +108,8 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
         onPick={() => void choose('gba')}
       >
         {tr(
-          'Nécessaire pour jouer à Hoenn (bêta), seul ou avec tes amis. Versions française et USA acceptées.',
-          'Required to play in Hoenn (beta), alone or with friends. French and USA versions accepted.'
+          'Pour jouer à Hoenn (bêta), seul ou avec tes amis. Versions française et USA acceptées.',
+          'To play in Hoenn (beta), alone or with friends. French and USA versions accepted.'
         )}
       </RomCard>}
       {!only && SINNOH_PLAYABLE && <RomCard
@@ -113,8 +120,8 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
         onPick={() => void choose('ds')}
       >
         {tr(
-          'Facultative : nécessaire pour te promener à Sinnoh (bêta), avec une ROM GBA. Version française.',
-          'Optional: needed to explore Sinnoh (beta), together with a GBA ROM. French version.'
+          'Pour jouer à Sinnoh (bêta), seul ou avec tes amis, et la génération 4 au Random. Version française.',
+          'To play in Sinnoh (beta), alone or with friends, and generation 4 in Random. French version.'
         )}
       </RomCard>}
       {show('ds') && <RomCard

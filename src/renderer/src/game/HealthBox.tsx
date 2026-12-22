@@ -11,12 +11,14 @@ import {
   UI,
   type BattleUi,
 } from '@shared/battleUi'
+import { romHud } from '@shared/romHud'
 
 interface Props {
   mon: BattleMon
   side: 'player' | 'foe'
   ui: BattleUi
   caught?: boolean // adversaire sauvage dont l'espèce est déjà capturée : petite Ball de la ROM
+  doubles?: boolean // combat double : certains jeux ont un cadre du joueur à part
 }
 
 const STATUS_ICON: Record<string, number> = { psn: 0, tox: 0, par: 1, slp: 2, frz: 3, brn: 4 }
@@ -50,9 +52,9 @@ function cleanStatusIcon(sheet: HTMLImageElement, index: number): HTMLCanvasElem
   return c
 }
 
-// Cadre de PV d'origine : image de la ROM + barres (PV, expérience) recomposées tuile par tuile.
-export function healthBoxHeight(side: 'player' | 'foe'): number {
-  return side === 'player' ? 40 : 32
+// Cadre de PV d'origine : image de la ROM + barres (PV, expérience) recomposées tuile par tuile. Places : romHud.
+export function healthBoxHeight(side: 'player' | 'foe', small = false): number {
+  return side === 'player' && !small ? 40 : 32
 }
 
 // Fait glisser la barre d'expérience vers sa nouvelle valeur ; à une montée de niveau, elle se remplit puis repart de 0.
@@ -87,10 +89,14 @@ export function useAnimatedExp(level: number, target: number): number {
   return shown
 }
 
-export default function HealthBox({ mon, side, ui, caught }: Props) {
+export default function HealthBox({ mon, side, ui, caught, doubles }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const expShown = useAnimatedExp(mon.level, mon.expPct ?? 0)
-  const H = healthBoxHeight(side)
+  const hud = romHud(ui.game).health
+  const small = side === 'player' && Boolean(doubles && hud.playerDouble && ui.playerDouble)
+  const geo = small ? hud.playerDouble! : hud[side]
+  const boxImage = small ? ui.playerDouble! : side === 'player' ? ui.player : ((doubles && ui.foeDouble) || ui.foe)
+  const H = healthBoxHeight(side, small)
   // agrandissement entier le plus proche de la place prévue : tous les pixels du cadre ont la même taille.
   // Adversaire calé en haut à gauche, joueur en bas à droite (il ne déborde pas sur la boîte de texte).
   const slot = useRef<HTMLDivElement>(null)
@@ -121,7 +127,7 @@ export default function HealthBox({ mon, side, ui, caught }: Props) {
   useEffect(() => {
     let alive = true
     void Promise.all([
-      load(side === 'player' ? ui.player : ui.foe),
+      load(boxImage),
       load(ui.elements),
       load(ui.status),
       showCaught && ui.caught ? load(ui.caught).catch(() => null) : Promise.resolve(null)
@@ -136,53 +142,55 @@ export default function HealthBox({ mon, side, ui, caught }: Props) {
       const statusIndex = mon.status ? STATUS_ICON[mon.status] : undefined
       if (statusIndex !== undefined && st) {
         // le fond blanc autour de l'icône (relié aux bords) devient transparent : on revoit le cadre dessous
-        ctx.drawImage(cleanStatusIcon(st, statusIndex), 0, 0, 24, 8, UI.statusX * S, UI.barY * S, 24 * S, 8 * S)
-      } else {
-        ctx.drawImage(el, 0, 0, 16, 8, UI.labelX * S, UI.barY * S, 16 * S, 8 * S)
-        // espèce déjà capturée : la Ball à gauche de « PV » (le jeu l'efface quand il y a un statut)
-        if (ball) ctx.drawImage(ball, 0, 0, 8, 8, UI.caughtX * S, UI.barY * S, 8 * S, 8 * S)
+        ctx.drawImage(cleanStatusIcon(st, statusIndex), 0, 0, 24, 8, geo.status.x * S, geo.status.y * S, 24 * S, 8 * S)
       }
+      if (statusIndex === undefined || !geo.status.hidesLabel) ctx.drawImage(el, 0, 0, 16, 8, geo.labelX * S, geo.barY * S, 16 * S, 8 * S)
+      // espèce déjà capturée : la Ball à gauche de « PV » (le jeu l'efface quand il y a un statut)
+      if (statusIndex === undefined && ball) ctx.drawImage(ball, 0, 0, 8, 8, geo.caughtX * S, geo.barY * S, 8 * S, 8 * S)
       // barre de PV : 6 tuiles, chacune choisie selon son remplissage (0 à 8 pixels)
       const hpPixels = filledPixels(mon.hpBar ?? mon.hp, mon.maxHp, UI.barTiles * 8)
       const row = hpColorRow(mon.hpBar ?? mon.hp, mon.maxHp)
       for (let t = 0; t < UI.barTiles; t++) {
         const k = tileFill(hpPixels, t)
-        ctx.drawImage(el, k * 8, row * 8, 8, 8, (UI.barX + t * 8) * S, UI.barY * S, 8 * S, 8 * S)
+        ctx.drawImage(el, k * 8, row * 8, 8, 8, (geo.barX + t * 8) * S, geo.barY * S, 8 * S, 8 * S)
       }
       // barre d'expérience (joueur seulement) : 8 tuiles
-      if (side === 'player') {
+      if (geo.exp) {
         const expPixels = Math.floor(expShown * UI.expTiles * 8)
         for (let t = 0; t < UI.expTiles; t++) {
           const k = tileFill(expPixels, t)
-          ctx.drawImage(el, k * 8, 4 * 8, 8, 8, (UI.expX + t * 8) * S, UI.expY * S, 8 * S, 8 * S)
+          ctx.drawImage(el, k * 8, 4 * 8, 8, 8, (geo.exp.x + t * 8) * S, geo.exp.y * S, 8 * S, 8 * S)
         }
       }
       // textes, avec la police du jeu (la ligne de base des lettres est à 11 pixels du haut du glyphe)
       const font = ui.font
       if (font) {
-        const ink = '#424242'
-        const shade = '#ded6b5'
+        const { ink, shade } = hud
         const name = gbaUpper(mon.name)
         const gender = mon.gender ? (mon.gender === 'M' ? '♂' : '♀') : ''
         const prefix = tr('N.', 'Lv.')
-        const { levelX, squeeze } = nameLine(font, name, gender, prefix, mon.level)
-        // le cadre porte l'étiquette anglaise « Lv » : effacée avant le nom, qui peut passer dessus
-        ctx.fillStyle = '#ffffde'
-        ctx.fillRect(63 * S, 9 * S, 30 * S, 7 * S)
-        const end = drawGameText(ctx, font, name, UI.nameX, 4, ink, shade, S, squeeze)
+        const { levelX, squeeze } = nameLine(font, name, gender, prefix, mon.level, geo)
+        // inscription du cadre effacée avant le nom, qui peut passer dessus
+        if (hud.erase) {
+          ctx.fillStyle = hud.erase.color
+          ctx.fillRect(hud.erase.x * S, hud.erase.y * S, hud.erase.w * S, hud.erase.h * S)
+        }
+        const end = drawGameText(ctx, font, name, geo.nameX, geo.textY, ink, shade, S, squeeze)
         // symbole du sexe, en bleu ou rose comme dans le jeu
-        if (gender) drawGameText(ctx, font, gender, end, 4, mon.gender === 'M' ? '#4a9cf7' : '#f77373', shade, S)
-        drawGameText(ctx, font, prefix + mon.level, levelX, 4, ink, shade, S)
-        if (side === 'player') {
-          drawGameText(ctx, font, String(mon.hp), 64 - textWidth(font, String(mon.hp)), 20, ink, shade, S)
-          drawGameText(ctx, font, String(mon.maxHp), 73, 20, ink, shade, S)
+        if (gender) drawGameText(ctx, font, gender, end, geo.textY, mon.gender === 'M' ? hud.male : hud.female, shade, S)
+        drawGameText(ctx, font, prefix + mon.level, levelX, geo.textY, ink, shade, S)
+        if (geo.hp) {
+          const { y, curEnd, slashX, maxX, maxEnd } = geo.hp
+          drawGameText(ctx, font, String(mon.hp), curEnd - textWidth(font, String(mon.hp)), y, ink, shade, S)
+          if (slashX !== undefined) drawGameText(ctx, font, '/', slashX, y, ink, shade, S)
+          drawGameText(ctx, font, String(mon.maxHp), maxX ?? maxEnd! - textWidth(font, String(mon.maxHp)), y, ink, shade, S)
         }
       }
     })
     return () => {
       alive = false
     }
-  }, [mon.name, mon.gender, mon.level, mon.hp, mon.hpBar, mon.maxHp, mon.status, mon.shiny, expShown, side, ui, H, S, showCaught])
+  }, [mon.name, mon.gender, mon.level, mon.hp, mon.hpBar, mon.maxHp, mon.status, mon.shiny, expShown, side, ui, H, S, showCaught, hud, geo, boxImage])
 
   return (
     <div ref={slot} className="relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>

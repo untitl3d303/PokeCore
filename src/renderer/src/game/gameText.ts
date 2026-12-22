@@ -1,4 +1,4 @@
-import { gameCode, textWidth, type FontData } from '@shared/battleUi'
+import { fontCode, textWidth, type FontData } from '@shared/battleUi'
 import { word } from '@shared/lang/words'
 
 // Écrit un texte avec une police du jeu, pixel par pixel (1 = encre, 2 = ombre).
@@ -16,7 +16,7 @@ export function drawGameText(
 ): number {
   let px = x
   for (const ch of text) {
-    const code = gameCode(ch)
+    const code = fontCode(font, ch)
     const glyph = font.glyphs[code] ?? ''
     const gw = glyph.length / 16
     for (let i = 0; i < glyph.length; i++) {

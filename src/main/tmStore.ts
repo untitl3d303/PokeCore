@@ -2,9 +2,12 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
+import { platineTms } from './source/platine'
 
 // Table des CT/CS (numéros d'attaques de la ROM), lue dans le cache.
 export async function loadTms(): Promise<number[] | null> {
+  const sinnoh = await platineTms()
+  if (sinnoh) return sinnoh
   const rom = await activeRom()
   if (!rom) return null
   try {

@@ -1,4 +1,5 @@
 import { Dex } from '@pkmn/dex'
+import { isSinnoh } from './sinnohPlay'
 
 // Génération des règles : tout (attaques, stats, types, learnsets, simulateur) vient de monstre Showdown
 // à cette génération. Pour passer à une génération supérieure, on change seulement cette valeur.
@@ -20,11 +21,24 @@ export function modernRules(): boolean {
   return (playGens() ?? []).some((g) => g > GEN)
 }
 
+/** Cette génération est cochée dans le Random de la partie. */
+export const playsGen = (gen: number): boolean => (playGens() ?? []).includes(gen)
+
+export type Learnset = Record<string, string[]>
+// Apprentissages de la région jouée lus dans sa ROM (Sinnoh, source/sinnohLearn.ts) ; null = ceux du simulateur.
+let nativeLearnsets: (species: string) => Promise<Learnset | null> = async () => null
+export function setNativeLearnsets(f: (species: string) => Promise<Learnset | null>): void {
+  nativeLearnsets = f
+}
+
+/** Dernière génération présente dans la région jouée, sans Random : Sinnoh a la 4e. */
+export const homeGen = (): number => (isSinnoh() ? 4 : GEN)
+
 // Une évolution existe si sa génération est cochée. Une espèce garde toujours celles de sa génération ou d'avant.
 export function evolutionAllowed(from: { gen: number }, to: { gen: number }): boolean {
   if (to.gen > LAST_GEN) return false
   const gens = playGens()
-  return to.gen <= from.gen || (gens ? gens.includes(to.gen) : to.gen <= GEN)
+  return to.gen <= from.gen || (gens ? gens.includes(to.gen) : to.gen <= homeGen())
 }
 
 // Codes de Showdown qui comptent pour cette espèce : L = niveau, M = CT/CS, E = oeuf, T = maître des capacités.
@@ -33,18 +47,24 @@ function sourcePrefixes(species: string, kind: 'L' | 'M' | 'E' | 'T'): string[] 
   return kind === 'L' ? [`${LAST_GEN}L`] : [`3${kind}`, `4${kind}`, `5${kind}`]
 }
 
-export async function learnsBy(species: string, moveId: string, kind: 'L' | 'M' | 'E' | 'T'): Promise<boolean> {
-  const prefixes = sourcePrefixes(species, kind)
+// Apprentissages de l'espèce et codes qui comptent pour chacun des genres demandés.
+async function learnsetOf(species: string, kinds: ('L' | 'M' | 'E' | 'T')[]): Promise<{ learnset: Learnset; prefixes: string[] }> {
+  const native = await nativeLearnsets(species)
+  if (native) return { learnset: native, prefixes: kinds.map((k) => `4${k}`) }
   const data = await gameDex.learnsets.get(species)
-  return (data.learnset?.[moveId] ?? []).some((s) => prefixes.some((p) => s.startsWith(p)))
+  return { learnset: (data.learnset ?? {}) as Learnset, prefixes: kinds.flatMap((k) => sourcePrefixes(species, k)) }
+}
+
+export async function learnsBy(species: string, moveId: string, kind: 'L' | 'M' | 'E' | 'T'): Promise<boolean> {
+  const { learnset, prefixes } = await learnsetOf(species, [kind])
+  return (learnset[moveId] ?? []).some((s) => prefixes.some((p) => s.startsWith(p)))
 }
 
 // Attaques apprises par montée de niveau, avec tous leurs niveaux (ordre de Showdown).
 export async function levelMoves(species: string): Promise<{ move: string; levels: number[] }[]> {
-  const [prefix] = sourcePrefixes(species, 'L')
-  const data = await gameDex.learnsets.get(species)
+  const { learnset, prefixes: [prefix] } = await learnsetOf(species, ['L'])
   const out: { move: string; levels: number[] }[] = []
-  for (const [move, sources] of Object.entries(data.learnset ?? {})) {
+  for (const [move, sources] of Object.entries(learnset)) {
     const levels = sources
       .filter((s) => s.startsWith(prefix))
       .map((s) => Number(s.slice(prefix.length)))
@@ -61,7 +81,7 @@ export async function levelUpMoves(species: string, level: number): Promise<stri
     const known = levels.filter((l) => l <= level)
     if (known.length > 0) learned.push({ level: Math.min(...known), move })
   }
-  learned.sort((a, b) => a.level - b.level)
+  learned.sort((a, b) => a.level - b.level) // à niveau égal : l'ordre de la table
   return learned.slice(-4).map((x) => x.move)
 }
 
@@ -73,8 +93,7 @@ export async function movesLearnedAt(species: string, level: number): Promise<st
 // Attaques qu'un monstre de ce niveau peut connaître légalement : par niveau (jusqu'au sien), CT/CS et maîtres des capacités.
 export async function legalMoves(species: string, level: number): Promise<string[]> {
   const out = new Set((await levelMoves(species)).filter((m) => m.levels.some((l) => l <= level)).map((m) => m.move))
-  const prefixes = [...sourcePrefixes(species, 'M'), ...sourcePrefixes(species, 'T')]
-  const data = await gameDex.learnsets.get(species)
-  for (const [move, sources] of Object.entries(data.learnset ?? {})) if (sources.some((s) => prefixes.some((p) => s.startsWith(p)))) out.add(move)
+  const { learnset, prefixes } = await learnsetOf(species, ['M', 'T'])
+  for (const [move, sources] of Object.entries(learnset)) if (sources.some((s) => prefixes.some((p) => s.startsWith(p)))) out.add(move)
   return [...out].filter((m) => gameDex.moves.get(m).exists)
 }

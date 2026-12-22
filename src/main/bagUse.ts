@@ -1,3 +1,6 @@
+import { isSinnoh } from './sinnohPlay'
+import { tr } from '@shared/lang/tr'
+import { DS_ITEM_BASE, itemToDs } from '@shared/sinnohItems'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { POKEBLOCK_CASE_ITEM, WAILMER_PAIL_ITEM } from '@shared/pokeblockCase'
 import { logEvent } from '@shared/trust'
@@ -16,6 +19,7 @@ import type { PendingLearn } from '@shared/moveLearn'
 import { loadGrowth } from './growthStore'
 import { loadTms } from './tmStore'
 import { TM_FIRST_ITEM } from './gbaTms'
+import { isDsTm, isTmUsedUp, sinnohTmMove } from './sinnohItemData'
 import type { EvoInfo } from '@shared/evolution'
 import { gainFriendship, isStone, levelEvolution, stoneEvolution } from './evolve'
 import { BIKE_ITEMS } from '@shared/bike'
@@ -47,12 +51,15 @@ export type TmCompat = 'apte' | 'non' | 'connue'
 
 // Attaque enseignée par l'objet n (CT/CS), ou undefined.
 async function tmMoveOf(n: number): Promise<ReturnType<typeof gameDex.moves.get> | undefined> {
-  if (n < TM_FIRST_ITEM || n >= TM_FIRST_ITEM + 58) return undefined
-  const num = (await loadTms())?.[n - TM_FIRST_ITEM]
+  const ds = await sinnohTmMove(n) // CT51 à CT92, CS05 et CS08 de Platine
+  if (ds === undefined && (n < TM_FIRST_ITEM || n >= TM_FIRST_ITEM + 58)) return undefined
+  const num = ds ?? (await loadTms())?.[n - TM_FIRST_ITEM]
   return num ? gameDex.moves.all().find((m) => m.num === num) : undefined
 }
 
-const canLearnTm = (species: string, moveId: string): Promise<boolean> => learnsBy(species, moveId, 'M')
+// Une attaque apparue avec la 4e génération suit la liste des CT de cette génération.
+const canLearnTm = async (species: string, moveId: string): Promise<boolean> =>
+  gameDex.moves.get(moveId).gen > 3 && !isSinnoh() ? ((await gameDex.learnsets.get(species)).learnset?.[moveId] ?? []).some((s) => s.startsWith('4M')) : learnsBy(species, moveId, 'M')
 
 // Sac complet : les CT/CS portent le nom de leur attaque (« CT01 Mitra-Poing ») et l'aptitude de chaque équipier.
 export async function buildBagFull(save: SaveData, names: GameNames | null): Promise<BagEntry[]> {
@@ -69,13 +76,14 @@ export async function buildBagFull(save: SaveData, names: GameNames | null): Pro
 }
 
 // Objets qui se servent sans cible, ou avec choix d'une attaque.
+const HONEY = DS_ITEM_BASE + 94 // Sinnoh : pas d'arbre à Miel ici
 const ESCAPE_ROPE_NUM = 85 // Corde Sortie : traitée dans ipc.ts (téléportation)
 const FLUTES = [42, 43] // Flûtes Noire et Blanche : traitées dans ipc.ts
 // Bicyclette : montée / descente gérée par l'écran du Sac et la carte (renderer), jamais par useBagItem.
 // Cherche VS : utilisé sur la carte (renderer game/vsSeekerField.ts), jamais par useBagItem.
-const NO_TARGET = (n: number): boolean => n === VS_SEEKER_ITEM || n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in BIKE_ITEMS || rodOfItem(n) !== null
-const isUsable = (n: number | null): boolean =>
-  n !== null && (n === VS_SEEKER_ITEM || n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH)
+const NO_TARGET = (n: number): boolean => n === HONEY || n === VS_SEEKER_ITEM || n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in BIKE_ITEMS || rodOfItem(n) !== null
+export const isUsable = (n: number | null): boolean =>
+  n !== null && (n === VS_SEEKER_ITEM || n === HONEY || n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || isDsTm(n) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH)
 
 export function itemLabel(key: string, names: GameNames | null): string {
   const n = itemNumberOf(key)
@@ -88,7 +96,8 @@ const isHoennTool = (n: number | null): boolean => n === POKEBLOCK_CASE_ITEM || 
 export function buildBag(save: SaveData, names: GameNames | null): BagEntry[] {
   const hoenn = save.region === 'hoenn'
   return Object.entries(save.items)
-    .filter(([, n]) => n > 0)
+    // à Sinnoh, un objet qui n'existe qu'en 3e génération n'a pas de nom : il n'apparaît pas
+    .filter(([key, n]) => n > 0 && !(isSinnoh() && itemNumberOf(key) > 0 && !itemToDs(itemNumberOf(key))))
     .sort(([a], [b]) => itemNumberOf(a) - itemNumberOf(b))
     .map(([id, count]) => {
       const n = itemNumber(id)
@@ -225,7 +234,7 @@ async function teachTm(save: SaveData, key: string, n: number, slot: number, nam
     mon.ppUps?.push(0)
   }
   if (!(mon.tmMoves ??= []).includes(move.id)) mon.tmMoves.push(move.id) // réapprenable plus tard
-  if (n < TM_FIRST_ITEM + 50) {
+  if (isTmUsedUp(n)) {
     save.items[key] -= 1
     if (save.items[key] <= 0) delete save.items[key]
   }
@@ -259,13 +268,14 @@ async function useRareCandy(save: SaveData, key: string, slot: number, names: Ga
   for (const mv of deferred) out.push(msg().wantsLearn(label(mv)))
   mon.evoBlock = undefined
   const learn = deferred.length > 0 ? { uid: mon.uid, moves: deferred } : undefined
-  return { ok: true, message: out.join(' '), evo: levelEvolution(mon, names) ?? undefined, learn }
+  return { ok: true, message: out.join(' '), evo: levelEvolution(mon, names, new Date(), save.party, save.location) ?? undefined, learn }
 }
 
 export async function useBagItem(save: SaveData, key: string, slot: number, names: GameNames | null = null, forget?: number): Promise<UseResult> {
   const n = itemNumber(key)
   const banned = nzBagRefusal(save, key) // Nuzlocke : soins / Repousses interdits
   if (banned) return { ok: false, message: banned }
+  if (n === HONEY) return { ok: false, message: tr('Une douce odeur se dégage... mais rien ne vient.', 'A sweet scent spreads... but nothing comes.') }
   // un oeuf ne reçoit aucun objet (soin, vitamine, CT, pierre, Super Bonbon...) : « ça n'aura aucun effet » ; Repousse et Cendre Sacrée n'ont pas de cible
   if (save.party[slot]?.egg !== undefined && !(n !== null && NO_TARGET(n))) return { ok: false, message: msg().noEffect }
   if (isStone(n)) {
@@ -281,7 +291,7 @@ export async function useBagItem(save: SaveData, key: string, slot: number, name
     if (n in PP_ITEMS || n === PP_UP || n === PP_MAX) return usePpItem(save, key, n, slot, names, forget)
   }
   if (n === RARE_CANDY) return useRareCandy(save, key, slot, names)
-  if (n !== null && n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58 && (save.items[key] ?? 0) >= 1) return teachTm(save, key, n, slot, names, forget)
+  if (n !== null && ((n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || isDsTm(n)) && (save.items[key] ?? 0) >= 1) return teachTm(save, key, n, slot, names, forget)
   const mon = save.party[slot]
   const stats = mon ? computeStats(mon) : null
   if (n === null || !(n in ITEM_EFFECTS) || !mon || !stats || (save.items[key] ?? 0) < 1) {

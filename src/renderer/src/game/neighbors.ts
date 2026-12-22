@@ -31,6 +31,11 @@ export function getMapRegion(): Region {
   return mapRegion
 }
 
+// Cartes à reconstruire (Sinnoh : planches du héros choisi en cours de partie)
+export function clearMapCache(): void {
+  maps.clear()
+}
+
 export function getMapCached(group: number, index: number): Promise<MapDataResult> {
   const region = mapRegion
   return cached(maps, `${region}-${group}-${index}`, () => window.api.getMap(region, group, index))

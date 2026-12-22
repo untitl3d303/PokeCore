@@ -2,6 +2,7 @@
 // Les badges sont les drapeaux d'histoire badgeBase + n (n = 0 à 7) : 0x820 en Kanto, 0x867 en Hoenn (gameProfile.sysIds).
 import type { Region } from '../game'
 import { sysIds } from '../gameProfile'
+import { SINNOH_BADGE } from '../sinnohFlags'
 export const BADGE_COUNT = 8
 
 // Kanto. Niveau plafond selon le nombre de badges possédés = niveau du dernier
@@ -11,12 +12,15 @@ export const LEVEL_CAPS_BY_BADGES: readonly number[] = [14, 21, 24, 29, 43, 43, 
 // Hoenn : plus haut monstre de chaque champion, lu dans la table des dresseurs d'Émeraude (FR et USA identiques).
 export const HOENN_LEVEL_CAPS: readonly number[] = [15, 19, 24, 29, 31, 33, 42, 46, 100]
 
-export const defaultLevelCaps = (region?: Region): readonly number[] => (region === 'hoenn' ? HOENN_LEVEL_CAPS : LEVEL_CAPS_BY_BADGES)
+// Sinnoh : plus haut monstre de chaque champion au premier combat, dans l'ordre de Platine (vérifié sur la ROM par un test).
+export const SINNOH_LEVEL_CAPS: readonly number[] = [14, 22, 26, 32, 37, 41, 44, 50, 100]
+
+export const defaultLevelCaps = (region?: Region): readonly number[] => (region === 'hoenn' ? HOENN_LEVEL_CAPS : region === 'sinnoh' ? SINNOH_LEVEL_CAPS : LEVEL_CAPS_BY_BADGES)
 
 // Table qui vaut pour cette région : une table laissée par défaut suit la région jouée, une table réglée à la main reste telle quelle.
 export function regionLevelCaps(table: readonly number[], region?: Region): number[] {
   const same = (d: readonly number[]): boolean => table.length === d.length && table.every((n, i) => n === d[i])
-  return [...(same(LEVEL_CAPS_BY_BADGES) || same(HOENN_LEVEL_CAPS) ? defaultLevelCaps(region) : table)]
+  return [...(same(LEVEL_CAPS_BY_BADGES) || same(HOENN_LEVEL_CAPS) || same(SINNOH_LEVEL_CAPS) ? defaultLevelCaps(region) : table)]
 }
 
 // Table de niveaux max venue des réglages : 9 entiers de 1 à 100 (la table par défaut si illisible).
@@ -26,7 +30,7 @@ export function cleanLevelCaps(v: unknown): number[] {
 }
 
 export function badgeFlag(n: number, region?: Region): number {
-  return sysIds(region).badgeBase + n
+  return (region === 'sinnoh' ? SINNOH_BADGE : sysIds(region).badgeBase) + n
 }
 
 // Nombre de badges d'un joueur à partir de ses drapeaux.

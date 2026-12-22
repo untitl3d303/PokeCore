@@ -4,6 +4,8 @@ import BattleScreen from './BattleScreen'
 import { isDarkUnlit, isSurfing } from './MapScene'
 import { drawTransition, snapshotMap, transitionWidth } from './transitionDraw'
 import MugshotTransition from './MugshotTransition'
+import Gen4Transition from './Gen4Transition'
+import type { G4Transition } from '@shared/gen4Scene'
 import { drawRomTransition, type TransitionArt } from './transitionRom'
 import type { BattleTransitionInfo, MugshotView } from '@shared/api'
 import { GRAY, effectFrames, grayAt, introFrames } from '@shared/transitionFrames'
@@ -90,6 +92,7 @@ export default function BattleTransition(props: BattleProps) {
   const [kind, setKind] = useState<TransitionKind | null>(null)
   const [art, setArt] = useState<TransitionArt | null>(null)
   const [mug, setMug] = useState<MugshotView | null>(null) // Conseil 4 / Champion
+  const [platine, setPlatine] = useState<G4Transition | null>(null) // Sinnoh : transition de la DS
   // la musique de combat démarre avec la transition (comme le jeu) ; la carte reprend la sienne à la fin du combat
   useEffect(() => {
     void audio.battleMusic(props.trainerId, props.forced?.species)
@@ -97,9 +100,10 @@ export default function BattleTransition(props: BattleProps) {
     // effet choisi comme le jeu : lieu (grotte, grotte sombre, Surf), type de combat, niveaux comparés
     const env = { darkUnlit: isDarkUnlit(), surfing: isSurfing() }
     void window.api
-      .getBattleTransition(props.group, props.index, props.trainerId ?? null, props.forced?.level ?? null)
+      .getBattleTransition(props.group, props.index, props.trainerId ?? null, props.forced?.level ?? null, { tile: props.tileBeh, grass: props.onTallGrass, water: props.onWater, species: props.forced?.species })
       .catch(() => null)
       .then(async (info) => {
+        if (info?.platine) return setPlatine(info.platine)
         setArt(await loadArt(info?.art))
         if (info?.mugshot) setMug(info.mugshot)
         const where = transitionEnv({ ...env, mapType: info?.mapType ?? 0 })
@@ -111,6 +115,7 @@ export default function BattleTransition(props: BattleProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   if (!playing) return <BattleScreen {...props} />
+  if (platine) return <Gen4Transition transition={platine} onDone={() => setPlaying(false)} />
   if (!kind) return null
   if (mug) return <MugshotTransition view={mug} fades={art?.meta.fades ?? 2} onDone={() => setPlaying(false)} />
   return <TransitionOverlay kind={kind} art={art} onDone={() => setPlaying(false)} />

@@ -1,10 +1,15 @@
 import { ACCENTS, SYMBOLS } from './gbaChars'
+import { HUD_KANTO } from './romHud'
 
 // Police du jeu : largeur de chaque caractère et glyphes de 8x16 pixels (valeurs 0 à 3 : 1 = encre, 2 = ombre).
 export interface FontData {
   widths: number[]
   glyphs: string[]
+  extra?: Record<string, number> // caractères sans code GBA : leur case après les 256 premières (polices DS)
 }
+
+/** Case d'un caractère dans une police : la sienne propre, sinon son code GBA. */
+export const fontCode = (font: FontData, ch: string): number => font.extra?.[ch] ?? gameCode(ch)
 
 // Décalage vertical des sprites de combat, par numéro d'espèce.
 export interface MonCoords {
@@ -29,20 +34,16 @@ export interface BattleUi {
   dialog?: string | null // 40x48 : cadre de la boîte de dialogue sur la carte (gauche 16, milieu 8 à étirer, droite 16)
   menu?: string | null // 24x24 : cadre des menus (OUI/NON, choix), 3x3 tuiles à étirer
   caught?: string | null // 8x8 : Ball « espèce déjà capturée » du cadre ennemi (combats sauvages)
+  playerDouble?: string | null // 128x32 : cadre de PV du joueur en combat double (Émeraude)
+  foeDouble?: string | null // 128x32 : cadre adverse en combat double (Émeraude)
+  fontNarrow?: FontData | null // police étroite (Émeraude)
+  arrow?: string | null // 8x16 : flèche « la suite » de la boîte de dialogue (Émeraude)
+  game?: string // jeu de la ROM des images : places et couleurs dans romHud
 }
 
-// Géométrie en pixels de la console, mesurée sur les images de la ROM.
+// Tailles des barres (tuiles de 8 pixels), communes aux jeux ; leurs places sont dans romHud.
 export const UI = {
-  nameX: 12, // début du nom
-  levelX: 64, // début du niveau quand il a 3 chiffres
-  barX: 48, // la barre de PV : 6 tuiles de 8 pixels (le jeu la place 32 pixels après le bord gauche du cadre, + 16 pour « PV »)
-  barY: 16,
   barTiles: 6,
-  labelX: 32, // étiquette « PV »
-  statusX: 24, // icône de statut (elle remplace l'étiquette)
-  caughtX: 16, // Ball « déjà capturé » du cadre ennemi (même ligne que la barre ; le jeu l'efface s'il y a un statut)
-  expX: 32, // la barre d'expérience : 8 tuiles
-  expY: 32,
   expTiles: 8
 } as const
 
@@ -80,16 +81,23 @@ export function gameCode(ch: string): number {
 
 export function textWidth(font: FontData, text: string): number {
   let w = 0
-  for (const ch of text) w += font.widths[gameCode(ch)] ?? 0
+  for (const ch of text) w += font.widths[fontCode(font, ch)] ?? 0
   return w
 }
 
 // Ligne du nom dans le cadre de PV : niveau calé à droite (comme dans le jeu, « N.100 » commence à levelX), et nom
 // resserré seulement s'il toucherait le niveau (noms de plus de 10 lettres, ou niveau 100).
-export function nameLine(font: FontData, name: string, gender: string, prefix: string, level: number): { levelX: number; squeeze: number } {
-  const end = UI.levelX + textWidth(font, prefix + '100')
-  const levelX = Math.max(UI.levelX, end - textWidth(font, prefix + level))
-  const room = levelX - 1 - UI.nameX - textWidth(font, gender)
+export function nameLine(
+  font: FontData,
+  name: string,
+  gender: string,
+  prefix: string,
+  level: number,
+  at: { nameX: number; levelX: number } = HUD_KANTO.health.player
+): { levelX: number; squeeze: number } {
+  const end = at.levelX + textWidth(font, prefix + '100')
+  const levelX = Math.max(at.levelX, end - textWidth(font, prefix + level))
+  const room = levelX - 1 - at.nameX - textWidth(font, gender)
   const width = textWidth(font, name)
   return { levelX, squeeze: width > room ? room / width : 1 }
 }

@@ -4,6 +4,8 @@ import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
 import type { BattleMusic } from './gbaBattleMusic'
 import { loadSave } from './saveStore'
+import { isSinnoh } from './sinnohPlay'
+import { sinnohHeroBack } from './source/platineImages'
 import { mugshotIndex, type MugshotMeta } from '@shared/mugshot'
 import type { BattleTransitionInfo, MugshotView } from '@shared/api'
 import { teamTransition } from '@shared/battleTransition'
@@ -15,6 +17,7 @@ import { hillOpponent } from './trainerHill'
 // Dos du joueur (bande de 5 cadres 320x64, PNG en base64) selon le genre choisi dans l'intro ; null si absent.
 // who : dos d'un partenaire (Émeraude : Timmy pour la capture guidée, Pierre) au lieu du joueur.
 export async function getPlayerBack(who?: 'wally' | 'steven'): Promise<string | null> {
+  if (isSinnoh() && !who) return sinnohHeroBack() // vue de dos de la ROM Platine
   const rom = await activeRom()
   if (!rom) return null
   try {

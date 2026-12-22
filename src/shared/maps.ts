@@ -2,7 +2,7 @@ import type { DoorInfo } from './doorAnim'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 155
+export const CACHE_VERSION = 157
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -112,6 +112,7 @@ export interface ViewBox {
 }
 
 export interface MapData {
+  heroGirl?: boolean // Sinnoh : héros de la partie (le partenaire des scènes est l'autre)
   owned?: number[] // ROM DS, zones non rectangulaires : 0 = case du cadre qui appartient à une voisine (comme hors de la carte)
   lift?: number[] // ROM DS : pixels dont les personnages sont remontés à l écran, par case (hauteur du terrain)
   liftOver?: number[] // idem pour qui passe AU-DESSUS (pont, elevations = 15) ; ailleurs, même valeur que lift
@@ -119,6 +120,7 @@ export interface MapData {
   view?: ViewBox // ROM DS, intérieurs : partie dessinée du cadre (la caméra se borne à elle, la pièce est centrée)
   dark?: boolean // grotte sombre : on n'y voit qu'autour du joueur, Flash agrandit le cercle
   bikeOk?: boolean // vélo permis (octet 0x18 de l'en-tête de carte) ; absent = permis
+  flyOk?: boolean // Sinnoh : VOL permis d'ici
   runOk?: boolean // course permise (octet 0x19 bit 1 de l'en-tête) ; absent = permise
   mapsec?: number // section de la carte (lieu) : certaines gardent leur musique même à vélo
   weather?: number // météo de l'en-tête (octet 0x16, numéros de shared/weather) ; absent = aucune
@@ -126,6 +128,8 @@ export interface MapData {
   height: number
   collision: number[]
   counters?: number[] // indices des cases comptoir (on parle au PNJ qui est derrière)
+  dsGym?: import('./sinnohGym').GymData // Sinnoh : mécanisme de l'arène
+  dsField?: Record<string, number> // Sinnoh : scripts des attaques de terrain (shared/sinnohField SCRIPT)
   ledges?: number[] // corniches : 0 rien, 1 saut vers l'est, 2 ouest, 3 nord, 4 sud
   elevations?: number[] // hauteur de chaque case 0-15 (plateaux de grotte, ponts) ; absent = une seule hauteur
   walls?: number[] // bords à sens unique (liserés de plateau), codes de shared/tileWalls ; absent = aucun

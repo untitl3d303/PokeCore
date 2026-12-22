@@ -5,7 +5,9 @@ import { encodePngRgba } from './pngRgba'
 
 // Étiquettes (tags) des images de l'interface de combat de FireRed/LeafGreen.
 const TAG_BOX_PLAYER = 0xd6ff // cadre de PV du joueur (combat simple) : 128 tuiles
-const TAG_BOX_FOE = 0xd700 // cadre de PV de l'adversaire (combat simple) : 64 tuiles
+const TAG_BOX_FOE = 0xd700 // cadre « adverse » gardé pour Rouge Feu (en fait celui du 2e monstre du joueur en double)
+// Vrai cadre adverse : 64 tuiles (en combat simple la table des feuilles en annonce 128).
+const TAG_BOX_OPPONENT = 0xd701
 const TAG_PAL_BOX = 0xd6ff // palette des cadres
 const TAG_PAL_BAR = 0xd704 // palette de la barre de PV (les éléments suivent juste après)
 // Résumé d'équipe des combats de dresseurs (barre + 6 balles) : barre 16 tuiles compressées (étiquette 0xD70C,
@@ -31,10 +33,11 @@ const BAR_STATES: Record<string, number> = { green: 3, yellow: 47, red: 56 }
 const CAUGHT_TILE = 70
 const ELEMENT_TILES = CAUGHT_TILE + 1
 
-function findSheet(r: Reader, tag: number, size: number): number {
+// unpacked : taille décompressée, quand la table annonce plus grand que les données.
+function findSheet(r: Reader, tag: number, size: number, unpacked = size): number {
   for (let p = 0; p + 8 <= r.rom.length; p += 4) {
     if (r.u16(p + 6) !== tag || r.u16(p + 4) !== size) continue
-    if (lzSize(r, r.u32(p)) === size) return r.off(r.u32(p))
+    if (lzSize(r, r.u32(p)) === unpacked) return r.off(r.u32(p))
   }
   return -1
 }
@@ -122,9 +125,9 @@ const STATUS_COLORS: [number, number][] = [
 ]
 export const UI_STATUS_W = 24 * STATUS_COLORS.length
 
-function renderStatus(elements: Uint8Array, barPal: number[]): Buffer {
+function renderStatus(elements: Uint8Array, barPal: number[], colors: [number, number][]): Buffer {
   const rgba = Buffer.alloc(UI_STATUS_W * 8 * 4)
-  STATUS_COLORS.forEach(([body, edge], k) => {
+  colors.forEach(([body, edge], k) => {
     const pal = [...barPal]
     pal[12] = body
     pal[3] = edge
@@ -154,9 +157,15 @@ function renderElements(elements: Uint8Array, barPal: number[], boxPal: number[]
   return rgba
 }
 
-export function extractBattleUi(r: Reader): BattleUiFile[] | null {
+// Émeraude : le jeu ne change que la couleur du corps (12) ; le reste vient de la palette de la barre.
+const rgb15 = (r: number, g: number, b: number): number => r | (g << 5) | (b << 10)
+const EMERALD_STATUS = [rgb15(24, 12, 24), rgb15(23, 23, 3), rgb15(20, 20, 17), rgb15(17, 22, 28), rgb15(28, 14, 10)]
+
+// emerald : cadre adverse exact, cadres propres au combat double (mêmes étiquettes, feuilles de 64 tuiles) et couleurs
+// de statut propres au jeu.
+export function extractBattleUi(r: Reader, emerald = false): BattleUiFile[] | null {
   const player = findSheet(r, TAG_BOX_PLAYER, 0x1000)
-  const foe = findSheet(r, TAG_BOX_FOE, 0x800)
+  const foe = emerald ? findSheet(r, TAG_BOX_OPPONENT, 0x1000, 0x800) : findSheet(r, TAG_BOX_FOE, 0x800)
   const boxPalOff = findPalette(r, TAG_PAL_BOX)
   const barPalOff = findPalette(r, TAG_PAL_BAR)
   if (player < 0 || foe < 0 || boxPalOff < 0 || barPalOff < 0) return null
@@ -170,11 +179,16 @@ export function extractBattleUi(r: Reader): BattleUiFile[] | null {
     tray.push({ name: 'ui-tray.png', data: encodePngRgba(TRAY_W, 8, renderStrip(decompressLz77(r.rom, trayOff), 16, boxPal)) })
     tray.push({ name: 'ui-tray-balls.png', data: encodePngRgba(32, 8, renderStrip(r.rom.subarray(trayBalls, trayBalls + 0x80), 4, barPal)) })
   }
+  for (const [name, tag] of emerald ? ([['ui-box-player-double.png', TAG_BOX_PLAYER], ['ui-box-foe-double.png', TAG_BOX_OPPONENT]] as const) : []) {
+    const at = findSheet(r, tag, 0x800)
+    if (at >= 0) tray.push({ name, data: encodePngRgba(128, 32, renderBox(decompressLz77(r.rom, at), 4, boxPal)) })
+  }
+  const statusColors = emerald ? EMERALD_STATUS.map((c): [number, number] => [c, barPal[3]]) : STATUS_COLORS
   return [
     ...tray,
     { name: 'ui-box-player.png', data: encodePngRgba(128, 64, renderBox(decompressLz77(r.rom, player), 8, boxPal)) },
     { name: 'ui-box-foe.png', data: encodePngRgba(128, 32, renderBox(decompressLz77(r.rom, foe), 4, boxPal)) },
-    { name: 'ui-status.png', data: encodePngRgba(UI_STATUS_W, 8, renderStatus(elements, barPal)) },
+    { name: 'ui-status.png', data: encodePngRgba(UI_STATUS_W, 8, renderStatus(elements, barPal, statusColors)) },
     { name: 'ui-caught.png', data: encodePngRgba(8, 8, renderStrip(elements.subarray(CAUGHT_TILE * 32), 1, barPal)) },
     {
       name: 'ui-elements.png',

@@ -130,7 +130,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     players,
     sync: getCoop(),
     moved: (group, map, x, y, dir, flags, surf, bike, run) => {
-      const badges = countBadges((f) => flags.includes(f - 0x820 + badgeBase()))
+      const badges = (getMapRegion() as string) === 'sinnoh' ? countBadges((f) => flags.includes(f), 'sinnoh') : countBadges((f) => flags.includes(f - 0x820 + badgeBase()))
       sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(isDiving() ? { dive: true } : {}), ...(run ? { run: true } : {}), ...((getMapRegion() as string) === 'sinnoh' ? { girl: bikeGirl() } : {}), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined, ...(baseOwnerHere() ? { base: baseOwnerHere() } : {}) })
     }
   }

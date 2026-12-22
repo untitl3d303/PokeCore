@@ -12,6 +12,7 @@ export interface EndingView {
   starters: number[] // espèces des starters, dans l'ordre de VAR_STARTER_MON
   starterSwaps?: { from: number; to: number; fromName: string; toName: string }[] // Random : starter d'origine -> tiré (image et nom au labo)
   player: string
+  images?: string[] // Sinnoh : vues montrées derrière le générique
 }
 
 export type StarterSwap = NonNullable<EndingView['starterSwaps']>[number]

@@ -16,9 +16,11 @@ export const WEATHER = {
   shade: 11,
   drought: 12,
   downpour: 13,
-  bubbles: 14
+  bubbles: 14,
+  blizzard: 15 // Sinnoh seulement
 } as const
 
+import type { DsSky } from './dsSky'
 import type { WeatherBubbles, WeatherClouds, WeatherDrought } from './weatherMore'
 
 // Cycles du jeu : la météo de la Route 119 (20) et de la Route 123 (21) change chaque jour (4 jours, table de la ROM).
@@ -58,6 +60,7 @@ export interface WeatherEffect {
   clouds?: WeatherClouds // nuages (1)
   bubbles?: WeatherBubbles // bulles des fonds marins (14)
   drought?: WeatherDrought // sécheresse (12)
+  sky?: DsSky // Sinnoh : images de la ROM DS
 }
 
 // Pluie : nombre de gouttes visibles (une de plus toutes les delay + 1 images), averse = gouttes plus rapides ; orage et averse

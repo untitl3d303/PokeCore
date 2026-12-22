@@ -99,7 +99,7 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
     setNotice(r.notice)
     setBusy(false)
     refresh()
-    if (r.rom) onChange()
+    onChange() // ROM DS comprise : les générations du Random en dépendent
   }
   async function remove(e: RomEntry): Promise<void> {
     setEntries(await window.api.removeRom(e.region))
@@ -124,8 +124,8 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
       <p className="text-xs text-slate-400">
         {HOENN_PLAYABLE
           ? tr(
-              "Une ROM par carte (Kanto : Rouge Feu ou Vert Feuille, Hoenn : Émeraude). Le jeu lit seulement ton fichier, il n'est jamais copié.",
-              'One ROM per region (Kanto: FireRed or LeafGreen, Hoenn: Emerald). The game only reads your file; it is never copied.'
+              "Une ROM par carte (Kanto : Rouge Feu ou Vert Feuille, Hoenn : Émeraude) ; une seule suffit pour jouer. Le jeu lit seulement ton fichier, il n'est jamais copié.",
+              'One ROM per region (Kanto: FireRed or LeafGreen, Hoenn: Emerald); a single one is enough to play. The game only reads your file; it is never copied.'
             )
           : tr(
               "Une ROM Rouge Feu ou Vert Feuille. Le jeu lit seulement ton fichier, il n'est jamais copié.",
@@ -138,12 +138,13 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
       {ds && ds.status !== 'none' && <DsRow ds={ds} onRemove={() => void window.api.removeDsRom().then((v) => {
         clearRomCaches()
         setDs(v)
+        onChange()
       })} />}
       {SINNOH_PLAYABLE && (
         <p className="text-xs text-slate-400">
           {tr(
-            'Facultatif : la ROM Platine (.nds) ajoute la région de Sinnoh (il faut aussi une ROM GBA).',
-            'Optional: the Platinum ROM (.nds) adds the Sinnoh region (a GBA ROM is also needed).'
+            'Facultatif : la ROM Platine (.nds) ajoute la région de Sinnoh et la génération 4 au Random.',
+            'Optional: the Platinum ROM (.nds) adds the Sinnoh region and generation 4 to Random.'
           )}
         </p>
       )}

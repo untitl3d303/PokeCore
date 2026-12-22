@@ -115,8 +115,11 @@ export default function EndingScreen({ onDone }: Props) {
           <p className="text-sm text-slate-300">{tr('Tu es le nouveau Maître de la Ligue {#Mon}.', 'You are the new {#Mon} League Champion.')}</p>
         </div>
       )}
+      {phase?.k === 'credits' && credits[phase.i] && data?.images?.length ? (
+        <img src={data.images[Math.floor((phase.i * data.images.length) / credits.length)]} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain opacity-50" style={{ imageRendering: 'pixelated' }} />
+      ) : null}
       {phase?.k === 'credits' && credits[phase.i] && (
-        <div key={phase.i} className="flex animate-[fadein_0.8s_ease] flex-col items-center gap-4 px-4 text-center">
+        <div key={phase.i} className="relative flex animate-[fadein_0.8s_ease] flex-col items-center gap-4 px-4 text-center [text-shadow:0_1px_3px_#000]">
           <p className="whitespace-pre-line text-lg font-semibold text-amber-300">{credits[phase.i].title}</p>
           <p className="whitespace-pre-line text-xl leading-relaxed">{credits[phase.i].names}</p>
         </div>

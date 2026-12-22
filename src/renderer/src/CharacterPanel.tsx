@@ -5,6 +5,7 @@ import { frameFor } from '@shared/npcMove'
 import type { Dir as Direction } from '@shared/coop/presence'
 import { getPieceChoices, loadAvatarParts, lookCanvas, setMyLook, setMyNameColor } from './game/avatarTexture'
 import { PieceRows } from './CharacterPieces'
+import SinnohHeroes, { useSinnohHeroes } from './SinnohHeroes'
 import { NAME_COLORS, cleanNameColor } from '@shared/coop/nameColor'
 import { tr } from '@shared/lang/tr'
 
@@ -66,6 +67,8 @@ export default function CharacterPanel({ autoSave = false, bare = false }: { aut
       .catch(() => undefined)
     void loadAvatarParts().then(setReady)
   }, [])
+  const heroes = useSinnohHeroes(ready === false)
+  const sinnohOnly = ready === false && !!heroes?.length
   // pièces des PNJ de la ROM (coiffures, chapeaux, accessoires, hauts, bas, chaussures)
   const lists = useMemo(() => (ready ? getPieceChoices() : null), [ready])
 
@@ -93,7 +96,7 @@ export default function CharacterPanel({ autoSave = false, bare = false }: { aut
     <div className={`flex flex-col gap-3 ${bare ? '' : 'rounded-2xl border-2 border-slate-700 bg-slate-900 p-4'}`}>
       {!bare && <h2 className="font-semibold text-[var(--accent)]">{tr('Mon personnage', 'My character')}</h2>}
       <div className="flex flex-wrap gap-5">
-        <div className="flex flex-col items-center gap-2">
+        <div className={`flex flex-col items-center gap-2 ${sinnohOnly ? 'hidden' : ''}`}>
           <Preview key={String(ready)} look={look} dir={dir} />
           <div className="flex gap-1">
             {(['auto', ...DIRS] as const).map((d) => (
@@ -104,7 +107,8 @@ export default function CharacterPanel({ autoSave = false, bare = false }: { aut
           </div>
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          {ready === false && <p className="text-sm text-red-300">{tr('Importe ta ROM pour créer ton personnage (il est fait avec les sprites du jeu).', 'Import your ROM to create your character (it is made with the game sprites).')}</p>}
+          {sinnohOnly && <SinnohHeroes pics={heroes ?? []} />}
+          {ready === false && heroes?.length === 0 && <p className="text-sm text-red-300">{tr('Importe ta ROM pour créer ton personnage (il est fait avec les sprites du jeu).', 'Import your ROM to create your character (it is made with the game sprites).')}</p>}
           {lists && <PieceRows look={look} lists={lists} onSet={set} />}
           <div className="flex flex-wrap items-center gap-2">
             <span className="w-16 text-sm text-slate-400">{tr('Pseudo', 'Nickname')}</span>
@@ -121,11 +125,11 @@ export default function CharacterPanel({ autoSave = false, bare = false }: { aut
         </div>
       </div>
       <div className="flex gap-2">
-        <button type="button" tabIndex={-1} onClick={() => { setLook(randomLook(Math.random, lists ?? undefined)); setSaved(false) }} className="rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700">
+        <button type="button" tabIndex={-1} disabled={sinnohOnly} onClick={() => { setLook(randomLook(Math.random, lists ?? undefined)); setSaved(false) }} className="rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700 disabled:opacity-40">
           {tr('Au hasard', 'Random')}
         </button>
         {[tr('Comme Red', 'Like Red'), tr('Comme Leaf', 'Like Leaf')].map((name, who) => (
-          <button key={name} type="button" tabIndex={-1} onClick={() => { setLook(originalLook(who)); setSaved(false) }} className="rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700">
+          <button key={name} type="button" tabIndex={-1} disabled={sinnohOnly} onClick={() => { setLook(originalLook(who)); setSaved(false) }} className="rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700 disabled:opacity-40">
             {name}
           </button>
         ))}
@@ -133,7 +137,7 @@ export default function CharacterPanel({ autoSave = false, bare = false }: { aut
           {saved ? tr('Enregistré', 'Saved') : tr('Enregistrer', 'Save')}
         </button>
       </div>
-      <p className="text-xs text-slate-400">{tr("Ton personnage est composé avec les sprites de ta ROM : un personnage du jeu, avec la coiffure et le chapeau d'autres personnages. Tes amis te voient comme ça en coop. Sur l'eau, c'est l'image de Surf du jeu.", "Your character is built from your ROM's sprites: a game character, with the hair and hat of other characters. Your friends see you like this in co-op. On water, it is the game's Surf image.")}</p>
+      <p className={`text-xs text-slate-400 ${sinnohOnly ? 'hidden' : ''}`}>{tr("Ton personnage est composé avec les sprites de ta ROM : un personnage du jeu, avec la coiffure et le chapeau d'autres personnages. Tes amis te voient comme ça en coop. Sur l'eau, c'est l'image de Surf du jeu.", "Your character is built from your ROM's sprites: a game character, with the hair and hat of other characters. Your friends see you like this in co-op. On water, it is the game's Surf image.")}</p>
     </div>
   )
 }

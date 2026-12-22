@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { RomList } from '@shared/api'
 import { REGIONS, type Region } from '@shared/game'
-import { canPlayRegion } from '@shared/romKinds'
+import { canPlayRegion, romNeeded } from '@shared/romKinds'
 import { tr } from '@shared/lang/tr'
 import Modal from '../ui/Modal'
 import LauncherRoms from '../LauncherRoms'
@@ -11,7 +11,7 @@ import { FriendsButton } from '../NetBadge'
 
 // Outils du salon coop : ROM, Mon personnage et Amis sans quitter le salon, et choix de la région (hôte).
 type Panel = 'rom' | 'char' | 'friends'
-const romsChanged = new EventTarget()
+export const romsChanged = new EventTarget()
 
 export function LobbyMenu({ onInvite }: { onInvite?: (friend: string) => Promise<string> }) {
   const [panel, setPanel] = useState<Panel | null>(null)
@@ -80,6 +80,7 @@ export function RegionPicker({ value, canEdit, onPick }: { value: Region; canEdi
                 {(r.id === 'hoenn' || r.id === 'sinnoh') && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
               </div>
               <div className="text-sm text-slate-400">{r.game}</div>
+              {!ok && <div className="text-xs text-amber-300">{romNeeded(r.id)}</div>}
             </button>
           )
         })}

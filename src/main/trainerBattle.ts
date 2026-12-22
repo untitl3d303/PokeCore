@@ -12,6 +12,9 @@ import { cacheDirFor } from './mapCache'
 import { randomRivalSpecies, randomTrainerTeam } from './randomizer'
 import { getActiveRegion } from './romStore'
 import { HOENN_STARTERS } from '@shared/randomizer/species'
+import { sinnohTrainerId } from '@shared/sinnohFlags'
+import { platinumRom } from './sinnohData'
+import { sinnohTrainerSetup } from './sinnohTrainers'
 
 // Noms des classes de dresseurs (ROM) : repérer Champions d'arène, Conseil 4 et Maître.
 async function classNames(sha1: string): Promise<string[]> {
@@ -29,6 +32,7 @@ export interface TrainerSetup {
   prize: number // argent gagné en cas de victoire
   ai: number // drapeaux d'IA d'origine du dresseur (ROM)
   cls: number // classe du dresseur (nom de classe dans battle-text.json)
+  clsName?: string // Sinnoh : nom de classe lu dans la ROM Platine (remplace battle-text.json)
   items: number[] // objets que le dresseur utilise en combat (numéros d'objets de la ROM)
   double: boolean // combat double (drapeau de la fiche du dresseur dans la ROM, au moins 2 monstres)
 }
@@ -41,12 +45,18 @@ export function speciesId(num: number): string | null {
 }
 
 let moveIds: Map<number, string> | null = null
-function moveId(num: number): string | null {
+export function moveId(num: number): string | null {
   if (!moveIds) moveIds = new Map(gameDex.moves.all().map((m) => [m.num, m.id]))
   return moveIds.get(num) ?? null
 }
 
 export async function loadTrainer(sha1: string, id: number, rivalName: string, rate: (species: string) => number | undefined, diff: DifficultyInfo = difficultyInfo('normal'), ctx: { badges?: number; league?: boolean } = {}): Promise<TrainerSetup | null> {
+  // Sinnoh : équipe lue dans la ROM Platine
+  const ds = sinnohTrainerId(id)
+  if (ds !== null) {
+    const rom = await platinumRom()
+    return rom ? sinnohTrainerSetup(rom, ds, { diff, badges: ctx.badges, rate, rivalName }) : null
+  }
   let table: TrainerData[]
   try {
     table = JSON.parse(await readFile(join(cacheDirFor(sha1), 'trainers.json'), 'utf-8')) as TrainerData[]

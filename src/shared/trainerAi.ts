@@ -27,6 +27,10 @@ export interface FoeActive extends FoeMon {
   accStage: number
 }
 
+// Objets de combat (numéro du Sac -> effet), utilisés par les dresseurs de Sinnoh au premier tour de leur monstre
+export type FoeBoost = 'atk' | 'def' | 'spe' | 'accuracy' | 'spa' | 'spd' | 'mist' | 'focusenergy'
+export const X_ITEMS: Record<number, FoeBoost> = { 73: 'mist', 74: 'focusenergy', 75: 'atk', 76: 'def', 77: 'spe', 78: 'accuracy', 79: 'spa', 4158: 'spd' }
+
 export type FoeAction = { kind: 'item'; slot: number; id: number } | { kind: 'switch'; slot: number } | null
 
 // Réglages venant de la difficulté (voir DifficultyInfo).
@@ -43,6 +47,8 @@ export interface FoeContext {
   bench: FoeMon[] // monstre encore en vie et au banc
   target: { types: string[] } // monstre du joueur
   items: number[] // objets restants du dresseur (numéros d'objets)
+  boosts?: Record<number, FoeBoost> // objets de combat reconnus (absent : jamais utilisés)
+  firstTurn?: boolean // le monstre actif vient d'entrer
   turn: number
   lastSwitchTurn: number // tour du dernier changement volontaire (-99 si aucun)
   switchesDone: number
@@ -171,6 +177,10 @@ export function decideFoeAction(c: FoeContext, rng: () => number): FoeAction {
       }
     }
   }
-  const it = chooseItem(c)
+  let it = chooseItem(c)
+  if (!it && c.firstTurn && c.active.hp > 0) {
+    const slot = c.items.findIndex((id) => !!c.boosts?.[id])
+    if (slot >= 0) it = { slot, id: c.items[slot] }
+  }
   return it ? { kind: 'item', slot: it.slot, id: it.id } : null
 }

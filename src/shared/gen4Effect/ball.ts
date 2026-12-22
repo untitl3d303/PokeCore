@@ -1,0 +1,229 @@
+// Animation d'une Ball de Platine, image par image (30 par seconde) : envoi d'un monstre, ou capture.
+// Places, courbe du lancer, chute, secousses et bruitages sont ceux du jeu ; les pauses entre deux temps sont approchées.
+import { parseSpa } from '../dsEffect/spa'
+import { ParticleSystem } from '../dsEffect/particles'
+import { parabola, type Task } from './tasks'
+import type { G4Sheet, G4Sound } from './types'
+import { PIXEL, toScreen, worldPos } from './world'
+
+export interface G4BallMotion {
+  fall: { dy: number; cell: number }[]
+  shakes: number[][] // une ligne de pas horizontaux par secousse
+}
+
+export interface G4BallSounds {
+  throw: number; open: number; bounce1: number; bounce2: number; bounce3: number; bounce4: number
+  shake: number; caught: number; escape: number
+}
+
+export interface G4BallData {
+  sheet: G4Sheet
+  burst: Uint8Array // particules à l'ouverture (envoi)
+  effect: Uint8Array // particules de capture
+  motion: G4BallMotion
+  sounds: G4BallSounds
+}
+
+/** Créature concernée : camp, et en double sa place (1 : celle du partenaire ou du second adversaire). */
+interface G4BallTarget {
+  doubles?: boolean
+  slot?: 0 | 1
+}
+
+export type G4BallRequest = G4BallTarget &
+  (
+    | { kind: 'send'; side: 0 | 1 } // 0 : le joueur ou son partenaire lance, 1 : la Ball de l'adversaire s'ouvre sur place
+    | { kind: 'capture'; shakes: 0 | 1 | 2 | 3; caught: boolean } // vise l'adversaire
+  )
+
+/** Numéro de la créature visée (0 joueur, 1 adversaire, 2 partenaire, 3 second adversaire). */
+export const ballBattler = (req: G4BallRequest): number => (req.kind === 'send' ? req.side : 1) + (req.doubles && req.slot ? 2 : 0)
+
+export interface G4BallState {
+  frame: number
+  ball: { x: number; y: number; rot: number; cell: number; visible: boolean; dark: number }
+  mon: { scale: number; white: number; hidden: boolean } // le monstre envoyé ou visé
+  particles: { sys: ParticleSystem; flip: boolean }[]
+  sounds: G4Sound[]
+}
+
+// Places de la console (centre des créatures) par type de place : seul (joueur, adversaire), puis les quatre du double.
+// La Ball se pose sous ce point ; les particules s'ouvrent à la place « de particules », décalée comme le jeu le fait.
+const HOME = [[64, 112], [192, 48], [40, 112], [216, 50], [80, 120], [176, 42]]
+const LAND = [[64, 144], [192, 86], [40, 152], [216, 88], [80, 160], [176, 80]]
+const BURST_SHIFT = [[10, 16], [-5, 7], [2, 20], [-4, 7], [2, 20], [-6, 3]]
+/** Images où un rebond se fait entendre pendant la chute. */
+const BOUNCE_AT = [1, 8, 14, 18, 20]
+
+export class G4Ball {
+  frame = 0
+  done = false
+  readonly ball = { x: 0, y: 0, rot: 0, cell: 0, visible: true, dark: 0 }
+  private readonly spot: { x: number; y: number }
+  private readonly type: number
+  readonly mon = { scale: 1, white: 0, hidden: false }
+  private readonly sounds: G4Sound[] = []
+  private systems: ParticleSystem[] = []
+  private steps: (() => Task)[] = []
+  private task: Task | null = null
+
+  /** `positions` : table des places de la console (loadGen4Anims(rom).positions). */
+  constructor(private readonly data: G4BallData, req: G4BallRequest, positions: Int32Array) {
+    this.type = req.doubles ? 2 + ballBattler(req) : ballBattler(req)
+    const [x, y] = worldPos(positions, this.type, 0)
+    const p = toScreen(x, y)
+    this.spot = { x: p.x - BURST_SHIFT[this.type][0], y: p.y + BURST_SHIFT[this.type][1] }
+    if (req.kind === 'send') this.send(req.side)
+    else this.capture(req.shakes, req.caught)
+  }
+
+  step(): void {
+    if (this.done) return
+    this.frame++
+    while (!this.task && this.steps.length) this.task = this.steps.shift()!()
+    if (this.task && !this.task()) this.task = null
+    for (const s of this.systems) s.update()
+    this.systems = this.systems.filter((s) => s.emitters.length)
+    if ((!this.task && !this.steps.length && !this.systems.length) || this.frame >= 600) this.done = true
+  }
+
+  state(): G4BallState {
+    return { frame: this.frame, ball: this.ball, mon: this.mon, particles: this.systems.map((sys) => ({ sys, flip: false })), sounds: this.sounds }
+  }
+
+  private sound(id: number): void {
+    this.sounds.push({ at: this.frame, id, pan: 0 })
+  }
+
+  private burst(bytes: Uint8Array, x: number, y: number): void {
+    const spa = parseSpa(bytes)
+    const sys = new ParticleSystem(spa, 0)
+    const pos: [number, number, number] = [(x - 128) * PIXEL, (96 - y) * PIXEL, 0]
+    spa.resources.forEach((_, i) => sys.createEmitter(i, [0, 0, 0], (e) => (e.pos = [...pos])))
+    this.systems.push(sys)
+  }
+
+  /** `n` images pendant lesquelles `f` reçoit l'avancement de 0 à 1. */
+  private span(n: number, f: (k: number) => void, start?: () => void): void {
+    this.steps.push(() => {
+      start?.()
+      let t = 0
+      return () => (f(++t / n), t < n)
+    })
+  }
+
+  /** Séquence d'images de la Ball, à partir de sa séquence n. */
+  private playing(anim: number, t: number): number {
+    const a = this.data.sheet.anims[anim]
+    if (!a?.frames.length) return 0
+    const total = a.frames.reduce((n, f) => n + f.time, 0)
+    let at = a.loop ? t % total : Math.min(t, total - 1)
+    for (const f of a.frames) if ((at -= f.time) < 0) return f.cell
+    return 0
+  }
+
+  private fly(from: { x: number; y: number }, to: { x: number; y: number }, frames: number, height: number): void {
+    this.steps.push(() => {
+      const next = parabola(from.x, to.x, from.y, to.y, frames, height)
+      let t = 0
+      this.sound(this.data.sounds.throw)
+      return () => {
+        const p = next()
+        if (!p) return false
+        this.ball.x = p.x
+        this.ball.y = p.y
+        this.ball.rot += (0x2000 * 360) / 0x10000
+        this.ball.cell = this.playing(0, ++t)
+        return true
+      }
+    })
+  }
+
+  private open(particles: Uint8Array, mon: (k: number) => void, at: () => { x: number; y: number }): void {
+    this.span(20, (k) => {
+      this.ball.cell = this.playing(1, Math.round(k * 20))
+      mon(k)
+    }, () => {
+      this.ball.rot = 0
+      this.sound(this.data.sounds.open)
+      const p = at()
+      this.burst(particles, p.x, p.y)
+    })
+  }
+
+  private send(side: 0 | 1): void {
+    const land = { x: LAND[this.type][0], y: LAND[this.type][1] }
+    this.mon.hidden = true
+    this.ball.x = side ? land.x : 10
+    this.ball.y = side ? land.y : 100
+    if (side) this.span(12, () => undefined)
+    else this.fly({ x: 10, y: 100 }, land, 20, 48)
+    this.open(this.data.burst, (k) => {
+      this.mon.hidden = false
+      this.mon.scale = k
+      this.mon.white = 1 - k
+    }, () => this.spot)
+    this.span(1, () => {
+      this.ball.visible = false
+    })
+  }
+
+  /** La Ball tombe et rebondit : pas verticaux et poses lus dans la ROM. */
+  private bounce(): void {
+    const { fall } = this.data.motion
+    const sounds = [this.data.sounds.bounce1, this.data.sounds.bounce1, this.data.sounds.bounce2, this.data.sounds.bounce3, this.data.sounds.bounce4]
+    let t = 0
+    this.span(fall.length, () => {
+      const step = fall[t++]
+      if (!step) return
+      this.ball.y += step.dy
+      this.ball.cell = step.cell
+      const n = BOUNCE_AT.indexOf(t)
+      if (n >= 0) this.sound(sounds[n])
+    }, () => (this.ball.cell = 0))
+  }
+
+  private capture(shakes: number, caught: boolean): void {
+    const up = { x: HOME[this.type][0], y: HOME[this.type][1] + 8 }
+    const ground = LAND[this.type][1]
+    this.ball.x = -30
+    this.ball.y = 160
+    this.fly({ x: -30, y: 160 }, up, 16, 64)
+    this.open(this.data.effect, (k) => {
+      this.mon.scale = 1 - k
+      this.mon.white = k
+    }, () => up)
+    this.span(15, () => undefined, () => {
+      this.mon.hidden = true
+      this.ball.cell = 0
+    })
+    this.span(8, (k) => (this.ball.y = up.y + (ground - up.y) * k * k))
+    this.bounce()
+    for (let i = 0; i < Math.min(3, shakes); i++) {
+      const row = this.data.motion.shakes[i]
+      let t = 0
+      this.span(20, () => undefined)
+      this.span(row.length, () => {
+        const v = row[t++] ?? 0
+        this.ball.x += v
+        this.ball.rot += v * 2
+        if (t === 5) this.sound(this.data.sounds.shake)
+        if (t === row.length) this.ball.rot = 0
+      })
+    }
+    this.span(20, () => undefined)
+    if (caught) {
+      this.span(16, (k) => (this.ball.dark = 0.5 * Math.min(1, k * 2)), () => {
+        this.sound(this.data.sounds.caught)
+        this.burst(this.data.effect, up.x, ground)
+      })
+    } else {
+      this.open(this.data.burst, (k) => {
+        this.mon.hidden = false
+        this.mon.scale = k
+        this.mon.white = 1 - k
+      }, () => this.spot)
+      this.span(1, () => (this.ball.visible = false), () => this.sound(this.data.sounds.escape))
+    }
+  }
+}

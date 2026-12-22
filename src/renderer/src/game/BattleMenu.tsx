@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { MonLook } from '@shared/monLook'
 import { onRomRegionChange } from './neighbors'
 import { tr } from '@shared/lang/tr'
 import { isBackKey } from './controls'
@@ -13,19 +14,24 @@ import { isConfirmKey, menuDirection, moveCursor, yesNoCursor } from './menuNav'
 import { createPortal } from 'react-dom'
 import type { BattleUi } from '@shared/battleUi'
 import GbaTextbox from './GbaTextbox'
+import DsBattleBand, { dsType } from './DsBattleBand'
+import { useDsSkin } from './dsSkin'
+import type { DsChip } from '@shared/dsDock'
 import ModernTextbox from './ModernTextbox'
 import ChoiceBox from './ChoiceBox'
 import { gbaUpper } from './gameText'
 import type { MenuScreens } from '@shared/menuScreens'
 import RomPartyMenu from './RomPartyMenu'
 import RomBagMenu from './RomBagMenu'
+import DsPartyMenu from './DsPartyMenu'
+import DsBagMenu from './DsBagMenu'
 import { BAG_CATEGORIES, BAG_PAGE, bagCategories, bagPages, moveBagCursor, type BagCategory } from '@shared/battleBag'
 
 // Petit sprite de face d'un monstre de l'équipe (cadres modernes), image de la ROM mise en cache.
 const iconCache = new Map<string, string | null>()
 onRomRegionChange(() => iconCache.clear())
-function PartyIcon({ dex, shiny }: { dex: number; shiny: boolean }): React.JSX.Element {
-  const key = `${dex}-${shiny ? 1 : 0}`
+function PartyIcon({ dex, shiny, female, look }: { dex: number; shiny: boolean; female: boolean; look?: MonLook }): React.JSX.Element {
+  const key = `${dex}-${shiny ? 1 : 0}-${female ? 1 : 0}-${look?.form ?? 0}-${look?.seed ?? ''}`
   const [src, setSrc] = useState<string | null>(iconCache.get(key) ?? null)
   useEffect(() => {
     if (iconCache.has(key)) {
@@ -33,14 +39,15 @@ function PartyIcon({ dex, shiny }: { dex: number; shiny: boolean }): React.JSX.E
       return
     }
     let alive = true
-    void window.api.getBattleSprites(dex, shiny).then((s) => {
+    void window.api.getBattleSprites(dex, shiny, { ...look, female }).then((s) => {
       iconCache.set(key, s.front)
       if (alive) setSrc(s.front)
     })
     return () => {
       alive = false
     }
-  }, [key, dex, shiny])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
   return <span className="inline-block h-10 w-10 shrink-0">{src && <img src={src} alt="" className="h-10 w-10 object-contain" style={{ imageRendering: 'pixelated' }} />}</span>
 }
 
@@ -66,6 +73,11 @@ function cardTint(color: string | undefined, on: boolean): { className: string; 
 
 // Couleurs des 4 cases du menu principal : Combat / Sac / monstre / Fuite.
 const MAIN_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6']
+
+// Habillage DS : couleur de chaque bouton (au Parc Safari, la plus proche de sa fonction) et libellés du menu principal.
+const DS_CHIP: Record<string, DsChip> = { moves: 'fight', bag: 'bag', party: 'team', run: 'run', ball: 'fight', bait: 'bag', block: 'bag', rock: 'team', near: 'team' }
+const dsMainLabel = (key: string): string =>
+  key === 'moves' ? tr('ATTAQUE', 'FIGHT') : key === 'bag' ? tr('SAC', 'BAG') : key === 'party' ? tr('ÉQUIPE', 'TEAM') : tr('FUITE', 'RUN')
 
 // Catégories du Sac (cadres modernes) : libellé, couleur et icône d'un objet de la ROM.
 const BAG_LOOK: Record<BagCategory, { fr: string; en: string; color: string; icon: number }> = {
@@ -105,6 +117,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   const t = UI_MSG[useSyncExternalStore(subscribeLang, getLang)] // langue des libellés (réglage Texte)
   const glass = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
   const ask = view.askSwitch
+  const ds = useDsSkin()
   const hudBag = glass && Boolean(gbaSlot) // Sac moderne en 4 catégories, dans la bande du bas
   useEffect(() => {
     if (!hudBag) return
@@ -116,7 +129,8 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   }, [hudBag])
   const current: Screen = view.mustSwitch || ask?.picking ? 'party' : screen
   // Balles disponibles (stock > 0) ; la capture n'est possible que contre un monstre sauvage.
-  const balls = view.wild ? BALL_IDS.filter((id) => (view.balls[id] ?? 0) > 0).map((id): [string, number] => [id, view.balls[id]]) : []
+  const balls = view.wild ? [...BALL_IDS, ...(view.extraBalls ?? []).map((b) => b.id)].filter((id) => (view.balls[id] ?? 0) > 0).map((id): [string, number] => [id, view.balls[id]]) : []
+  const ballName = (id: string): string => view.extraBalls?.find((b) => b.id === id)?.name ?? t.balls[id]
   const learn = view.learnPrompt
   const who = view.safari?.player ?? view.player?.name ?? '' // au Parc Safari, c'est le joueur qui agit
 
@@ -137,7 +151,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   // objets d'une catégorie du Sac moderne
   const inCategory = (c: BagCategory): Entry[] =>
     c === 'balls'
-      ? balls.map(([id, count]) => ({ key: id, label: t.balls[id], text: t.balls[id], icon: ballNums[id], note: `×${count}`, run: () => act({ type: 'ball', ball: id }) }))
+      ? balls.map(([id, count]) => ({ key: id, label: ballName(id), text: ballName(id), icon: ballNums[id], note: `×${count}`, run: () => act({ type: 'ball', ball: id }) }))
       : (view.items ?? []).filter((it) => bagCategories(it.num ?? -1).includes(c)).map((it) => ({ key: it.key, label: it.name, text: it.name, icon: it.num, note: `×${it.count}`, run: () => pickItem(it) }))
   const pageItems = current === 'bagItems' ? inCategory(category) : []
   const pages = bagPages(pageItems.length)
@@ -227,7 +241,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
     }))
   } else if (current === 'bag') {
     entries = [
-      ...balls.map(([id, count]) => ({ key: id, name: t.balls[id], count, run: (): void => act({ type: 'ball', ball: id }) })),
+      ...balls.map(([id, count]) => ({ key: id, name: ballName(id), count, run: (): void => act({ type: 'ball', ball: id }) })),
       ...(view.items ?? []).map((it) => ({
         key: it.key,
         name: it.name,
@@ -242,7 +256,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
       key: `${p.name}-${i}`,
       label: (
         <span className="flex items-center gap-2">
-          {glass && p.dexNum ? <PartyIcon dex={p.dexNum} shiny={Boolean(p.shiny)} /> : null}
+          {glass && p.dexNum ? <PartyIcon dex={p.dexNum} shiny={Boolean(p.shiny)} female={p.gender === 'F'} look={p.look} /> : null}
           <span>
             {n}. {p.name} {tr('Nv', 'Lv')}{p.level}
             {p.status ? <span className="ml-2 rounded-full bg-slate-600 px-2 text-xs text-white">{t.status[p.status]}</span> : null}
@@ -261,7 +275,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   }
 
   // cadres ROM : Équipe et Sac s'ouvrent en plein écran, avec leur propre clavier
-  const romScreen = !glass && !!menus && !!screenSlot && !!ui?.fontNormal && !!ui.font && !learn && !(ask && !ask.picking) && (current === 'party' || current === 'target' || current === 'bag')
+  const romScreen = !glass && !!(ds?.menus || menus) && !!screenSlot && !!ui?.fontNormal && !!ui.font && !learn && !(ask && !ask.picking) && (current === 'party' || current === 'target' || current === 'bag')
 
   // « Voulez-vous changer de monstre ? » : le curseur démarre sur NON (case 2), le joueur va sur OUI lui-même.
   const askOpen = Boolean(ask && !ask.picking)
@@ -346,28 +360,32 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   )
   const link = 'mt-2 text-sm text-slate-300 underline'
 
-  if (romScreen && menus && ui && screenSlot) {
+  if (romScreen && ui && screenSlot) {
+    const Bag = ds?.menus ? DsBagMenu : RomBagMenu
+    const partyProps = {
+      ui,
+      menus: menus!, // l'écran DS ne s'en sert pas ; sans habillage DS, romScreen les exige
+      party: view.party.map((p, index) => ({ ...p, index })).filter((p) => !p.ally),
+      doubles: Boolean(view.doubles && !view.partner),
+      use: current === 'target' ? using : null,
+      sendOut: Boolean(view.mustSwitch || ask?.picking),
+      onPick: (i: number, move?: number) => (current === 'target' && using ? act({ type: 'item', key: using.key, target: i, move }) : act({ type: 'switch', index: i })),
+      onBack: view.mustSwitch && !ask ? null : back
+    }
     return createPortal(
       current === 'bag' ? (
-        <RomBagMenu
+        <Bag
           ui={ui}
-          menus={menus}
-          balls={balls.map(([id, count]) => ({ key: id, name: t.balls[id], count }))}
+          menus={menus!}
+          balls={balls.map(([id, count]) => ({ key: id, name: ballName(id), count }))}
           items={view.items ?? []}
           onUse={(key) => entries.find((e) => e.key === key)?.run()}
           onBack={back}
         />
+      ) : ds?.menus ? (
+        <DsPartyMenu {...partyProps} trapped={view.trapped} />
       ) : (
-        <RomPartyMenu
-          ui={ui}
-          menus={menus}
-          party={view.party.map((p, index) => ({ ...p, index })).filter((p) => !p.ally)}
-          doubles={Boolean(view.doubles && !view.partner)}
-          use={current === 'target' ? using : null}
-          sendOut={Boolean(view.mustSwitch || ask?.picking)}
-          onPick={(i, move) => (current === 'target' && using ? act({ type: 'item', key: using.key, target: i, move }) : act({ type: 'switch', index: i }))}
-          onBack={view.mustSwitch && !ask ? null : back}
-        />
+        <RomPartyMenu {...partyProps} />
       ),
       screenSlot
     )
@@ -409,6 +427,32 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
       gbaSlot
     )
   }
+  if (ds && gbaSlot && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
+    return createPortal(
+      current === 'main' ? (
+        <DsBattleBand
+          skin={ds}
+          kind="actions"
+          list={entries.map((en) => ({ chip: DS_CHIP[en.key] ?? 'team', text: en.short ? en.short.replace('×', ' ×') : dsMainLabel(en.key), disabled: en.disabled, onPick: en.run }))}
+          cursor={selected}
+          onHover={setCursor}
+        />
+      ) : (
+        <DsBattleBand
+          skin={ds}
+          kind="moves"
+          moves={entries.map((en, i) => {
+            const m = view.moves[i]
+            return { name: m.name, type: dsType(m.type), pp: m.pp, max: m.maxPp, disabled: en.disabled, onPick: en.run }
+          })}
+          cursor={selected}
+          onHover={setCursor}
+          onBack={back}
+        />
+      ),
+      gbaSlot
+    )
+  }
   if (!glass && gbaSlot && ui?.textbox && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
     const items = entries.map((en) => ({
       label: current === 'main' ? en.short ?? String(t.bigMain[en.key] ?? t.run) : gbaUpper(view.moves[entries.indexOf(en)]?.name ?? ''),
@@ -425,7 +469,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         items={items}
         cursor={selected}
         onHover={(i) => i < entries.length && setCursor(i)}
-        info={mv ? [`PP   ${mv.pp}/${mv.maxPp}`, `TYPE/${gbaUpper(t.types[mv.type] ?? mv.type)}`] : undefined}
+        info={mv ? { pp: mv.pp, maxPp: mv.maxPp, type: gbaUpper(t.types[mv.type] ?? mv.type) } : undefined}
       />,
       gbaSlot
     )

@@ -74,7 +74,7 @@ export type NetMessage =
   // groupId = partie déjà en cours (rejoindre en jeu) ; host = hôte à rejoindre quand l'expéditeur n'est pas l'hôte ; save = sauvegarde multi du salon
   | { type: 'lobby-invite'; groupId?: string; host?: string; save?: string }
   | { type: 'lobby-vouch'; name: string } // un joueur du salon demande à l'hôte d'accepter un ami qu'il invite
-  | { type: 'lobby-join' }
+  | { type: 'lobby-join'; gens?: number[] } // gens = générations de mes ROM (validé par reduce)
   | { type: 'lobby-msg'; msg: LobbyMessage }
   | { type: 'lobby-state'; state: LobbyState }
   | { type: 'lobby-refused'; error: LobbyError | 'not-invited' | 'closed' }

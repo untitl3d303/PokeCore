@@ -21,6 +21,7 @@ export interface CatchInput {
   catchRate: number // taux de capture de l'espèce (0 à 255), lu dans la ROM
   ball: string
   status?: string
+  bonus?: number // multiplicateur déjà calculé (Balls de Sinnoh)
 }
 
 export interface CatchResult {
@@ -38,7 +39,7 @@ function statusBonus(status?: string): number {
 export function catchValue(input: CatchInput): number {
   const max = Math.max(1, input.maxHp)
   const hp = Math.max(1, Math.min(input.hp, max))
-  const bonus = input.ball === 'safariball' ? SAFARI_BALL_BONUS : (BALL_BONUS[input.ball] ?? 1)
+  const bonus = input.bonus ?? (input.ball === 'safariball' ? SAFARI_BALL_BONUS : (BALL_BONUS[input.ball] ?? 1))
   const a = Math.floor(((3 * max - 2 * hp) * input.catchRate * bonus) / (3 * max))
   return Math.max(1, Math.floor(a * statusBonus(input.status)))
 }

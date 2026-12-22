@@ -31,6 +31,7 @@ import { RainFx } from './rainFx'
 import { CloudFx } from './cloudFx'
 import { BubbleFx } from './bubbleFx'
 import { DroughtFx } from './droughtFx'
+import { DsSkyFx } from './dsSkyFx'
 import { newThunder, stepThunder, type ThunderState } from '@shared/thunder'
 import { audio } from '../audio'
 
@@ -119,6 +120,7 @@ export class WeatherFx {
   private clouds: CloudFx | null = null
   private bubbles: BubbleFx | null = null
   private drought: DroughtFx | null = null
+  private sky: DsSkyFx | null = null
   private thunder: ThunderState | null = null
   private thunderReady = false
   private shown = 0 // météo dessinée (la phase en cours si la météo est anormale)
@@ -149,6 +151,8 @@ export class WeatherFx {
     this.bubbles = null
     this.drought?.destroy()
     this.drought = null
+    this.sky?.destroy()
+    this.sky = null
     this.setFlash(1)
   }
 
@@ -216,6 +220,12 @@ export class WeatherFx {
       if (this.drought && !this.drought.dead) this.drought.resume()
       else this.drought = new DroughtFx(this.scene, dr, !animate)
     } else this.drought?.stop(animate)
+    // Sinnoh : sprites et voiles de la ROM DS
+    if (this.sky && this.sky.sky !== eff?.sky) {
+      this.sky.destroy()
+      this.sky = null
+    }
+    if (eff?.sky) this.sky ??= new DsSkyFx(this.scene, eff.sky, `weather-ds-${w}`)
     this.thunder = rainEff?.thunder && d?.thunder ? (this.thunder ?? newThunder()) : null
     this.thunderReady = false
     this.refreshTint()
@@ -353,6 +363,7 @@ export class WeatherFx {
       this.clouds?.frame()
       this.bubbles?.frame(this.scene.cameras.main.worldView)
       this.drought?.frame()
+      this.sky?.frame()
       this.rain?.frame(Math.floor(this.scene.cameras.main.worldView.x), Math.floor(this.scene.cameras.main.worldView.y))
       const g = stepGamma(this.gamma)
       if (g.index !== this.gamma.index) changed = true
@@ -384,6 +395,7 @@ export class WeatherFx {
     this.updateFog()
     this.refreshFogLight()
     this.sand?.place()
+    this.sky?.place()
     this.ash?.place()
     this.clouds?.place()
     this.bubbles?.place(this.scene.cameras.main.worldView)

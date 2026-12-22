@@ -246,17 +246,18 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
   const [sprite, setSprite] = useState<string | null>(null)
   const monDex = mon ? (mon.egg ? EGG_DEX : mon.dex) : undefined // un oeuf montre l'image d'oeuf
   const monShiny = mon?.egg ? false : mon?.shiny
+  const monFemale = !mon?.egg && mon?.gender === 'F'
   useEffect(() => {
     if (monDex === undefined) return
     let alive = true
     setSprite(null)
-    void window.api.getBattleSprites(monDex, Boolean(monShiny)).then((s) => {
+    void window.api.getBattleSprites(monDex, Boolean(monShiny), { female: monFemale }).then((s) => {
       if (alive) setSprite(s.front)
     })
     return () => {
       alive = false
     }
-  }, [monDex, monShiny])
+  }, [monDex, monShiny, monFemale])
   const statMax = mon && !mon.egg ? Math.max(...STAT_IDS.map((id) => mon.stats[id])) * 1.08 : 1 // la plus haute statistique remplit presque la barre
   const btn = 'rounded-xl bg-slate-700 px-3 py-1 text-sm text-slate-100 hover:bg-slate-600'
 

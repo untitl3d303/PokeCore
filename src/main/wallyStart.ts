@@ -7,9 +7,12 @@ import { createMon } from './dex'
 import { gameDex } from './gameData'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
+import { isSinnoh } from './sinnohPlay'
+import { loadSinnohDemo, type WallyTexts } from './sinnohPartner'
 import { speciesId } from './trainerBattle'
 
-export async function loadWallyBattle(): Promise<{ ally: StoredMon; foe: { species: string; level: number } } | null> {
+export async function loadWallyBattle(): Promise<{ ally: StoredMon; foe: { species: string; level: number }; attackTurns?: number; texts?: WallyTexts } | null> {
+  if (isSinnoh()) return loadSinnohDemo()
   const rom = await activeRom()
   if (!rom) return null
   try {

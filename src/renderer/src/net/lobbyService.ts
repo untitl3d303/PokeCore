@@ -75,7 +75,7 @@ export class LobbyHost {
         void this.t.send(from, { type: 'lobby-refused', error: 'not-invited' })
         return
       }
-      const next = reduce(this.state, { type: 'join', id: from, name: from })
+      const next = reduce(this.state, { type: 'join', id: from, name: from, gens: msg.gens })
       if (next.lastError) {
         void this.t.send(from, { type: 'lobby-refused', error: next.lastError })
         return
@@ -124,6 +124,7 @@ export class LobbyClient {
   state: LobbyState | null = null
   error: LobbyNetError | null = null
   closed = false
+  gens?: number[] // générations de mes ROM, envoyées avec la demande d'entrée
   private subs = new Set<() => void>()
   private offs: (() => void)[] = []
 
@@ -147,7 +148,7 @@ export class LobbyClient {
   async join(retryMs = 3000, maxTries = 8): Promise<boolean> {
     for (let i = 0; i < maxTries; i++) {
       if (this.closed || this.state) return !!this.state
-      const ok = await this.t.send(this.host, { type: 'lobby-join' })
+      const ok = await this.t.send(this.host, { type: 'lobby-join', ...(this.gens ? { gens: this.gens } : {}) })
       if (!ok) {
         this.end('host-offline')
         return false

@@ -35,21 +35,21 @@ import { coordWeather, enterMapWeather, loadWeatherData, resetWeatherData, scrip
 import { mapTexture } from './mapTextures'
 import { planVoyagePath } from './voyagePlan'
 import { setVoyageCarry, type VoyageReq } from './voyage'
-import { decodeCached, getMapCached, getMapRegion, loadNeighbors, loadScenery, prefetchAround, setMapRegion } from './neighbors'
+import { decodeCached, clearMapCache, getMapCached, getMapRegion, loadNeighbors, loadScenery, prefetchAround, setMapRegion } from './neighbors'
 import SettingsMenu from '../settings/SettingsMenu'
 import type { RestartFn } from '../settings/RestartPanel'
 import DialogBox from './DialogBox'
 import { currentLocation, isUpToDate, setLocationProvider } from './saveLocation'
 import { closeDialog, fillText, isDialogOpen, setNameVars, openDialog, openDialogAuto, waitDialogButton } from './dialogBus'
 import type { NurseTexts } from '@shared/nurse'
-import type { Direction, LayoutCell, ObjectEvent } from '@shared/maps'
+import type { Direction, LayoutCell, MapData, ObjectEvent } from '@shared/maps'
 import { ROM_BASE } from '@shared/scriptIr'
 import { clearTempFieldData, runScript, VAR_RESULT, VOBJ_BASE, type ScriptState } from '@shared/scriptVm'
 import { rematchableType, rematchReady } from '@shared/trainerRematch'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { VsSeekerField } from './vsSeekerField'
 import { capWait } from '@shared/scriptGuards'
-import { FLAG_PENDING_EGG, MAIN_SPECIALS, ROM_SPECIALS, type DaycareTick } from '@shared/daycare'
+import { FLAG_PENDING_EGG, HEAL_PARTY_SPECIAL, MAIN_SPECIALS, ROM_SPECIALS, type DaycareTick } from '@shared/daycare'
 import { STATE_SPECIALS } from '@shared/stateSpecials'
 import { callText, EM_POKENAV_START_MENU, EM_POKENAV_TUTORIAL, START_MENU_POKENAV } from '@shared/pokenav'
 import { HAS_MATCH_CALL_FLAG } from '@shared/emRematch'
@@ -61,6 +61,7 @@ import PokenavScreen from './PokenavScreen'
 import { fluteFromRate } from '@shared/wild'
 import type { ScriptIR } from '@shared/scriptIr'
 import { coordScriptAt, coordWeatherAt, frameScript, signScriptAt, warpScript } from '@shared/eventTrigger'
+import type { MapEvents } from '@shared/mapEvents'
 import BattleScreen from './BattleTransition'
 import { setMapCanvas } from './transitionDraw' // transition d'entrée en combat, puis l'écran de combat
 import PcScreen from './PcScreen'
@@ -111,6 +112,9 @@ import { DEWFORD_SPECIALS } from '@shared/dewfordTrend'
 import { EM_NAME_RATER_SHOW, PARTY_SPECIALS } from '@shared/partySpecials'
 import { isConfirmKey, menuDirection, yesNoCursor } from './menuNav'
 import BadgeScreen, { BADGES } from './BadgeScreen'
+import { SINNOH_BADGE, SINNOH_GYM_CLOCK, SINNOH_STRENGTH } from '@shared/sinnohFlags'
+import { sinnohHost } from './sinnohHost'
+import { isVariableLook, SINNOH_ASK_GENDER, variableLook } from '@shared/sinnohLooks'
 import { tr } from '@shared/lang/tr'
 import { isBaseMap, MB_SB_PC, SB_HOST_SPECIALS } from '@shared/secretBase'
 import { MB_SAND_ORNAMENT, MB_TV_SHIELD, showKind } from '@shared/secretBaseFx'
@@ -144,8 +148,10 @@ import { announceBase, baseOwnerHere, friendBases, setBaseOwnerHere, startSecret
 import { baseOwner, friendBaseAt } from '@shared/coop/secretBases'
 import { closeHofPopup, recordLeagueWin, startHof, useHofPopup } from '../net/hofService'
 import FieldMoveBand from './FieldMoveBand'
+import { SINNOH_TEAM_MOVES, askClimb, askSurf, askWaterfall, defog, fieldUsed, fly, fromTeam, type SinnohMoveDeps } from './sinnohFieldMoves'
 import HudIcon from '../ui/HudIcon'
 import { FLDEFF, type FieldFxMeta } from '@shared/fieldFx'
+import { fieldBadgeFlag } from '@shared/fieldBadges'
 import { EM_CRACKED_FLOOR, sysIds, type SysIds } from '@shared/gameProfile'
 import { ASH_MAX, stepChange } from '@shared/stepFx'
 import { EM_DRAW_ICE_CRACKS, ICE_DELAY_FRAMES, crackedIceCells, iceStep, markIceVisited } from '@shared/iceGym'
@@ -330,8 +336,17 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     void window.api.safariGet().then((r) => setSafari(r.status))
   }, [])
   // scripts de fin de la ROM (temps écoulé, « quitter ? », plus de balles), joués le joueur immobile
-  const runSafari = (which: SafariScript): Promise<void> =>
-    runSafariScript(
+  const runSafari = async (which: SafariScript): Promise<void> => {
+    const from = (await window.api.safariGet()).status?.from
+    if (from) {
+      // Sinnoh : pas de script de fin ici, on ramène à l'accueil
+      await new Promise<void>((done) => openDialog(tr('La partie est finie !', 'The game is over!'), done))
+      await window.api.storyOp('sinnohsafari', [1])
+      await sceneRef.current?.scriptWarp({ kind: 'pos', ...from })
+      setSafari(undefined)
+      return
+    }
+    return runSafariScript(
       which,
       (ir, entry) => play(ir, entry),
       (fn) => sceneRef.current?.runLocked(fn) ?? fn(),
@@ -340,6 +355,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         await sceneRef.current?.scriptWarp(req)
       }
     ).then(async () => setSafari((await window.api.safariGet()).status))
+  }
   const [canFly, setCanFly] = useState(false)
   const [mapHere, setMapHere] = useState<{ group: number; index: number; x: number; y: number } | null | undefined>(undefined) // undefined = carte fermée
   const mapPre = useRef<TownMapData | null | undefined>(undefined) // carte de région déjà lue par openMap (affichée sans attente)
@@ -430,6 +446,22 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     await openRegiWall({ tiles: [{ ...door, impassable: door.impassable !== 0 }], flag: FLAG_CUT_BRAILLE_DOOR })
     return true
   }
+  // Sinnoh : attaques de terrain (game/sinnohFieldMoves)
+  const sinnohMoves = (): SinnohMoveDeps => ({
+    map: () => res0.current as MapData | null,
+    scene: () => sceneRef.current,
+    flags: async () => (await loadStory()).flags,
+    vars: async () => (await loadStory()).vars,
+    partySlot: (move) => window.api.storyOp('checkpartymove', [move]),
+    play: async (entry) => {
+      const ir = res0.current?.scriptIr
+      if (ir) await play(ir, entry, false)
+    },
+    say: (text) => new Promise<void>((done) => openDialog(text, done)),
+    choose: (options) => new Promise<number>((resolve) => setMenu({ options, cancelable: true, resolve })),
+    band: playFieldMove,
+    warp: (to) => setDest({ group: to.group, index: to.index, spawn: { x: to.x, y: to.y } })
+  })
   const playFieldMove = async (slot: number): Promise<FieldFxMeta | null> => {
     const d = destRef.current
     const [info, fx] = await Promise.all([
@@ -450,8 +482,25 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
 
   // Joue un script ; renvoie le nombre de messages affichés. `silent` : les messages sont sautés.
   // Positions/apparitions décidées par les scripts de chargement : rejouées quand la scène de la carte est créée.
+  const askSinnohGender = async (state: ScriptState): Promise<void> => {
+    sceneRef.current?.turnObject(255, 'up')
+    const question = await window.api.sinnohGender()
+    if (question) await new Promise<void>((done) => openDialog(question, done))
+    const pick = await new Promise<number>((resolve) => setMenu({ options: [tr('Garçon', 'Boy'), tr('Fille', 'Girl')], cancelable: false, resolve }))
+    const girl = pick === 1
+    state.flags = state.flags.filter((f) => f !== SINNOH_ASK_GENDER)
+    await window.api.setStory(state)
+    await window.api.sinnohGender(girl ? 1 : 0)
+    setBikeGirl(girl)
+    const at = sceneRef.current?.getTile()
+    clearMapCache()
+    faceUp.current = true
+    setDest((d) => (d && at ? { ...d, spawn: at, stepOut: false } : d))
+  }
+  const faceUp = useRef(false) // le héros regarde vers le haut au début de la partie, comme sur la DS
   const stageOps = useRef<StageOp[]>([])
-  const res0 = useRef<{ height?: number; collision?: number[]; blocks?: number[]; warps?: { x: number; y: number }[]; width?: number; wildAttr?: number[]; scriptIr?: ScriptIR | null; events?: { scripts: { load?: number } }; layouts?: Record<number, LayoutCell[]>; stepFx?: import('@shared/stepFx').StepCallbacks } | null>(null) // données de la carte affichée
+  const signEvents = useRef<MapEvents | null>(null) // Sinnoh : événements de la carte, panneaux déplaçables par script
+  const res0 = useRef<{ height?: number; collision?: number[]; blocks?: number[]; warps?: { x: number; y: number }[]; width?: number; wildAttr?: number[]; scriptIr?: ScriptIR | null; events?: { scripts: { load?: number } }; layouts?: Record<number, LayoutCell[]>; stepFx?: import('@shared/stepFx').StepCallbacks; heroGirl?: boolean } | null>(null) // données de la carte affichée
   const curObjects = useRef<{ localId: number; flag: number; graphicsId: number }[]>([]) // objets de la carte courante (pour leurs drapeaux)
   const diveWarpRef = useRef<{ group: number; map: number; x: number; y: number } | null>(null) // setdivewarp de la carte
   const holeWarp = useRef<{ group: number; map: number } | null>(null) // setholewarp de la carte (trous, sols fendus)
@@ -459,6 +508,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const stepCb = useRef(0) // setstepcallback de la carte (Émeraude : sols fendus...)
   const arrivalTile = useRef<{ x: number; y: number } | null>(null) // case d'arrivée pendant les scripts de chargement (getplayerxy : sable de la Route 111)
   const fromMap = useRef<{ group: number; index: number } | null>(null) // carte précédente (UpdateCyclingRoadState)
+  const fromGround = useRef(false) // Sinnoh : la carte quittée avait d'autres sorties (ascenseurs)
   const curMap = useRef<{ group: number; index: number } | null>(null)
   const berryField = useRef<BerryField | null>(null) // arbres à baies de la carte (Émeraude)
   const mapObjects = useRef<ObjectEvent[]>([]) // objets de la carte courante avec leur script (dresseurs à revanche)
@@ -566,6 +616,35 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     }
     try {
     await runScript(ir, entry, state, {
+      ds: sinnohHost({
+        silent,
+        scene: () => sceneRef.current,
+        here: () => curMap.current,
+        from: () => fromMap.current,
+        ground: () => fromGround.current,
+        fight: (id) => new Promise<boolean>((resolve) => setTrainerFight({ id, tent: true, resolve })),
+        demo: () => new Promise<number>((resolve) => setScriptedWild({ species: 0, level: 1, item: 0, legendary: false, noCatch: true, wally: true, resolve })),
+        nickname: async (slot) => {
+          const info = await window.api.partySlot(slot)
+          if (info) await new Promise<void>((done) => setNicknameFor({ slot, name: info.name, species: info.species, done }))
+        },
+        message: (text) => (silent ? Promise.resolve() : new Promise<void>((done) => openDialog(text, done))),
+        choose: (options, cancelable) => (silent ? Promise.resolve(0) : new Promise<number>((resolve) => setMenu({ options, cancelable, resolve }))),
+        field: {
+          used: fieldUsed,
+          band: playFieldMove,
+          flash: () => setFlash(true),
+          flashOn: isFlashOn,
+          defog,
+          onBike: isCycling,
+          setBike: (on) => void (on !== isCycling() && sceneRef.current?.toggleBike(false)),
+          gym: (kind, arg) => {
+            const vars = story.current?.vars
+            if (kind === 1 && vars) vars[SINNOH_GYM_CLOCK] = Math.min(4, (vars[SINNOH_GYM_CLOCK] ?? 0) + 1)
+            sceneRef.current?.gymCommand(kind, arg)
+          }
+        }
+      }),
       message: (text) =>
         silent
           ? Promise.resolve()
@@ -590,9 +669,24 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         // objet à image variable (240-255) : addobject prend l'image de la variable 0x4010+n du moment (adversaire de la Tente)
         const raw = curObjects.current.find((o) => o.localId === id)?.graphicsId ?? 0
         const gfx = v && raw >= 240 && raw <= 255 ? state.vars[0x4010 + raw - 240] : undefined
-        if (silent) stageOps.current.push({ k: 'show', id, on: v, gfx })
-        else sceneRef.current?.showObject(id, v, gfx)
+        // Sinnoh : apparence lue dans une variable au moment de l'ajout (rival, partenaire...)
+        const look = v && isVariableLook(raw) ? variableLook(raw, state.vars) : undefined
+        if (silent) stageOps.current.push({ k: 'show', id, on: v, gfx: look ?? gfx })
+        else sceneRef.current?.showObject(id, v, look ?? gfx)
       },
+      setObjectHome: (id, home) => {
+        if (silent) stageOps.current.push({ k: 'home', id, home })
+        else sceneRef.current?.setObjectHome(id, home)
+      },
+      setSignPos: (index, x, y) => {
+        const ev = signEvents.current
+        if (ev) ev.bgs = ev.bgs.map((b) => (b.sign === index ? { ...b, x, y } : b))
+      },
+      setWarpPos: (index, x, y) => {
+        if (silent) stageOps.current.push({ k: 'warp', index, x, y })
+        else sceneRef.current?.setWarpPos(index, x, y)
+      },
+      gender: getMapRegion() === 'sinnoh' ? () => (res0.current?.heroGirl ? 1 : 0) : undefined,
       setObjectPos: (id, x, y) => {
         if (silent) stageOps.current.push({ k: 'pos', id, x, y })
         else sceneRef.current?.setObjectPos(id, x, y)
@@ -1090,6 +1184,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         if (MAIN_SPECIALS.includes(id)) {
           // pension (dépôt, niveaux, prix, retrait, oeuf) et équipe/argent : traités par le processus principal
           if (silent) return 0
+          if (id === HEAL_PARTY_SPECIAL && (getMapRegion() as string) === 'sinnoh') {
+            const at = sceneRef.current?.getTile()
+            const here = curMap.current
+            if (at && here) await window.api.sinnohHealed({ group: here.group, index: here.index, x: at.x, y: at.y })
+          }
           const r = await window.api.daycareSpecial(id, slot ?? 0, ctx?.vars[0x8005] ?? 0)
           if (!r) return 0
           if (ctx && r.str) for (const [k, v] of Object.entries(r.str)) ctx.buffers[Number(k)] = v
@@ -1221,6 +1320,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       setMonPic(null)
       closeDialog()
       sceneRef.current?.endVoyage() // trajet de carte en carte (bateau) : le verrou du script finit avec lui
+      sceneRef.current?.setScriptHold(false) // Sinnoh : script qui continuait après un changement de carte
       sceneRef.current?.ensureVisible() // un fondu laissé à moitié ne doit pas laisser l'écran noir
     }
     await window.api.setStory(state)
@@ -1300,6 +1400,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     const base = objs
       .map((o) => ({ ...o }))
       .map((o) => (o.graphicsId >= 240 && o.graphicsId <= 255 ? { ...o, graphicsId: vars[0x4010 + o.graphicsId - 240] ?? -1 } : o)) // -1 : caché, addobject le montre
+      .map((o) => (isVariableLook(o.graphicsId) ? { ...o, graphicsId: variableLook(o.graphicsId, vars) } : o))
       .map((o) => (scripts?.[String(o.script - ROM_BASE)]?.some((i) => i[0] === 'checkpartymove' && i[1] === 70) ? { ...o, pushable: true } : o))
     return markBerryObjects(base, scripts, berryField.current)
   }
@@ -1344,7 +1445,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         say: (t) => new Promise<void>((done) => openDialog(t, done)),
         move: (id, acts) => sc.moveObject(id, acts),
         se: (id) => void audio.playSe(id),
-        lock: (on) => sc.setLocked(on)
+        lock: (on) => sc.setLocked(on),
+        forget: async (gone) => {
+          st.flags = st.flags.filter((f) => !gone.includes(f))
+          await window.api.setStory(st)
+        }
       })
       void refreshRematch()
     })()
@@ -1420,6 +1525,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     })
   }
   const openMap = (beforeShow?: () => void): void => {
+    // Sinnoh : pas de carte de la région, le bouton Carte propose le Vol
+    if ((getMapRegion() as string) === 'sinnoh') {
+      beforeShow?.()
+      return void fly(sinnohMoves())
+    }
     const t = sceneRef.current?.getTile()
     void (async () => {
       // Vol : badge + un monstre qui connaît l'attaque (checkpartymove renvoie 6 si personne)
@@ -1430,7 +1540,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       const here = dest && t ? { group: dest.group, index: dest.index, x: t.x, y: t.y } : null
       mapPre.current = await window.api.getTownMap(here).catch(() => null) // carte chargée avant l'affichage : pas de « Chargement… »
       beforeShow?.()
-      setCanFly(st.flags.includes(0x822) && who < 6 && !nz.noFly) // Nuzlocke : Vol interdit
+      setCanFly(st.flags.includes(fieldBadgeFlag('fly', sys.current)) && who < 6 && !nz.noFly) // Nuzlocke : Vol interdit
       setMapHere(here)
     })()
   }
@@ -1728,6 +1838,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       audio.stopSong(300)
       audio.stopSe()
       audio.setMapMusicOverride(null)
+      audio.setSurfProbe(null)
     }
   }, [])
 
@@ -1738,12 +1849,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       const st = await window.api.getSaveStatus()
       if (!alive) return
       setMapRegion(st.region)
-      audio.setSilentMaps(st.region === 'sinnoh') // pas encore de musique à Sinnoh : le silence, pas la chanson d'une autre carte
+      audio.setSurfProbe(st.region === 'sinnoh' ? isSurfing : null) // Sinnoh : musique du Surf
       sys.current = sysIds(st.region)
       setBikeMusic(sys.current.bike.song, sys.current.bike.quiet)
       setBikeGirl(st.girl === true)
       if (st.region === 'sinnoh' && !st.location) {
-        setError(tr('Sinnoh : il faut la ROM Platine et une ROM GBA (bouton ROM du lanceur).', 'Sinnoh: you need the Platinum ROM and a GBA ROM (ROM button in the launcher).'))
+        setError(tr('Sinnoh : il faut la ROM Platine (bouton ROM du lanceur).', 'Sinnoh: you need the Platinum ROM (ROM button in the launcher).'))
         return
       }
       if (!st.introDone) {
@@ -1767,6 +1878,30 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   useEffect(() => {
     if (dest) sceneRef.current?.setGhosts(onMapAround(coopRt.table, dest.group, dest.index, sceneRef.current?.neighborOrigins() ?? []).filter(([, s]) => (s.base ?? '') === baseOwnerHere()))
   }, [coopRt.table, dest, sceneOk])
+
+  // Sinnoh, équipe vide : choix du premier monstre à l'arrivée (impossible à annuler).
+  const starterAsked = useRef(false)
+  useEffect(() => {
+    if (!sceneOk || !dest || spectating || (getMapRegion() as string) !== 'sinnoh' || starterAsked.current) return
+    starterAsked.current = true
+    void window.api.sinnohStarter().then((options) => {
+      if (!options) return void (starterAsked.current = false)
+      const ask = (): void =>
+        openDialog(tr('Choisis ton premier {#Mon}.', 'Choose your first {#Mon}.'), () =>
+          setMenu({
+            options,
+            cancelable: false,
+            resolve: (i) =>
+              void window.api.sinnohStarter(i).then((left) => {
+                if (left) return ask()
+                starterAsked.current = false
+                void refreshFollower()
+              })
+          })
+        )
+      ask()
+    })
+  }, [sceneOk, dest, spectating])
 
   // L'onglet Sauvegarde demande « où est le joueur ? » au moment de sauvegarder.
   useEffect(() => {
@@ -1872,8 +2007,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         mapObjects.current = res.map.objects ?? []
         res0.current = res.map
         const ir = res.map.scriptIr
-        const events = res.map.events
+        // Sinnoh : copie, un script peut déplacer un panneau sans toucher la carte en cache
+        const events = getMapRegion() === 'sinnoh' ? { ...res.map.events } : res.map.events
+        signEvents.current = events
         const firedFrames = new Set<number>()
+        let replaced = false // Sinnoh : carte en cours de remplacement (héros choisi), plus aucune scène ici
         // Scripts de carte au chargement et à l'arrivée (sans texte : ils posent surtout des drapeaux).
         await loadWeatherData()
         enterMapWeather(res.map.weather ?? 0) // météo de l'en-tête, avant les scripts (comme le jeu)
@@ -1985,7 +2123,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           onTalk: async (o: ObjectEvent, facePlayer: () => void, pair?: ObjectEvent): Promise<boolean> => {
             const ir = res.map.scriptIr
             const entry = o.script - ROM_BASE
-            if (!ir || !ir.scripts[String(entry)]) return false
+            if (!ir || !ir.scripts[String(entry)]) {
+              // Sinnoh : personnage sans script traduit, il se tourne et se tait (pas de texte de secours)
+              if (getMapRegion() !== 'sinnoh') return false
+              facePlayer()
+              return true
+            }
             const second = pair ? ir?.scripts[String(pair.script - ROM_BASE)]?.[0] : undefined
             pairArgs.current = second && second[0] === 'trainerbattle' ? (second.slice(1) as number[]) : null
             // le script a tourné : même sans texte (combat d'un légendaire, PNJ muet du Club Link), pas de texte de secours
@@ -2126,9 +2269,16 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               })
             }
           },
-          hasFrameScript: () => !story.current || frameScript(events, story.current.vars, firedFrames) !== null,
+          hasFrameScript: () => !replaced && (!story.current || story.current.flags.includes(SINNOH_ASK_GENDER) || frameScript(events, story.current.vars, firedFrames) !== null),
           onFrame: async (): Promise<boolean> => {
+            if (replaced) return false
             const state = await loadStory()
+            // Sinnoh, nouvelle partie : garçon ou fille, avant la première scène ; la carte est refaite avec ce héros
+            if (state.flags.includes(SINNOH_ASK_GENDER)) {
+              await askSinnohGender(state)
+              replaced = true
+              return true
+            }
             const ptr = frameScript(events, state.vars, firedFrames)
             if (ptr === null || !ir) return false
             firedFrames.add(ptr) // un script de carte ne se relance pas deux fois par visite
@@ -2171,13 +2321,15 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           elevations: res.map.elevations,
           walls: res.map.walls,
           wildAttr: res.map.wildAttr,
+          dsGym: res.map.dsGym,
           wildRates: res.map.wildRates,
           dark: res.map.dark,
           bikeOk: res.map.bikeOk,
           runOk: res.map.runOk,
           runShoes: () => story.current?.flags.includes(sys.current.runShoes) ?? false,
           counters: res.map.counters,
-          strengthOn: () => story.current?.flags.includes(sys.current === sysIds('emerald') ? 0x889 : 0x805) ?? false, // FLAG_SYS_USE_STRENGTH : 0x805 (Rouge Feu) / 0x860 + 0x29 (Émeraude)
+          gymClock: () => story.current?.vars[SINNOH_GYM_CLOCK] ?? 0,
+          strengthOn: () => story.current?.flags.includes((getMapRegion() as string) === 'sinnoh' ? SINNOH_STRENGTH : sys.current === sysIds('emerald') ? 0x889 : 0x805) ?? false, // FLAG_SYS_USE_STRENGTH : 0x805 (Rouge Feu) / 0x860 + 0x29 (Émeraude)
           // chute d'un rocher (ROM 0x806DE4C) : drapeau de l'objet posé (caché ici), drapeau « révélation » effacé (il apparaît en dessous)
           boulderFell: (o: ObjectEvent) => {
             void loadStory().then((st) => {
@@ -2189,6 +2341,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           underwater: res.map.underwater,
           diveTo: res.map.diveTo,
           emergeTo: res.map.emergeTo,
+          askClimb: (getMapRegion() as string) === 'sinnoh' ? () => askClimb(sinnohMoves()) : undefined,
+          dsBike: (getMapRegion() as string) === 'sinnoh',
           askDive: async (kind: 'dive' | 'emerge', x: number, y: number): Promise<TransitionRequest | null> => {
             // PLONGÉE (badge 7, move 291) : question de la ROM, puis connexion de l'en-tête ou script « plongée » de la carte (setdivewarp)
             const st = await loadStory()
@@ -2209,7 +2363,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             return w ? { kind: 'pos', group: w.group, index: w.map, x: w.x, y: w.y } : null
           },
           askWaterfall: async (): Promise<boolean> => {
-            if (getMapRegion() === 'sinnoh') return true // Sinnoh : Cascade et Surf permis sans monstre ni badge
+            if ((getMapRegion() as string) === 'sinnoh') return askWaterfall(sinnohMoves())
             const st = await loadStory()
             const who = await window.api.storyOp('checkpartymove', [127])
             if (!st.flags.includes(0x86e) || who >= 6) {
@@ -2221,10 +2375,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             return yes
           },
           canSurf: async (): Promise<boolean> => {
-            if (getMapRegion() === 'sinnoh') return true
+            if ((getMapRegion() as string) === 'sinnoh') return askSurf(sinnohMoves())
             const st = await loadStory()
             const who = await window.api.storyOp('checkpartymove', [57])
-            if (!st.flags.includes(0x824) || who >= 6) {
+            if (!st.flags.includes(fieldBadgeFlag('surf', sys.current)) || who >= 6) {
               await new Promise<void>((done) => openDialog(tr("L'eau est profonde.", 'The water is deep.'), done))
               return false
             }
@@ -2252,7 +2406,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           onMoved: (x: number, y: number, dir: Direction, run?: boolean) => coopRef.current.moved(here.group, here.index, x, y, dir, story.current?.flags ?? [], isSurfing(), isCycling(), run),
           onEncounter: (where: { kind: 'land' | 'water'; grass: boolean; beh?: number }) => {
             emWild()
-            setWildBg({ grass: where.grass, water: where.kind === 'water', beh: sys.current === sysIds('emerald') ? where.beh : undefined })
+            setWildBg({ grass: where.grass, water: where.kind === 'water', beh: sys.current === sysIds('emerald') || (getMapRegion() as string) === 'sinnoh' ? where.beh : undefined })
             setBattleOpen(true)
           },
           repelTick: async (): Promise<boolean> => {
@@ -2300,6 +2454,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             const dyn = recordDynamic(req, { group: here.group, index: here.index, warps: res.map.warps }, target.map.warps)
             return () => {
               if (dyn) saveDynamic(dyn)
+              if (req.kind === 'warp') fromGround.current = res.map.warps.some((w) => w.group !== req.group || w.index !== req.index)
               sceneRef.current = null // l'ancienne carte ne doit pas recevoir les amis de la nouvelle
               setDest({ group: req.group, index: req.index, spawn, stepOut: req.kind === 'warp' })
             }
@@ -2310,6 +2465,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         sceneRef.current = (game.scene.getScene('map') as MapScene | null) ?? null
         sceneRef.current?.setGhosts(onMapAround(coopRef.current.table, here.group, here.index, sceneRef.current?.neighborOrigins() ?? []).filter(([, s]) => (s.base ?? '') === baseOwnerHere()))
         setSceneOk(true)
+        if (faceUp.current) {
+          faceUp.current = false
+          sceneRef.current?.turnObject(255, 'up')
+        }
         void refreshRematch()
         console.info(`[carte] ${here.group}-${here.index} prête en ${Math.round(performance.now() - t0)} ms`)
         // pendant qu'on marche : prépare les cartes voisines du prochain passage de bord
@@ -2721,9 +2880,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         <MenuTabsContext.Provider value={tabsValue}>
         <TeamScreen
           onClose={() => setTeamOpen(false)}
-          extraMoves={cutDoorHere() ? ['cut'] : undefined}
+          extraMoves={(getMapRegion() as string) === 'sinnoh' ? SINNOH_TEAM_MOVES : cutDoorHere() ? ['cut'] : undefined}
           onFieldMove={(id) => {
             void (async () => {
+              if ((getMapRegion() as string) === 'sinnoh') {
+                setTeamOpen(false)
+                return fromTeam(sinnohMoves(), id)
+              }
               if (await tryPuzzleMove(id)) return
               if (await tryCutDoor(id)) return
               if (id === 'flash') {
@@ -2812,7 +2975,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       )}
       {badgeFlags && (
         <MenuTabsContext.Provider value={tabsValue}>
-          <BadgeScreen flags={badgeFlags} base={sys.current.badgeBase} onClose={() => setBadgeFlags(null)} />
+          <BadgeScreen flags={badgeFlags} base={(getMapRegion() as string) === 'sinnoh' ? SINNOH_BADGE : sys.current.badgeBase} onClose={() => setBadgeFlags(null)} />
         </MenuTabsContext.Provider>
       )}
       {mapHere !== undefined && <MenuTabsContext.Provider value={tabsValue}><TownMapScreen
@@ -2971,7 +3134,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             // résultat comme le jeu : 1 gagné, 4 fuite (ou défaite), 7 capturé
             void afterBattle().then((over) => {
               if (over) return
-              w.resolve(result === 'win' ? 1 : result === 'caught' ? 7 : 4)
+              // Sinnoh : la défaite (2) se distingue de la fuite, le script de la zone s'arrête
+              w.resolve(result === 'win' ? 1 : result === 'caught' ? 7 : result === 'lose' && (getMapRegion() as string) === 'sinnoh' ? 2 : 4)
               // 1er combat d'Émeraude perdu : le script continue quand même (il soigne l'équipe puis va au labo), jamais de retour au Centre
               if (result === 'lose' && !w.firstBattle) blackout(false)
             })

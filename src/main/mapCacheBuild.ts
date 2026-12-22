@@ -44,7 +44,7 @@ import { findHoennDex } from './gbaDexOrder'
 import { extractBattleUi } from './gbaBattleUi'
 import { extractBattleTextbox } from './gbaBattleTextbox'
 import { extractMenuScreens } from './gbaMenuScreens'
-import { extractDialogFrame, extractMenuFrame } from './gbaDialogFrame'
+import { extractDialogArrow, extractDialogFrame, extractMenuFrame } from './gbaDialogFrame'
 import { extractBalls } from './gbaBalls'
 import { extractItemIcons } from './gbaItemIcons'
 import { extractMonIcons } from './gbaMonIcons'
@@ -54,7 +54,7 @@ import { extractGrowth } from './gbaBaseStats'
 import { extractDaycare } from './gbaDaycare'
 import { extractVsSeeker } from './gbaVsSeeker'
 import { extractEgg } from './gbaEgg'
-import { extractNormalFont, extractSmallFont } from './gbaBattleFont'
+import { extractNarrowFont, extractNormalFont, extractSmallFont } from './gbaBattleFont'
 import { extractMonCoords } from './gbaMonCoords'
 import { extractNames } from './gbaNames'
 import { extractSprites } from './gbaSprites'
@@ -590,7 +590,7 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
       // animations d'attaques illisibles : le combat garde les effets simples
     }
     try {
-      const ui = extractBattleUi(reader)
+      const ui = extractBattleUi(reader, prof.engine === 'emerald')
       if (ui) for (const f of ui) await writeFile(join(dir, f.name), f.data)
       const box = extractBattleTextbox(reader)
       if (box) {
@@ -599,6 +599,8 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
       }
       const dialog = extractDialogFrame(reader)
       if (dialog) await writeFile(join(dir, 'ui-dialog.png'), dialog)
+      const arrow = prof.engine === 'emerald' ? extractDialogArrow(reader) : null
+      if (arrow) await writeFile(join(dir, 'ui-arrow.png'), arrow)
       const menuFrame = extractMenuFrame(reader)
       if (menuFrame) await writeFile(join(dir, 'ui-menu.png'), menuFrame)
       const balls = extractBalls(reader)

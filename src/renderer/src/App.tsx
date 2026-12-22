@@ -6,6 +6,7 @@ import LobbyScreen from './coop/LobbyScreen'
 import type { CoopLaunch } from './game/GameView'
 import { REGIONS, type Region } from '@shared/game'
 import { canPlayRegion } from '@shared/romKinds'
+import { genBlock, genCap } from '@shared/randomizer/gens'
 import { addPlayer, markStarted, newMulti, onlyStarted, sameRegion, setHost, type MultiSave } from '@shared/coop/multiSave'
 import { DEFAULT_START, teamMap, type LobbyState } from '@shared/coop/lobby'
 import { fromLobby, soloRoom, teamsOf, type GameRoomState } from '@shared/coop/gameRoom'
@@ -63,7 +64,10 @@ export default function App() {
   useEffect(() => {
     window.api
       .romEntries()
-      .then((list) => setRomGate(list.some((e) => e.status === 'ok' && e.region !== 'sinnoh') ? 'done' : list)) // il faut au moins une ROM GBA
+      .then((list) => {
+        const usable = Object.fromEntries(list.filter((e) => e.status === 'ok').map((e) => [e.region, true]))
+        setRomGate(REGIONS.some((r) => canPlayRegion(usable, r.id)) ? 'done' : list) // il faut au moins une région jouable
+      })
       .catch(() => setRomGate('done'))
   }, [])
   useEffect(() => {
@@ -156,7 +160,7 @@ export default function App() {
   async function regionRefusal(region: Region): Promise<string | null> {
     if (REGIONS.some((r) => r.id === region) && canPlayRegion(await window.api.listRoms(), region)) return null
     if (region === 'sinnoh')
-      return tr('Cette partie se joue à Sinnoh : il te faut la ROM Platine et une ROM GBA (bouton ROM du lanceur).', 'This game takes place in Sinnoh: you need the Platinum ROM and a GBA ROM (ROM button in the launcher).')
+      return tr('Cette partie se joue à Sinnoh : il te faut la ROM Platine (bouton ROM du lanceur).', 'This game takes place in Sinnoh: you need the Platinum ROM (ROM button in the launcher).')
     return region === 'hoenn'
       ? tr('Cette partie se joue à Hoenn : il te faut la ROM Émeraude (bouton ROM du lanceur).', 'This game takes place in Hoenn: you need the Emerald ROM (ROM button in the launcher).')
       : tr('Cette partie se joue à Kanto : il te faut la ROM Rouge Feu ou Vert Feuille (bouton ROM du lanceur).', 'This game takes place in Kanto: you need the FireRed or LeafGreen ROM (ROM button in the launcher).')
@@ -209,7 +213,7 @@ export default function App() {
   // Rejoindre en cours : ma sauvegarde de ce groupe (ou une nouvelle histoire), avec ses membres et ses règles.
   const prepareJoin = useCallback(async (s: GameRoomState): Promise<string | null> => {
     const region = s.region ?? 'kanto'
-    const no = await regionRefusal(region)
+    const no = (await regionRefusal(region)) ?? genBlock(s.settings.random, genCap(await window.api.listRoms(), (await window.api.getDsRom()).status === 'ok'))
     if (no) return no
     const known = multiRef.current.find((m) => m.id === s.groupId)
     const base = known ? await activateSlot(known) : newMulti(s.groupId, await slotForRegion(region), s.host, new Date(), region)

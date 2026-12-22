@@ -6,6 +6,7 @@ import { PuppetPlayer, type PuppetMood } from '@shared/puppetPlayer'
 import { dsPos } from '@shared/dsEffect/bundle'
 import { groundOrigin, picSize, puppetOf } from './monPlace'
 import { dsTagAttrs } from './dsMonStyle'
+import Gen4Mon, { type G4Enter } from './Gen4Mon'
 import { drawPuppet, paintSheet, readSheet, type PartSheet } from './puppetCanvas'
 
 // Image d'un monstre en combat : fixe, ou animée et placée comme dans Blanc 2 (redessinée à la finesse de l'écran).
@@ -19,16 +20,19 @@ interface Props {
   override?: () => string
   colors?: [number[], number[]]
   style: React.CSSProperties
+  enter?: G4Enter // scène DS : moment et façon d'entrer
 }
 
-const MonPicture = forwardRef<HTMLDivElement, Props>(function MonPicture({ sprites, side, slot = 0, doubles = false, mon, override, colors, style }, ref) {
+const MonPicture = forwardRef<HTMLDivElement, Props>(function MonPicture({ sprites, side, slot = 0, doubles = false, mon, override, colors, style, enter = null }, ref) {
   const still = (side === 0 ? sprites.back : sprites.front) ?? undefined
   const puppet = puppetOf(sprites, side)
   const size = (side === 0 ? sprites.backSize : sprites.frontSize) ?? 64
   const mood: PuppetMood = { status: mon.status, low: (mon.hpBar ?? mon.hp) * 2 <= mon.maxHp }
   return (
     <div ref={ref} className="absolute" style={{ ...style, aspectRatio: '1' }} {...dsTagAttrs(dsPos(side, slot, doubles), picSize(sprites, side, slot, doubles), groundOrigin(sprites, side))}>
-      {puppet ? (
+      {sprites.gen4 ? (
+        <Gen4Mon art={side === 0 ? sprites.gen4.back : sprites.gen4.front} enter={enter} override={override?.()} alt={mon.name} />
+      ) : puppet ? (
         <PuppetCanvas sprite={puppet} size={size} side={side} slot={slot} doubles={doubles} mood={mood} colors={colors} alt={mon.name} />
       ) : (
         <img src={override?.() ?? still} alt={mon.name} draggable={false} className="h-full w-full" style={{ imageRendering: 'pixelated' }} />

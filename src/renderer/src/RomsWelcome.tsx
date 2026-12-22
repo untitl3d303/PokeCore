@@ -54,12 +54,12 @@ export default function RomsWelcome({ onDone }: { onDone: () => void }) {
       <HudFrame />
       <div className="hud-menu relative flex max-h-full w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-2xl border-2 border-slate-700 bg-slate-950/60 p-6">
         <h1 className="text-xl font-semibold tracking-wide text-[var(--accent)]">
-          {missing.includes('hoenn') ? tr(`${APP_NAME} 0.7 : Hoenn est arrivé`, `${APP_NAME} 0.7: Hoenn is here`) : tr('Il te manque une ROM', 'You are missing a ROM')}
+          {missing.includes('hoenn') ? tr(`${APP_NAME} 0.7 : Hoenn est arrivé`, `${APP_NAME} 0.7: Hoenn is here`) : tr('D’autres ROM à ajouter', 'More ROMs to add')}
         </h1>
         <p className="text-sm text-slate-300">
           {missing.length > 1
-            ? tr('Ajoute les ROM qui te manquent pour tout débloquer.', 'Add the ROMs you are missing to unlock everything.')
-            : tr('Ajoute la ROM qui te manque pour tout débloquer.', 'Add the ROM you are missing to unlock everything.')}
+            ? tr('Facultatif : ajoute les ROM qui te manquent pour tout débloquer.', 'Optional: add the ROMs you are missing to unlock everything.')
+            : tr('Facultatif : ajoute la ROM qui te manque pour tout débloquer.', 'Optional: add the ROM you are missing to unlock everything.')}
         </p>
         <RomStep only={missing} onOk={() => void check().then(setLeft)} onBusy={setBusy} />
         <div className="flex items-center gap-3">

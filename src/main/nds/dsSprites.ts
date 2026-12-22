@@ -1,8 +1,11 @@
 // Images de combat et icônes des monstres lues dans la ROM DS, rendues au format attendu par les écrans.
 import type { BattleSprites, PuppetSprite } from '@shared/battle'
 import { puppetOriginInStill } from '@shared/mcss'
+import { isPlatinumCode } from '@shared/rom'
 import { encodePngRgba } from '../pngRgba'
 import { dsShadow } from './dsShadows'
+import { creatureImage } from './gen4/gen4Creatures'
+import { creatureIcon } from './gen4/gen4Icons'
 import { readPuppet } from './mcssParse'
 import { readMonIcon } from './ndsIcons'
 import type { NdsRom } from './ndsRom'
@@ -33,9 +36,9 @@ export function opaqueBox(im: { width: number; height: number; rgba: Uint8Array 
   return b
 }
 
-// Carré qui contient tout le monstre, centré en largeur comme l'image d'origine, d'au moins 64 de côté.
-export function cropSquare(b: Box): { x: number; y: number; size: number } {
-  const c = FULL / 2
+// Carré qui contient tout le monstre, centré en largeur comme l'image d'origine (`full` de côté), d'au moins 64.
+export function cropSquare(b: Box, full = FULL): { x: number; y: number; size: number } {
+  const c = full / 2
   const need = Math.max(GBA, 2 * (c - b.x0), 2 * (b.x1 + 1 - c), b.y1 + 1 - b.y0)
   const size = need + (need % 2)
   return { x: c - size / 2, y: Math.round((b.y0 + b.y1 + 1 - size) / 2), size }
@@ -57,15 +60,21 @@ function cut(im: NdsImage, q: { x: number; y: number; size: number }): string {
 const url = (w: number, h: number, rgba: Uint8Array): string =>
   `data:image/png;base64,${encodePngRgba(w, h, Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength)).toString('base64')}`
 
+/** Image DS -> data URL (PNG). */
+export const dsPng = (im: { width: number; height: number; rgba: Uint8Array }): string => url(im.width, im.height, im.rgba)
+
 const drop = (b: Box): number => Math.min(MAX_DROP, Math.max(0, b.y1 - b.y0 + 3 - FOE_ROOM))
 
 function side(rom: NdsRom, num: number, back: boolean, shiny: boolean, animated: boolean): { img: string; size: number; y: number; puppet?: PuppetSprite } | null {
-  const still = readMonImage(rom, num, { back, shiny })
+  // Platine : images fixes de 80x80, sans pièces animées
+  const platinum = isPlatinumCode(rom.code)
+  const still = platinum ? creatureImage(rom, num, { back, shiny }) : readMonImage(rom, num, { back, shiny })
+  if (!still) return null
   const b = opaqueBox(still)
   if (!b) return null
-  const q = cropSquare(b)
+  const q = cropSquare(b, still.width)
   const out = { img: cut(still, q), size: q.size, y: GROUND - b.y1 + q.y + q.size / 2 + (back ? 0 : drop(b)) }
-  if (!animated) return out
+  if (!animated || platinum) return out
   try {
     const puppet = readPuppet(rom, num, { back })
     if (!puppet) return out
@@ -78,13 +87,12 @@ function side(rom: NdsRom, num: number, back: boolean, shiny: boolean, animated:
   }
 }
 
-const memo = new Map<string, BattleSprites>()
-let memoRom: NdsRom | null = null
+const memos = new WeakMap<NdsRom, Map<string, BattleSprites>>() // une mémoire par ROM (Blanc 2 et Platine)
 
 // `animated` : comme dans Blanc 2 (animé, à sa place de la DS) ; sinon image fixe posée dans le décor GBA.
 export function dsBattleSprites(rom: NdsRom, num: number, shiny: boolean, animated: boolean): BattleSprites {
-  if (memoRom !== rom) memo.clear()
-  memoRom = rom
+  let memo = memos.get(rom)
+  if (!memo) memos.set(rom, (memo = new Map()))
   const key = `${num}:${shiny}:${animated}`
   let s = memo.get(key)
   if (!s) {
@@ -99,6 +107,11 @@ export function dsBattleSprites(rom: NdsRom, num: number, shiny: boolean, animat
 
 // Icône 32x64 (2 images l'une sous l'autre), même format que celle de la GBA.
 export function dsMonIcon(rom: NdsRom, num: number): string {
+  if (isPlatinumCode(rom.code)) {
+    const frames = [creatureIcon(rom, num), creatureIcon(rom, num, { frame: 1 })]
+    const rgba = Buffer.concat(frames.map((f) => Buffer.from(f!.rgba.buffer, f!.rgba.byteOffset, f!.rgba.byteLength)))
+    return url(32, 64, rgba)
+  }
   const im = readMonIcon(rom, num)
   return url(im.width, im.height, im.rgba)
 }

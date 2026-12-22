@@ -16,11 +16,13 @@ import type { VaultMonView } from '@shared/vault'
 import { vaultEntries, vaultSyncSlot, vaultView } from './vaultStore'
 import type { VaultEntry } from '@shared/vault'
 import type { LegitContext } from '@shared/arena/legit'
-import { activeRom, getActiveRegion, setActiveRegion } from './romStore'
-import { sinnohStart } from './sinnohData'
+import { activeRom, followRoms, listRoms, setActiveRegion } from './romStore'
+import { dsView } from './nds/dsStore'
+import { clampRandom, genCap } from '@shared/randomizer/gens'
+import { sinnohInitialState, sinnohNewGame } from './sinnohData'
+import { restartAtBedroom, SINNOH_HOME_SEEN } from './sinnohRestart'
+import { SINNOH_ASK_GENDER } from '@shared/sinnohLooks'
 import { setSinnohGirl } from './sinnohPlay'
-import { sysIds } from '@shared/gameProfile'
-import { BICYCLE_ITEM, MACH_BIKE_ITEM } from '@shared/bike'
 import type { Region } from '@shared/game'
 import { cacheDirFor } from './mapCache'
 import type { NewGameState } from './gbaNewGame'
@@ -70,30 +72,48 @@ async function initNewGame(d: SaveData): Promise<SaveData> {
   return d
 }
 
-// Sinnoh : pas de discours d'ouverture. On part devant la maison, avec les Chaussures de course et un vélo
-// (l'objet vélo de la ROM GBA d'appui). Sans ROM Platine, on réessaiera au prochain chargement.
+// Marque « état de départ de Sinnoh posé » : hors des plages de shared/sinnohFlags et du moteur.
+const SINNOH_STARTED = 0x2ffff
+
+// Drapeaux et variables d'une nouvelle partie de la ROM (PNJ cachés au départ) : une seule fois, même sur une partie
+// commencée avant leur lecture. Ce que la partie a déjà changé est gardé.
+async function applySinnohStart(d: SaveData): Promise<void> {
+  if (d.story.flags.includes(SINNOH_STARTED)) return
+  const start = await sinnohInitialState()
+  if (!start) return
+  for (const f of [...start.flags, SINNOH_STARTED]) if (!d.story.flags.includes(f)) d.story.flags.push(f)
+  for (const [k, v] of Object.entries(start.vars)) d.story.vars[Number(k)] ??= v
+}
+
+// Sinnoh : pas de discours d'ouverture. Vrai début du jeu, dans la chambre : chaussures et vélo viennent de l'histoire.
+// Sans ROM Platine, on réessaiera au prochain chargement.
 async function initSinnoh(d: SaveData): Promise<SaveData> {
   setSinnohGirl(d.intro?.gender === 1)
-  if (d.newGameInit) return d
-  const location = await sinnohStart()
-  if (!location) return d
-  lockRules(d)
-  d.intro = { gender: 0, rivalName: 'Blue' }
-  d.location = location
-  const shoes = sysIds(d.region).runShoes
-  if (!d.story.flags.includes(shoes)) d.story.flags.push(shoes)
-  const bike = `item:${getActiveRegion() === 'hoenn' ? MACH_BIKE_ITEM : BICYCLE_ITEM}`
-  d.items[bike] = 1
-  d.quickItem = bike
+  await applySinnohStart(d)
+  if (d.newGameInit && d.story.flags.includes(SINNOH_HOME_SEEN)) return d
+  const start = await sinnohNewGame()
+  if (!start) return d
+  // commencée avant l'histoire : une fois, retour dans la chambre
+  if (d.newGameInit) {
+    const state = await sinnohInitialState()
+    if (state) restartAtBedroom(d, { ...state, location: start.location, introVar: start.introVar })
+    return d
+  }
+  await lockRules(d)
+  d.story.flags.push(SINNOH_HOME_SEEN)
+  if (!d.intro) d.story.flags.push(SINNOH_ASK_GENDER) // demandé en jeu avant la première scène
+  d.intro = { gender: d.intro?.gender ?? 0, rivalName: start.rivalName ?? 'Blue' }
+  d.location = start.location
   d.newGameInit = true
   return d
 }
 
 // Random, mode de jeu, Mode K.O. et règles du Nuzlocke : figés au début de l'aventure, pour toute la partie.
-function lockRules(d: SaveData): void {
+async function lockRules(d: SaveData): Promise<void> {
   if (d.random === undefined) {
     const r = getRun().random
-    if (r) d.random = r
+    // générations rognées à celles dont les ROM donnent les images
+    if (r) d.random = clampRandom(r, genCap(await listRoms(), (await dsView()).status === 'ok'))
   }
   if (!d.lockedRules) {
     const run = getRun()
@@ -142,6 +162,8 @@ async function slotIds(): Promise<string[]> {
 
 // La partie en cours vit en mémoire : rien n'est écrit sur le disque sans une sauvegarde manuelle (disquette du HUD ou onglet Sauvegarde).
 let mem: SaveData | null = null
+// Partie vierge créée faute de sauvegarde (personne ne l'a choisie) : sa région suit les ROM présentes.
+let blank = false
 
 // Random de la partie active (lu à chaque rencontre : pas de copie de la sauvegarde).
 export function activeRandom(): RandomOptions | null {
@@ -202,7 +224,13 @@ export function setPlaying(on: boolean): void {
 
 async function ensureLoaded(trainerName = getProfile().trainerName): Promise<SaveData> {
   if (mem) {
-    await setActiveRegion(mem.region) // les lectures de ROM suivent la région de la partie
+    if (blank) {
+      const region = await followRoms()
+      if (region !== mem.region) {
+        mem = newSave(mem.trainerName, region)
+        savedKey = saveKey(mem)
+      }
+    } else await setActiveRegion(mem.region) // les lectures de ROM suivent la région de la partie
     return initNewGame(mem)
   }
   if (!activeId) {
@@ -214,9 +242,11 @@ async function ensureLoaded(trainerName = getProfile().trainerName): Promise<Sav
     }
     activeId = best?.id ?? String(Date.now())
   }
-  mem = (await readSlot(activeId)) ?? newSave(trainerName)
+  const stored = await readSlot(activeId)
+  blank = !stored
+  mem = stored ?? newSave(trainerName, await followRoms())
   savedKey = saveKey(mem)
-  await setActiveRegion(mem.region)
+  if (stored) await setActiveRegion(mem.region)
   return initNewGame(mem)
 }
 
@@ -227,6 +257,7 @@ export async function loadSave(trainerName = getProfile().trainerName): Promise<
 
 // Met à jour la partie EN MÉMOIRE seulement.
 export async function writeSave(data: SaveData): Promise<void> {
+  blank = false
   mem = structuredClone(data)
   dirty = true
 }
@@ -234,6 +265,7 @@ export async function writeSave(data: SaveData): Promise<void> {
 // Sauvegarde manuelle : écrit la partie en cours dans son emplacement.
 export async function commitSave(location: SaveLocation | null): Promise<SaveStatus> {
   const m = await ensureLoaded()
+  blank = false
   if (location) m.location = location
   flushPlayTime()
   m.playSeconds = Math.round((m.playSeconds ?? 0) + pending)
@@ -260,6 +292,7 @@ export async function reloadSave(): Promise<SaveStatus> {
 // Nouvelle partie dans un NOUVEL emplacement (créé sur le disque à la première sauvegarde).
 export async function newSlot(region: Region = 'kanto'): Promise<SaveStatus> {
   activeId = String(Date.now())
+  blank = false
   mem = newSave(getProfile().trainerName, region)
   savedKey = null
   dirty = true
@@ -273,6 +306,7 @@ export async function selectSlot(id: string): Promise<SaveStatus> {
   const d = await readSlot(id)
   if (!d) return saveStatus()
   activeId = id
+  blank = false
   mem = d
   savedKey = saveKey(d)
   dirty = false
@@ -335,7 +369,10 @@ export async function devLoad(id: string): Promise<{ data: SaveData; active: boo
 // Menu développeur : écrit sur le disque, et dans la mémoire si la partie est ouverte (changement en direct).
 export async function devStore(id: string, data: SaveData): Promise<void> {
   if (!validId(id)) return
-  if (mem && activeId === id) mem = structuredClone(data)
+  if (mem && activeId === id) {
+    mem = structuredClone(data)
+    blank = false
+  }
   await mkdir(slotsDir(), { recursive: true })
   await writeFile(slotFile(id), JSON.stringify(data, null, 2), 'utf-8')
   if (mem && activeId === id) {
@@ -446,11 +483,21 @@ export async function setClockStart(): Promise<void> {
   dirty = true
 }
 
+/** Sinnoh : réponse à « garçon ou fille » d'une nouvelle partie (planches et partenaire suivent). */
+export async function setSinnohGender(gender: 0 | 1): Promise<void> {
+  const mem = await ensureLoaded()
+  if (mem.region !== 'sinnoh' || !mem.intro) return
+  mem.intro = { ...mem.intro, gender }
+  mem.story.flags = mem.story.flags.filter((f) => f !== SINNOH_ASK_GENDER)
+  setSinnohGirl(gender === 1)
+  dirty = true
+}
+
 export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?: string): Promise<SaveStatus> {
   const mem = await ensureLoaded()
   if (playerName !== undefined) mem.trainerName = cleanName(playerName) || 'Red'
   mem.intro = { gender, rivalName: rivalName.trim().slice(0, 10) || 'Blue' }
-  lockRules(mem)
+  await lockRules(mem)
   mem.location = (await startLocation()) ?? START_LOCATION
   dirty = true
   return saveStatus()

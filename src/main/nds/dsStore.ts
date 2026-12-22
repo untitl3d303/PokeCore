@@ -112,6 +112,7 @@ export async function dsKey(): Promise<string> {
 
 // Arène : terrain, sprites et anims Blanc 2 imposés le temps du combat, quel que soit le réglage du joueur.
 let arenaForced = false
+export const arenaSprites = (): boolean => arenaForced
 export function forceDsSprites(on: boolean): void {
   arenaForced = on === true
 }

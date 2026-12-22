@@ -16,16 +16,21 @@ const SEQ_NOTE = 60
 const SEQ_VELOCITY = 127
 const SEQ_TRACK_VOL = 127
 
-export function openCries(rom: NdsRom): Cries {
-  const sd: Sdat = openSdat(rom)
+/**
+ * `path` : archive sonore de Platine (même format) ; par défaut celle de Blanc 2.
+ * Dans Platine la banque n est celle de l'espèce n : ses noms BANK_PVnnn suivent un ordre interne à partir de 387.
+ */
+export function openCries(rom: NdsRom, path?: string): Cries {
+  const sd: Sdat = openSdat(rom, path)
   const bankOf = new Map<number, number>() // numéro d'espèce -> indice de banque
   const last = sd.names.bank.indexOf('BANK_PV493')
-  sd.names.bank.forEach((n, i) => {
+  if (path) for (let n = 1; n <= 493; n++) if (sd.banks[n]) bankOf.set(n, n)
+  if (!path) sd.names.bank.forEach((n, i) => {
     const m = /^BANK_PV(\d{3})$/.exec(n)
     if (m && sd.banks[i]) bankOf.set(Number(m[1]), i)
   })
   let next = 494
-  for (let i = last + 1; i < sd.names.bank.length && next <= 649; i++) {
+  for (let i = last + 1; !path && i < sd.names.bank.length && next <= 649; i++) {
     if (/^BANK_PMWB_\d+$/.test(sd.names.bank[i]) && sd.banks[i]) bankOf.set(next++, i)
   }
   const seqVol = (() => {

@@ -6,27 +6,37 @@ import type { GameNames } from '@shared/names'
 import { cacheDirFor } from './mapCache'
 import { cacheGen } from './cacheGen'
 import { activeRom } from './romStore'
-import { dsKey, dsNames } from './nds/dsStore'
+import { anyKey, anyNames } from './nds/dsFallback'
 import { withDsNames } from './nds/dsMerge'
 import { setRomWords, withWords } from '@shared/lang/words'
 import { berryTextsOf } from './berryTexts'
 import { normalizePockets } from './gbaNames'
+import { withSinnohItems } from './sinnohItemData'
+import { platineNames } from './source/platine'
+import type { RomWords } from '@shared/lang/words'
 
-let loaded: { key: string; names: GameNames } | null = null
+let loaded: { key: string; names: GameNames; words: RomWords } | null = null
 
 export async function loadGameNames(): Promise<GameNames | null> {
+  const sinnoh = await platineNames() // à Sinnoh, tout vient de la ROM Platine
+  if (sinnoh) return sinnoh
   const rom = await activeRom()
   if (!rom) return null
-  const key = `${rom.sha1}:${await dsKey()}:${cacheGen()}`
-  if (loaded?.key === key) return loaded.names
+  const key = `${rom.sha1}:${await anyKey()}:${cacheGen()}`
+  if (loaded?.key === key) {
+    setRomWords(loaded.words) // une autre partie a pu poser les siens
+    return loaded.names
+  }
   try {
-    const names = withDsNames(JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'names.json'), 'utf-8')) as GameNames, await dsNames())
+    const names = withDsNames(JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'names.json'), 'utf-8')) as GameNames, await anyNames())
     if (names.itemPockets) names.itemPockets = normalizePockets(names.itemPockets) // caches faits avant la correction : sans effet si déjà ramené
     names.berryTexts = await berryTextsOf()
-    loaded = { key, names }
-    setRomWords({ ...names.words, ball: names.items?.[4] }) // objet 4 = première Ball du jeu
+    const words = { ...names.words, ball: names.items?.[4] } // objet 4 = première Ball du jeu
+    setRomWords(words)
     if (names.items) names.items = names.items.map((n) => withWords(n)) // jetons de mots du jeu dans les noms (Coffret à blocs)
-    return names
+    const all = await withSinnohItems(names)
+    loaded = { key, names: all, words }
+    return all
   } catch {
     return null
   }

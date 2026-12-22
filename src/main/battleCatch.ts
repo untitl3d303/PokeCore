@@ -3,6 +3,8 @@ import { msg } from './gameLang'
 import { attemptCatch, type Rng } from '../shared/catch'
 import type { StoredMon } from '@shared/mon'
 import { collectSide } from './battleSetup'
+import { fillText, type BattleTexts } from '@shared/battleTexts'
+import { isHealBall, sinnohBonus, type BallContext } from '@shared/sinnohBalls'
 
 export interface ThrowOutcome {
   lines: string[] // messages du journal
@@ -18,14 +20,18 @@ export function throwBall(
   foe: StoredMon,
   foeLabel: string,
   trainer: string,
-  rng: Rng
+  rng: Rng,
+  sinnoh?: { ctx: BallContext; name?: string }, // Balls de Sinnoh : taux selon la situation, soin complet
+  rom?: BattleTexts['ballThrow'] // phrases de la ROM jouée (Platine)
 ): ThrowOutcome {
   const mon = battle.sides[1].active[0]
-  const lines = [msg().throwBall(msg().ballNames[ball] ?? msg().ballNames.pokeball)]
+  const name = sinnoh?.name ?? msg().ballNames[ball] ?? msg().ballNames.pokeball
+  const lines = [rom ? fillText(rom.used.replace(/\{ITEM\}/g, () => name), { player: trainer }) : msg().throwBall(name)]
   if (!mon) return { lines, shakes: 0 }
   const status = mon.status ? String(mon.status) : undefined
-  const res = attemptCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate, ball, status }, rng)
-  if (!res.caught) return { lines: [...lines, msg().catchFail(res.shakes)], shakes: res.shakes }
+  const bonus = sinnoh && sinnohBonus(ball, sinnoh.ctx, { turn: battle.turn, level: mon.level, types: mon.types })
+  const res = attemptCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate, ball, status, bonus }, rng)
+  if (!res.caught) return { lines: [...lines, rom?.fails[Math.min(3, res.shakes)] ? fillText(rom.fails[Math.min(3, res.shakes)], {}) : msg().catchFail(res.shakes)], shakes: res.shakes }
   const state = collectSide(battle, 1)[0]
   const captured: StoredMon = {
     ...foe,
@@ -37,5 +43,6 @@ export function throwBall(
     status: state?.status,
     pp: state?.pp ?? foe.pp
   }
-  return { lines: [...lines, msg().caught(foeLabel)], captured, shakes: res.shakes }
+  if (sinnoh && isHealBall(ball)) Object.assign(captured, { currentHp: mon.maxhp, status: undefined, pp: undefined })
+  return { lines: [...lines, rom ? fillText(rom.caught, { mon: foeLabel }) : msg().caught(foeLabel)], captured, shakes: res.shakes }
 }

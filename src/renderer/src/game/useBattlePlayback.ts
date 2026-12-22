@@ -28,6 +28,7 @@ export interface ExtraAnim {
   id: number
   animArg?: number // changement de stats : type et stat (battleAnims.ts)
   status?: boolean // animation de statut : son du côté du monstre touché
+  heal?: boolean // soin : animation à Sinnoh seulement
   ds?: number // effet général Blanc 2 (DS_FX) : joué à la place en mode « Blanc 2 uniquement » ; id 0 = rien sur GBA
 }
 
@@ -159,9 +160,9 @@ export function useBattlePlayback(
         case 'move': {
           refresh()
           await sleep(t.beforeMs) // le texte « X utilise Y ! » reste lisible avant l'animation
-          const custom = ev.failed ? null : (hookRef.current?.(ev) ?? null)
-          if (ev.failed) await sleep(t.fxMs) // attaque ratée / sans effet : pas d'animation, comme dans le jeu
-          else if (custom) await custom
+          const custom = ev.failed && !ev.charge ? null : (hookRef.current?.(ev) ?? null)
+          if (custom) await custom
+          else if (ev.failed) await sleep(t.fxMs) // attaque ratée / sans effet : pas d'animation, comme dans le jeu
           else {
             fx(side, team === 0 ? 'lunge-player' : 'lunge-foe')
             await sleep(t.fxMs)
@@ -180,6 +181,7 @@ export function useBattlePlayback(
           await drain(side, ev.frac ?? 0)
           break
         case 'heal':
+          if (!statusPlayed) await hookRef.current?.(ev, { id: 0, heal: true })
           await drain(side, ev.frac ?? 1)
           break
         case 'faint':

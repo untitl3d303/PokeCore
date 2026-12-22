@@ -2,6 +2,7 @@
 // quand les images de Blanc 2 sont choisies pour tous.
 import type { BattleSprites } from '@shared/battle'
 import { dsSceneGround, dsSceneScale } from '@shared/dsStage'
+import { g4Place } from '@shared/gen4Scene'
 
 export const SINGLE_POS = { player: { x: 72, y: 80 }, foe: { x: 176, y: 40 } } as const
 // Combat double : centre avant le décalage vertical de l'espèce. RECONSTITUTION d'après le jeu d'origine
@@ -31,6 +32,10 @@ export function picSize(s: BattleSprites, side: Side, slot: Side = 0, doubles = 
 
 // Centre de l'image.
 export function monCenter(s: BattleSprites, side: Side, slot: Side = 0, doubles = false): { x: number; y: number } {
+  if (s.gen4) {
+    const at = g4Place(side, slot, doubles)
+    return { x: at.x, y: at.y + (side === 0 ? s.gen4.back : s.gen4.front).dy }
+  }
   const ds = puppetOf(s, side)
   if (ds) {
     const g = dsSceneGround(side, slot, doubles)
@@ -67,14 +72,14 @@ function fit(src: number[], dst: number[]): [number, number] {
 /** Plus ancienne génération : une animation Blanc 2 vise les places DS ; on la recale sur les monstres GBA.
  *  Sol DS (dsSceneGround) -> pieds GBA : centre de la place + 32 (le décalage vertical de l'espèce compte les
  *  lignes vides sous le dessin, les pieds tombent donc toujours 32 pixels sous la place). */
-export function gbaRemap(doubles: boolean): SceneRemap {
+export function gbaRemap(doubles: boolean, gen4 = false): SceneRemap {
   const src: { x: number; y: number }[] = []
   const dst: { x: number; y: number }[] = []
   for (const side of [0, 1] as const)
     for (const slot of doubles ? ([0, 1] as const) : ([0] as const)) {
       src.push(dsSceneGround(side, slot, doubles))
-      const p = doubles ? DOUBLE_POS[side === 0 ? 'player' : 'foe'][slot] : SINGLE_POS[side === 0 ? 'player' : 'foe']
-      dst.push({ x: p.x, y: p.y + 32 })
+      const p = gen4 ? g4Place(side, slot, doubles) : doubles ? DOUBLE_POS[side === 0 ? 'player' : 'foe'][slot] : SINGLE_POS[side === 0 ? 'player' : 'foe']
+      dst.push({ x: p.x, y: p.y + (gen4 ? 36 : 32) })
     }
   const [ax, bx] = fit(src.map((p) => p.x), dst.map((p) => p.x))
   const [ay, by] = fit(src.map((p) => p.y), dst.map((p) => p.y))

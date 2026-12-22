@@ -7,6 +7,8 @@ import { M4aRom } from '@shared/m4a/rom'
 import { SongRender, renderSample, type RenderedSong } from '@shared/m4a/render'
 import { readCry } from '@shared/m4a/voice'
 import type { DsSe } from '@shared/dsEffect/bundle'
+import { GEN4_CRY_ID, GEN4_EYES_ID, GEN4_SPECIAL_ID } from '@shared/gen4Songs'
+import { Platine } from './platine'
 
 type PcmSe = DsSe
 /** Bruitage en cours : arrêt (court fondu) ou glissement d'un réglage en sec secondes. */
@@ -143,6 +145,39 @@ class GameAudio {
   private current: { id: number; src: AudioBufferSourceNode; gain: GainNode } | null = null
   private wanted = -1
   private listeners = new Set<() => void>()
+  /** Parties de Sinnoh : le son vient de la ROM Platine (audio/platine.ts). */
+  private ds = new Platine(() => this.context())
+  private dsBattle: number[] = []
+  private dsMap: { group: number; index: number } | null = null
+
+  /** La partie est-elle passée à Sinnoh, ou l'a-t-elle quittée ? Alors tout s'arrête et repart de la bonne ROM. */
+  private async syncDs(): Promise<void> {
+    if (!(await this.ds.refresh())) return
+    this.stopSong(0)
+    this.stopSe()
+    this.mapOverride = null
+    this.dsMap = null
+    for (const id of this.dsBattle) BATTLE_SONGS.delete(id)
+    this.dsBattle = this.ds.battleSongs
+    for (const id of this.dsBattle) BATTLE_SONGS.add(id)
+  }
+
+  /** Surf (Sinnoh) : la musique change quand on entre dans l'eau ou qu'on en sort. */
+  private surfProbe: (() => boolean) | null = null
+  private surfTimer: ReturnType<typeof setInterval> | null = null
+  private surfed = false
+  setSurfProbe(probe: (() => boolean) | null): void {
+    this.surfProbe = probe
+    if (this.surfTimer) clearInterval(this.surfTimer)
+    this.surfTimer = null
+    if (!probe) return
+    this.surfTimer = setInterval(() => {
+      const at = this.dsMap
+      if (!this.ds.on || !at || probe() === this.surfed) return
+      if (this.current && BATTLE_SONGS.has(this.current.id)) return
+      void this.enterMap(at.group, at.index)
+    }, 250)
+  }
 
   private async init(): Promise<boolean> {
     if (this.rom && this.index) return true
@@ -207,6 +242,10 @@ class GameAudio {
 
   /** Rend une chanson par tranches pour ne pas figer l'écran. */
   private async renderSong(id: number): Promise<{ buf: AudioBuffer; loopStart: number; loopEnd: number } | null> {
+    if (this.ds.on) {
+      const ds = await this.ds.song(id)
+      if (ds !== undefined) return ds
+    }
     if (!(await this.init()) || !this.rom || !this.index) return null
     if (id < 0 || id >= this.index.songCount) return null
     const off = this.rom.ptr(this.index.songTable + id * 8)
@@ -255,6 +294,12 @@ class GameAudio {
   private battleToken = 0
   async battleMusic(trainerId?: number, legendaryDex?: number): Promise<void> {
     this.battleToken++ // un nouveau combat annule toute remise de la musique de carte en attente
+    await this.syncDs()
+    if (this.ds.on) {
+      const m = await this.ds.battle(trainerId, legendaryDex)
+      if (m) await this.playSong(m.battle, { loop: true, fadeMs: 150 })
+      return
+    }
     const wildM = await romWildMusic()
     let id: number = wildM?.wild ?? BATTLE_BGM.wild
     const kind = legendaryDex === undefined ? null : legendaryKind(legendaryDex) // Kyogre / Groudon, Regi : musique propre
@@ -270,6 +315,11 @@ class GameAudio {
   /** Musique de victoire (jouée une fois, la carte reprend à la fermeture du combat). */
   async victoryMusic(trainerId?: number): Promise<void> {
     this.battleToken++
+    if (this.ds.on) {
+      const m = await this.ds.battle(trainerId)
+      if (m) await this.playSong(m.victory, { loop: true, fadeMs: 150 })
+      return
+    }
     let id: number = (await romWildMusic())?.victoryWild ?? BATTLE_BGM.victoryWild
     if (trainerId !== undefined) {
       const m = await window.api.getTrainerMusic(trainerId).catch(() => null)
@@ -281,6 +331,12 @@ class GameAudio {
   /** Capture réussie : jingle puis musique de capture (la carte reprend à la fermeture du combat). */
   async caughtMusic(): Promise<void> {
     this.battleToken++
+    if (this.ds.on) {
+      // Platine : pas de jingle à part, la musique de victoire sur un sauvage le contient
+      const m = await this.ds.battle()
+      if (m) await this.playSong(m.victory, { loop: true, fadeMs: 150 })
+      return
+    }
     const caught = (await romWildMusic())?.caught ?? CAUGHT_BGM
     // jingle de la Ball (319) : Rouge Feu seulement ; Émeraude enchaîne directement sur sa musique de capture
     if (caught === CAUGHT_BGM) await this.playChain(SE.caughtIntro, CAUGHT_BGM)
@@ -289,6 +345,12 @@ class GameAudio {
 
   /** Musique de rencontre d'un dresseur (quand il vous repère), avant le combat. */
   async trainerEncounter(trainerId: number): Promise<void> {
+    await this.syncDs()
+    if (this.ds.on) {
+      const id = await this.ds.encounter(trainerId)
+      if (id !== null) await this.playSong(id, { loop: true, fadeMs: 150 })
+      return
+    }
     const m = await window.api.getTrainerMusic(trainerId).catch(() => null)
     if (m) await this.playSong(m.encounter, { loop: true, fadeMs: 150 })
   }
@@ -332,6 +394,7 @@ class GameAudio {
    * sinon les numéros de sons de l'une jouaient ceux de l'autre (camion d'Émeraude à la capture en Rouge Feu). */
   private romSha1: string | undefined
   private async followActiveRom(): Promise<void> {
+    await this.syncDs()
     if (!this.loading) return
     await this.loading
     const idx = await window.api.getAudioIndex().catch(() => null)
@@ -357,7 +420,8 @@ class GameAudio {
     this.progress = onProgress
     const work = (async () => {
       await this.followActiveRom()
-      if (await this.init()) await this.preload()
+      if (this.ds.on) await this.ds.warm()
+      else if (await this.init()) await this.preload()
     })()
     await Promise.race([work, new Promise((r) => setTimeout(r, maxMs))])
     this.progress = null
@@ -365,15 +429,14 @@ class GameAudio {
 
   /** Numéro de la musique d'une carte (null si inconnu). */
   async mapMusic(group: number, index: number): Promise<number | null> {
-    if (this.silentMaps || !(await this.init()) || !this.index) return null
+    await this.syncDs()
+    if (this.ds.on) {
+      this.dsMap = { group, index }
+      this.surfed = this.surfProbe?.() ?? false
+      return this.ds.map(group, index, this.surfed, this.mapOverride !== null)
+    }
+    if (!(await this.init()) || !this.index) return null
     return this.mapOverride ?? this.index.mapMusic[`${group}-${index}`] ?? null
-  }
-
-  /** Cartes sans musique (Sinnoh : la table des chansons de la ROM GBA parle d'autres cartes). */
-  private silentMaps = false
-  setSilentMaps(on: boolean): void {
-    this.silentMaps = on
-    if (on) this.stopSong()
   }
 
   /** Chanson qui remplace celle des cartes (vélo : comme la « musique sauvegardée » de la ROM) ; null = musique de la carte. */
@@ -387,6 +450,7 @@ class GameAudio {
   /** Musique en deux temps, comme le jeu : une intro jouée une fois, puis la boucle (ex. évolution 263 -> 264). */
   private songSeq = 0
   async playChain(first: number, next: number): Promise<void> {
+    if (this.ds.on) return this.playSong(next, { loop: true, fadeMs: 150 }) // Platine : une seule musique, qui boucle
     await this.playSong(first, { loop: false, fadeMs: 150 })
     const seq = this.songSeq // relu après playSong : une autre demande de chanson annule la suite
     if (this.current?.id !== first) return
@@ -397,6 +461,13 @@ class GameAudio {
   }
 
   async playSong(id: number, opts: { loop?: boolean; fadeMs?: number } = {}): Promise<void> {
+    // scripts de Sinnoh : rencontre d'un dresseur, ou musique imposée qui remplace celle des cartes
+    if (this.ds.on && id >= GEN4_EYES_ID) return this.trainerEncounter(id - GEN4_EYES_ID)
+    if (this.ds.on && id >= GEN4_SPECIAL_ID) {
+      this.ds.special = id - GEN4_SPECIAL_ID
+      if (this.dsMap) await this.enterMap(this.dsMap.group, this.dsMap.index)
+      return
+    }
     this.songSeq++
     if (this.current?.id === id) {
       // même chanson déjà en cours : elle continue (annule une autre chanson demandée entre-temps), volume rétabli si un script l'avait baissé
@@ -466,6 +537,10 @@ class GameAudio {
 
   /** Effet sonore ou jingle : une chanson de la table, jouée une fois. Renvoie sa durée en secondes. */
   async playSe(id: number, pan = 0): Promise<number> {
+    if (this.ds.on && id >= GEN4_CRY_ID && id < GEN4_SPECIAL_ID) {
+      await this.playCry(id - GEN4_CRY_ID, { pan })
+      return 0
+    }
     const song = await this.renderSong(id)
     if (!song) return 0
     const ctx = this.context()
@@ -593,12 +668,14 @@ class GameAudio {
 
   /** Numéros de sons de la Ball de la ROM de la partie (Rouge Feu ou Émeraude), après chargement du son. */
   async ballSe(): Promise<BallSe> {
+    if (this.ds.on) return BALL_SE // les numéros, traduits ensuite en sons de Platine
     await this.init()
     return ballSeOf(this.index?.engine)
   }
 
   /** Sons du résumé d'équipe (barre, balles) de la ROM de la partie. */
   async traySe(): Promise<{ enter: number; ball: number; empty: number }> {
+    if (this.ds.on) return TRAY_SE
     await this.init()
     return this.index?.engine === 'emerald' ? TRAY_SE_EMERALD : TRAY_SE
   }
@@ -610,6 +687,7 @@ class GameAudio {
 
   /** Cri d'un monstre (numéro national). mode = mode de cri du jeu (CRY_MODES), pan de -1 à 1. */
   async playCry(species: number, opts: { mode?: number; pan?: number } = {}): Promise<void> {
+    if (this.ds.on && (await this.ds.cry(species, opts.mode ?? 0, (n) => this.out(n, opts.pan ?? 0)))) return
     if (!(await this.init()) || !this.rom || !this.index || this.index.cryTable < 0) return
     const ds = species > NATIONAL_COUNT // monstre récent : cri de la ROM DS
     const i = ds ? species : cryIndex(species, this.index.dexOrder)

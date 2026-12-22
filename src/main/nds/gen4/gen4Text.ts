@@ -11,6 +11,7 @@ const RUNS: [number, string][] = [
   [0x145, range(0x61, 0x7a)], // minuscules
   [0x15f, range(0xc0, 0xff)], // lettres accentuées, dans l'ordre du Latin-1
   [0x19f, 'Œœ'],
+  [0x1a8, '₽'], // signe monétaire
   [0x1a9, '¡¿!?,.…·/‘’“”„«»()♂♀+-*#=&~:;'],
   [0x1d0, '@♪%'],
   [0x1de, ' '],

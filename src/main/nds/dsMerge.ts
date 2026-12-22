@@ -9,7 +9,7 @@ import type { NdsNames } from './ndsNames'
 import type { NdsSpecies } from './ndsSpecies'
 
 // `base` prolongé par `more` au-delà du dernier numéro de la GBA (les trous éventuels restent des trous).
-function extend<T>(base: readonly T[] | undefined, more: readonly T[], from: number): T[] {
+export function extend<T>(base: readonly T[] | undefined, more: readonly T[], from: number): T[] {
   const out = (base ?? []).slice(0, from)
   for (let i = from; i < more.length; i++) out[i] = more[i]
   return out
@@ -24,9 +24,9 @@ export function withDsNames(names: GameNames, ds: NdsNames | null): GameNames {
   return { ...names, species: extend(names.species, ds.species, NATIONAL_COUNT + 1), moves: extend(names.moves, ds.moves, GBA_MOVES), dsItems: ds.items, dsAbilities: ds.abilities, dsNatures: ds.natures }
 }
 
-export function withDsGrowth(g: GrowthData, ds: NdsSpecies[] | null): GrowthData {
+export function withDsGrowth(g: GrowthData, ds: NdsSpecies[] | null, from = NATIONAL_COUNT + 1): GrowthData {
   if (!ds) return g
-  const add = <T>(base: T[] | undefined, pick: (s: NdsSpecies) => T): T[] => extend(base, ds.map(pick), NATIONAL_COUNT + 1)
+  const add = <T>(base: T[] | undefined, pick: (s: NdsSpecies) => T): T[] => extend(base, ds.map(pick), from)
   return {
     ...g,
     catchRate: add(g.catchRate, (s) => s.catchRate),
@@ -37,12 +37,12 @@ export function withDsGrowth(g: GrowthData, ds: NdsSpecies[] | null): GrowthData
   }
 }
 
-export function withDsAbilities(t: BattleTexts, ds: NdsNames | null): BattleTexts {
-  return ds ? { ...t, abilityNames: extend(t.abilityNames, ds.abilities, GBA_ABILITIES) } : t
+export function withDsAbilities(t: BattleTexts, ds: NdsNames | null, from = GBA_ABILITIES): BattleTexts {
+  return ds ? { ...t, abilityNames: extend(t.abilityNames, ds.abilities, from) } : t
 }
 
-export function withDsDex(dex: DexEntry[], names: NdsNames | null, species: NdsSpecies[] | null): DexEntry[] {
+export function withDsDex(dex: DexEntry[], names: NdsNames | null, species: NdsSpecies[] | null, from = NATIONAL_COUNT + 1): DexEntry[] {
   if (!names || !species) return dex
   const more = species.map((s, n) => ({ category: names.categories[n] ?? '', height: s.height, weight: s.weight, text: names.dexTexts[n] ?? '' }))
-  return extend(dex, more, NATIONAL_COUNT + 1)
+  return extend(dex, more, from)
 }

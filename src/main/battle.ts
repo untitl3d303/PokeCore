@@ -13,6 +13,7 @@ import type {
 import { trayOf } from '@shared/battle'
 import type { GrowthData } from '@shared/growth'
 import { expProgress } from '@shared/exp'
+import { monLook, type MonLook } from '@shared/monLook'
 import type { StoredMon } from '@shared/mon'
 import { pickFoeMove, type AiMove, type DifficultyInfo } from '@shared/difficulty'
 import { applyItem, BATTLE_ITEMS, ITEM_EFFECTS, itemNumber, PP_ITEMS } from '@shared/itemUse'
@@ -26,6 +27,7 @@ import { chooseAiMove, type AiSetup } from './battleAi'
 import { smartChoice, switchThreat } from './battleAiSmart'
 import { fillText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
 import { throwBall } from './battleCatch'
+import { SINNOH_BALLS, type BallContext } from '@shared/sinnohBalls'
 import type { RoamerFlight } from './roamerBattle'
 import { giveExp, mergeRewards, type RewardIo } from './battleExp'
 import { baseExp, ExpLedger } from './battleReward'
@@ -42,6 +44,10 @@ import { tr } from '@shared/lang/tr'
 import { ownerOfUid, type Owner } from '@shared/twoTrainers'
 import { installTwoTrainers } from './battleTwo'
 import { partnerPick } from './battlePartner'
+import { healAfterPartner } from './sinnohHeal'
+import { sinnohChoice } from './sinnohAi'
+import { isSinnoh } from './sinnohPlay'
+import { X_ITEMS } from '@shared/trainerAi'
 import { ChoiceQueue, defaultLoc, foeDoublesCommand, needsTarget, orderPartyDoubles, targetOptions, type Slot, type TargetOption } from './battleDoubles'
 
 const PLAYER_NAME = 'Joueur'
@@ -111,6 +117,8 @@ interface Meta {
   dexNum: number
   shiny: boolean
   gender?: 'M' | 'F'
+  look?: MonLook // forme ou taches
+  ball?: string // Ball d'envoi
   expPct: number
   rate: number // courbe de croissance
   ally?: boolean
@@ -136,6 +144,7 @@ function parseMember(m: RequestMon, label: (uid: string) => string, meta?: Map<s
     dexNum: meta?.get(uid)?.dexNum,
     shiny: meta?.get(uid)?.shiny,
     gender: meta?.get(uid)?.gender,
+    look: meta?.get(uid)?.look,
     ...(m.item ? { item: true } : {}),
     ...(meta?.get(uid)?.ally ? { ally: true } : {})
   }
@@ -181,6 +190,7 @@ export class BattleSession {
   }
   // Réglages de la capture : taux par numéro d'espèce (ROM), dresseur, hasard (injectable pour les tests).
   catchRates: number[] | null = null
+  ballContext: BallContext | null = null // Sinnoh : Balls en plus et leurs taux
   noCatch = false // combat scripté non capturable (special 342 : Ossatueur de la Tour de Lavanville)
   roamer: RoamerFlight | null = null // monstre errant de Kanto : il fuit (roamerBattle.ts)
   // 1er combat d'Émeraude (BATTLE_TYPE_FIRST_BATTLE, après le sac du Prof. Seko) : fuite refusée (texte de la ROM),
@@ -204,7 +214,7 @@ export class BattleSession {
   two: { owners: Map<string, Owner>; labels: [string, string]; aiB: AiSetup | null } | null = null
   // Combat multi avec un partenaire (Pierre, Centre spatial d'Algatia) : ses monstres sont dans l'équipe du simulateur à la 2e place
   // du terrain, choisis par l'IA ; jamais d'expérience ni de sauvegarde pour eux.
-  partner: { mons: StoredMon[]; name: string } | null = null
+  partner: { mons: StoredMon[]; name: string; intro?: string } | null = null
   texts: BattleTexts | null = null // phrases de combat de dresseur lues dans la ROM
   aiSetup: AiSetup | null = null // IA d'origine du jeu (scripts de la ROM) : null = IA de secours
   rng: () => number = Math.random
@@ -253,6 +263,7 @@ export class BattleSession {
 
   setBalls(balls: Record<string, number>): void {
     this.view.balls = { ...balls }
+    if (this.ballContext) this.view.extraBalls = Object.entries(SINNOH_BALLS).filter(([id]) => (balls[id] ?? 0) > 0).map(([id, num]) => ({ id, num, name: this.itemNames[num] || id }))
     this.view.items = Object.entries(balls)
       .map(([key, count]) => ({ key, count, num: itemNumber(key) ?? -1 }))
       .filter((e) => e.count > 0 && (e.num in BATTLE_ITEMS || e.num in ITEM_EFFECTS || e.num in PP_ITEMS))
@@ -406,6 +417,8 @@ export class BattleSession {
       dexNum: m?.dexNum,
       shiny: m?.shiny,
       gender: m?.gender,
+      look: m?.look,
+      ball: m?.ball,
       expPct: side === 0 ? m?.expPct : undefined
     }
   }
@@ -455,7 +468,10 @@ export class BattleSession {
     this.view.waiting = false
     this.emit()
     const battle = this.core.battle
-    this.onFinish(result, mergeRewards(battle ? collectSide(battle, 0) : [], work), captured)
+    const mons = mergeRewards(battle ? collectSide(battle, 0) : [], work)
+    // à Sinnoh, l'équipe est soignée après un combat à deux
+    if (this.partner && isSinnoh()) healAfterPartner(mons, this.party)
+    this.onFinish(result, mons, captured)
   }
 
   private handleLine(line: string): void {
@@ -566,6 +582,8 @@ export class BattleSession {
         dexNum: m?.dexNum,
         shiny: m?.shiny,
         gender: m?.gender,
+        look: m?.look,
+        ball: m?.ball,
         expPct: side === 0 ? m?.expPct : undefined
       }
       ev = { fx: 'enter', side, text: text ?? undefined, mon }
@@ -586,6 +604,9 @@ export class BattleSession {
         ev.targetSide = tgt.startsWith('p1') ? 0 : 1
         ev.targetSlot = tgt[2] === 'b' ? 1 : 0
       }
+    } else if (kind === '-prepare') {
+      const last = this.view.events[this.view.events.length - 1]
+      if (last?.fx === 'move') last.charge = true
     } else if (kind === '-damage' || kind === '-heal') {
       const m = /^(\d+)\/(\d+)/.exec(parts[3] ?? '')
       const frac = m ? Number(m[1]) / Math.max(1, Number(m[2])) : parts[3]?.startsWith('0') ? 0 : undefined
@@ -785,6 +806,7 @@ export class BattleSession {
     return buildFoeContext(sides[1], sides[0], {
       ...threat,
       items: this.foeItems,
+      ...(isSinnoh() ? { boosts: X_ITEMS, firstTurn: (sides[1].active[0]?.activeTurns ?? 9) <= 1 } : {}),
       turn,
       lastSwitchTurn: this.lastFoeSwitchTurn,
       switchesDone: this.foeSwitches,
@@ -813,12 +835,17 @@ export class BattleSession {
       void this.streams.p2.write(`switch ${act.slot}`)
       return true
     }
-    const item = FOE_ITEMS[act.id]
+    const boost = isSinnoh() ? X_ITEMS[act.id] : undefined
+    const item = boost ? { heal: 0, cures: [] as string[] } : FOE_ITEMS[act.id]
     const name = this.itemNames[act.id] || msg().anItem
     this.foeItems.splice(act.slot, 1) // consommé
     this.beforeFoeAction = () => {
       this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 1, text: msg().uses(who, name) })
       this.pushLog(msg().uses(who, name))
+      const sim = this.core.battle
+      if (boost === 'mist') foe.side.addSideCondition('mist', foe)
+      else if (boost === 'focusenergy') foe.addVolatile('focusenergy')
+      else if (boost && sim) sim.boost({ [boost]: 1 }, foe, foe)
       if (item.heal > 0) {
         foe.hp = Math.min(foe.maxhp, foe.hp + item.heal)
         this.view.events.push({ seq: ++this.eventSeq, fx: 'heal', side: 1, frac: foe.hp / Math.max(1, foe.maxhp) })
@@ -963,7 +990,9 @@ export class BattleSession {
     const aiSetup = this.two && this.two.owners.get(foe.name) === 1 && this.two.aiB ? this.two.aiB : this.aiSetup // 2 dresseurs : l'IA de chacun
     if (pick < 0 && aiSetup && sides) {
       try {
-        pick = chooseAiMove(aiSetup, foe, sides[1], me, sides[0], moves.map(moveUsable), this.view.turn)
+        pick = aiSetup.data.sinnoh
+          ? sinnohChoice(aiSetup.flags, foe, me, moves.map((m) => m.id ?? m.move), moves.map(moveUsable), this.rng)
+          : chooseAiMove(aiSetup, foe, sides[1], me, sides[0], moves.map(moveUsable), this.view.turn)
       } catch {
         pick = -1 // état inattendu : on retombe sur l'IA de secours
       }
@@ -986,7 +1015,7 @@ export class BattleSession {
     const foes = Array.isArray(foeOrTeam) ? foeOrTeam : [foeOrTeam]
     // double seulement si chaque côté a 2 monstres en état de se battre (sinon combat simple, comme avant)
     this.view.doubles = this.doubles && this.trainerName !== '' && foes.length >= 2 && party.filter((p) => p.currentHp > 0).length >= 2
-    const partner = this.partner && foes.length >= 2 && this.trainerName !== '' ? this.partner : null
+    const partner = this.partner && foes.length >= 2 ? this.partner : null // dresseurs, ou 2 monstres sauvages
     if (partner) {
       this.view.doubles = true
       this.view.partner = true // dresseur partenaire : son image de dos entre avec celle du joueur
@@ -998,6 +1027,7 @@ export class BattleSession {
     const foe = foes[0]
     this.foes = foes
     this.view.wild = this.trainerName === ''
+    if (partner && this.view.wild) this.noCatch = true // comme la ROM : pas de capture contre deux monstres
     for (const p of [...side0, ...foes]) {
       const sp = gameDex.species.get(p.species)
       const rate = growth?.growthRate[sp.num] ?? 0
@@ -1006,6 +1036,8 @@ export class BattleSession {
         dexNum: sp.num,
         shiny: p.shiny,
         gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined,
+        look: monLook(sp.id, sp.num, p.uid),
+        ball: p.ball,
         expPct: expProgress(rate, p.level, p.exp),
         rate,
         ...(partner?.mons.includes(p) ? { ally: true } : {})
@@ -1024,6 +1056,10 @@ export class BattleSession {
       const text = this.two && this.view.doubles ? tr(`${this.two.labels[0]} et ${this.two.labels[1]} veulent se battre !`, `${this.two.labels[0]} and ${this.two.labels[1]} want to battle!`) : fillTrainerText(this.texts.wants, this.trainerLabel || this.trainerName)
       this.pushLog(text)
       this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 1, text })
+      if (partner?.intro) {
+        this.pushLog(partner.intro)
+        this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 0, text: partner.intro })
+      }
     }
     void this.watchAll()
     void this.watchPlayer()
@@ -1307,9 +1343,10 @@ export class BattleSession {
     }
     const meta = this.meta.get(theirs.name)
     const rate = this.catchRates?.[meta?.dexNum ?? 0] ?? 45
-    const out = throwBall(battle, ball, rate, this.foe, meta?.label ?? this.foe.species, this.trainer, this.rng)
+    const sinnoh = this.ballContext ? { ctx: this.ballContext, name: this.view.extraBalls?.find((b) => b.id === ball)?.name } : undefined
+    const out = throwBall(battle, ball, rate, this.foe, meta?.label ?? this.foe.species, this.trainer, this.rng, sinnoh, this.texts?.ballThrow)
     out.lines.forEach((l) => this.pushLog(l))
-    this.view.captureAnim = { id: ++this.animId, ball, shakes: out.shakes, caught: !!out.captured, failText: out.captured ? undefined : out.lines[1] }
+    this.view.captureAnim = { id: ++this.animId, ball, text: this.texts?.ballThrow && out.lines[0], shakes: out.shakes, caught: !!out.captured, failText: out.captured ? undefined : out.lines[1] }
     if (out.captured) {
       this.end('caught', undefined, out.captured)
       return

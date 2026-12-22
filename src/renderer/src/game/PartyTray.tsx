@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { trayAt } from '@shared/battleIntro'
+import { trayAt, type TrayPose } from '@shared/battleIntro'
+import { useDsSkin } from './dsSkin'
+import DsTray from './DsTray'
 import type { TrayBall } from '@shared/battle'
 import { audio } from '../audio'
+import { usePixelBox } from './usePixelBox'
 
 // Résumé d'équipe des combats de dresseurs (images de la ROM) : une barre et 6 balles (normale, vide, statut, K.O.)
 // qui glissent depuis le bord, une par une, avec le son de la ROM. Positions du jeu (écran de combat 240 px de large) :
@@ -19,7 +22,8 @@ interface Props {
   sceneH: number
 }
 
-export default function PartyTray({ side, balls, tray, trayBalls, leaving, sceneW, sceneH }: Props) {
+// Glissade d'entrée des deux résumés (et ses sons) : où en sont la barre et chaque balle.
+export function useTrayPose(side: 'player' | 'foe', balls: TrayBall[]): TrayPose {
   const foe = side === 'foe'
   const [f, setF] = useState(0)
   const sounded = useRef(new Set<number>())
@@ -47,13 +51,28 @@ export default function PartyTray({ side, balls, tray, trayBalls, leaving, scene
     // une seule entrée par combat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const pose = trayAt(f, foe)
+  return trayAt(f, foe)
+}
+
+export default function PartyTray(p: Props) {
+  const ds = useDsSkin()
+  if (ds) return <DsTray skin={ds} side={p.side} balls={p.balls} leaving={p.leaving} />
+  return <RomTray {...p} />
+}
+
+function RomTray({ side, balls, tray, trayBalls, leaving, sceneW, sceneH }: Props) {
+  const foe = side === 'foe'
+  const [area, setArea] = useState<HTMLDivElement | null>(null)
+  const box = usePixelBox(area, (r, dpr) => ({ k: Math.max(1, Math.round((r.width * dpr) / sceneW)), x: 0, y: 0 }), String(sceneW))
+  const pose = useTrayPose(side, balls)
   const dir = foe ? -1 : 1 // vers l'extérieur
-  const pct = (v: number, of: number): string => `${(v / of) * 100}%`
+  // pixels tous égaux : taille entière, coins calés sur les points de l'écran
+  const pct = (v: number, of: number): string => (box ? `${Math.round((v * box.width * box.dpr) / sceneW) / box.dpr}px` : `${(v / of) * 100}%`)
+  const size = (n: number): string => (box ? `${(n * box.k) / box.dpr}px` : `${(n / sceneW) * 100}%`)
   const barLeft = foe ? 104 - 128 : 136
   const barTop = foe ? 40 : 96
   return (
-    <div className="pointer-events-none absolute inset-0" style={{ opacity: leaving ? 0 : 1, transition: 'opacity 270ms linear' }}>
+    <div ref={setArea} className="pointer-events-none absolute inset-0" style={{ opacity: leaving ? 0 : 1, transition: 'opacity 270ms linear' }}>
       <img
         src={tray}
         alt=""
@@ -61,7 +80,8 @@ export default function PartyTray({ side, balls, tray, trayBalls, leaving, scene
         style={{
           left: pct(barLeft + dir * pose.bar, sceneW),
           top: pct(barTop, sceneH),
-          width: pct(128, sceneW),
+          width: size(128),
+          maxWidth: 'none',
           transform: foe ? 'scaleX(-1)' : undefined,
           imageRendering: 'pixelated'
         }}
@@ -76,7 +96,7 @@ export default function PartyTray({ side, balls, tray, trayBalls, leaving, scene
             style={{
               left: pct(cx - 4 + dir * pose.balls[i], sceneW),
               top: pct(cy - 4, sceneH),
-              width: pct(8, sceneW),
+              width: size(8),
               aspectRatio: '1 / 1',
               backgroundImage: `url(${trayBalls})`,
               backgroundSize: '400% 100%',

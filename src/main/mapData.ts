@@ -46,11 +46,11 @@ async function decorSprites(): Promise<number[]> {
   }
 }
 
-// Sinnoh : la carte vient de la ROM Platine, et le jeu a aussi besoin d'une ROM GBA.
+// Sinnoh : la carte vient de la ROM Platine.
 async function sinnohMapData(group: number, index: number): Promise<MapDataResult> {
   const roms = await listRoms()
   const path = canPlayRegion(roms, 'sinnoh') ? await romPathOf('sinnoh') : null
-  if (!roms.sinnoh || !path) return { status: 'error', message: tr('Il faut la ROM Platine et une ROM GBA pour jouer à Sinnoh.', 'You need the Platinum ROM and a GBA ROM to play in Sinnoh.') }
+  if (!roms.sinnoh || !path) return { status: 'error', message: tr('Il faut la ROM Platine pour jouer à Sinnoh.', 'You need the Platinum ROM to play in Sinnoh.') }
   return getSinnohMapData(path, roms.sinnoh.sha1, group, index, sinnohGirl())
 }
 

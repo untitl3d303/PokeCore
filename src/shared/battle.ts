@@ -13,6 +13,8 @@ export interface BattleMon {
   dexNum?: number
   shiny?: boolean
   gender?: 'M' | 'F' // affiché ♂/♀ dans le cadre de PV
+  look?: import('./monLook').MonLook // forme ou taches propres à cet individu
+  ball?: string // Ball d'envoi (Ball de capture)
   expPct?: number // 0 à 1 : progression vers le niveau suivant (monstre du joueur)
 }
 
@@ -65,6 +67,7 @@ export interface PartyMember {
   fainted: boolean
   dexNum?: number // pour l'icône dans la liste
   gender?: 'M' | 'F'
+  look?: import('./monLook').MonLook
   moves?: { name: string; pp: number; maxPp: number }[] // attaques et PP (objets à PP)
   item?: boolean // tient un objet (petite icône de l'écran Équipe de la ROM)
   shiny?: boolean
@@ -92,6 +95,7 @@ export interface BattleEvent {
   up?: boolean // stat : hausse ou baisse
   animArg?: number // stat : argument de l'animation « changement de stats » de la ROM (battleAnims.ts) ; absent = stat bloquée
   statusAnim?: StatusAnimKey // animation de statut de la ROM à jouer sur ce monstre
+  charge?: boolean // premier temps d'une attaque en deux tours (Vol, Tunnel...)
   dsFx?: number // effet général Blanc 2 (battleAnims DS_FX), joué en mode « Blanc 2 uniquement »
   mon?: BattleMon // enter : le monstre qui arrive (PV comme dans le message du jeu)
   recallText?: string // enter (changement) : phrase de rappel (« X, reviens ! » ou « Le dresseur retire X ! »), texte de la ROM si possible
@@ -115,6 +119,7 @@ export interface BattleView {
   result: BattleResult | null
   waiting: boolean
   balls: Record<string, number> // Balls disponibles (identifiant -> quantité)
+  extraBalls?: { id: string; name: string; num: number }[] // Sinnoh : Balls en plus des quatre de base
   items?: { key: string; name: string; count: number; target?: boolean; revive?: boolean; num?: number; pp?: 'one' | 'all' }[] // objets de combat du sac (Attaque +, poupée...) ; target : se donne à un monstre choisi (Potion, Rappel) ; pp : rend des PP à une attaque choisie ou à toutes
   wild: boolean // combat sauvage : la capture est possible
   tray?: { player: TrayBall[]; foe: TrayBall[] } // combats de dresseurs : balles du résumé d'équipe affichées à l'entrée
@@ -144,6 +149,7 @@ export interface CaptureAnim {
   ball: string
   shakes: number // secousses avant le résultat (0 à 3)
   caught: boolean
+  text?: string // phrase du lancer lue dans la ROM jouée (Platine)
   failText?: string // balle ratée : « Il s'est libéré ! », affiché après l'animation, avant le tour adverse
 }
 
@@ -175,6 +181,7 @@ export interface BattleSprites {
   backSize?: number
   frontPuppet?: PuppetSprite // animé et placé comme sur DS (images de Blanc 2 pour tous)
   backPuppet?: PuppetSprite
+  gen4?: import('./gen4Scene').G4Mon // Sinnoh : images entières et places de la scène DS
 }
 
 // Monstre animé : feuille de pièces (PNG) + mannequin ; (x, y) = place de son origine dans l'image fixe.

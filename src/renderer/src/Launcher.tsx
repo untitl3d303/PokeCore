@@ -3,7 +3,8 @@ import { APP_NAME } from '@shared/constants'
 import logoUrl from './assets/logo.jpg'
 import type { RomList } from '@shared/api'
 import { MODES, REGIONS, type Region } from '@shared/game'
-import { canPlayRegion } from '@shared/romKinds'
+import { canPlayRegion, defaultRegion, romNeeded } from '@shared/romKinds'
+import { genBlock, genCap } from '@shared/randomizer/gens'
 import { shinyLabel, type GameRules } from '@shared/rules'
 import { newSeed } from '@shared/randomizer/options'
 import RulesPanel from './settings/RulesPanel'
@@ -97,12 +98,14 @@ export default function Launcher(p: Props) {
   const [step, setStep] = useState(0)
   const [reached, setReached] = useState(0) // dernière étape débloquée : on ne saute pas un choix obligatoire
   const [skipMap, setSkipMap] = useState<Record<string, Difficulty>>(loadSkip)
-  const [region, setRegion] = useState<Region>('kanto')
+  const [picked, setRegion] = useState<Region | null>(null) // région choisie à la main (nouvelle partie)
   const [noAsk, setNoAsk] = useState(false)
   const [rules, setRules] = useState<GameRules | null>(null)
   const [difficulty, setDifficulty] = useState<Difficulty>('normal')
   const [roms, setRoms] = useState<RomList>({})
   const [romsBusy, setRomsBusy] = useState(true) // ROM en préparation (premier lancement ou mise à jour du jeu)
+  const [bw2, setBw2] = useState<boolean | null>(null) // ROM DS Blanc 2 / Noir 2 présente (null = pas encore lu)
+  const region = picked ?? defaultRegion(roms) // sans choix : la première ROM GBA présente
   const [slots, setSlots] = useState<SlotSummary[]>([])
   const [slot, setSlot] = useState<string>(NEW_SLOT)
   const [busy, setBusy] = useState(false)
@@ -135,6 +138,10 @@ export default function Launcher(p: Props) {
       .then(setRoms)
       .catch(() => setRoms({}))
       .finally(() => setRomsBusy(false))
+    void window.api
+      .getDsRom()
+      .then((d) => setBw2(d.status === 'ok'))
+      .catch(() => setBw2(false))
   }, [])
   useEffect(() => {
     refreshSlots()
@@ -183,7 +190,13 @@ export default function Launcher(p: Props) {
   const cur: StepId | 'none' = tab === 'solo' ? steps[Math.min(step, steps.length - 1)] : 'none'
   const slotRegion = (id: string): Region => slots.find((s) => s.id === id)?.region ?? 'kanto'
   const effRegion: Region = isNew ? region : slotRegion(slot)
-  const canPlay = canPlayRegion(roms, effRegion)
+  // Partie commencée en Random : toutes les images de ses générations doivent être là (la sauvegarde n'est pas touchée).
+  const cap = bw2 === null ? null : genCap(roms, bw2)
+  const gensBlock = (id: string): string | null => {
+    const r = slots.find((s) => s.id === id)?.random
+    return r && cap !== null ? genBlock(r, cap) : null
+  }
+  const canPlay = canPlayRegion(roms, effRegion) && !gensBlock(slot) && (cap !== null || isNew)
   const last = cur === 'go'
   const canNext = cur === 'diff' || last ? canPlay : true
   const pickSlot = (id: string): void => {
@@ -194,7 +207,7 @@ export default function Launcher(p: Props) {
   const clickSlot = (id: string): void => {
     pickSlot(id)
     if (id === NEW_SLOT) return
-    if (canPlayRegion(roms, slotRegion(id))) void p.onLaunch(id, slotRegion(id))
+    if (canPlayRegion(roms, slotRegion(id)) && cap !== null && !gensBlock(id)) void p.onLaunch(id, slotRegion(id))
     else {
       setStep(1)
       setReached(1)
@@ -361,6 +374,7 @@ export default function Launcher(p: Props) {
                       {(r.id === 'hoenn' || r.id === 'sinnoh') && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
                     </div>
                     <div className="text-sm text-slate-400">{r.game}</div>
+                    {!romsBusy && !canPlayRegion(roms, r.id) && <div className="text-xs text-amber-300">{romNeeded(r.id)}</div>}
                   </Choice>
                 ))}
               </div>
@@ -394,17 +408,11 @@ export default function Launcher(p: Props) {
                 )}
                 {slotInfo?.random && <div className="text-sm text-slate-300">Random : <strong>{tr(`oui (graine ${slotInfo.random.seed})`, `yes (seed ${slotInfo.random.seed})`)}</strong></div>}
               </div>
-              <DsWarning random={isNew ? rules?.random : slotInfo?.random} />
+              <DsWarning random={isNew ? null : slotInfo?.random} onDone={refreshRoms} />
               {!canPlay && romsBusy && <p className="animate-pulse text-sm text-slate-300">{tr('Préparation de la ROM... (une seule fois après une mise à jour)', 'Preparing the ROM... (only once after an update)')}</p>}
-              {!canPlay && !romsBusy && (
+              {!canPlayRegion(roms, effRegion) && !romsBusy && (
                 <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-sm text-red-400">
-                    {effRegion === 'sinnoh'
-                      ? tr('Il faut la ROM Platine et une ROM GBA pour lancer.', 'You need the Platinum ROM and a GBA ROM to launch.')
-                      : effRegion === 'hoenn'
-                      ? tr('Il faut la ROM Émeraude pour lancer.', 'You need the Emerald ROM to launch.')
-                      : tr('Il faut la ROM Rouge Feu ou Vert Feuille pour lancer.', 'You need the FireRed or LeafGreen ROM to launch.')}
-                  </p>
+                  <p className="text-sm text-red-400">{romNeeded(effRegion)}</p>
                   <button type="button" tabIndex={-1} disabled={busy} onClick={() => void handleImport()} className="rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-50">
                     {busy ? tr('Lecture...', 'Reading...') : tr('Importer une ROM', 'Import a ROM')}
                   </button>
@@ -438,12 +446,12 @@ export default function Launcher(p: Props) {
           {panel === 'rom' && <LauncherRoms onChange={refreshRoms} />}
           {panel === 'pc' && <LauncherPc onClose={() => setPanel(null)} />}
           {panel === 'char' && <CharacterPanel bare />}
-          {panel === 'online' && <LauncherOnline onRoomWith={(f) => p.onCreateRoom(canPlayRegion(roms, region) || !roms.hoenn ? region : 'hoenn', f)} onJoin={p.onJoinInvite} />}
+          {panel === 'online' && <LauncherOnline onRoomWith={(f) => p.onCreateRoom(canPlayRegion(roms, region) ? region : defaultRegion(roms), f)} onJoin={p.onJoinInvite} />}
         </Modal>
       )}
       {settingsOpen && (
         <div className="fixed inset-0 z-30">
-          <SettingsMenu onClose={() => setSettingsOpen(false)} />
+          <SettingsMenu onClose={() => { setSettingsOpen(false); refreshRoms() }} />
         </div>
       )}
     </div>

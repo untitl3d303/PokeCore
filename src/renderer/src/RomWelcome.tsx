@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { APP_NAME } from '@shared/constants'
 import type { RomEntry } from '@shared/rom'
+import { canPlayRegion, romNeeded } from '@shared/romKinds'
+import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { NoticeLine, RomRow, pickRom, type Notice } from './LauncherRoms'
 import { tr } from '@shared/lang/tr'
 import HudFrame from './ui/HudFrame'
@@ -15,9 +17,10 @@ export default function RomWelcome({ broken, onDone }: { broken: RomEntry[]; onD
     setBusy(true)
     setNotice(null)
     const r = await pickRom()
+    const playable = r.rom ? canPlayRegion(await window.api.listRoms(), r.rom.region) : false
     setBusy(false)
-    if (r.rom && r.rom.region !== 'sinnoh') onDone() // la ROM Platine ne suffit pas : il faut aussi une ROM GBA
-    else setNotice(r.notice)
+    if (playable) onDone()
+    else setNotice(r.rom ? { kind: 'error', text: romNeeded(r.rom.region) } : r.notice)
   }
 
   return (
@@ -27,11 +30,16 @@ export default function RomWelcome({ broken, onDone }: { broken: RomEntry[]; onD
         <h1 className="text-xl font-semibold tracking-wide text-[var(--accent)]">{APP_NAME}</h1>
         {broken.length === 0 ? (
           <p className="text-sm text-slate-300">
-            {tr('Bienvenue ! Pour jouer, choisis ta ROM de ', 'Welcome! To play, pick your ROM of ')}
-            <strong>{tr('{#Mon} Rouge Feu ou Vert Feuille', '{#Mon} FireRed or LeafGreen')}</strong>
+            {tr('Bienvenue ! Pour jouer, choisis une ROM de ', 'Welcome! To play, pick a ROM of ')}
+            <strong>
+              {SINNOH_PLAYABLE
+                ? tr('{#Mon} Rouge Feu, Vert Feuille, Émeraude ou Platine', '{#Mon} FireRed, LeafGreen, Emerald or Platinum')
+                : tr('{#Mon} Rouge Feu, Vert Feuille ou Émeraude', '{#Mon} FireRed, LeafGreen or Emerald')}
+            </strong>
+            {SINNOH_PLAYABLE ? tr(' (fichier .gba, ou .nds pour Platine).', ' (.gba file, or .nds for Platinum).') : tr(' (fichier .gba).', ' (.gba file).')}
             {tr(
-              " (fichier .gba). Images, sons et histoire sont lus dans ce fichier : il reste chez toi et n'est jamais copié.",
-              ' (.gba file). Images, sounds and story are read from that file: it stays on your computer and is never copied.'
+              " Une seule suffit. Images, sons et histoire sont lus dans ce fichier : il reste chez toi et n'est jamais copié.",
+              ' One is enough. Images, sounds and story are read from that file: it stays on your computer and is never copied.'
             )}
           </p>
         ) : (
@@ -44,9 +52,10 @@ export default function RomWelcome({ broken, onDone }: { broken: RomEntry[]; onD
         )}
         <p className="text-xs text-slate-400">
           {tr(
-            'Acceptées : Rouge Feu FR/USA (BPRF, BPRE) ou Vert Feuille FR/USA (BPGF, BPGE). Émeraude FR/USA (BPEF, BPEE) pour Hoenn.',
-            'Accepted: FireRed FR/USA (BPRF, BPRE) or LeafGreen FR/USA (BPGF, BPGE). Emerald FR/USA (BPEF, BPEE) for Hoenn.'
+            'Acceptées : Rouge Feu FR/USA (BPRF, BPRE) ou Vert Feuille FR/USA (BPGF, BPGE) pour Kanto, Émeraude FR/USA (BPEF, BPEE) pour Hoenn.',
+            'Accepted: FireRed FR/USA (BPRF, BPRE) or LeafGreen FR/USA (BPGF, BPGE) for Kanto, Emerald FR/USA (BPEF, BPEE) for Hoenn.'
           )}
+          {SINNOH_PLAYABLE && tr(' Platine FR (CPUF) pour Sinnoh.', ' Platinum FR (CPUF) for Sinnoh.')}
         </p>
         <div className="flex items-center gap-3">
           <button

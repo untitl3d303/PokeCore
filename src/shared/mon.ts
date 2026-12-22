@@ -67,9 +67,10 @@ export interface SaveData {
   repelItem?: string // dernier Repousse utilisé (clé du sac) : proposé de nouveau à la fin de l'effet
   repelMax?: number // pas du dernier Repousse utilisé (compteur affiché)
   hotbar?: (string | null)[] // 10 raccourcis d'objets (touches 1 à 0), clés du sac
-  safari?: { balls: number; steps: number; feeders?: Feeder[] } // Hoenn : feeders = mangeoires posées ; au Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
+  safari?: { balls: number; steps: number; feeders?: Feeder[]; from?: SaveLocation } // Hoenn : feeders = mangeoires posées ; au Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
   pokeblocks?: Pokeblock[] // blocs du Coffret (Hoenn ; remplis par le mixeur et les concours, B7)
   respawn?: number // lieu de soin (setrespawn) : 1 = Bourg Palette
+  sinnohRespawn?: SaveLocation // Sinnoh : case devant le dernier Centre qui a soigné
   version: 1
   region?: Region // région jouée (absent = Kanto, anciennes sauvegardes)
   gameMode?: GameMode // mode de jeu de la partie (absent = Classique)

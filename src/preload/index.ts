@@ -40,8 +40,14 @@ const api: PreloadApi = {
       ipcRenderer.removeListener(IPC.battleUpdate, handler)
     }
   },
-  getBattleSprites: (dexNum, shiny) => ipcRenderer.invoke(IPC.battleSprites, dexNum, shiny),
+  getBattleSprites: (dexNum, shiny, look) => ipcRenderer.invoke(IPC.battleSprites, dexNum, shiny, look),
   getBattleUi: () => ipcRenderer.invoke(IPC.battleUi),
+  getDsUi: () => ipcRenderer.invoke(IPC.dsUi),
+  getGen4Scene: (q) => ipcRenderer.invoke(IPC.g4Scene, q),
+  getPlatineAnim: (r) => ipcRenderer.invoke(IPC.platineAnim, r),
+  getPlatineBall: (n) => ipcRenderer.invoke(IPC.platineBall, n),
+  getDsItem: (n: number) => ipcRenderer.invoke(IPC.dsItem, n),
+  getDsMonIcon: (n: number) => ipcRenderer.invoke(IPC.dsMonIcon, n),
   getMenuScreens: () => ipcRenderer.invoke(IPC.menuScreens),
   getHudFont: () => ipcRenderer.invoke(IPC.hudFont),
   getItemIcon: (n: number) => ipcRenderer.invoke(IPC.itemIcon, n),
@@ -212,6 +218,10 @@ const api: PreloadApi = {
   blockToss: (slot) => ipcRenderer.invoke(IPC.blockToss, slot),
   rockSmash: (group, index, buff, flute) => ipcRenderer.invoke(IPC.rockSmash, group, index, buff, flute),
   repelAllows: (group, index, kind) => ipcRenderer.invoke(IPC.repelAllows, group, index, kind),
+  sinnohStarter: (pick) => ipcRenderer.invoke(IPC.sinnohStarter, pick),
+  sinnohHealed: (at) => ipcRenderer.invoke(IPC.sinnohHealed, at),
+  sinnohFly: () => ipcRenderer.invoke(IPC.sinnohFly),
+  sinnohGender: (pick) => ipcRenderer.invoke(IPC.sinnohGender, pick),
   fish: (group, index, rod, roll) => ipcRenderer.invoke(IPC.fish, group, index, rod, roll),
   useBagItem: (key, slot, forget) => ipcRenderer.invoke(IPC.bagUse, key, slot, forget),
   moveLearnGet: (uid, only) => ipcRenderer.invoke(IPC.moveLearnGet, uid, only),
@@ -243,7 +253,8 @@ const api: PreloadApi = {
   hofGet: () => ipcRenderer.invoke(IPC.hofGet),
   hofRecord: (entry) => ipcRenderer.invoke(IPC.hofRecord, entry),
   getAudioIndex: () => ipcRenderer.invoke(IPC.audioIndex),
-  getBattleTransition: (group, index, trainerId, forcedLevel) => ipcRenderer.invoke(IPC.battleTransition, group, index, trainerId, forcedLevel),
+  platineSound: (req) => ipcRenderer.invoke('platine:sound', req),
+  getBattleTransition: (group, index, trainerId, forcedLevel, where) => ipcRenderer.invoke(IPC.battleTransition, group, index, trainerId, forcedLevel, where),
   getBattleBackground: (group, index, onTallGrass, onWater, trainerId, species, tileBeh) =>
     ipcRenderer.invoke(IPC.battleBackground, group, index, onTallGrass, onWater, trainerId, species, tileBeh)
 }

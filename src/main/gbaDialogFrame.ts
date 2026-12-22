@@ -115,6 +115,37 @@ export function extractMenuFrame(r: Reader): Buffer | null {
   return encodePngRgba(24, 24, rgba)
 }
 
+// Flèche « la suite » d'Émeraude : bande de 8x48 (4 bits), affichée en 8x16 en la faisant glisser de 0, 1, 2 puis 1
+// ligne. Repérage : ce petit tableau de décalages (suivi des vitesses de défilement 1, 2, 4) vient juste après les
+// quatre images de flèches (192 + 192 + 256 + 1024 octets), dont la flèche est la première. Couleurs : cadre du dialogue.
+const ARROW_STEPS = Buffer.from([0, 1, 2, 1, 1, 2, 4])
+const ARROWS_SIZE = 192 + 192 + 256 + 1024
+
+export function extractDialogArrow(r: Reader): Buffer | null {
+  const box = findEmeraldBox(r)
+  if (box < 0) return null
+  for (let i = r.rom.indexOf(ARROW_STEPS); i >= 0; i = r.rom.indexOf(ARROW_STEPS, i + 1)) {
+    const at = i - ARROWS_SIZE
+    if (at < 0) continue
+    const art = r.rom.subarray(at, at + 192)
+    // trois couleurs seulement (vide, contour, rouge) et une image non vide
+    if (!art.every((b) => [0, 2, 4].includes(b & 15) && [0, 2, 4].includes(b >> 4)) || !art.subarray(0, 64).some((b) => b)) continue
+    const rgba = Buffer.alloc(8 * 16 * 4)
+    for (let p = 0; p < 8 * 16; p++) {
+      const b = art[p >> 1]
+      const ci = p & 1 ? b >> 4 : b & 15
+      if (!ci) continue
+      const c = r.rom.readUInt16LE(box - 0x20 + ci * 2)
+      rgba[p * 4] = Math.round(((c & 31) * 255) / 31)
+      rgba[p * 4 + 1] = Math.round((((c >> 5) & 31) * 255) / 31)
+      rgba[p * 4 + 2] = Math.round((((c >> 10) & 31) * 255) / 31)
+      rgba[p * 4 + 3] = 255
+    }
+    return encodePngRgba(8, 16, rgba)
+  }
+  return null
+}
+
 export function extractDialogFrame(r: Reader): Buffer | null {
   let tiles = -1
   let palAt = -1

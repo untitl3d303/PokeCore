@@ -4,6 +4,10 @@ import { tr } from '@shared/lang/tr'
 import { isBackKey } from './controls'
 import type { TrainerCard } from '@shared/api'
 import type { TeamMonView } from '@shared/team'
+import { SINNOH_BADGE, SINNOH_TRAINER } from '@shared/sinnohFlags'
+
+// Sinnoh : fiches de la ROM Platine qui portent le portrait du héros et de l'héroïne
+const SINNOH_HERO = [613, 616]
 import { word } from '@shared/lang/words'
 import MonIcon from './MonIcon'
 import './trainer.css'
@@ -26,7 +30,7 @@ export const BADGES: { readonly name: string; readonly leader: string }[] = [
 
 interface Props {
   flags: number[]
-  base?: number // drapeau du badge 0 (0x820 Kanto, 0x867 Hoenn)
+  base?: number // drapeau du badge 0 (0x820 Kanto, 0x867 Hoenn, SINNOH_BADGE Sinnoh)
   onClose: () => void
 }
 
@@ -42,6 +46,15 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
   useEffect(() => {
     if (!card) return
     let alive = true
+    if (base === SINNOH_BADGE) {
+      void window.api
+        .getTrainerPic(SINNOH_TRAINER + SINNOH_HERO[card.gender === 1 ? 1 : 0])
+        .then((b64) => alive && setPortrait(b64 ? `data:image/png;base64,${b64}` : null))
+        .catch(() => null)
+      return () => {
+        alive = false
+      }
+    }
     void window.api
       .getOakIntro()
       .then((p) => alive && setPortrait(!p ? null : p.kind === 'birch' ? (card.gender === 1 ? p.girl : p.boy) : card.gender === 1 ? p.leaf : p.red))
@@ -49,14 +62,14 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
     return () => {
       alive = false
     }
-  }, [card])
+  }, [card, base])
   useEffect(() => {
     let alive = true
     void Promise.all(BADGES.map((_, i) => window.api.getBadgeImage(i).catch(() => null))).then((r) => alive && setImgs(r))
     return () => {
       alive = false
     }
-  }, [])
+  }, [base])
   useEffect(() => {
     const key = (e: KeyboardEvent): void => {
       // Retour (Échap, X, Retour arrière, B) : on referme.
@@ -68,11 +81,15 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [onClose])
-  const have = BADGES.map((_, i) => flags.includes(base + i))
+  const sinnoh = base === SINNOH_BADGE
+  // Sinnoh : une case au numéro du badge, avec le Champion lu dans la ROM
+  const badges = sinnoh ? BADGES.map((_, i) => ({ name: `Badge ${i + 1}`, leader: card?.gymLeaders?.[i] ?? '' })) : BADGES
+  const have = badges.map((_, i) => flags.includes(base + i))
   const count = have.filter(Boolean).length
   // dresseurs battus : drapeaux 0x500 + numéro, jusqu'aux drapeaux système (0x800 à Kanto, 0x860 en Émeraude ; décompilation flags.h)
   const trainerEnd = base === 0x820 ? 0x800 : 0x860
-  const beaten = new Set(flags.filter((f) => f >= 0x500 && f < trainerEnd)).size
+  const [first, end] = sinnoh ? [0x40000, 0x40500] : [0x500, trainerEnd]
+  const beaten = new Set(flags.filter((f) => f >= first && f < end)).size
   const stats: [string, string][] = card
     ? [
         [tr('Temps de jeu', 'Play time'), hours(card.playSeconds)],
@@ -116,7 +133,7 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
         <span className="text-lg font-bold text-white">{count} / 8</span>
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-8 gap-2.5">
-        {BADGES.map((b, i) => (
+        {badges.map((b, i) => (
           <div key={b.name} title={have[i] ? b.name : '???'} className={`trc-badge ${have[i] ? 'on' : ''}`}>
             {imgs[i] ? (
               <img

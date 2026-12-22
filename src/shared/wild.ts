@@ -26,6 +26,9 @@ export const WATER_WEIGHTS = [60, 30, 5, 4, 1]
 export const ROCK_WEIGHTS = WATER_WEIGHTS
 export const ROD_WEIGHTS = { old: [70, 30], good: [60, 20, 20], super: [40, 40, 15, 4, 1] }
 export const ROD_FIRST_SLOT = { old: 0, good: 2, super: 5 }
+// Sinnoh : cinq emplacements par canne, rangés à la suite (terre et eau : mêmes poids qu'au-dessus).
+export const SINNOH_ROD_WEIGHTS = { old: [60, 30, 5, 4, 1], good: [40, 40, 15, 4, 1], super: [40, 40, 15, 4, 1] }
+export const SINNOH_ROD_FIRST_SLOT = { old: 0, good: 5, super: 10 }
 
 // Emplacement tiré pour un jet 0..99 (même découpage que le jeu).
 export function slotFor(weights: number[], roll100: number): number {

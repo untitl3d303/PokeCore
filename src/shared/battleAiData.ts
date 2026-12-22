@@ -12,6 +12,7 @@ export interface AiMoveData {
 }
 
 export interface AiData {
+  sinnoh?: true // Sinnoh : pas de scripts, l'IA du projet suit les drapeaux de la fiche (main/sinnohAi.ts)
   cmdSizes: number[] // taille en octets de chaque commande d'IA (octet de commande compris)
   scriptTable: number[] // 32 adresses (décalages dans la ROM), une par bit des drapeaux d'IA
   scriptBase: number // décalage ROM du premier octet de scriptBytes

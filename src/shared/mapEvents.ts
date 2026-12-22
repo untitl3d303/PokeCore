@@ -19,6 +19,7 @@ export interface BgEvent {
   item?: number
   flag?: number
   secretBase?: number // type 8 (Émeraude) : numéro de base secrète de l'emplacement
+  sign?: number // Sinnoh : numéro du panneau dans la zone (un script peut le déplacer)
 }
 
 export interface TableScript {

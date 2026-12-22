@@ -1,4 +1,7 @@
 import { WEATHER, type WeatherData, type WeatherPayload } from '@shared/weather'
+import { isDsItem } from '@shared/sinnohItems'
+import { sinnohItemIcon } from './sinnohItemData'
+import { sinnohBallContext } from './sinnohBallContext'
 import type { RotGateData } from '@shared/rotatingGate'
 import type { WallClockMeta, WallClockPayload } from '@shared/wallClock'
 import type { StarterChooseMeta, StarterChooseView } from '@shared/starterChoose'
@@ -23,15 +26,13 @@ import type { Region } from '@shared/game'
 import type { SaveData, SaveLocation, StoredMon } from '@shared/mon'
 import { logEvent, stampNew } from '@shared/trust'
 import type { RomImportResult } from '@shared/rom'
-import { NATIONAL_COUNT } from '@shared/dexOrder'
-import { MAX_SPECIES } from '@shared/randomizer/options'
 import { dsBattleScene } from './nds/dsTerrain'
 import { dsMoveAnim } from './nds/dsMoveScript'
 import { dsAnimInOldest } from '@shared/moveAnimBorrow'
-import { dsCry, dsNames, dsRom, dsSpecies, dsView, importDs, removeDs, setSpriteSource, spriteSource } from './nds/dsStore'
+import { anyCry, anyNames, anySpecies, monImageRom } from './nds/dsFallback'
+import { dsRom, dsView, importDs, removeDs, setSpriteSource, spriteSource } from './nds/dsStore'
 import { dsBattleSprites, dsMonIcon } from './nds/dsSprites'
 import { withDsDex } from './nds/dsMerge'
-import type { NdsRom } from './nds/ndsRom'
 import { BattleSession } from './battle'
 import { frenchView, loadGameNames, speciesName } from './frNames'
 import { getRomWords } from '@shared/lang/words'
@@ -51,7 +52,10 @@ import { computeStats, createWithMoves, perfectShiny } from './dex'
 import { dsCodeOf, readRomInfo } from './rom'
 import { isPlatinumCode } from '@shared/rom'
 import { isSinnoh } from './sinnohPlay'
-import { sinnohStart } from './sinnohData'
+import { currentAllyBack, demoBack, takeSinnohAlly } from './sinnohPartner'
+import { sinnohHealed, sinnohStarter } from './sinnohStarter'
+import { sinnohGender } from './sinnohGender'
+import { sinnohFly, sinnohStart } from './sinnohData'
 import { activeRom, activeRomPath, getActiveRegion, getPlayRegion, listRomEntries, listRoms, removeRom, romPathOf, saveRom } from './romStore'
 import { loadGrowth } from './growthStore'
 import { addCaptured, markSeen, takeBall } from './captureSave'
@@ -91,6 +95,23 @@ import { openDevWindow } from './devWindow'
 import { openLogFolder } from './logFile'
 import { checkForUpdate, installUpdate } from './updater'
 import type { DevAction } from '@shared/dev'
+import { sinnohTrainerId } from '@shared/sinnohFlags'
+import { sinnohGymLeaders, sinnohTrainerPic } from './sinnohTrainers'
+import { platinumRom } from './sinnohData'
+import { platineDex, platineNurse } from './source/platine'
+import { noteEvoPlace } from './source/evoData'
+import { sinnohBattleSprites, sinnohMonImageIcon } from './sinnohMonImage'
+import type { MonLook } from '@shared/monLook'
+import type { G4SceneQuery } from '@shared/gen4Scene'
+import { sinnohScene, sinnohTransition } from './sinnohScene'
+import type { BattleWhere } from '@shared/api'
+import { sinnohBattleUi } from './sinnohBattleUi'
+import { sinnohWildDouble } from './sinnohWildDouble'
+import { sinnohBadge, sinnohEggGfx, sinnohEnding, sinnohFieldFx, sinnohWeather } from './source/platineImages'
+import { platineAnim, platineBall } from './platineAnim'
+import type { G4Request } from '@shared/gen4Effect/types'
+import { dsBagItem, dsPartyIcon } from './sinnohBattleIcons'
+import { readDsSkin } from './dsSkin'
 import { loadTrainer,speciesId as romSpeciesId, type TrainerSetup } from './trainerBattle'
 import { loadWallyBattle } from './wallyStart'
 import { mergeSetups } from './battleTwo'
@@ -99,7 +120,7 @@ import { registerArenaBattleIpc } from './arenaBattle'
 import { arenaCaught, arenaCatalog, arenaCheck, arenaLearn, arenaTeamsGet, arenaTeamsSet } from './arenaTeams'
 import { activeSeen, devTaint, setClockStart, finishIntro, forceGroupRules, countStep, trainerCard, commitSave, deleteSlot, listSlots, listVault, loadSave, newSlot, reloadSave, saveStatus, selectSlot, setPlaying, writeSave } from './saveStore'
 import { gameDex } from './gameData'
-import { loadFishTexts, pickEncounter, rockRate } from './wildStore'
+import { loadFishTexts, pickEncounter, rockRate, sinnohBattleTerrain } from './wildStore'
 import { rateTest, type FluteState } from '@shared/wild'
 import { stateSpecial } from './romStateSpecials'
 import type { Grid } from './romMauville'
@@ -144,6 +165,7 @@ import { registerSlotIpc } from './slotIpc'
 import { registerRouletteIpc } from './rouletteIpc'
 import { registerBlenderIpc } from './blenderIpc'
 import { registerContestIpc } from './contestIpc'
+import { registerPlatineSound } from './platineSound'
 import { loadHudFont } from './winFont'
 import { countBadges } from '@shared/coop/levelCap'
 import { registerSoulLinkIpc } from './soulLink'
@@ -168,7 +190,7 @@ async function safariEmSetup(foe: StoredMon, save: SaveData): Promise<SafariSetu
   return data ? { data, nature: Math.max(0, NATURE_ORDER.indexOf(foe.nature)), blocks: save.pokeblocks ?? [], colors: (r && extractPokeblock(r)?.colors) || undefined } : undefined
 }
 let safariCur: SafariBattle | null = null // combat du Parc Safari en cours (à la place de `current`)
-let pendingEnc: { group: number; index: number; enc: { species: string; level: number } } | null = null // tirée par le contrôle du Repousse
+let pendingEnc: { group: number; index: number; enc: { species: string; level: number }; water?: boolean } | null = null // tirée par le contrôle du Repousse (water : sur l'eau ou à la canne)
 let lastWildStart: { group: number; index: number; enc: { species: string; level: number }; at: number } | null = null // dernier combat lancé
 
 // Écrit dans la sauvegarde l'état de l'équipe à la fin du combat (PV, statut, PP).
@@ -248,12 +270,12 @@ function spotOf(info: HealInfo | null, save: SaveData): { group: number; map: nu
 }
 
 async function respawnSpot(save: SaveData): Promise<{ group: number; map: number; x: number; y: number }> {
-  return (await sinnohSpot()) ?? spotOf(await loadHealInfo(), save)
+  return (await sinnohSpot(save)) ?? spotOf(await loadHealInfo(), save)
 }
 
-// À Sinnoh, pas encore de Centres : on se réveille devant la maison.
-async function sinnohSpot(): Promise<{ group: number; map: number; x: number; y: number } | null> {
-  const home = isSinnoh() ? await sinnohStart() : null
+// À Sinnoh : retour au dernier Centre qui a soigné, sinon devant la maison.
+async function sinnohSpot(save: SaveData): Promise<{ group: number; map: number; x: number; y: number } | null> {
+  const home = isSinnoh() ? save.sinnohRespawn ?? (await sinnohStart()) : null
   return home && { group: home.group, map: home.index, x: home.x, y: home.y }
 }
 
@@ -283,12 +305,6 @@ async function readPngDataUrl(path: string): Promise<string | null> {
   }
 }
 
-// ROM DS à utiliser pour les images de ce monstre (null = images de la GBA).
-async function dsFor(num: number): Promise<NdsRom | null> {
-  if (num < 1 || num > MAX_SPECIES) return null
-  return num > NATIONAL_COUNT || (await spriteSource()) === 'ds' ? dsRom() : null
-}
-
 export function registerIpc(): void {
   void refreshLang()
   registerNuzlockeIpc()
@@ -297,6 +313,7 @@ export function registerIpc(): void {
   registerRouletteIpc()
   registerBlenderIpc()
   registerContestIpc()
+  registerPlatineSound(ipcMain)
   ipcMain.handle(IPC.hudFont, () => loadHudFont())
   registerShinyHuntIpc()
   registerSoulLinkIpc()
@@ -356,7 +373,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.dsGet, () => dsView())
   ipcMain.handle(IPC.dsRemove, () => removeDs())
   ipcMain.handle(IPC.dsSprites, (_e, v: unknown) => setSpriteSource(v))
-  ipcMain.handle(IPC.dsCry, (_e, num: unknown) => (typeof num === 'number' ? dsCry(num) : null))
+  ipcMain.handle(IPC.dsCry, (_e, num: unknown) => (typeof num === 'number' ? anyCry(num) : null))
   ipcMain.handle(IPC.dsTerrain, async (_e, terrain: unknown) => {
     if ((await spriteSource()) !== 'ds' || !Number.isInteger(terrain)) return null
     const rom = await dsRom()
@@ -393,6 +410,7 @@ export function registerIpc(): void {
       if (!valid(group) || !valid(index)) return { status: 'error', message: tr('Carte invalide.', 'Invalid map.') }
       // combat sauvage scripté (légendaire, monstre statique) : espèce et niveau imposés par le script
       let enc: { species: string; level: number } | null
+      let onWater = false // Scuba Ball à Sinnoh
       // capture guidée de Timmy (Émeraude) : monstre prêté à Timmy contre le monstre sauvage de la ROM (wally-battle.json)
       const wally = forced?.wally ? await loadWallyBattle() : null
       if (forced?.wally && !wally) return { status: 'error', message: tr('Combat de Timmy introuvable (réimporte ta ROM).', 'Wally battle not found (re-import your ROM).') }
@@ -407,6 +425,7 @@ export function registerIpc(): void {
         const again = lastWildStart && lastWildStart.group === group && lastWildStart.index === index && Date.now() - lastWildStart.at < 3000
         if (p && p.group === group && p.index === index) {
           enc = p.enc
+          onWater = p.water === true
           lastWildStart = { ...p, at: Date.now() }
         } else if (again) enc = lastWildStart!.enc // 2e démarrage du même combat (React StrictMode relance l'effet) : même monstre
         else enc = await pickEncounter(getActiveRegion(), group, index)
@@ -415,7 +434,7 @@ export function registerIpc(): void {
       const save = await loadSave()
       const growth = await loadGrowth()
       const rateOf = (species: string): number | undefined => growth?.growthRate[gameDex.species.get(species).num]
-      if (save.party.length === 0 && !save.lockedRules?.permadeath) { // starter de secours, sauf si l'équipe est morte (Mode K.O.)
+      if (save.party.length === 0 && !save.lockedRules?.permadeath && !isSinnoh()) { // starter de secours (à Sinnoh, choisi à l'arrivée), sauf si l'équipe est morte (Mode K.O.)
         const starter = await createWithMoves('charmander', 5, { originTrainer: save.trainerName, growthRate: rateOf('charmander'), shinyOdds: shinyOddsFor(save.shinyOdds) })
         if (starter) {
           perfectShiny(starter, getRun().shinyPerfectIvs)
@@ -494,16 +513,18 @@ export function registerIpc(): void {
           }
         }
       )
-      session.wally = wally ? { attackTurns: WALLY_ATTACK_TURNS } : null
+      session.wally = wally ? { attackTurns: wally.attackTurns ?? WALLY_ATTACK_TURNS } : null
       if (roam) session.roamer = new RoamerFlight()
       session.catchRates = boostCatchRates((await loadGrowth())?.catchRate ?? null)
       session.texts = await loadBattleTexts()
+      if (wally?.texts && session.texts) session.texts = { ...session.texts, wally: wally.texts }
       setXpPolicy(xpPolicyFor(save))
       session.trainer = save.trainerName
       session.aiSkill = 0 // sauvages : comme la ROM (attaque au hasard), quelle que soit la difficulté
       const aiData = await loadAi()
       session.aiSetup = aiData ? { data: aiData, flags: 0 } : null
       session.itemNames = names?.items ?? []
+      if (isSinnoh() && !wally && !pikeW) session.ballContext = await sinnohBallContext(save, group, index, onWater, foe.species)
       session.setBalls(save.items)
       session.noCatch = forced?.noCatch === true || forced?.firstBattle === true || !!pikeW // Fosse : capture impossible // Ossatueur de la Tour de Lavanville (combat GHOST de la ROM : balle esquivée)
       session.firstBattle = forced?.firstBattle === true // 1er combat d'Émeraude (sac du Prof. Seko)
@@ -513,6 +534,7 @@ export function registerIpc(): void {
         session.rule = () => tr('Les objets du Sac ne peuvent pas servir ici.', "Items from the Bag can't be used here.")
       }
       if (!wally && !pikeW) nzSession(session, save, true)
+      const foes = await sinnohWildDouble(session, save, { group, index, foe, blocked: !!(forced || wally || pikeW), rate: rateOf })
       if (!wally && !pikeW) {
         // capture guidée de Timmy : le dex du joueur ne change pas (le monstre vu est celui de Timmy)
         markSeen(save, foe.species)
@@ -520,7 +542,7 @@ export function registerIpc(): void {
       }
       current = session
     safariCur = null
-      await session.start(wally ? [label(wally.ally)] : pikeW ? pikeW.team.map(label) : save.party.filter((p) => canFight(p)).map(label), label(foe), growth)
+      await session.start(wally ? [label(wally.ally)] : pikeW ? pikeW.team.map(label) : save.party.filter((p) => canFight(p)).map(label), foes.map(label), growth)
       session.notice(nzMsg)
       return { status: 'ok' }
     }
@@ -528,7 +550,7 @@ export function registerIpc(): void {
 
   ipcMain.handle(IPC.trainerStart, async (event, id: number, id2?: number): Promise<BattleStartResult> => {
     const rom = await activeRom()
-    if (!rom || !Number.isInteger(id) || id < 0) return { status: 'error', message: tr('Dresseur invalide.', 'Invalid Trainer.') }
+    if ((!rom && !isSinnoh()) || !Number.isInteger(id) || id < 0) return { status: 'error', message: tr('Dresseur invalide.', 'Invalid Trainer.') }
     const save = await loadSave()
     const growth = await loadGrowth()
     const rateOf = (species: string): number | undefined => growth?.growthRate[gameDex.species.get(species).num]
@@ -539,6 +561,8 @@ export function registerIpc(): void {
     const steven = !tent && stevenPending() && id === STEVEN_FOE_A && id2 === STEVEN_FOE_B ? await stevenPartner() : null
     const picked = steven ? (stevenSelection() ?? []).map((i) => save.party[i]).filter((m): m is StoredMon => !!m && canFight(m)) : null
     if (stevenPending()) stevenDone()
+    // Sinnoh : un personnage combat à côté du joueur contre les deux dresseurs
+    const ally = await takeSinnohAlly(id, id2)
     // Butte d'entraînement : dresseurs de l'étage (pseudo-numéros), vraie équipe du joueur, ni argent ni expérience
     const hillOf = async (n: number | undefined): Promise<TrainerSetup | null> => {
       const h = n === undefined ? null : hillTrainerOf(n)
@@ -546,7 +570,7 @@ export function registerIpc(): void {
       return f ? { name: f.name, foes: f.foes, prize: 0, ai: 7, cls: f.cls, items: [], double: false } : null
     }
     const hill = await hillOf(id)
-    const setup = tent ? { name: tent.name, foes: tent.foes, prize: 0, ai: 0, cls: tent.cls, items: [] as number[], double: !!tent.double } : hill ?? await loadTrainer(rom.sha1, id, save.intro?.rivalName ?? 'Blue', rateOf, diff, { badges: saveBadges(save), league: !!(await getMugshot(id)) })
+    const setup = tent ? { name: tent.name, foes: tent.foes, prize: 0, ai: 0, cls: tent.cls, items: [] as number[], double: !!tent.double } : hill ?? await loadTrainer(rom?.sha1 ?? '', id, save.intro?.rivalName ?? 'Blue', rateOf, diff, { badges: saveBadges(save), league: !!(await getMugshot(id)) })
     if (!setup || (!tent && !save.party.some((p) => canFight(p)))) return { status: 'error', message: tr('Impossible de créer le combat de dresseur.', 'Could not create the Trainer battle.') }
     const names = await loadGameNames()
     const label = (mon: StoredMon): StoredMon => {
@@ -554,8 +578,8 @@ export function registerIpc(): void {
       return fr ? { ...mon, nickname: fr } : mon
     }
     // Émeraude : deux dresseurs simples qui voient le joueur ensemble = un combat double à deux adversaires
-    const setup2 = !tent && id2 !== undefined && Number.isInteger(id2) && id2 >= 0 && id2 !== id && !setup.double ? (hill ? await hillOf(id2) : await loadTrainer(rom.sha1, id2, save.intro?.rivalName ?? 'Blue', rateOf, diff, { badges: saveBadges(save) })) : null
-    const pair = setup2 && !setup2.double && (steven || save.party.filter((p) => canFight(p)).length >= 2) ? mergeSetups(setup, setup2) : null
+    const setup2 = !tent && id2 !== undefined && Number.isInteger(id2) && id2 >= 0 && id2 !== id && !setup.double ? (hill ? await hillOf(id2) : await loadTrainer(rom?.sha1 ?? '', id2, save.intro?.rivalName ?? 'Blue', rateOf, diff, { badges: saveBadges(save) })) : null
+    const pair = setup2 && !setup2.double && (steven || ally || save.party.filter((p) => canFight(p)).length >= 2) ? mergeSetups(setup, setup2) : null
     const foesAll = pair ? pair.foes : setup.foes
     const sender = event.sender
     const session: BattleSession = new BattleSession(
@@ -573,7 +597,7 @@ export function registerIpc(): void {
     session.trainerName = setup.name
     const texts = await loadBattleTexts()
     session.texts = texts
-    const cls = texts?.classNames[setup.cls]
+    const cls = setup.clsName ?? texts?.classNames[setup.cls]
     session.trainerLabel = cls ? `${cls} ${setup.name}` : ''
     session.aiSkill = diff.trainerAi === 'rom' ? 0 : 1 // IA de secours si la ROM n'a pas de données d'IA
     const aiData = await loadAi()
@@ -581,7 +605,10 @@ export function registerIpc(): void {
     session.prizeMoney = pair ? pair.prize : setup.prize
     session.doubles = setup.double || !!pair
     if (pair && setup2) {
-      const lbl = (t: { cls: number; name: string }): string => (texts?.classNames[t.cls] ? `${texts.classNames[t.cls]} ${t.name}` : t.name)
+      const lbl = (t: { cls: number; clsName?: string; name: string }): string => {
+        const c = t.clsName ?? texts?.classNames[t.cls]
+        return c ? `${c} ${t.name}` : t.name
+      }
       session.two = { owners: pair.owners, labels: [lbl(setup), lbl(setup2)], aiB: aiData ? { data: aiData, flags: setup2.ai >>> 0 } : null }
     }
     session.fieldWeather = fieldWeather
@@ -593,6 +620,9 @@ export function registerIpc(): void {
       session.partner = { mons: steven.mons, name: steven.name }
       session.noExp = true // l'équipe est restaurée après le combat (LoadPlayerParty) : ni expérience ni changement
       session.rule = () => tr('Les objets du Sac ne peuvent pas servir ici.', "Items from the Bag can't be used here.")
+    } else if (ally && pair) {
+      session.partner = ally
+      nzSession(session, save, false)
     } else if (tent) {
       session.noExp = true // combat de la Tente : ni expérience, ni objets du sac
       session.palace = tent.palace ?? null // Vergazon : style Palais, les monstres choisissent seuls leur attaque
@@ -628,7 +658,9 @@ export function registerIpc(): void {
     if (action.type === 'move' || action.type === 'switch' || action.type === 'run' || action.type === 'bag' || action.type === 'learn' || action.type === 'askSwitch' || action.type === 'target') current?.act(action)
   })
 
-  ipcMain.handle(IPC.battleSprites, async (_event, dexNum: number, shiny: boolean): Promise<BattleSprites> => {
+  ipcMain.handle(IPC.battleSprites, async (_event, dexNum: number, shiny: boolean, look?: MonLook): Promise<BattleSprites> => {
+    const own = await sinnohBattleSprites(dexNum, Boolean(shiny), look ?? {})
+    if (own) return own
     const rom = await activeRom()
     if (!rom || !Number.isInteger(dexNum) || dexNum < 0) return { front: null, back: null }
     const dir = cacheDirFor(rom.sha1)
@@ -636,7 +668,7 @@ export function registerIpc(): void {
       const egg = await readPngDataUrl(join(dir, 'egg-front.png')) // l'oeuf : même image de face et de dos
       return { front: egg, back: egg }
     }
-    const ds = await dsFor(dexNum)
+    const ds = await monImageRom(dexNum)
     if (ds) return dsBattleSprites(ds, dexNum, Boolean(shiny), (await spriteSource()) === 'ds')
     const frontShiny = await readPngDataUrl(join(dir, `mon-f-s-${dexNum}.png`))
     const backShiny = await readPngDataUrl(join(dir, `mon-b-s-${dexNum}.png`))
@@ -658,12 +690,13 @@ export function registerIpc(): void {
 
   // Transition d'entrée en combat : type de carte et niveaux comparés (comme le jeu). Le monstre sauvage est tiré ici,
   // puis gardé pour le combat qui suit (même mécanisme que le contrôle du Repousse).
-  ipcMain.handle(IPC.battleTransition, async (_e, group: number, index: number, trainerId: number | null, forcedLevel: number | null) => {
+  ipcMain.handle(IPC.battleTransition, async (_e, group: number, index: number, trainerId: number | null, forcedLevel: number | null, where?: BattleWhere) => {
     if (!Number.isInteger(group) || !Number.isInteger(index)) return null
     const rom = await activeRom()
-    if (!rom) return null
+    if (!rom && !isSinnoh()) return null
     let mapType = 0
     try {
+      if (!rom) throw new Error('sans ROM GBA')
       const meta = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'battle-bg.json'), 'utf-8')) as BattleBgMeta
       mapType = meta.maps[mapKey(group, index)]?.type ?? 0
     } catch {
@@ -674,10 +707,13 @@ export function registerIpc(): void {
     let playerLevel = lead?.level ?? 1
     const diff = currentDifficulty()
     let foeLevel = 1
+    let double = false
+    let species = where?.species
     if (Number.isInteger(trainerId) && (trainerId as number) >= 0) {
-      const setup = await loadTrainer(rom.sha1, trainerId as number, 'Blue', () => undefined, diff, { badges: saveBadges(save), league: !!(await getMugshot(trainerId as number)) })
+      const setup = await loadTrainer(rom?.sha1 ?? '', trainerId as number, 'Blue', () => undefined, diff, { badges: saveBadges(save), league: !!(await getMugshot(trainerId as number)) })
       foeLevel = setup?.foes[0]?.level ?? 1 // combat simple : premier monstre de chaque côté
       if (setup?.double) {
+        double = true
         // combat double : somme des niveaux des 2 premiers monstres de chaque côté (GetSumOfEnemyPartyLevel / GetSumOfPlayerPartyLevel avec 2)
         foeLevel = setup.foes.slice(0, 2).reduce((n, m) => n + m.level, 0)
         playerLevel = save.party.filter((p) => p.currentHp > 0 && p.egg === undefined).slice(0, 2).reduce((n, m) => n + m.level, 0) || playerLevel
@@ -688,9 +724,12 @@ export function registerIpc(): void {
       if (enc) {
         pendingEnc = { group, index, enc }
         foeLevel = scaleLevel(enc.level, diff, saveBadges(save))
+        species ??= gameDex.species.get(enc.species).num
       }
     }
     const mugshot = Number.isInteger(trainerId) ? await getMugshot(trainerId as number) : null
+    const platine = await sinnohTransition({ group, index, ...where, species, trainerId: Number.isInteger(trainerId) ? (trainerId as number) : undefined, ownLevel: playerLevel, foeLevel, double })
+    if (platine) return { mapType, foeLevel, playerLevel, platine }
     return { mapType, foeLevel, playerLevel, mugshot, ...(await getTransitionArt(Number.isInteger(trainerId) ? (trainerId as number) : null)) }
   })
 
@@ -698,13 +737,16 @@ export function registerIpc(): void {
     IPC.battleBackground,
     async (_event, group: number, index: number, onTallGrass: boolean, onWater?: boolean, trainerId?: number, species?: number, tileBeh?: number): Promise<BattleBackground> => {
       const none: BattleBackground = { terrain: 9, image: null }
+      noteEvoPlace({ group, index })
+      if (isSinnoh()) return { terrain: (await sinnohBattleTerrain(group, index, onTallGrass === true, onWater === true, Number.isInteger(tileBeh) ? tileBeh : undefined)) ?? 9, image: null }
       const rom = await activeRom()
       if (!rom || !Number.isInteger(group) || !Number.isInteger(index)) return none
       const dir = cacheDirFor(rom.sha1)
       try {
         const meta = JSON.parse(await readFile(join(dir, 'battle-bg.json'), 'utf-8')) as BattleBgMeta
         const info = meta.maps[mapKey(group, index)]
-        const terrain = chooseTerrain(info, onTallGrass === true, onWater === true, Number.isInteger(tileBeh) ? tileBeh : undefined)
+        const beh = Number.isInteger(tileBeh) ? tileBeh : undefined
+        const terrain = (isSinnoh() ? await sinnohBattleTerrain(group, index, onTallGrass === true, onWater === true, beh) : undefined) ?? chooseTerrain(info, onTallGrass === true, onWater === true, beh)
         const variant = chooseVariant(meta, info, Number.isInteger(trainerId) ? trainerId : undefined, Number.isInteger(species) ? species : undefined)
         if (variant) {
           const v = await readPngDataUrl(join(dir, `bg-v-${variant}.png`)).catch(() => null)
@@ -731,12 +773,15 @@ export function registerIpc(): void {
   })
   ipcMain.handle(IPC.pcItemsAct, (_e, act: PcItemsAction) => pcItemsAct(act))
   ipcMain.handle(IPC.pcEffect, async () => {
+    if (isSinnoh()) return null
     const rom = await activeRom()
     if (!rom) return null
     return readFile(join(cacheDirFor(rom.sha1), 'pcEffect.json'), 'utf-8').then((s) => JSON.parse(s) as unknown).catch(() => null)
   })
 
   ipcMain.handle(IPC.nurseGet, async (): Promise<NurseTexts | null> => {
+    const t = await platineNurse()
+    if (t) return t
     const rom = await activeRom()
     if (!rom) return null
     try {
@@ -779,7 +824,7 @@ export function registerIpc(): void {
     save.money -= lost
     healParty(save)
     if (save.region === 'hoenn') resetEliteFour(save.story)
-    const h = (await sinnohSpot()) ?? spotOf(info, save)
+    const h = (await sinnohSpot(save)) ?? spotOf(info, save)
     await writeSave(save)
     // phrase de la ROM (paye / panique et perd ... est hors-jeu) ; vide si le texte n'est pas dans le cache
     const bt = await loadBattleTexts()
@@ -790,6 +835,7 @@ export function registerIpc(): void {
 
   // Fin du jeu : données du Panthéon et du générique (ROM), puis retour au lieu de réapparition (setrespawn), équipe soignée
   ipcMain.handle(IPC.endingData, async () => {
+    if (isSinnoh()) return sinnohEnding((await loadSave()).trainerName || '')
     const data = await endingData()
     if (!data) return null
     const save = await loadSave()
@@ -879,10 +925,12 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.dexInfo, async () => {
+    const d = await platineDex()
+    if (d) return d
     const rom = await activeRom()
     if (!rom) return null
     try {
-      return withDsDex(JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'dex.json'), 'utf-8')), await dsNames(), await dsSpecies())
+      return withDsDex(JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'dex.json'), 'utf-8')), await anyNames(), await anySpecies())
     } catch {
       return null
     }
@@ -939,10 +987,15 @@ export function registerIpc(): void {
     }
   })
   ipcMain.handle(IPC.mapLabels, () => getMapLabels())
-  ipcMain.handle(IPC.trainerPic, (_e, id: number) => getTrainerPic(id))
+  ipcMain.handle(IPC.trainerPic, async (_e, id: number) => {
+    const ds = sinnohTrainerId(id)
+    if (ds === null) return getTrainerPic(id)
+    const rom = await platinumRom()
+    return rom ? sinnohTrainerPic(rom, ds) : null
+  })
   ipcMain.handle(IPC.trainerMusic, (_e, id: number) => getTrainerMusic(id))
   ipcMain.handle(IPC.wildMusic, () => getWildMusic())
-  ipcMain.handle(IPC.playerBack, (_e, who?: unknown) => getPlayerBack(who === 'wally' || who === 'steven' ? who : undefined))
+  ipcMain.handle(IPC.playerBack, (_e, who?: unknown) => (who && isSinnoh() ? (who === 'wally' ? demoBack() : currentAllyBack()) : getPlayerBack(who === 'wally' || who === 'steven' ? who : undefined)))
   ipcMain.handle(IPC.townVisit, async (_e, g: number, i: number) => {
     await markVisited(g, i)
     // changement de carte : l'effet des Flûtes Noire / Blanche prend fin
@@ -1027,7 +1080,7 @@ export function registerIpc(): void {
     return { active: left - 1 > 0, ended, steps: left - 1, max, again, rate, daycare, safari, safariEnd }
   })
   ipcMain.handle(IPC.vsSeekerGet, () => vsSeekerData())
-  ipcMain.handle(IPC.vsSeekerCheck, (_e, group: number, index: number) => (isSinnoh() ? { status: 'notHere', left: 0 } : vsSeekerCheck(Number(group), Number(index))))
+  ipcMain.handle(IPC.vsSeekerCheck, (_e, group: number, index: number) => vsSeekerCheck(Number(group), Number(index)))
   ipcMain.handle(IPC.vsSeekerDrain, () => vsSeekerDrain())
   ipcMain.handle(IPC.repelStatus, async () => {
     const save = await loadSave()
@@ -1070,12 +1123,12 @@ export function registerIpc(): void {
     const save = await loadSave()
     if (!save.party.some((p) => canFight(p))) return false // équipe vide (morts) : pas de rencontre
     if ((save.repelSteps ?? 0) <= 0) {
-      pendingEnc = { group, index, enc }
+      pendingEnc = { group, index, enc, water: kind === 'water' }
       return true
     }
     const lead = save.party.find((p) => p.currentHp > 0 && p.egg === undefined)
     if (lead && enc.level < lead.level) return false
-    pendingEnc = { group, index, enc }
+    pendingEnc = { group, index, enc, water: kind === 'water' }
     return true
   })
 
@@ -1140,9 +1193,14 @@ export function registerIpc(): void {
     const r = (rod === 1 || rod === 2 ? rod : 0) as Rod
     const enc = await pickEncounter(getActiveRegion(), group, index, 'fish', r)
     if (!enc) return { ok: false, texts }
-    if (roll) pendingEnc = { group, index, enc }
+    if (roll) pendingEnc = { group, index, enc, water: true }
     return { ok: true, texts }
   })
+
+  ipcMain.handle(IPC.sinnohFly, () => sinnohFly())
+  ipcMain.handle(IPC.sinnohGender, (_e, pick?: number) => sinnohGender(pick === 0 || pick === 1 ? pick : undefined))
+  ipcMain.handle(IPC.sinnohStarter, (_e, pick?: number) => sinnohStarter(Number.isInteger(pick) ? pick : undefined))
+  ipcMain.handle(IPC.sinnohHealed, (_e, at: SaveLocation) => sinnohHealed(at))
 
   ipcMain.handle(IPC.bagGet, async () => buildBagFull(await loadSave(), await loadGameNames()))
 
@@ -1255,6 +1313,7 @@ export function registerIpc(): void {
   })
   // Bandeau « montrer le monstre » des CS : noir dehors (types de carte 1, 2, 3, 5, 6 : test de la ROM), bleu à l'intérieur.
   ipcMain.handle(IPC.fieldFx, async (_e, group: number, index: number) => {
+    if (isSinnoh()) return sinnohFieldFx()
     const rom = await activeRom()
     if (!rom) return null
     const dir = cacheDirFor(rom.sha1)
@@ -1334,6 +1393,7 @@ export function registerIpc(): void {
   })
   // Météo du terrain : tables de teinte, brouillard, cases météo (cache weather.json + feuille du brouillard)
   ipcMain.handle(IPC.weather, async (): Promise<WeatherPayload | null> => {
+    if (isSinnoh()) return sinnohWeather()
     const rom = await activeRom()
     if (!rom) return null
     const dir = cacheDirFor(rom.sha1)
@@ -1397,7 +1457,11 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.runSet, (_e, r: unknown) => setRun(r ?? {}))
   ipcMain.handle(IPC.runForceGroup, (_e, r: unknown) => forceGroupRules(cleanRules(r)))
   ipcMain.handle(IPC.saveStatus, () => saveStatus())
-  ipcMain.handle(IPC.trainerCard, () => trainerCard())
+  ipcMain.handle(IPC.trainerCard, async () => {
+    const card = await trainerCard()
+    const rom = isSinnoh() ? await platinumRom() : null
+    return rom ? { ...card, gymLeaders: sinnohGymLeaders(rom) } : card
+  })
   ipcMain.handle(IPC.openLogs, () => openLogFolder())
   // En dev, package.json n'a pas de version (ajoutée par tools/prepare-build.mjs) : getVersion donnerait celle d'Electron.
   ipcMain.handle(IPC.appVersion, () => (app.isPackaged ? app.getVersion() : ''))
@@ -1447,20 +1511,24 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.itemIcon, async (_e, n: number): Promise<string | null> => {
+    if (isSinnoh() || isDsItem(n)) return sinnohItemIcon(n)
     const rom = await activeRom()
     if (!rom || !Number.isInteger(n) || n < 0 || n > 999) return null
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `item-icon-${n}.png`))
   })
 
   ipcMain.handle(IPC.monIcon, async (_e, id: number): Promise<string | null> => {
+    const own = await sinnohMonImageIcon(id)
+    if (own) return own
     const rom = await activeRom()
     if (!rom || !Number.isInteger(id) || id < 1 || id > 999) return null
-    const ds = await dsFor(id)
+    const ds = await monImageRom(id)
     if (ds) return dsMonIcon(ds, id)
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `mon-icon-${id}.png`))
   })
 
   ipcMain.handle(IPC.eggGfx, async () => {
+    if (isSinnoh()) return { ...(await sinnohEggGfx()), front: (await sinnohBattleSprites(EGG_DEX, false))?.front ?? null }
     const rom = (await listRoms()).kanto
     if (!rom) return { hatch: null, shard: null, front: null }
     const dir = cacheDirFor(rom.sha1)
@@ -1468,6 +1536,7 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.badgeImage, async (_e, n: number): Promise<string | null> => {
+    if (isSinnoh()) return sinnohBadge(n)
     const rom = await activeRom()
     if (!rom || !Number.isInteger(n) || n < 0 || n > 7) return null
     return readPngDataUrl(join(cacheDirFor(rom.sha1), `badge-${n}.png`))
@@ -1491,9 +1560,23 @@ export function registerIpc(): void {
     }
   })
 
+  ipcMain.handle(IPC.dsUi, () => readDsSkin())
+  ipcMain.handle(IPC.g4Scene, (_e, q: G4SceneQuery) => sinnohScene(q))
+  const platinumPath = async (): Promise<string | null> => (isSinnoh() ? await romPathOf('sinnoh') : null)
+  ipcMain.handle(IPC.platineAnim, async (_e, r: G4Request) => {
+    const path = await platinumPath()
+    return path ? platineAnim(path, r) : null
+  })
+  ipcMain.handle(IPC.platineBall, async (_e, item: number) => {
+    const path = await platinumPath()
+    return path ? platineBall(path, item) : null
+  })
+  ipcMain.handle(IPC.dsItem, (_e, n: number) => dsBagItem(n))
+  ipcMain.handle(IPC.dsMonIcon, (_e, n: number) => dsPartyIcon(n))
+
   ipcMain.handle(IPC.battleUi,async (): Promise<BattleUi | null> => {
     const rom = await activeRom()
-    if (!rom) return null
+    if (!rom) return sinnohBattleUi()
     const dir = cacheDirFor(rom.sha1)
     const player = await readPngDataUrl(join(dir, 'ui-box-player.png'))
     const foe = await readPngDataUrl(join(dir, 'ui-box-foe.png'))
@@ -1515,14 +1598,23 @@ export function registerIpc(): void {
     } catch {
       // pas de boîte de texte ROM : le combat garde la boîte de dialogue de l'application
     }
+    let fontNarrow: FontData | null = null
+    try {
+      fontNarrow = JSON.parse(await readFile(join(dir, 'font-narrow.json'), 'utf-8')) as FontData
+    } catch {
+      // jeu sans police étroite
+    }
+    const arrow = await readPngDataUrl(join(dir, 'ui-arrow.png'))
     const textbox = await readPngDataUrl(join(dir, 'ui-textbox.png'))
     const tray = await readPngDataUrl(join(dir, 'ui-tray.png'))
     const trayBalls = await readPngDataUrl(join(dir, 'ui-tray-balls.png'))
     const caught = await readPngDataUrl(join(dir, 'ui-caught.png'))
+    const playerDouble = await readPngDataUrl(join(dir, 'ui-box-player-double.png'))
+    const foeDouble = await readPngDataUrl(join(dir, 'ui-box-foe-double.png'))
     const dialog = await readPngDataUrl(join(dir, 'ui-dialog.png'))
     const menu = await readPngDataUrl(join(dir, 'ui-menu.png'))
     return player && foe && elements && status
-      ? { player, foe, elements, status, balls, particles, font, fontNormal, textbox, textboxPalette, tray, trayBalls, caught, dialog, menu }
+      ? { player, foe, elements, status, balls, particles, font, fontNormal, textbox, textboxPalette, tray, trayBalls, caught, dialog, menu, playerDouble, foeDouble, fontNarrow, arrow, game: rom.game }
       : null
   })
 }

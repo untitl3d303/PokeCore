@@ -1,6 +1,9 @@
 // Objets tenus : numéro d'objet de la ROM FR -> identifiant du simulateur (Showdown gen 3).
 // Les numéros sont ceux de names.json (l'ordre interne de la 3e génération : 133 Baie Ceriz ... 175 Baie Enigma,
 // 179 Poudreclaire ... 225 Baton) ; les noms français correspondent un à un aux objets anglais.
+import { Dex } from '@pkmn/dex'
+import { isDsItem, itemToDs } from './sinnohItems'
+
 const BERRIES = [
   'cheri', 'chesto', 'pecha', 'rawst', 'aspear', 'leppa', 'oran', 'persim', 'lum', 'sitrus', 'figy', 'wiki', 'mago', 'aguav', 'iapapa'
 ] // 133 à 147
@@ -15,11 +18,15 @@ const FIXED: Record<number, string> = {
   222: 'luckypunch', 223: 'metalpowder', 224: 'thickclub', 225: 'stick'
 }
 
+// Objets propres à Platine : le simulateur numérote ceux-là comme la console DS.
+const dsHeld = (n: number): string => Dex.items.all().find((i) => i.num === itemToDs(n))?.id ?? ''
+
 export function showdownItem(key: string | undefined): string {
   if (!key) return ''
   const m = /^item:(\d+)$/.exec(key)
   if (!m) return key
   const n = Number(m[1])
+  if (isDsItem(n)) return dsHeld(n)
   if (n >= 133 && n < 133 + BERRIES.length) return `${BERRIES[n - 133]}berry`
   if (LATE_BERRIES[n]) return `${LATE_BERRIES[n]}berry`
   return FIXED[n] ?? ''

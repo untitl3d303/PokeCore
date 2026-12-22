@@ -13,11 +13,13 @@ import { setCandyMode } from '@shared/trust'
 import { ITEM_EFFECTS, itemNumber, RARE_CANDY_ITEM, REPEL_STEPS, SACRED_ASH } from '@shared/itemUse'
 import { getRun } from './runStore'
 import { activeLockedRules } from './saveStore'
-import { gameDex, GEN, LAST_GEN, learnsBy, modernRules } from './gameData'
+import { gameDex, homeGen, LAST_GEN, learnsBy, modernRules } from './gameData'
 import { activeRom } from './romStore'
 import { cacheDirFor } from './mapCache'
-import { getMapLabels } from './mapLabels'
+import { getMapLabels, getMapZones } from './mapLabels'
+import { isSinnoh } from './sinnohPlay'
 import { BALLS } from './storyOps'
+import { SINNOH_BALLS } from '@shared/sinnohBalls'
 import { computeStats } from './dex'
 import { sysIds } from '@shared/gameProfile'
 import { loadGameNames, speciesName } from './frNames'
@@ -65,7 +67,7 @@ export function familyOf(species: string): string {
   let sp = gameDex.species.get(species)
   for (let i = 0; i < 4 && sp.prevo; i++) {
     const p = gameDex.species.get(sp.prevo)
-    if (!p.exists || p.gen > (modernRules() ? LAST_GEN : GEN)) break
+    if (!p.exists || p.gen > (modernRules() ? LAST_GEN : homeGen())) break
     sp = p
   }
   return sp.id || species
@@ -89,7 +91,7 @@ function ownedFamilies(save: SaveData): Set<string> {
   return out
 }
 
-const isBall = (key: string): boolean => BALLS.includes(key) && key !== 'safariball'
+const isBall = (key: string): boolean => (BALLS.includes(key) && key !== 'safariball') || key in SINNOH_BALLS
 const hasBalls = (save: SaveData): boolean => Object.keys(save.items).some((k) => isBall(k) && (save.items[k] ?? 0) > 0)
 
 const HMS = ['cut', 'fly', 'surf', 'strength', 'flash', 'rocksmash', 'waterfall', 'dive']
@@ -119,8 +121,9 @@ async function zoneOf(group: number, index: number, perMap: boolean): Promise<{ 
     zoneMemo = { sha1: rom.sha1, sec: new Map((idx?.maps ?? []).map((m) => [`${m.group}-${m.index}`, m.mapsec])), names: (await read<Record<string, string>>('mapnames.json')) ?? {} }
   }
   const k = `${group}-${index}`
-  const sec = zoneMemo?.sec.get(k)
-  const secName = sec === undefined ? undefined : zoneMemo?.names[String(sec)]
+  // Sinnoh : les lieux viennent de la ROM DS (les cartes de la ROM GBA ont d'autres numéros).
+  const sec = isSinnoh() ? (await getMapZones())[k] : zoneMemo?.sec.get(k)
+  const secName = isSinnoh() ? (await getMapLabels())[k] : sec === undefined ? undefined : zoneMemo?.names[String(sec)]
   if (perMap || sec === undefined) return { key: `map:${k}`, label: (await getMapLabels())[k] ?? secName ?? tr(`Carte ${k}`, `Map ${k}`) }
   return { key: `sec:${sec}`, label: secName ?? tr(`Lieu ${sec}`, `Area ${sec}`) }
 }

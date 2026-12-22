@@ -31,6 +31,7 @@ const DIFF_NOTE: Record<Difficulty, () => string> = {
 interface Props {
   value: GameRules
   region?: Region // niveaux max par défaut de cette région (Kanto si absente)
+  others?: { name: string; gens?: number[] }[] // salon : ROM des autres joueurs (Random)
   onChange: (patch: Partial<GameRules>) => void
   coop?: boolean // Soul Link et « tirage par joueur » seulement en coop
   readOnly?: boolean // invité du salon : voit les règles de l'hôte
@@ -39,7 +40,7 @@ interface Props {
   capNow?: number | null // Paramètres > Partie : niveau maximum en ce moment (undefined = pas affiché)
 }
 
-export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false, capNow, region }: Props) {
+export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false, capNow, region, others }: Props) {
   const caps = regionLevelCaps(value.levelCaps, region)
   const bonus = difficultyInfo(value.difficulty).levelBonus // Difficile / Hardcore : le plafond monte avec les adversaires
   const harder = bonus.some((b) => b > 0)
@@ -283,7 +284,7 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
 
       {value.random && (
         <Card title="Random">
-          <RandomPanel value={value.random} coop={coop} readOnly={readOnly || randomLocked} onChange={(r) => set({ random: r })} />
+          <RandomPanel value={value.random} others={others} coop={coop} readOnly={readOnly || randomLocked} onChange={(r) => set({ random: r })} />
         </Card>
       )}
     </div>

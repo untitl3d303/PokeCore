@@ -3,15 +3,21 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { Dex } from '@pkmn/dex'
 import type { Region } from '@shared/game'
-import { LAND_WEIGHTS, ROCK_WEIGHTS, ROD_FIRST_SLOT, ROD_WEIGHTS, WATER_WEIGHTS, levelFor, slotFor, type WildArea, type WildKind, type WildTables } from '@shared/wild'
+import { LAND_WEIGHTS, ROCK_WEIGHTS, ROD_FIRST_SLOT, ROD_WEIGHTS, SINNOH_ROD_FIRST_SLOT, SINNOH_ROD_WEIGHTS, WATER_WEIGHTS, levelFor, slotFor, type WildArea, type WildKind, type WildTables } from '@shared/wild'
 import { cacheDirFor } from './mapCache'
 import { activeRom, listRoms } from './romStore'
 import { randomWild } from './randomizer'
 import { isSinnoh } from './sinnohPlay'
+import { platinumRom } from './sinnohData'
+import { platineFish } from './source/platine'
+import { sinnohTerrain, sinnohWild } from './nds/gen4/gen4Wild'
+import { sinnohZone } from '@shared/sinnoh'
 import { FISH_TEXT_FALLBACK, ROD_NAMES, type FishTexts, type Rod } from '@shared/fishing'
 
 // Textes de pêche lus dans la ROM au moment du cache (fishing.json), sinon ceux de secours.
 export async function loadFishTexts(): Promise<FishTexts> {
+  const sinnoh = await platineFish()
+  if (sinnoh) return sinnoh
   const rom = await activeRom()
   if (!rom) return FISH_TEXT_FALLBACK
   try {
@@ -33,6 +39,8 @@ function speciesId(num: number): string | null {
   return names.get(num) ?? null
 }
 
+const SINNOH_COUNT = 493 // espèces de la Gen 4
+
 export interface Encounter {
   species: string
   level: number
@@ -42,9 +50,9 @@ const rnd = (n: number): number => Math.floor(Math.random() * n)
 
 // Tirage d'un emplacement comme le jeu (Random() % 100 découpé par les poids ROM), puis niveau entre min et max.
 // Pêche (0x8082880) : la canne choisit sa tranche de la table (Canne 0-1, Super Canne 2-4, Méga Canne 5-9) et ses poids.
-export function rollEncounter(area: WildArea, kind: WildKind | 'fish' | 'rock', rand: (n: number) => number = rnd, rod: Rod = 0): { species: number; level: number; slot: number } | null {
-  const weights = kind === 'fish' ? ROD_WEIGHTS[ROD_NAMES[rod]] : kind === 'water' ? WATER_WEIGHTS : kind === 'rock' ? ROCK_WEIGHTS : LAND_WEIGHTS
-  const first = kind === 'fish' ? ROD_FIRST_SLOT[ROD_NAMES[rod]] : 0
+export function rollEncounter(area: WildArea, kind: WildKind | 'fish' | 'rock', rand: (n: number) => number = rnd, rod: Rod = 0, sinnoh = false): { species: number; level: number; slot: number } | null {
+  const weights = kind === 'fish' ? (sinnoh ? SINNOH_ROD_WEIGHTS : ROD_WEIGHTS)[ROD_NAMES[rod]] : kind === 'water' ? WATER_WEIGHTS : kind === 'rock' ? ROCK_WEIGHTS : LAND_WEIGHTS
+  const first = kind === 'fish' ? (sinnoh ? SINNOH_ROD_FIRST_SLOT : ROD_FIRST_SLOT)[ROD_NAMES[rod]] : 0
   if (area.slots.length < first + weights.length) return null
   const index = first + slotFor(weights, rand(100))
   const slot = area.slots[index]
@@ -53,13 +61,33 @@ export function rollEncounter(area: WildArea, kind: WildKind | 'fish' | 'rock', 
 }
 
 async function loadWild(region: Region): Promise<Record<string, WildTables> | null> {
-  if (isSinnoh() || (region !== 'kanto' && region !== 'hoenn')) return null // pas encore de sauvages à Sinnoh
+  if (isSinnoh() || (region !== 'kanto' && region !== 'hoenn')) return null // à Sinnoh : sinnohTables
   const rom = (await listRoms())[region]
   if (!rom) return null
   try {
     return JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'wild.json'), 'utf-8')) as Record<string, WildTables>
   } catch {
     return null
+  }
+}
+
+// Sinnoh : tables lues dans la ROM DS (gardée ouverte), selon l'heure du PC.
+async function sinnohTables(group: number, index: number): Promise<WildTables | undefined> {
+  try {
+    const rom = await platinumRom()
+    return rom ? sinnohWild(rom, sinnohZone(group, index), new Date().getHours()) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Fond de combat à Sinnoh (case et zone) ; undefined sans ROM Platine lisible. */
+export async function sinnohBattleTerrain(group: number, index: number, grass: boolean, onWater: boolean, beh?: number): Promise<number | undefined> {
+  try {
+    const rom = await platinumRom()
+    return rom ? sinnohTerrain(rom, sinnohZone(group, index), grass, onWater, beh) : undefined
+  } catch {
+    return undefined
   }
 }
 
@@ -75,10 +103,12 @@ export async function pickEncounter(
   kind: WildKind | 'fish' | 'rock' = 'land',
   rod: Rod = 0
 ): Promise<Encounter | null> {
-  const area = (await loadWild(region))?.[`${group}-${index}`]?.[kind]
+  const sinnoh = isSinnoh()
+  const tables = sinnoh ? await sinnohTables(group, index) : (await loadWild(region))?.[`${group}-${index}`]
+  const area = tables?.[kind]
   if (!area) return null
-  const enc = rollEncounter(area, kind, rnd, rod)
-  if (!enc || enc.species < 1 || enc.species > NATIONAL_COUNT) return null // numéros nationaux (wild.json)
+  const enc = rollEncounter(area, kind, rnd, rod, sinnoh)
+  if (!enc || enc.species < 1 || enc.species > (sinnoh ? SINNOH_COUNT : NATIONAL_COUNT)) return null // numéros nationaux
   // Random : zone = carte + type de rencontre (terre, eau, pêche, Éclate-Roc)
   const species = randomWild(`${group}-${index}:${kind}`, enc.slot, enc.species, area.slots.map((s) => s.species))
   const id = speciesId(species)

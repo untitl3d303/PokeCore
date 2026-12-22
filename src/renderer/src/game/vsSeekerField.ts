@@ -2,6 +2,7 @@
 // utilisation depuis le Sac -> deux bips -> chaque dresseur visible répond (« ! » pas encore battu, « X » non, « !! » revanche) ;
 // ceux qui veulent leur revanche attendent qu'on leur parle (special 57/58 + trainerbattle type 5/7 de leurs scripts ROM).
 // Changement de carte, ou 100 pas après l'utilisation : plus personne n'attend.
+import { tr } from '@shared/lang/tr'
 import type { MoveAct } from '@shared/movement'
 import { BIKE_TEXT } from '@shared/bike'
 import {
@@ -22,6 +23,7 @@ export const SPECIAL_SHOULD_TRY_REMATCH = 57
 export const SPECIAL_READY_FOR_REMATCH = 58
 
 export interface SeekerUseCtx {
+  forget?(flags: number[]): Promise<void>
   group: number
   index: number
   player: { x: number; y: number }
@@ -94,9 +96,18 @@ export class VsSeekerField {
   async use(c: SeekerUseCtx): Promise<void> {
     const d = this.data
     const check = await window.api.vsSeekerCheck(c.group, c.index)
-    if (!d || check.status === 'notHere') return c.say(BIKE_TEXT.notHere)
-    if (check.status === 'battery') return c.say(d.texts.battery.replace('{STR1}', String(check.left)))
+    if (check.status === 'notHere') return c.say(BIKE_TEXT.notHere)
+    if (check.status === 'battery') return c.say(d ? d.texts.battery.replace('{STR1}', String(check.left)) : tr(`Pas assez de batterie. Encore ${check.left} pas.`, `Not enough battery. ${check.left} more steps.`))
     const fought = (t: number): boolean => c.flags.has(0x500 + t)
+    if (!d) {
+      // Sinnoh : les dresseurs battus des environs ne le sont plus
+      const again = c.trainers.filter((t) => fought(t.base) && vsInRange(c.player.x, c.player.y, t.x, t.y))
+      if (!again.length || !c.forget) return c.say(tr('Aucun dresseur à défier à nouveau ici.', 'No Trainer to battle again here.'))
+      c.se(VS_SE_BEEP)
+      await c.forget(again.map((t) => 0x500 + t.base))
+      await window.api.vsSeekerDrain()
+      return c.say(tr('Des dresseurs veulent de nouveau combattre !', 'Some Trainers want to battle again!'))
+    }
     const seen = c.trainers.filter((t) => vsInRange(c.player.x, c.player.y, t.x, t.y))
     if (!anyoneToSeek(seen, d.rows, fought)) return c.say(d.texts.none)
     c.lock(true)

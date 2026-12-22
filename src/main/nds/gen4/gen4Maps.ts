@@ -31,6 +31,7 @@ export interface ZoneHeader {
   place: number // indice du nom de lieu affiché
   weather: number
   camera: number
+  flags: number // type de carte (bits 0-6), fond de combat (bits 7-11), vélo, course...
 }
 
 type Counts = Record<'area' | 'matrix' | 'scripts' | 'events' | 'wild' | 'text', number>
@@ -82,7 +83,8 @@ export function readZoneHeaders(rom: NdsRom): ZoneHeader[] {
       events: u16(16),
       place: code[o + 18],
       weather: code[o + 20],
-      camera: code[o + 21]
+      camera: code[o + 21],
+      flags: u16(22)
     }
   })
 }

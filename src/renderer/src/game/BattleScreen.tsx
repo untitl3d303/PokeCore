@@ -15,6 +15,9 @@ import CaptureAnimation from './CaptureAnimation'
 import HealthBox from './HealthBox'
 import ModernHealthBox from './ModernHealthBox'
 import GbaTextbox from './GbaTextbox'
+import DsBattleBand from './DsBattleBand'
+import DsHealthLayer from './DsHealthLayer'
+import { useDsSkin } from './dsSkin'
 import ModernTextbox from './ModernTextbox'
 import { wrapGameText } from './gameText'
 import { useIntegerWidth, useWidth } from './useIntegerWidth'
@@ -48,6 +51,12 @@ import { BATTLE_FX } from '@shared/battleFx'
 import { exitFrame, exitMs, type ExitKind } from '@shared/battleTransition'
 import { DoubleHud, SecondMon, TargetMenu, doubleCenter, useMonSprites } from './DoubleField'
 import { posOf } from './useBattlePlayback'
+import { useGen4Anims, type G4Actor, type G4Live } from './useGen4Anims'
+import { G4_VANISHING } from '@shared/gen4Common'
+import { Gen4Ground, Gen4Sky, Gen4Trainer, useGen4Scene } from './Gen4BattleField'
+import type { G4Enter } from './Gen4Mon'
+import { G4_BG, G4_SCENE, G4_SLIDE_FRAMES, G4_TRAINER_FRAMES, g4Place, type G4SceneQuery } from '@shared/gen4Scene'
+import { getMapRegion } from './neighbors'
 
 interface Props {
   group: number
@@ -66,8 +75,9 @@ interface Props {
 
 // La scène fait 240x112 (comme l'écran du jeu au-dessus de la boîte de dialogue).
 // Les positions sont celles de la console, converties en pourcentages.
-const SCENE_W = 240
-const SCENE_H = 112
+// (À Sinnoh, scène de la DS : 256x144, voir Gen4BattleField.)
+const GBA_W = 240
+const GBA_H = 112
 const WIDE_PAD = 512 //pixels du jeu ajoutés de chaque côté (multiple de 16 : la bande de fond reste alignée)
 const SPRITE = 64
 // Hauteur où la balle se pose : le milieu de la plateforme de l'adversaire (mesuré sur les décors de la ROM).
@@ -85,8 +95,8 @@ const MODERN_W = 95 // largeur du cadre moderne (taille 100 %), en pixels de la 
 const MODERN_FOE = { x: 14, y: 12 } // coin haut-gauche (le cadre grandit vers la droite et le bas)
 const MODERN_PLAYER = { right: 228, bottom: 108 } // coin bas-droit (le cadre grandit vers la gauche et le haut)
 
-function boxStyle(p: { x: number; y: number }, w = 128): React.CSSProperties {
-  return { left: `${(p.x / SCENE_W) * 100}%`, top: `${(p.y / SCENE_H) * 100}%`, width: `${(w / SCENE_W) * 100}%` }
+function boxStyleIn(p: { x: number; y: number }, w: number, sw: number, sh: number): React.CSSProperties {
+  return { left: `${(p.x / sw) * 100}%`, top: `${(p.y / sh) * 100}%`, width: `${(w / sw) * 100}%` }
 }
 
 const shiftX = (p: { x: number; y: number }, dx: number): { x: number; y: number } => ({ x: p.x + dx, y: p.y })
@@ -103,11 +113,11 @@ function fxStyle(fx: MonFx): React.CSSProperties {
   return st
 }
 
-function spriteStyle(center: { x: number; y: number }, size = SPRITE): React.CSSProperties {
+function spriteStyleIn(center: { x: number; y: number }, size: number, sw: number, sh: number): React.CSSProperties {
   return {
-    left: `${((center.x - size / 2) / SCENE_W) * 100}%`,
-    top: `${((center.y - size / 2) / SCENE_H) * 100}%`,
-    width: `${(size / SCENE_W) * 100}%`,
+    left: `${((center.x - size / 2) / sw) * 100}%`,
+    top: `${((center.y - size / 2) / sh) * 100}%`,
+    width: `${(size / sw) * 100}%`,
     imageRendering: 'pixelated'
   }
 }
@@ -147,8 +157,26 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   const modernHud = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
   const [view, setView] = useState<BattleView | null>(null)
   const doubles = !!view?.doubles
-  const FOE_BASE = doubles ? DOUBLE_POS.foe[0] : SINGLE_POS.foe
-  const PLAYER_BASE = doubles ? DOUBLE_POS.player[0] : SINGLE_POS.player
+  // Sinnoh : décor, plateformes, dresseurs et places de la DS, lus dans la ROM Platine (une fois, à la première vue)
+  const sinnoh = !arena && !pvp && getMapRegion() === 'sinnoh'
+  const [g4Query, setG4Query] = useState<G4SceneQuery | null>(null)
+  useEffect(() => {
+    if (!sinnoh || !view || g4Query) return
+    setG4Query({ group, index, tile: tileBeh, grass: onTallGrass, water: onWater === true, trainerId, trainerId2, species: view.foe?.dexNum, partner: view.partner === true, demo: forced?.wally })
+  }, [sinnoh, view, g4Query])
+  const g4 = useGen4Scene(sinnoh, g4Query)
+  const gen4 = sinnoh && g4 !== null
+  const gen4Ref = useRef(gen4)
+  gen4Ref.current = gen4
+  const SCENE_W = gen4 ? G4_SCENE.w : GBA_W
+  const SCENE_H = gen4 ? G4_SCENE.h : GBA_H
+  const boxStyle = (p: { x: number; y: number }, w = 128): React.CSSProperties => boxStyleIn(p, w, SCENE_W, SCENE_H)
+  const spriteStyle = (c: { x: number; y: number }, size = SPRITE): React.CSSProperties => spriteStyleIn(c, size, SCENE_W, SCENE_H)
+  const FOE_BASE = gen4 ? g4Place(1, 0, doubles) : doubles ? DOUBLE_POS.foe[0] : SINGLE_POS.foe
+  const PLAYER_BASE = gen4 ? g4Place(0, 0, doubles) : doubles ? DOUBLE_POS.player[0] : SINGLE_POS.player
+  // départs des Balls sans dresseur à l'écran [joueur, adversaire]
+  const BALL_FROM = gen4 ? [{ x: 30, y: 100 }, { x: 242, y: 30 }] : [{ x: 24, y: 72 }, { x: 226, y: 22 }]
+  const modernPlayer = gen4 ? { right: 248, bottom: 138 } : MODERN_PLAYER
   const [error, setError] = useState<string | null>(null)
   const [background, setBackground] = useState<string | null>(null)
   const [bgWide, setBgWide] = useState<string | null>(null) // bande de fond du décor, répétée : prolonge la scène sur les côtés
@@ -193,12 +221,13 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   const [gbaSlot, setGbaSlot] = useState<HTMLDivElement | null>(null) // menu dessiné dans la boîte de texte ROM
   const hudScale = useSyncExternalStore(subscribeDisplay, () => getDisplay().hudScale)
   // bande de texte sous la scène, comme sur la console : boîte de la ROM, ou version moderne
-  const strip: 'gba' | 'modern' | null = modernHud ? 'modern' : ui?.textbox && ui.fontNormal ? 'gba' : null
+  const ds = useDsSkin() // habillage DS (Sinnoh, mode ROM) : remplace bande, cadres de PV et résumés
+  const strip: 'gba' | 'modern' | null = modernHud ? 'modern' : ds || (ui?.textbox && ui.fontNormal) ? 'gba' : null
   const gbaBox = strip !== null
   const gbaFill = strip === 'gba' // cadre GBA : scène + boîte agrandies jusqu'à remplir la hauteur, proportions gardées (choix du joueur)
   // premières images : en ROM, la boîte n'est pas encore lue ; en HUD/ROM, la case du menu n'est pas encore posée.
   // Sans ça le menu et le message s'affichaient un instant en grand sous la scène (bandeau qui saute)
-  const stripPending = !modernHud && !uiReady
+  const stripPending = !modernHud && (!uiReady || ds === undefined)
   const hudFill = strip === 'modern' // cadres HUD : la bande de texte va jusqu'aux bords et en bas de la fenêtre (pas de bandes noires)
   // agrandissement entier (pixels nets) : scène + bande de texte quand elle est dessous
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null)
@@ -220,7 +249,11 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
     return () => ro.disconnect()
   }, [stripSpacer, frameEl])
   const frameW = useWidth(frameEl)
-  const pixelW = useIntegerWidth(frameEl, SCENE_W, SCENE_H + (strip === 'modern' ? 36 : strip === 'gba' ? 48 : 0), 24, gbaBox ? 80 : 224, gbaFill)
+  const fill = gbaFill || gen4 // Sinnoh remplit la hauteur dans les deux styles
+  const fitW = useIntegerWidth(frameEl, SCENE_W, SCENE_H + (strip === 'modern' ? 36 : strip === 'gba' ? 48 : 0), 24, gbaBox ? 80 : 224, fill)
+  // Sinnoh : presque un nombre entier de points par pixel = exactement ce nombre, comme l'habillage DS
+  const dots = fitW !== null && gen4 ? (fitW * window.devicePixelRatio) / G4_SCENE.w : 0
+  const pixelW = dots >= 1 && dots % 1 < 0.15 ? (Math.floor(dots) * G4_SCENE.w) / window.devicePixelRatio : fitW
   const [assets, setAssets] = useState<MoveAnimAssets | null>(null)
   const assetsRef = useRef<MoveAnimAssets | null>(null)
   assetsRef.current = assets
@@ -251,7 +284,29 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   const animSide = useRef<HTMLCanvasElement>(null) // écran large : fonds d'attaque (Psyko...) prolongés sur les côtés
   // dernier script DS lancé : le jeu ne rejoue pas la même hausse/baisse de stats sur le même monstre (BattleViewEffectVM_Start)
   const lastDsRef = useRef<{ n: number; pos: number } | null>(null)
+  // Sinnoh : les animations viennent toutes de la ROM Platine (useGen4Anims)
+  const g4Live = useRef<G4Live>({ scene: null, actors: [], doubles: false })
+  const g4fx = useGen4Anims(g4Live)
+  const g4fxRef = useRef(g4fx)
+  g4fxRef.current = g4fx
+  const charging = useRef(new Set<number>()) // places entre les deux temps d'une attaque
+  const [vanished, setVanished] = useState<Record<number, number>>({}) // place -> numéro du monstre parti (Vol, Tunnel...)
   const playMove = useCallback((ev: BattleEvent, extra?: ExtraAnim): Promise<void> | null => {
+    if (ev.charge && ev.failed && !gen4Ref.current) return null
+    if (gen4Ref.current) {
+      if (extra) return g4fxRef.current.play(ev, extra) ?? (extra.heal ? g4fxRef.current.effect('restoreHp', ev.side + (ev.slot ? 2 : 0)) : null)
+      const pos = ev.side + (doublesRef.current && ev.slot ? 2 : 0)
+      const turn = charging.current.delete(pos) && !ev.charge ? 1 : 0
+      setVanished(({ [pos]: _, ...rest }) => rest)
+      const played = g4fxRef.current.play(ev, undefined, turn)
+      if (!ev.charge) return played
+      charging.current.add(pos)
+      const dex = g4Live.current.actors[pos]?.dex
+      return (played ?? Promise.resolve()).then(() => {
+        if (dex && G4_VANISHING.has(ev.moveNum ?? 0)) setVanished((v) => ({ ...v, [pos]: dex }))
+      })
+    }
+    if (extra?.heal) return null
     const slots: [0 | 1, 0 | 1] = [0, 0]
     slots[ev.side] = ev.slot ?? 0
     const dbl = doublesRef.current
@@ -261,7 +316,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
       const last = lastDsRef.current
       lastDsRef.current = { n: move, pos: attacker }
       if ((move === DS_FX.statUp || move === DS_FX.statDown) && last?.n === move && last.pos === attacker) return Promise.resolve()
-      remapRef.current = dsSceneRef.current ? null : gbaRemap(dbl)
+      remapRef.current = dsSceneRef.current ? null : gbaRemap(dbl, gen4Ref.current)
       const req = { move, attacker, defender, present: dbl ? [2, 3, 4, 5] : [0, 1], doubles: dbl, critical: ev.crit }
       return new Promise<void>((resolve) => {
         const fallback = (): void => gbaPlay(resolve)
@@ -302,7 +357,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   }, [])
   // Changements de monstre en cours de combat : rappel dans la balle, puis nouveau lancer de balle.
   const [recall, setRecall] = useState<{ id: number; side: 0 | 1; resolve: () => void } | null>(null)
-  const [sendNew, setSendNew] = useState<{ id: number; side: 0 | 1; reveal: () => void; resolve: () => void; phase: 'fig' | 'ball' } | null>(null)
+  const [sendNew, setSendNew] = useState<{ id: number; side: 0 | 1; slot: 0 | 1; reveal: () => void; resolve: () => void; phase: 'fig' | 'ball' } | null>(null)
   // Le dresseur (Red ou l'adversaire) qui réapparaît pour envoyer le monstre suivant
   const [fig, setFig] = useState<{ id: number; side: 0 | 1 } | null>(null)
   const playerBackRef = useRef<string | null>(null)
@@ -321,13 +376,13 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
           ? null
           : new Promise<void>((resolve) => setRecall({ id: ++switchSeq.current, side, resolve })),
       sendOut: (side, reveal, slot) =>
-        !uiRef.current || slot === 1 || (side === 1 && trainerRef.current === undefined)
+        !uiRef.current || (slot === 1 && !gen4Ref.current) || (side === 1 && trainerRef.current === undefined)
           ? null
           : new Promise<void>((resolve) => {
               const id = ++switchSeq.current
-              const hasFig = side === 0 ? playerBackRef.current !== null : trainerPicRef.current !== null
+              const hasFig = !gen4Ref.current && (side === 0 ? playerBackRef.current !== null : trainerPicRef.current !== null)
               if (hasFig) setFig({ id, side })
-              setSendNew({ id, side, reveal, resolve, phase: hasFig ? 'fig' : 'ball' })
+              setSendNew({ id, side, slot: slot === 1 ? 1 : 0, reveal, resolve, phase: hasFig ? 'fig' : 'ball' })
             })
     }),
     []
@@ -336,16 +391,22 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   // arrivent ; ensuite seulement « {Dresseur} veut se battre ! » et l'envoi des monstres (les événements attendent).
   const isTrainer = trainerId !== undefined
   const [slid, setSlid] = useState(!isTrainer)
-  const [introOpen, setIntroOpen] = useState(!isTrainer)
+  const [introOpen, setIntroOpen] = useState(!isTrainer && !sinnoh)
+  const [arrived, setArrived] = useState(false) // DS : les plateformes sont arrivées, le dresseur adverse s'anime
   useEffect(() => {
-    if (!isTrainer || !stageReady) return
+    if (!stageReady) return
     const ms = (f: number): number => (f * 1000) / 60 + 40
-    const a = setTimeout(() => setSlid(true), ms(TRAINER_SLIDE_FRAMES))
-    const b = setTimeout(() => setIntroOpen(true), ms(TRAINER_SLIDE_FRAMES + TRAY_ENTER_FRAMES))
-    return () => {
-      clearTimeout(a)
-      clearTimeout(b)
-    }
+    const timers: ReturnType<typeof setTimeout>[] = []
+    if (gen4) {
+      timers.push(setTimeout(() => setArrived(true), ms(G4_SLIDE_FRAMES)))
+      const wait = isTrainer ? G4_SLIDE_FRAMES + G4_TRAINER_FRAMES : G4_SLIDE_FRAMES + 60 // sauvage : le temps de son animation
+      if (isTrainer) timers.push(setTimeout(() => setSlid(true), ms(wait)))
+      timers.push(setTimeout(() => setIntroOpen(true), ms(isTrainer ? wait + TRAY_ENTER_FRAMES : wait)))
+    } else if (isTrainer) {
+      timers.push(setTimeout(() => setSlid(true), ms(TRAINER_SLIDE_FRAMES)))
+      timers.push(setTimeout(() => setIntroOpen(true), ms(TRAINER_SLIDE_FRAMES + TRAY_ENTER_FRAMES)))
+    } else setIntroOpen(true)
+    return () => timers.forEach(clearTimeout)
   }, [isTrainer, stageReady])
   // balle en vol / qui secoue / message d'échec : le tour adverse attend (sinon son attaque trahit l'échec)
   const throwing = anim !== null || failText !== null || (!!view?.captureAnim && view.captureAnim.id !== lastAnimId.current)
@@ -360,32 +421,38 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
       const sh = play.shown[side]
       const def = sh.fx ? BATTLE_FX[sh.fx] : undefined
       // l'effet n'est joué qu'une fois, dès que le sprite existe à l'écran
-      if (el && def && played.current[side] !== sh.fxKey) {
+      // DS : l'entrée est jouée par la créature elle-même (glissade avec la plateforme, sortie de Ball)
+      if (el && def && played.current[side] !== sh.fxKey && !(gen4 && sh.fx?.startsWith('enter'))) {
         played.current[side] = sh.fxKey
         el.animate(def.keyframes, { duration: def.duration, easing: def.easing, fill: def.fill ?? 'none' })
       }
     }
   })
-  const foeMon = play.busy ? play.shown[1].mon : (view?.foe ?? null)
+  const foeShown = play.busy ? play.shown[1].mon : (view?.foe ?? null)
+  // DS, combat sauvage : la créature arrive avec sa plateforme, avant le message
+  const early = gen4 && !isTrainer
+  const foeMon = foeShown ?? (early ? (view?.foe ?? null) : null)
   const playerMon = play.busy ? play.shown[0].mon : (view?.player ?? null)
   // combat double : second monstre de chaque côté (place 1)
   const playerMon2 = !doubles ? null : play.busy ? play.shown[posOf(0, 1)].mon : (view?.player2 ?? null)
-  const foeMon2 = !doubles ? null : play.busy ? play.shown[posOf(1, 1)].mon : (view?.foe2 ?? null)
-  const playerSprites2 = useMonSprites(playerMon2)
-  const foeSprites2 = useMonSprites(foeMon2)
+  const foeShown2 = !doubles ? null : play.busy ? play.shown[posOf(1, 1)].mon : (view?.foe2 ?? null)
+  const foeMon2 = foeShown2 ?? (early && doubles ? (view?.foe2 ?? null) : null)
+  const playerSprites2 = useMonSprites(playerMon2, sinnoh)
+  const foeSprites2 = useMonSprites(foeMon2, sinnoh)
+  const enterOf = (side: 0 | 1): G4Enter => (!stageReady ? null : side === 1 && early && !introOpen ? 'slide' : gen4 && (side === 0 || isTrainer) ? 'shown' : 'ball')
   // Image du dresseur adverse : elle est là au début du combat, puis glisse hors de l'écran quand il envoie son monstre.
   const [trainerPic, setTrainerPic] = useState<string | null>(null)
   const [picState, setPicState] = useState<'in' | 'out' | 'gone' | 'back0' | 'back'>('in')
   const [defeatSeen, setDefeatSeen] = useState(false)
   const [leaving, setLeaving] = useState<ExitKind | null>(null)
   useEffect(() => {
-    if (trainerId === undefined) return
+    if (trainerId === undefined || sinnoh) return
     void window.api.getTrainerPic(trainerId).then((b64) => setTrainerPic(b64 ? `data:image/png;base64,${b64}` : null))
   }, [trainerId])
   // 2e dresseur : image à côté de la 1re (mêmes entrée et sortie) ; le combat reste simple si le jeu ne le retient pas (view.doubles faux)
   const [trainerPic2, setTrainerPic2] = useState<string | null>(null)
   useEffect(() => {
-    if (trainerId2 === undefined) return
+    if (trainerId2 === undefined || sinnoh) return
     void window.api.getTrainerPic(trainerId2).then((b64) => setTrainerPic2(b64 ? `data:image/png;base64,${b64}` : null))
   }, [trainerId2])
   useEffect(() => {
@@ -406,7 +473,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   const [partnerBack, setPartnerBack] = useState<string | null>(null) // image de dos du dresseur partenaire (Pierre, combat multi)
   const hasPartner = view?.partner === true
   useEffect(() => {
-    if (!hasPartner) return
+    if (!hasPartner || sinnoh) return
     void window.api.getPlayerBack('steven').then((b64) => setPartnerBack(b64 ? `data:image/png;base64,${b64}` : null))
   }, [hasPartner])
   playerBackRef.current = playerBack
@@ -415,6 +482,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   const [backFrame, setBackFrame] = useState(0)
   useEffect(() => {
     // capture guidée : c'est Timmy qui combat, on voit son dos (pas celui du joueur)
+    if (sinnoh) return
     void window.api.getPlayerBack(forced?.wally ? 'wally' : undefined).then((b64) => setPlayerBack(b64 ? `data:image/png;base64,${b64}` : null))
   }, [])
   // Envois de monstre : la balle est lancée puis s'ouvre ; le monstre n'est affiché qu'à l'ouverture.
@@ -430,14 +498,15 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   useEffect(() => {
     if (!playerIn || backTimers.current.length > 0) return
     setBackState('throw')
-    // durées des cadres en ms : RECONSTITUTION
+    // durées des cadres en ms : RECONSTITUTION (DS : sortie pendant la longue pose du lancer)
+    const [out, gone] = gen4 ? [660, 1100] : [400, 1000]
     backTimers.current = [
       setTimeout(() => setBackFrame(1), 0),
       setTimeout(() => setBackFrame(2), 140),
       setTimeout(() => setBackFrame(3), 240),
       setTimeout(() => setBackFrame(4), 340),
-      setTimeout(() => setBackState('out'), 400),
-      setTimeout(() => setBackState('gone'), 1000)
+      setTimeout(() => setBackState('out'), out),
+      setTimeout(() => setBackState('gone'), gone)
     ]
   }, [playerIn])
   useEffect(() => () => backTimers.current.forEach(clearTimeout), [])
@@ -543,8 +612,19 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
     }
   }, [])
 
+  // DS : le noir se lève quand décor, dresseurs et (sauvage) la créature sont décodés ; l'image de notre
+  // monstre est demandée d'avance pour qu'elle soit là à l'ouverture de la Ball
+  useEffect(() => {
+    if (g4 && (isTrainer || foeSprites.front)) setStageReady(true)
+  }, [g4, isTrainer, foeSprites.front])
+  const lead = view?.player
+  useEffect(() => {
+    if (sinnoh && lead?.dexNum) void window.api.getBattleSprites(lead.dexNum, Boolean(lead.shiny), { ...lead.look, female: lead.gender === 'F', scene: true })
+  }, [sinnoh, lead?.dexNum])
+
   useEffect(() => {
     let alive = true
+    if (gen4) return
     if (arena) {
       // Arène : décor 3D Blanc 2 neutre pour tout le monde (choix du joueur step 500)
       setBackground(null)
@@ -592,7 +672,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
     return () => {
       alive = false
     }
-  }, [group, index, onTallGrass, onWater, tileBeh, arena])
+  }, [group, index, onTallGrass, onWater, tileBeh, arena, gen4])
 
   useEffect(() => {
     const dex = foeMon?.dexNum
@@ -601,13 +681,13 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
       return
     }
     let alive = true
-    void window.api.getBattleSprites(dex, Boolean(foeMon?.shiny)).then((s) => {
+    void window.api.getBattleSprites(dex, Boolean(foeMon?.shiny), { ...foeMon?.look, female: foeMon?.gender === 'F', scene: sinnoh }).then((s) => {
       if (alive) setFoeSprites(s)
     })
     return () => {
       alive = false
     }
-  }, [foeMon?.dexNum, foeMon?.shiny])
+  }, [foeMon?.dexNum, foeMon?.shiny, foeMon?.gender, foeMon?.look?.form, foeMon?.look?.seed])
 
   // dex du joueur local (lu une fois au début) : Ball / point rouge sur le cadre ennemi des combats sauvages
   const [caughtDex, setCaughtDex] = useState<Set<number> | null>(null)
@@ -631,13 +711,92 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
       return
     }
     let alive = true
-    void window.api.getBattleSprites(dex, Boolean(playerMon?.shiny)).then((s) => {
+    void window.api.getBattleSprites(dex, Boolean(playerMon?.shiny), { ...playerMon?.look, female: playerMon?.gender === 'F', scene: sinnoh }).then((s) => {
       if (alive) setPlayerSprites(s)
     })
     return () => {
       alive = false
     }
-  }, [playerMon?.dexNum, playerMon?.shiny])
+  }, [playerMon?.dexNum, playerMon?.shiny, playerMon?.gender, playerMon?.look?.form, playerMon?.look?.seed])
+
+  // Sinnoh : scène vue par les animations, puis les Balls et les étoiles de Platine
+  if (gen4) {
+    const actor = (pos: 0 | 1 | 2 | 3, mon: typeof playerMon, sprites: BattleSprites): G4Actor => {
+      const side = (pos & 1) as 0 | 1
+      const art = side === 0 ? sprites.gen4?.back : sprites.gen4?.front
+      const shown = play.shown[posOf(side, pos > 1 ? 1 : 0)]
+      return {
+        image: art?.frames[0] ?? null,
+        shadow: art?.shadow ?? null,
+        at: monCenter(sprites, side, pos > 1 ? 1 : 0, doubles),
+        dy: art?.dy ?? 0,
+        dex: mon?.dexNum,
+        fresh: async () => {
+          if (!mon?.dexNum) return null
+          const s = await window.api.getBattleSprites(mon.dexNum, Boolean(mon.shiny), { ...mon.look, female: mon.gender === 'F', scene: true })
+          const art = side === 0 ? s.gen4?.back : s.gen4?.front
+          return art ? { image: art.frames[0], at: monCenter(s, side, pos > 1 ? 1 : 0, doubles) } : null
+        },
+        shown: Boolean(mon && art && !shown?.hidden && vanished[pos] !== mon.dexNum && !(pos === 0 && holdP) && !(pos === 1 && (holdF || view?.result === 'caught')))
+      }
+    }
+    g4Live.current = {
+      scene: g4 ?? null,
+      doubles,
+      actors: [actor(0, playerMon, playerSprites), actor(1, foeMon, foeSprites), ...(doubles ? [actor(2, playerMon2, playerSprites2), actor(3, foeMon2, foeSprites2)] : [])]
+    }
+  }
+  // lancers du début : le joueur (et son second), puis le dresseur adverse
+  useEffect(() => {
+    if (!gen4 || sendP !== 'run') return
+    const t = setTimeout(() => {
+      const second = g4Live.current.doubles ? [g4fx.ball(playerMon2?.ball ?? 'pokeball', { kind: 'send', side: 0, doubles: true, slot: 1 })] : []
+      void Promise.all([g4fx.ball(playerMon?.ball ?? 'pokeball', { kind: 'send', side: 0, doubles: g4Live.current.doubles }), ...second]).then(() => {
+        setRevealP(true)
+        setSendP('done')
+      })
+    }, 300)
+    return () => clearTimeout(t)
+  }, [gen4, sendP])
+  useEffect(() => {
+    if (!gen4 || sendF !== 'run') return
+    const second = g4Live.current.doubles ? [g4fx.ball(foeMon2?.ball ?? 'pokeball', { kind: 'send', side: 1, doubles: true, slot: 1 })] : []
+    void Promise.all([g4fx.ball(foeMon?.ball ?? 'pokeball', { kind: 'send', side: 1, doubles: g4Live.current.doubles }), ...second]).then(() => {
+      setRevealF(true)
+      setSendF('done')
+    })
+  }, [gen4, sendF])
+  const newBall = sendNew?.phase === 'ball' ? sendNew : null
+  useEffect(() => {
+    if (!gen4 || !newBall) return
+    const thrown = [playerMon, foeMon, playerMon2, foeMon2][posOf(newBall.side, newBall.slot)]
+    void g4fx.ball(thrown?.ball ?? 'pokeball', { kind: 'send', side: newBall.side, doubles: g4Live.current.doubles, slot: newBall.slot }).then(() => {
+      setRecallFx((p) => (newBall.side === 0 ? [null, p[1]] : [p[0], null]))
+      newBall.reveal()
+      newBall.resolve()
+      setSendNew((s) => (s?.id === newBall.id ? null : s))
+    })
+  }, [gen4, newBall?.id])
+  useEffect(() => {
+    if (!gen4 || !anim) return
+    void g4fx.ball(anim.ball, { kind: 'capture', shakes: Math.min(3, anim.shakes) as 0 | 1 | 2 | 3, caught: anim.caught }).then(() => {
+      if (!anim.caught && anim.failText) setFailText(anim.failText)
+      setAnim(null)
+    })
+  }, [gen4, anim?.id])
+  const shinyOn = [Boolean(playerMon2?.shiny && play.shown[posOf(0, 1)]), Boolean(foeMon2?.shiny)]
+  useEffect(() => {
+    if (gen4 && sparkle[0] > 0) void g4fx.effect('shiny', 0)
+  }, [sparkle[0]])
+  useEffect(() => {
+    if (gen4 && sparkle[1] > 0) void g4fx.effect('shiny', 1)
+  }, [sparkle[1]])
+  useEffect(() => {
+    if (gen4 && shinyOn[0]) void g4fx.effect('shiny', 2)
+  }, [shinyOn[0], playerMon2?.dexNum])
+  useEffect(() => {
+    if (gen4 && shinyOn[1]) void g4fx.effect('shiny', 3)
+  }, [shinyOn[1], foeMon2?.dexNum])
 
   useEffect(() => {
     const a = view?.captureAnim
@@ -666,7 +825,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   }, [caughtQuiet])
   const finished = !busy && !gate && (error !== null || (view !== null && view.result !== null))
   useEffect(() => {
-    if (!gate || !trainerPic || picState !== 'gone') return
+    if (!gate || !(trainerPic || g4?.foes.length) || picState !== 'gone') return
     setPicState('back0')
     const t = setTimeout(() => setPicState('back'), 40)
     return () => clearTimeout(t)
@@ -700,7 +859,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   let lines: string[] = [t.wildStart]
   if (error) lines = [error]
   else if (failText) lines = [failText]
-  else if (anim) lines = [t.throwBall(t.balls[anim.ball] ?? t.balls.pokeball)]
+  else if (anim) lines = [anim.text ?? t.throwBall(view?.extraBalls?.find((b) => b.id === anim.ball)?.name ?? t.balls[anim.ball] ?? t.balls.pokeball)]
   else if (play.busy) lines = [play.text ?? '']
   else if (view) {
     lines = view.log.slice(-3)
@@ -716,7 +875,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   }
 
   // marge visible de chaque côté de la scène, en pixels du jeu ; pour les effets : multiple de 8, au plus WIDE_PAD
-  const sideRoom = gbaBox && (bgWide || dsScene) && pixelW ? Math.max(0, (((frameW - pixelW) / 2) * SCENE_W) / pixelW) : 0
+  const sideRoom = gbaBox && (bgWide || dsScene || g4) && pixelW ? Math.max(0, (((frameW - pixelW) / 2) * SCENE_W) / pixelW) : 0
   const animPad = Math.min(WIDE_PAD, Math.ceil(sideRoom / 8) * 8)
   const wide = animPad > 0
   const edge = Math.min(EDGE_MAX, sideRoom)
@@ -726,11 +885,12 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
   return (
     <div
       ref={setFrameEl}
-      className={`absolute inset-0 z-30 flex flex-col items-center justify-center overflow-hidden bg-slate-950 ${gbaFill ? "" : "gap-3 p-3"}`}
+      className={`absolute inset-0 z-30 flex flex-col items-center ${gen4 ? 'justify-end' : 'justify-center'} overflow-hidden bg-slate-950 ${fill ? "" : "gap-3 p-3"}`}
     >
       {!stageReady && <div className="pointer-events-none absolute inset-0 z-[70] bg-black" />}
       {/* écran large : la bande de fond du décor (et l'herbe d'entrée) continue de chaque côté, accrochée à la scène */}
       <div className={gbaBox ? 'relative' : 'contents'}>
+      {g4 && gen4 && pixelW !== null && <Gen4Sky src={g4.bg} width={frameW} left={(pixelW - frameW) / 2} period={(G4_BG.w * pixelW) / G4_SCENE.w} />}
       {gbaBox && (bgWide || dsScene) && pixelW !== null && (
         <div
           className="pointer-events-none absolute top-0"
@@ -779,7 +939,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
         </div>
       )}
       <div
-        className={gbaBox ? `relative flex flex-col ${wide ? '' : 'overflow-hidden'} ${hudFill || gbaFill ? '' : 'rounded-lg'}` : 'contents'}
+        className={gbaBox ? `relative flex flex-col ${wide ? '' : 'overflow-hidden'} ${hudFill || fill ? '' : 'rounded-lg'}` : 'contents'}
         style={gbaBox ? { width: pixelW !== null ? `${pixelW}px` : `min(100%, calc((100vh - 5rem) * ${SCENE_W} / ${SCENE_H + 48}))` } : undefined}
       >
       <div
@@ -791,6 +951,25 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
           width: gbaBox ? '100%' : pixelW !== null ? `${pixelW}px` : `min(100%, calc((100vh - 14rem) * ${SCENE_W} / ${SCENE_H}))`
         }}
       >
+        {g4 && (
+          <>
+            <Gen4Ground scene={g4} started={stageReady} pad={animPad} />
+            {g4.foes.map((t, k) => {
+              if (!t) return null
+              const p = g4.foes.length > 1 ? g4Place(1, k as 0 | 1, true) : g4Place(1, 0, false)
+              const x = !entered ? p.x - 272 : picState === 'out' || picState === 'back0' ? 336 : picState === 'back' ? 224 + (p.x - 192) : p.x
+              const frames = picState === 'back0' ? 0 : picState === 'out' ? 29 : picState === 'back' ? 22 : entered ? G4_SLIDE_FRAMES : 0
+              return <Gen4Trainer key={'foe' + k} trainer={t} x={x} y={p.y} play={arrived} moveMs={(frames * 1000) / 60} hidden={picState === 'gone'} />
+            })}
+            {[g4.back, g4.partner].map((t, k) => {
+              if (!t) return null
+              const p = g4.partner ? g4Place(0, k as 0 | 1, true) : g4Place(0, 0, false)
+              const leaving = backState === 'out' || backState === 'gone'
+              const frames = leaving ? 21 : entered ? G4_SLIDE_FRAMES : 0
+              return <Gen4Trainer key={'back' + k} trainer={t} x={!entered ? p.x + 272 : leaving ? -96 : p.x} y={p.y} play={backState !== 'in'} moveMs={(frames * 1000) / 60} hidden={backState === 'gone'} />
+            })}
+          </>
+        )}
         {/* le décor et les dresseurs qui glissent restent coupés au bord de la scène */}
         <div className="absolute inset-0 overflow-hidden">
         {dsScene && <canvas ref={dsBgBack} className="pointer-events-none absolute left-0 top-0 h-full w-full bg-black" style={{ imageRendering: 'pixelated' }} />}
@@ -850,19 +1029,20 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             }}
           />
         )}
-        {isTrainer && slid && view?.tray && ui?.tray && ui.trayBalls && (
+        {isTrainer && slid && view?.tray && (ds || (ui?.tray && ui.trayBalls)) && (
           <>
-            <PartyTray side="foe" balls={view.tray.foe} tray={ui.tray} trayBalls={ui.trayBalls} leaving={picState !== 'in'} sceneW={SCENE_W} sceneH={SCENE_H} />
-            <PartyTray side="player" balls={view.tray.player} tray={ui.tray} trayBalls={ui.trayBalls} leaving={backState !== 'in'} sceneW={SCENE_W} sceneH={SCENE_H} />
+            <PartyTray side="foe" balls={view.tray.foe} tray={ui?.tray ?? ''} trayBalls={ui?.trayBalls ?? ''} leaving={picState !== 'in'} sceneW={SCENE_W} sceneH={SCENE_H} />
+            <PartyTray side="player" balls={view.tray.player} tray={ui?.tray ?? ''} trayBalls={ui?.trayBalls ?? ''} leaving={backState !== 'in'} sceneW={SCENE_W} sceneH={SCENE_H} />
           </>
         )}
         </div>
         {doubles && (
-          <SecondMon side={1} mon={foeMon2} shown={play.shown[posOf(1, 1)]} sprites={foeSprites2} off={offFor(1, 1)} sceneW={SCENE_W} sceneH={SCENE_H} />
+          <SecondMon side={1} mon={foeMon2} shown={play.shown[posOf(1, 1)]} sprites={foeSprites2} off={offFor(1, 1)} sceneW={SCENE_W} sceneH={SCENE_H} enter={enterOf(1)} />
         )}
-        {foeMon && foeSprites.front && anim === null && !holdF && !play.shown[1].hidden && view?.result !== 'caught' && (
+        {foeMon && foeSprites.front && anim === null && !holdF && !play.shown[1].hidden && view?.result !== 'caught' && vanished[1] !== foeMon.dexNum && (
           <MonPicture
             ref={foeImg}
+            enter={enterOf(1)}
             sprites={foeSprites}
             side={1}
             doubles={doubles}
@@ -876,9 +1056,10 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             }}
           />
         )}
-        {playerMon && playerSprites.back && !holdP && !play.shown[0].hidden && (
+        {playerMon && playerSprites.back && !holdP && !play.shown[0].hidden && vanished[0] !== playerMon.dexNum && (
           <MonPicture
             ref={playerImg}
+            enter={enterOf(0)}
             sprites={playerSprites}
             side={0}
             doubles={doubles}
@@ -893,7 +1074,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
           />
         )}
         {doubles && (
-          <SecondMon side={0} mon={playerMon2} shown={play.shown[posOf(0, 1)]} sprites={playerSprites2} off={offFor(0, 1)} sceneW={SCENE_W} sceneH={SCENE_H} />
+          <SecondMon side={0} mon={playerMon2} shown={gen4 && (sendP === 'run' || vanished[2] === playerMon2?.dexNum) ? { ...play.shown[posOf(0, 1)], hidden: true } : play.shown[posOf(0, 1)]} sprites={playerSprites2} off={offFor(0, 1)} sceneW={SCENE_W} sceneH={SCENE_H} enter={enterOf(0)} />
         )}
         {arena && dsWhy && !dsScene && (
           <p className="absolute bottom-1 left-1 max-w-[90%] rounded bg-black/70 px-2 py-0.5 text-[10px] text-amber-200">
@@ -977,7 +1158,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             }}
           />
         )}
-        {assets?.data.shiny &&
+        {!gen4 && assets?.data.shiny &&
           ([0, 1] as const).map(
             (side) =>
               sparkle[side] > 0 &&
@@ -998,7 +1179,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
                 />
               )
           )}
-        {anim && ui && (
+        {anim && ui && !gen4 && (
           <CaptureAnimation
             key={anim.id}
             ball={anim.ball}
@@ -1008,9 +1189,9 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             foeSrc={foeSprites.front}
             foeSize={picSize(foeSprites, 1, 0, doubles)}
             geometry={{
-              from: { x: 28, y: 66 },
+              from: gen4 ? { x: 40, y: 100 } : { x: 28, y: 66 },
               target: foeAt,
-              groundY: Math.max(FOE_PLATFORM_Y, foeAt.y + 6)
+              groundY: Math.max(gen4 ? 88 : FOE_PLATFORM_Y, foeAt.y + 6)
             }}
             sceneW={SCENE_W}
             sceneH={SCENE_H}
@@ -1020,12 +1201,12 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             }}
           />
         )}
-        {ui && sendP === 'run' && (
+        {ui && sendP === 'run' && !gen4 && (
           <SendOutAnimation
             key="send-player"
             ui={ui}
             geometry={{
-              from: { x: PLAYER_BASE.x + 22, y: PLAYER_BASE.y - 2 },
+              from: gen4 ? { x: 114, y: 100 } : { x: PLAYER_BASE.x + 22, y: PLAYER_BASE.y - 2 },
               to: playerAt,
               delayFrames: 20,
               arc: 26
@@ -1036,7 +1217,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             onDone={() => setSendP('done')}
           />
         )}
-        {ui && sendF === 'run' && (
+        {ui && sendF === 'run' && !gen4 && (
           <SendOutAnimation
             key="send-foe"
             ui={ui}
@@ -1072,32 +1253,36 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             ui={ui}
             geometry={
               recall.side === 0
-                ? { from: { x: 24, y: 72 }, to: playerAt, delayFrames: 4 }
-                : { from: { x: 226, y: 22 }, to: foeAt, delayFrames: 4 }
+                ? { from: BALL_FROM[0], to: playerAt, delayFrames: 4 }
+                : { from: BALL_FROM[1], to: foeAt, delayFrames: 4 }
             }
             sceneW={SCENE_W}
             sceneH={SCENE_H}
-            onMon={(m) => setRecallFx((p) => (recall.side === 0 ? [m, p[1]] : [p[0], m]))}
+            onMon={(raw) => {
+              // Sinnoh : le monstre rappelé reste invisible jusqu'au suivant (pas de retour d'une image)
+              const m = raw ?? (gen4 ? { scale: 0, white: 0 } : null)
+              setRecallFx((p) => (recall.side === 0 ? [m, p[1]] : [p[0], m]))
+            }}
             onDone={() => {
               recall.resolve()
               setRecall(null)
             }}
           />
         )}
-        {ui && sendNew && sendNew.phase === 'ball' && (
+        {ui && sendNew && sendNew.phase === 'ball' && !gen4 && (
           <SendOutAnimation
             key={'send-' + sendNew.id}
             ui={ui}
             geometry={
               sendNew.side === 0
                 ? {
-                    from: fig?.id === sendNew.id ? { x: PLAYER_BASE.x + 22, y: PLAYER_BASE.y - 2 } : { x: 24, y: 72 },
+                    from: fig?.id === sendNew.id ? { x: PLAYER_BASE.x + 22, y: PLAYER_BASE.y - 2 } : BALL_FROM[0],
                     to: playerAt,
                     delayFrames: fig?.id === sendNew.id ? 4 : 10,
                     arc: 26
                   }
                 : {
-                    from: fig?.id === sendNew.id ? { x: FOE_BASE.x - 8, y: FOE_BASE.y + 6 } : { x: 226, y: 22 },
+                    from: fig?.id === sendNew.id ? { x: FOE_BASE.x - 8, y: FOE_BASE.y + 6 } : BALL_FROM[1],
                     to: foeAt,
                     delayFrames: fig?.id === sendNew.id ? 4 : 10,
                     arc: 14
@@ -1112,7 +1297,19 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             }}
           />
         )}
-        {ui && doubles && (
+        {g4fx.layer}
+        {ui && ds && (
+          <DsHealthLayer
+            skin={ds}
+            mons={[playerMon, foeShown, ...(doubles ? [playerMon2, foeShown2] : [])]}
+            visible={[0, 1, 2, 3].map((pos) => !play.shown[pos]?.hidden && !play.shown[pos]?.boxHidden && !(pos < 2 && [holdP, holdF][pos]))}
+            doubles={doubles}
+            caught={Boolean(foeCaught)}
+            edge={edge}
+            sceneW={SCENE_W}
+          />
+        )}
+        {ui && !ds && !(sinnoh && ds === undefined) && doubles && (
           <DoubleHud
             mons={[playerMon, foeMon, playerMon2, foeMon2]}
             shown={play.shown}
@@ -1125,17 +1322,17 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             sceneH={SCENE_H}
           />
         )}
-        {ui && !doubles && foeMon && !holdF && !play.shown[1].hidden && !play.shown[1].boxHidden && (
+        {ui && !ds && !(sinnoh && ds === undefined) && !doubles && foeShown && foeMon && !holdF && !play.shown[1].hidden && !play.shown[1].boxHidden && (
           <div className="absolute" style={modernHud ? boxStyle(shiftX(MODERN_FOE, -foeShift), MODERN_W * hudScale) : boxStyle(shiftX(FOE_BOX, -foeShift))}>
             {modernHud ? <ModernHealthBox mon={foeMon} side="foe" caught={foeCaught} /> : <HealthBox mon={foeMon} side="foe" ui={ui} caught={foeCaught} />}
           </div>
         )}
-        {ui && !doubles && playerMon && !holdP && !play.shown[0].hidden && !play.shown[0].boxHidden && (
+        {ui && !ds && !(sinnoh && ds === undefined) && !doubles && playerMon && !holdP && !play.shown[0].hidden && !play.shown[0].boxHidden && (
           <div className="absolute" style={
               modernHud
                 ? {
-                    right: `${((SCENE_W - MODERN_PLAYER.right - playerShift) / SCENE_W) * 100}%`,
-                    bottom: `${((SCENE_H - MODERN_PLAYER.bottom) / SCENE_H) * 100}%`,
+                    right: `${((SCENE_W - modernPlayer.right - playerShift) / SCENE_W) * 100}%`,
+                    bottom: `${((SCENE_H - modernPlayer.bottom) / SCENE_H) * 100}%`,
                     width: `${((MODERN_W * hudScale) / SCENE_W) * 100}%`
                   }
                 : boxStyle(shiftX(PLAYER_BOX, playerShift))
@@ -1146,10 +1343,16 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
       </div>
       {strip && (
         // cadres HUD : cette case garde la place (la scène ne bouge pas), la vraie bande est dessinée plus bas
-        <div ref={hudFill ? setStripSpacer : undefined} className="relative w-full" style={{ aspectRatio: `${SCENE_W} / ${strip === 'modern' ? 36 : 48}` }}>
+        <div
+          ref={hudFill ? setStripSpacer : undefined}
+          className="relative w-full shrink-0"
+          style={{ aspectRatio: `${SCENE_W} / ${strip === 'modern' ? 36 : 48}`, ...(gen4 && !hudFill && pixelW ? { width: frameW, height: (pixelW * 48) / SCENE_W, aspectRatio: 'auto', marginLeft: (pixelW - frameW) / 2 } : {}) }}
+        >
           {!hudFill && (
             <>
-              {strip === 'gba' && ui?.fontNormal ? (
+              {ds ? (
+                <DsBattleBand skin={ds} kind="message" text={lines.join(' ')} />
+              ) : strip === 'gba' && ui?.fontNormal ? (
                 <GbaTextbox ui={ui} layout={0} lines={wrapGameText(ui.fontNormal, lines.join(' '), 208).slice(-2)} />
               ) : (
                 <ModernTextbox layout={0} lines={lines} />

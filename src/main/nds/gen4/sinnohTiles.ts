@@ -1,5 +1,7 @@
 // Cases d'une zone DS traduites pour la scène de carte, qui ne comprend que les numéros de comportement GBA :
 // collision, comportement | type de rencontre << 9, rebords, barrières, hauteurs des ponts et remontée à l'écran.
+import { EM_MUDDY_SLOPE } from '@shared/gameProfile'
+import { DS_BIKE_BRIDGE, DS_RAMP_EAST, DS_RAMP_WEST, DS_CLIMB_EW, DS_CLIMB_NS } from '@shared/sinnohField'
 import { LIFT } from './gen4Heights'
 import { tileKind, type Tile } from './gen4Tiles'
 
@@ -35,7 +37,7 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
       if (free) out.attr = 0x08 | (1 << 9)
       break
     case 'eau':
-      if (free) Object.assign(out, { coll: 2, attr: t.kind | (2 << 9) })
+      if (free) Object.assign(out, { coll: 2, attr: t.kind | (2 << 9) | (2 << 12) })
       break
     case 'cascade': // le bit « bloqué » ne compte pas : CASCADE passe
       Object.assign(out, { coll: 2, attr: 0x13 })
@@ -52,8 +54,15 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
     case 'sable':
       out.attr = 0x21
       break
-    case 'escalade': // sans script : on la monte et on la descend à pied
-      out.coll = 0
+    case 'escalade': // mur : ESCALADE seulement (question, puis on le gravit d'une traite)
+      Object.assign(out, { coll: 1, attr: k.dirs![0] === 'n' ? DS_CLIMB_NS : DS_CLIMB_EW })
+      break
+    case 'pont-velo':
+      if (free) out.attr = DS_BIKE_BRIDGE
+      break
+    case 'velo': // pente boueuse (haut 0xd9, bas 0xda) : seul le vélo la monte
+      if (free && (t.kind === 0xd9 || t.kind === 0xda)) out.attr = EM_MUDDY_SLOPE
+      if (t.kind === 0xd7 || t.kind === 0xd8) out.attr = t.kind === 0xd7 ? DS_RAMP_EAST : DS_RAMP_WEST
       break
     case 'barriere':
       out.closed = k.dirs!.reduce((m, d) => m | SIDE[d], 0)

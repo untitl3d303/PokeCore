@@ -66,6 +66,16 @@ function emeraldFonts(r: Reader): Candidate[] | null {
   return c.length >= 5 ? c : null
 }
 
+// Police étroite d'Émeraude (noms d'attaques, « TYPE/ », noms trop longs pour la normale) ; Rouge Feu n'en a pas besoin.
+export function extractNarrowFont(r: Reader): FontData | null {
+  const em = emeraldFonts(r)
+  if (!em) return null
+  const font = readFont(r, em[2])
+  // comme la console : seules les colonnes de la largeur du caractère sont dessinées (le reste du dessin traîne)
+  font.glyphs = font.glyphs.map((g, ch) => g.replace(/./g, (v, i: number) => (i % 16 < font.widths[ch] ? v : '0')))
+  return font
+}
+
 // La police « petite » (celle du cadre de PV) est celle dont les lettres sont les plus étroites (glyphes 8x16).
 export function extractSmallFont(r: Reader): FontData | null {
   const em = emeraldFonts(r)

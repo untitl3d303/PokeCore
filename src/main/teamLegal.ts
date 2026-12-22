@@ -2,7 +2,7 @@
 // Vérifié par l'hôte (l'autorité) avant le combat : stats possibles, talent, nature, objet, attaques apprenables.
 import { Dex, toID } from '@pkmn/dex'
 import type { StoredMon } from '@shared/mon'
-import { GEN, gameDex, LAST_GEN, modernRules } from './gameData'
+import { GEN, gameDex, homeGen, LAST_GEN, modernRules } from './gameData'
 
 const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'] as const
 const EV_TOTAL = 510
@@ -13,7 +13,7 @@ export interface TeamProblem {
 }
 
 // Espèces et attaques récentes : seulement si la partie de l'hôte a les générations 4 ou 5.
-const maxGen = (): number => (modernRules() ? LAST_GEN : GEN)
+const maxGen = (): number => (modernRules() ? LAST_GEN : homeGen())
 
 // Options de vérification : génération des règles (défaut : celle de la partie) ; talents cachés permis (éditeur de l'Arène).
 export interface LegalOpts {

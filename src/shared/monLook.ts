@@ -1,0 +1,28 @@
+// Ce qui distingue l'image d'un individu de celle de son espèce : sexe, forme, taches.
+export interface MonLook {
+  female?: boolean
+  /** Numéro de forme (0 ou absent = forme de base). */
+  form?: number
+  /** Nombre propre à l'individu (place des taches). */
+  seed?: number
+  /** Demandé par l'écran de combat : à Sinnoh, joindre les images et places de la scène DS. */
+  scene?: boolean
+}
+
+// Formes que le jeu sait créer (rang = numéro de forme).
+export const FORM_IDS: Record<number, string[]> = {
+  412: ['burmy', 'burmysandy', 'burmytrash'],
+  413: ['wormadam', 'wormadamsandy', 'wormadamtrash'],
+  422: ['shellos', 'shelloseast'],
+  423: ['gastrodon', 'gastrodoneast']
+}
+const SPOTTED = 327
+
+const hash = (text: string): number => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5)
+
+/** Forme et taches d'un individu ; undefined si son image est celle de l'espèce. Le sexe est lu à part. */
+export function monLook(speciesId: string, num: number, uid: string): MonLook | undefined {
+  const form = FORM_IDS[num]?.indexOf(speciesId.toLowerCase().replace(/[^a-z0-9]/g, '')) ?? 0
+  if (form > 0) return { form }
+  return num === SPOTTED ? { seed: hash(uid) } : undefined
+}
