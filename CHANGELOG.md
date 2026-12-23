@@ -1,5 +1,8 @@
 # Notes de version
 
+## 0.8.8
+- Planque Magma enfin ouverte
+
 ## 0.8.7
 - Lanceur réparé au démarrage
 - Anciennes parties Random lisibles

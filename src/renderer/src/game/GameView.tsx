@@ -61,6 +61,7 @@ import { lilycoveHostSpecial } from './lilycoveHost'
 import PokenavScreen from './PokenavScreen'
 import { fluteFromRate } from '@shared/wild'
 import type { ScriptIR } from '@shared/scriptIr'
+import { answeredOnArrival } from '@shared/arrivalStory'
 import { coordScriptAt, coordWeatherAt, frameScript, signScriptAt, warpScript } from '@shared/eventTrigger'
 import type { MapEvents } from '@shared/mapEvents'
 import BattleScreen from './BattleTransition'
@@ -705,7 +706,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         if (silent) stageOps.current.push({ k: 'turn', target: t, dir: d })
         else sceneRef.current?.turnObject(t, d)
       },
-      story: (op, args) => (silent && op !== 'getpartysize' && op !== 'setrespawn' ? Promise.resolve(0) : window.api.storyOp(op, args)),
+      story: (op, args) => (silent && !answeredOnArrival(op) ? Promise.resolve(0) : window.api.storyOp(op, args)),
       nationalOf: (n) => nationalOf(namesCache.current?.dexOrder, n),
       name: async (kind, id, quantity) => {
         const names = (namesCache.current ??= await window.api.getNames())
