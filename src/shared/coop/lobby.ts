@@ -1,6 +1,6 @@
 // Salon d'attente coop : machine à états pure, messages sérialisables (JSON).
 import { tr } from '../lang/tr'
-import type { Region } from '../game'
+import { isRegion, type Region } from '../game'
 import { cleanRulesPatch, DEFAULT_RULES, type GameRules } from '../rules'
 import { clampRandom, cleanOwnedGens, lobbyGenCap, ownedGens } from '../randomizer/gens'
 
@@ -181,7 +181,7 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
     case 'region': {
       if (msg.id !== s.hostId) return fail(s, 'not-host')
       if (s.required.length > 0) return s // sauvegarde déjà lancée : sa région est figée
-      if (msg.region !== 'kanto' && msg.region !== 'hoenn' && msg.region !== 'sinnoh') return s
+      if (!isRegion(msg.region)) return s
       if (msg.region === (s.region ?? 'kanto')) return s
       return { ...s, region: msg.region, players: s.players.map((p) => ({ ...p, ready: false })) }
     }

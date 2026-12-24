@@ -1,7 +1,14 @@
 import { MAX_SPECIES } from '@shared/randomizer/options'
+import { COIN_MAX } from '@shared/johtoVoltorb'
+import { isSinnoh } from './sinnohPlay'
+import { sealService } from './sinnohSeals'
+import { poffinService } from './sinnohPoffins'
+import { fashionService } from './sinnohContest'
 import { Dex } from '@pkmn/dex'
 import { addCaptured } from './captureSave'
 import { sinnohService } from './sinnohServices'
+import { sinnohLegendService } from './sinnohRoam'
+import { sinnohVoyageService } from './sinnohVoyages'
 import { loadGameNames } from './frNames'
 import { gameDex } from './gameData'
 import { loadGrowth } from './growthStore'
@@ -9,8 +16,13 @@ import { createWithMoves, perfectShiny } from './dex'
 import { getRun, shinyOddsFor } from './runStore'
 import { loadSave, writeSave } from './saveStore'
 import { noteShinyGift } from './shinyHunt'
+import { sinnohExtrasService } from './sinnohExtras'
 import { sizeOp } from './sizeRecordOps'
+import { inPyramidRun, pyramidItemOp } from './pyramidBag'
 import { setSinnohAlly } from './sinnohPartner'
+import { johtoPeopleService } from './johtoPeople'
+import { johtoStoryService } from './johtoStory'
+import { johtoSafariService } from './johtoSafari'
 import { randomFieldItem, randomStatic } from './randomizer'
 
 // Opérations de l'histoire qui touchent à la partie (équipe, sac) : givemon, additem...
@@ -31,12 +43,25 @@ function speciesOf(num: number): string | null {
 }
 
 import { decorRoom, giveDecor } from './secretBaseDeco'
+import { takePowder } from '@shared/berryPowder'
+import { FIRST_BERRY_ITEM, LAST_BERRY_ITEM } from '@shared/berryTree'
+import { sinnohBerryOp } from './sinnohBerries'
 
 const MAX_COINS = 9999
+const hasBerry = (save: { items: Record<string, number> }): boolean => {
+  for (let i = FIRST_BERRY_ITEM; i <= LAST_BERRY_ITEM; i++) if ((save.items[itemKey(i)] ?? 0) > 0) return true
+  return false
+}
 
 // Renvoie la valeur que le script lira (VAR_RESULT).
 export async function storyOp(op: string, a: number[]): Promise<number> {
   const save = await loadSave()
+  if (inPyramidRun(save) && ['additem', 'removeitem', 'checkitem', 'checkitemspace'].includes(op)) {
+    // Pyramide de Combat : les scripts donnent et prennent dans le Sac de combat (le vrai Sac n'est ni lu ni changé)
+    const r = pyramidItemOp(save, op, itemKey(a[0]), a[1])
+    if (op === 'additem' || op === 'removeitem') await writeSave(save)
+    return r
+  }
   switch (op) {
     case 'givemon': {
       const id = speciesOf(randomStatic(a[0]))
@@ -75,6 +100,7 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
     }
     case 'finditem': // Random : objet d'une Ball au sol (a = [script, objet d'origine])
       return randomFieldItem(a[0], a[1])
+    case 'berry': return sinnohBerryOp(a) // Platine : plants de baies
     case 'additem': {
       const k = itemKey(a[0])
       save.items[k] = (save.items[k] ?? 0) + Math.max(1, a[1])
@@ -91,6 +117,20 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
     }
     case 'checkitem':
       return (save.items[itemKey(a[0])] ?? 0) >= Math.max(1, a[1]) ? 1 : 0
+    // Poudre Baies (Pot Poudre) et Croque-Baies (renderer berryPowderHost)
+    case 'hasberry':
+      return hasBerry(save) ? 1 : 0
+    case 'powder':
+      return save.berryPowder ?? 0
+    case 'takepowder': {
+      const left = takePowder(save.berryPowder ?? 0, a[0])
+      if (left === null) return 0
+      save.berryPowder = left
+      await writeSave(save)
+      return 1
+    }
+    case 'crushrecord':
+      return save.berryCrushRecords?.[a[0]] ?? 0
     case 'countitem':
       return save.items[itemKey(a[0])] ?? 0
     case 'hasheld':
@@ -133,7 +173,7 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
     case 'checkcoins':
       return save.coins ?? 0
     case 'addcoins': // AddCoins : refusé au-delà de 9999 (MAX_COINS, voir romEmerald.test : 9950 = 9999 + 1 - 50 dans le script)
-      if ((save.coins ?? 0) + a[0] > MAX_COINS) return 1
+      if ((save.coins ?? 0) + a[0] > (isSinnoh() ? COIN_MAX : MAX_COINS)) return 1 // DS : 50 000
       save.coins = (save.coins ?? 0) + a[0]
       await writeSave(save)
       return 0
@@ -165,6 +205,6 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       setSinnohAlly(a[0])
       return 1
     default:
-      return (await sinnohService(op, a, save)) ?? (await sizeOp(op, a)) ?? 0
+      return sealService(op, a, save) ?? (await poffinService(op, a, save)) ?? (await fashionService(op, a, save)) ?? (await sinnohService(op, a, save)) ?? (await sinnohExtrasService(op, a, save)) ?? (await johtoPeopleService(op, a, save)) ?? (await johtoStoryService(op, a, save)) ?? (await johtoSafariService(op, a, save)) ?? (await sinnohLegendService(op, a, save)) ?? (await sinnohVoyageService(op, a)) ?? (await sizeOp(op, a)) ?? 0
   }
 }

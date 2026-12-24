@@ -8,13 +8,15 @@
 import { nationalOf } from '@shared/dexOrder'
 import type { TentData, TentMon, TentTrainer } from '@shared/battleTent'
 import { FACILITIES, FACILITY_CLASS_ANABEL, type BrainMon, type FrontierData } from '@shared/frontier'
-import type { Reader } from './gbaMaps'
+import { findMapTable, type Reader } from './gbaMaps'
 import { findDexOrder } from './gbaDexOrder'
 import { findEasyChatTable } from './gbaEasyChat'
 import { MON_SIZE, TRAINER_SIZE, readMon, readTrainer, tentHeldTable } from './gbaBattleTent'
 import { extractTrainers } from './gbaTrainers'
 import { extractFactoryTables } from './gbaFactory'
 import { extractPikeTables } from './gbaPike'
+import { extractPyramidTables } from './gbaPyramid'
+import { findPartnerTexts } from './gbaPartner'
 
 export const FRONTIER_TRAINERS = 300
 export const FRONTIER_MONS = 882
@@ -151,15 +153,18 @@ export function extractFrontier(r: Reader, tent: TentData): FrontierData | null 
   const trainers = extractTrainers(r)
   const factory = extractFactoryTables(r)
   const pike = extractPikeTables(r, order, ec)
+  const mapTable = findMapTable(r)
+  const pyramid = mapTable ? extractPyramidTables(r, order, mapTable) : null
   const raw = trainers?.find((t) => t.cls === cls && t.pic === pic)
-  if (!blocks || !ranges || !bp || streakAt < 0 || !brainMons || brainGfx === null || !gfxAll || !teams?.all || !factory || !pike || cls === undefined || pic === undefined || !raw) return null
+  const partnerTexts = findPartnerTexts(r)
+  if (!partnerTexts || !blocks || !ranges || !bp || streakAt < 0 || !brainMons || brainGfx === null || !gfxAll || !teams?.all || !factory || !pike || !pyramid || cls === undefined || pic === undefined || !raw) return null
   const streaks = Array.from({ length: FACILITIES }, (_, i) => Array.from(r.rom.subarray(streakAt + i * STREAK_ROW, streakAt + (i + 1) * STREAK_ROW)))
   // les sept maîtres se suivent dans la table des dresseurs (Tour, Dôme, Palais, Arène, Usine, Fosse, Pyramide), à partir de celui de la Tour
   const brains = Array.from({ length: FACILITIES }, (_, i) => trainers?.[raw.id + i]).map((t) => (t && t.name.trim() !== '' && t.cls > 0 ? { cls: t.cls, pic: t.pic, name: t.name } : null))
   if (brains.some((b) => b === null)) return null
   return {
     ...blocks, ranges: ranges.ranges, hardRanges: ranges.hard, bp, streaks, brainMons, brainGfx, brain: { cls, pic, name: raw.name },
-    brainTeams: teams.all, brainGfxAll: gfxAll, brains: brains as { cls: number; pic: number; name: string }[], factory, pike
+    brainTeams: teams.all, brainGfxAll: gfxAll, brains: brains as { cls: number; pic: number; name: string }[], factory, pike, pyramid, partnerTexts
   }
 }
 

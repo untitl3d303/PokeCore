@@ -166,6 +166,9 @@ const fr = {
   duelWaiting: (opp: string, stake: string) => `Combat contre ${opp} en attente : ta mise (${stake}) reste bloquée jusqu’à votre prochaine connexion. ${opp} dira si le combat était fini ; sinon il est annulé et les mises rendues.`,
   duelRefundStake: 'Combat annulé : ta mise t’est rendue.',
   duelRefund: 'Combat annulé.',
+  drawNoMons: "Match nul : plus aucun {#MON} en état de se battre, des deux côtés !",
+  duelDraw: 'Match nul.',
+  duelDrawStake: 'Match nul : ta mise t’est rendue.',
   duelWonStake: (stake: string) => `Tu remportes la mise : ${stake} !`,
   duelWon: 'Tu as gagné !',
   duelLost: 'Tu as perdu le combat.'
@@ -323,6 +326,9 @@ const en: BattleMsg = {
   duelWaiting: (opp, stake) => `Battle against ${opp} pending: your stake (${stake}) stays locked until you next connect. ${opp} will say whether the battle was over; if not, it is cancelled and the stakes returned.`,
   duelRefundStake: 'Battle cancelled: your stake is returned.',
   duelRefund: 'Battle cancelled.',
+  drawNoMons: "It's a draw: neither side has any usable {#MON} left!",
+  duelDraw: "It's a draw.",
+  duelDrawStake: "It's a draw: your stake is returned.",
   duelWonStake: (stake) => `You won the stake: ${stake}!`,
   duelWon: 'You won!',
   duelLost: 'You lost the battle.'

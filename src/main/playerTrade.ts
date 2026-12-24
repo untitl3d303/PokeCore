@@ -5,6 +5,7 @@ import type { TradeJournalView, TradeOffer, TradeOpRequest, TradeResult } from '
 import { isAble } from '@shared/coop/tradeState'
 import { tradeAbort, tradeAcked, tradeApply, tradeCommit, tradePrepare } from '@shared/coop/reconcile'
 import { logEvent } from '@shared/trust'
+import { dropBadLetter, letterOf, UNOWN_NUM } from '@shared/unown'
 import { gameDex } from './gameData'
 import { computeStats } from './dex'
 import { teamMonView } from './teamView'
@@ -46,6 +47,7 @@ export function cleanIncoming(raw: StoredMon): StoredMon | null {
   if (!stats) return null
   mon.currentHp = Math.max(0, Math.min(stats.hp, Math.floor(Number(mon.currentHp) || 0)))
   if (mon.egg !== undefined && !num(mon.egg, 0, 255)) return null
+  dropBadLetter(mon)
   return mon
 }
 
@@ -53,6 +55,8 @@ export function cleanIncoming(raw: StoredMon): StoredMon | null {
 function freshUid(save: SaveData, mon: StoredMon, except: string | null): void {
   const taken = new Set([...save.party.map((m) => m.uid), ...save.pc.boxes.flat().map((m) => m?.uid)])
   if (except) taken.delete(except)
+  // lettre figée avant de changer l'uid (ancienne sauvegarde : elle en est déduite)
+  if (taken.has(mon.uid) && gameDex.species.get(mon.species).num === UNOWN_NUM) mon.letter = letterOf(mon)
   if (taken.has(mon.uid)) mon.uid = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
@@ -73,6 +77,7 @@ function received(save: SaveData, gave: StoredMon, got: StoredMon, partner: stri
   if (got.egg === undefined) {
     const n = gameDex.species.get(got.species).num
     for (const list of [save.dex.seen, save.dex.caught]) if (!list.includes(n)) list.push(n)
+    if (n === UNOWN_NUM) save.dex.unownSeen ??= letterOf(got)
   }
   const evo = got.egg === undefined ? tradeEvolution(got, names) : null
   if (evo) tradeEvos.add(got.uid)

@@ -6,6 +6,8 @@ import { readGen4Names } from './nds/gen4/gen4Names'
 import { readZoneHeaders } from './nds/gen4/gen4Maps'
 import { platinumRom, sinnohFly } from './sinnohData'
 import { loadSave } from './saveStore'
+import { isJohto } from './sinnohPlay'
+import { johtoTownMap } from './johtoTownMap'
 
 export interface TownMapWho {
   id: string
@@ -20,6 +22,7 @@ export async function sinnohTownMap(who: TownMapWho[]): Promise<SinnohTownData |
   const rom = await platinumRom()
   if (!rom) return null
   try {
+    if (isJohto()) return await johtoTownMap(rom, who) // sa carte a une autre forme
     const images = townMapImages(rom, (await loadSave()).intro?.gender === 1)
     const grid = townMapGrid(rom)
     const zones = readZoneHeaders(rom)

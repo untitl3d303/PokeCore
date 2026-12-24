@@ -24,6 +24,7 @@ export interface EntryCue {
 export interface SwitchHooks {
   recall: (side: 0 | 1, slot: 0 | 1) => Promise<void> | null // retour dans la balle du monstre affiché
   sendOut: (side: 0 | 1, reveal: () => void, slot: 0 | 1) => Promise<void> | null // lancer de balle ; reveal() quand elle s'ouvre
+  levelStats?: (stats: NonNullable<BattleEvent['levelStats']>) => Promise<void> | null // tableau de montée de niveau
 }
 
 // Place à l'écran : 0 = joueur, 1 = adversaire, 2 et 3 = leurs seconds monstre en combat double.
@@ -233,6 +234,7 @@ export function useBattlePlayback(
           break
       }
       await sleep(t.waitMs)
+      if (ev.levelStats) await switchRef.current?.levelStats?.(ev.levelStats)
     }
 
     void (async () => {

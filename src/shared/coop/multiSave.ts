@@ -3,7 +3,7 @@
 import { isValidUsername, normalizeUsername } from './netProtocol'
 import { DEFAULT_SETTINGS, type LobbySettings } from './lobby'
 import { cleanRulesPatch } from '../rules'
-import type { Region } from '../game'
+import { isDsRegion, type Region } from '../game'
 
 export interface MultiSave {
   id: string // identifiant du groupe, le même chez tous les joueurs
@@ -39,7 +39,7 @@ export function cleanMulti(raw: unknown): MultiSave[] {
       kicked: !!e.kicked,
       createdAt: String(e.createdAt ?? new Date(0).toISOString()),
       lastPlayedAt: e.lastPlayedAt ? String(e.lastPlayedAt) : null,
-      ...(e.region === 'hoenn' || e.region === 'sinnoh' ? { region: e.region } : {}),
+      ...(e.region === 'hoenn' || isDsRegion(e.region) ? { region: e.region } : {}),
       ...(e.settings && typeof e.settings === 'object' ? { settings: { ...DEFAULT_SETTINGS, ...cleanRulesPatch(e.settings) } } : {})
     })
   }

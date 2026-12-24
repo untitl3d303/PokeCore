@@ -101,7 +101,7 @@ import { extractFrontier } from './gbaFrontier'
 import { extractTrainerHill } from './gbaTrainerHill'
 import { gridSpecialIds, layoutBlocks } from './romMauville'
 import { GRID_SPECIALS } from '@shared/mauville'
-import { extractStepCallbacks } from './gbaStepCallbacks'
+import { extractIcefall, extractStepCallbacks } from './gbaStepCallbacks'
 import { stepBlocks } from '@shared/stepFx'
 import { layoutCells } from './gbaLayouts'
 import { addKantoExtras } from './kantoCache'
@@ -141,7 +141,7 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
     const pairs = pcPairs(pcFx)
     let stepFx: ReturnType<typeof extractStepCallbacks> = null // cendres, sols fendus (setstepcallback)
     try {
-      if (engineOf(reader) === 'emerald') stepFx = extractStepCallbacks(reader)
+      stepFx = engineOf(reader) === 'emerald' ? extractStepCallbacks(reader) : extractIcefall(reader)
     } catch {
       stepFx = null // fonctions illisibles : herbe et sols restent tels quels
     }

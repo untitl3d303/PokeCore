@@ -11,5 +11,6 @@ export interface ShopView {
   buy: ShopLine[] // ce que la boutique vend
   sell: ShopLine[] // ce que le joueur possède et peut revendre
   message?: string
+  unit?: string // autre monnaie que l'argent (PCo de la Zone de Combat DS) : achats seulement
 }
 export type ShopAct = { type: 'buy' | 'sell'; key: string; qty: number }

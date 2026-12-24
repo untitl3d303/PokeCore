@@ -6,6 +6,7 @@ import { parseBmd } from '../../../shared/ds3d/mdl0'
 import { parseTex0 } from '../../../shared/ds3d/tex0'
 import { BAG_STEP } from '../../../shared/sinnohGymMotion'
 import { unpacked, type NdsRom } from '../ndsRom'
+import { toppleFrames } from './gen4GymTopple'
 import { BUILD, EFFECTS, modelNamed, type Frame, type PieceSpec } from './gen4GymArt'
 
 /** Animation d'une archive qui porte ce nom. */
@@ -87,7 +88,7 @@ export function swingSpecs(rom: NdsRom): Record<string, PieceSpec> {
       if (frames) specs[`${key}${side}`] = [EFFECTS, bag, frames]
     }
   const pile = modelNamed(rom, EFFECTS, 'gym07_woodbox')
-  const fall = posedFrames(rom, EFFECTS, pile, animNamed(rom, EFFECTS, 'gym07_woodbox', 'joint'), BAG_STEP)
+  const fall = pile >= 0 ? toppleFrames(rom, pile, 'gym07_woodbox') : undefined
   if (fall) specs.topple = [EFFECTS, pile, fall]
   return specs
 }

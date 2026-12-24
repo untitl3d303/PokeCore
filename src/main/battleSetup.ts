@@ -30,7 +30,7 @@ export function orderParty(party: StoredMon[]): StoredMon[] {
 }
 
 // Applique PV, statut et PP sauvegardés aux monstres du simulateur, avant le début du combat.
-export function restoreSide(battle: Battle, sideIndex: number, party: StoredMon[]): void {
+export function restoreSide(battle: Battle, sideIndex: number, party: StoredMon[], dex: typeof gameDex = gameDex): void {
   const side = battle.sides[sideIndex]
   party.forEach((p, i) => {
     const mon = side.pokemon[i]
@@ -47,7 +47,7 @@ export function restoreSide(battle: Battle, sideIndex: number, party: StoredMon[
     }
     // PP max comme dans la ROM : PP de base + 1/5 par PP Plus (Showdown suppose 3 PP Plus d'office)
     mon.moveSlots.forEach((slot, j) => {
-      const base = gameDex.moves.get(slot.id).pp
+      const base = dex.moves.get(slot.id).pp
       slot.maxpp = maxPpOf(base, p.ppUps?.[j] ?? 0)
       slot.pp = Math.max(0, Math.min(p.pp?.[j] ?? slot.maxpp, slot.maxpp))
     })

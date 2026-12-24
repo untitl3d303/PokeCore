@@ -5,13 +5,15 @@ import { msg } from './gameLang'
 import { BattleStreams, Dex, Teams, type Side as SimSide } from '@pkmn/sim'
 import type { BattleAction, BattleEvent, BattleMon, BattleView, PartyMember, StatusId } from '@shared/battle'
 import type { StoredMon } from '@shared/mon'
+import { formOf } from '@shared/unown'
+import type { MonLook } from '@shared/monLook'
 import { monToken, type DuelEndReason, type Side } from '@shared/coop/duel'
 import { fillText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
 import { DS_FX, dsFxFor, statAnimArg, statusAnimFor } from '@shared/battleAnims'
 import { translateLine } from './battleText'
 import { AbilityTrail } from './battleAbility'
 import { orderParty, restoreSide, toSet } from './battleSetup'
-import { battleFormat, gameDex } from './gameData'
+import { battleFormat, gbaDex } from './gameData'
 import type { SimMon } from './simTypes'
 import { ChoiceQueue, defaultLoc, needsTarget, orderPartyDoubles, targetOptions, type Slot, type TargetOption } from './battleDoubles'
 
@@ -41,6 +43,7 @@ interface Meta {
   dexNum: number
   shiny: boolean
   gender?: 'M' | 'F'
+  look?: MonLook
 }
 
 const SIM_NAMES = ['P1', 'P2', 'P3', 'P4'] as const
@@ -102,12 +105,21 @@ export class PvpSession {
   private trails: AbilityTrail[] // messages des talents (Intimidation...), un suivi par joueur
   // combat double : choix place par place, et attaque en attente de sa cible, pour chaque joueur
   private queues: ChoiceQueue[]
+  seed?: number[] // graine du simulateur : deux écrans rejouent le même combat (Tour de Combat à deux)
+  onSim?: (battle: NonNullable<BattleStreams.BattleStream['battle']>) => void // simulateur créé, avant les joueurs (Tour à deux : empreintes)
+  // Lecture seule pour l'ordinateur qui joue une place (Tour à deux) : simulateur et demande en cours.
+  get sim() {
+    return this.core.battle
+  }
+  request(player: number) {
+    return this.lastReq[player]
+  }
   private pending: ({ index: number; options: TargetOption[] } | null)[]
 
   constructor(
     private names: string[], // noms affichés des joueurs (ordre du simulateur : p1, p2, p3, p4)
     private onUpdate: (player: number, view: BattleView) => void,
-    private onEnd: (winner: Side, reason: DuelEndReason) => void, // winner = équipe gagnante (0 = p1/p3)
+    private onEnd: (winner: Side | null, reason: DuelEndReason) => void, // winner = équipe gagnante (0 = p1/p3), null = match nul
     private format: string = battleFormat, // Arène : génération et clauses des règles (gen5customgame@@@...)
     kind: PvpKind = 'single' // le format doit aller avec (doubles / multi)
   ) {
@@ -154,9 +166,9 @@ export class PvpSession {
     if (this.doubles) for (const v of this.views) v.doubles = true
     ordered.forEach((team, side) => {
       for (const p of team) {
-        const sp = gameDex.species.get(p.species)
+        const sp = gbaDex.species.get(p.species)
         // nom d'espèce en jeton : chaque joueur le traduit avec sa ROM (untoken)
-        this.meta.set(`${side}|${p.uid}`, { label: p.nickname || monToken(sp.num), dexNum: sp.num, shiny: p.shiny, gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined })
+        this.meta.set(`${side}|${p.uid}`, { label: p.nickname || monToken(sp.num), dexNum: sp.num, look: formOf(sp.num, p) ? { form: formOf(sp.num, p) } : undefined, shiny: p.shiny, gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined })
       }
     })
     for (let v = 0; v < this.n; v++) {
@@ -169,10 +181,11 @@ export class PvpSession {
     void this.watchAll()
     for (let v = 0; v < this.n; v++) void this.watchPlayer(v)
     ensureMultiFormat(this.format)
-    await this.streams.omniscient.write(`>start ${JSON.stringify({ formatid: this.format })}`)
+    await this.streams.omniscient.write(`>start ${JSON.stringify({ formatid: this.format, ...(this.seed ? { seed: this.seed } : {}) })}`)
+    if (this.core.battle) this.onSim?.(this.core.battle)
     for (let p = 0; p < this.n; p++) {
       await this.streams.omniscient.write(`>player p${p + 1} ${JSON.stringify({ name: SIM_NAMES[p], team: Teams.pack(ordered[p].map(toSet)) })}`)
-      if (this.core.battle) restoreSide(this.core.battle, p, ordered[p])
+      if (this.core.battle) restoreSide(this.core.battle, p, ordered[p], gbaDex)
     }
   }
 
@@ -236,8 +249,8 @@ export class PvpSession {
         return this.emit(side)
       }
       const rm = this.lastReq[side]?.active?.[this.multi ? 0 : slot]?.moves[action.index]
-      const target = rm?.target ?? gameDex.moves.get(rm?.id ?? m.name).target
-      if (!this.core.battle || !needsTarget(target)) return this.commit(side, `move ${action.index + 1}`)
+      const target = rm ? rm.target : gbaDex.moves.get(m.name).target // sans « target » : aucune cible acceptée
+      if (!this.core.battle || !target || !needsTarget(target)) return this.commit(side, `move ${action.index + 1}`)
       const label = (p: { name: string; side: { n: number } }): string => this.meta.get(`${p.side.n}|${p.name}`)?.label ?? p.name
       // côtés vus comme en double : 2 places par équipe (en 2 contre 2, une place = un joueur)
       const team = (t: number): SimSide => ({ active: [this.simActive(t, 0), this.simActive(t, 1)] }) as unknown as SimSide
@@ -335,12 +348,12 @@ export class PvpSession {
     void this.streams.omniscient.writeEnd()
   }
 
-  private finish(winner: Side, reason: DuelEndReason): void {
+  private finish(winner: Side | null, reason: DuelEndReason): void {
     if (this.finished) return
     this.finished = true
     for (let v = 0; v < this.n; v++) {
       const view = this.views[v]
-      view.result = this.teamOf(v) === winner ? 'win' : 'lose'
+      view.result = winner === null ? 'draw' : this.teamOf(v) === winner ? 'win' : 'lose'
       view.moves = []
       view.mustSwitch = false
       view.waiting = false
@@ -365,6 +378,9 @@ export class PvpSession {
     return this.meta.get(k)?.label ?? tag.slice(tag.indexOf(':') + 2)
   }
 
+  // Morphing : image prise (espèce, forme), jusqu'à la prochaine entrée
+  private morphs = new Map<string, Pick<BattleMon, 'dexNum' | 'shiny' | 'gender' | 'look'>>()
+
   private activeMon(team: number, slot: Slot = 0): BattleMon | null {
     const a = this.simActive(team, slot)
     if (!a) return null
@@ -377,7 +393,9 @@ export class PvpSession {
       status: a.status ? (String(a.status) as StatusId) : undefined,
       dexNum: m?.dexNum,
       shiny: m?.shiny,
-      gender: m?.gender
+      gender: m?.gender,
+      look: m?.look,
+      ...this.morphs.get(`${a.side.n}|${a.name}`)
     }
   }
 
@@ -414,6 +432,11 @@ export class PvpSession {
       const winner: Side = first === SIM_NAMES[0] || first === SIM_NAMES[2] ? 0 : 1
       for (let v = 0; v < this.n; v++) this.pushLog(v, this.teamOf(v) === winner ? msg().otherNoMons(this.foeNames(v)) : msg().lostNoMons)
       return this.finish(winner, 'ko')
+    }
+    if (raw[1] === 'tie') {
+      // derniers monstres des deux côtés K.O. ensemble : match nul
+      for (let v = 0; v < this.n; v++) this.pushLog(v, msg().drawNoMons)
+      return this.finish(null, 'ko')
     }
     if (raw[1] === 'turn') {
       for (const view of this.views) view.turn = Number(raw[2])
@@ -456,7 +479,8 @@ export class PvpSession {
         status: hp?.[3] ? (hp[3] as StatusId) : undefined,
         dexNum: m?.dexNum,
         shiny: m?.shiny,
-        gender: m?.gender
+        gender: m?.gender,
+        look: m?.look
       }
       ev = { fx: 'enter', side, text: text ?? undefined, mon }
       if (text) this.pushLog(v, text)
@@ -474,7 +498,7 @@ export class PvpSession {
         }
       }
     } else if (kind === 'move') {
-      const mv = gameDex.moves.get(parts[3] ?? '')
+      const mv = gbaDex.moves.get(parts[3] ?? '')
       ev = { fx: 'move', side, text: text ?? undefined, moveName: parts[3], moveType: mv.exists ? mv.type : undefined, moveNum: mv.exists ? mv.num : undefined }
       const tgt = parts[4] ?? ''
       if (this.doubles && /^p[12][ab]/.test(tgt)) {
@@ -509,6 +533,16 @@ export class PvpSession {
       if (ds === DS_FX.leechSeed && of) (ev.targetSide = of[1] === '1' ? 0 : 1), (ev.targetSlot = of[2] === 'b' ? 1 : 0)
     }
     if (!ev) return
+    if (kind === 'switch' || kind === 'drag') this.morphs.delete(this.key(v, tag))
+    if (kind === '-transform') {
+      const target = this.key(v, parts[3] ?? '')
+      const from = this.morphs.get(target) ?? this.meta.get(target)
+      if (from) {
+        const form = { dexNum: from.dexNum, shiny: from.shiny, gender: this.meta.get(this.key(v, tag))?.gender, look: from.look }
+        this.morphs.set(this.key(v, tag), form)
+        ev = { ...(ev ?? { fx: 'text', side }), mon: form as BattleMon }
+      }
+    }
     if (slot === 1 && /^p[12]b/.test(tag)) ev.slot = 1
     view.events.push({ ...ev, seq: ++this.seq[v] })
     if (view.events.length > 80) view.events.shift()
@@ -572,7 +606,8 @@ export class PvpSession {
       active: m.active,
       fainted,
       dexNum: meta?.dexNum,
-      shiny: meta?.shiny
+      shiny: meta?.shiny,
+      look: meta?.look
     }
   }
 
@@ -581,10 +616,10 @@ export class PvpSession {
     const t = 1 - this.teamOf(side)
     const foes = [this.simActive(t, 0), this.simActive(t, 1)].filter((p): p is SimMon => !!p && !p.fainted && p.hp > 0)
     return moves.map((m) => {
-      const dm = gameDex.moves.get(m.id ?? m.move)
+      const dm = gbaDex.moves.get(m.id ?? m.move)
       let mult: number | undefined
       if (foes.length > 0 && dm.category !== 'Status') {
-        const mults = foes.map((f) => (gameDex.getImmunity(dm.type, f.getTypes()) ? 2 ** gameDex.getEffectiveness(dm.type, f.getTypes()) : 0))
+        const mults = foes.map((f) => (gbaDex.getImmunity(dm.type, f.getTypes()) ? 2 ** gbaDex.getEffectiveness(dm.type, f.getTypes()) : 0))
         if (mults.every((x) => x === mults[0])) mult = mults[0]
       }
       return { name: m.move, pp: m.pp ?? 0, maxPp: m.maxpp ?? 0, disabled: !!m.disabled, type: dm.type, mult, power: dm.basePower, accuracy: dm.accuracy === true ? 0 : dm.accuracy }

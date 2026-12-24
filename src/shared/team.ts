@@ -24,6 +24,7 @@ export interface TeamMonView {
   name: string
   species: string // nom de l'espèce (français si dispo)
   dex: number
+  form?: number // Zarbi : lettre à dessiner (absente = A)
   level: number
   shiny: boolean
   gender: 'M' | 'F' | 'N'
@@ -47,7 +48,9 @@ export interface TeamMonView {
   hmOnly?: boolean // exception CS du Nuzlocke : ne combat pas
   link?: string // Soul Link : « lié à ... »
   contestRibbons?: number[] // Émeraude : rubans de concours par catégorie (0 aucun, 1 à 4 = rang gagné)
+  sinnohRibbons?: number[] // Platine : rubans de concours (même forme, à part)
   artistRibbon?: boolean // Émeraude : ruban de l'artiste
+  cond?: import('./pokeblock').Conditions // Platine : qualités montées par les Poffins
 }
 
 export const STAT_LABELS = trRecord(

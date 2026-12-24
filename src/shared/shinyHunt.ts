@@ -1,5 +1,6 @@
 // Mode Shiny Hunt : réglages, chaîne de captures (façon Let's Go), dex Shiny et classement. Logique pure.
 import { allies, teamOf, type TeamMap } from './coop/teams'
+import { cleanForm } from './unown'
 
 export type ShinyHuntStyle = 'coop' | 'rival'
 
@@ -81,6 +82,7 @@ export function nextChain(chain: Chain | null, outcome: ChainOutcome, species: s
 
 export interface ShinyLogEntry {
   dex: number
+  form?: number // lettre de Zarbi
   level: number
   at: number
 }
@@ -104,7 +106,7 @@ export function cleanLog(v: unknown): ShinyLogEntry[] {
     const r = e as Record<string, unknown>
     const level = typeof r.level === 'number' && Number.isInteger(r.level) && r.level >= 1 && r.level <= 100 ? r.level : null
     const at = typeof r.at === 'number' && Number.isFinite(r.at) && r.at >= 0 ? Math.round(r.at) : null
-    if (isDex(r.dex) && level !== null && at !== null) out.push({ dex: r.dex, level, at })
+    if (isDex(r.dex) && level !== null && at !== null) out.push({ dex: r.dex, level, at, ...(cleanForm(r.form) ? { form: cleanForm(r.form) } : {}) })
   }
   return out
 }
@@ -126,12 +128,12 @@ export function cleanShinyHuntSave(v: unknown): ShinyHuntSave {
 }
 
 // Note un Shiny capturé (log = true) ou obtenu par évolution (log = false : dex seulement).
-export function recordShiny(s: ShinyHuntSave, dex: number, level: number, at: number, log = true): ShinyHuntSave {
+export function recordShiny(s: ShinyHuntSave, dex: number, level: number, at: number, log = true, form?: number): ShinyHuntSave {
   if (!isDex(dex)) return s
   const out: ShinyHuntSave = { ...s, dex: s.dex.includes(dex) ? s.dex : [...s.dex, dex] }
   if (log) {
     out.total = s.total + 1
-    out.log = [...s.log, { dex, level, at }].slice(-LOG_SIZE)
+    out.log = [...s.log, { dex, level, at, ...(form ? { form } : {}) }].slice(-LOG_SIZE)
   }
   return out
 }

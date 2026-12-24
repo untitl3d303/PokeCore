@@ -3,7 +3,9 @@ import { tr } from '@shared/lang/tr'
 import type { StoredMon } from '@shared/mon'
 import { SINNOH_PARTNER, SINNOH_PARTNER_VAR, sinnohTrainerId } from '@shared/sinnohFlags'
 import type { SaveData } from '@shared/mon'
-import { isSinnoh } from './sinnohPlay'
+import { isSinnoh, sinnohGirl } from './sinnohPlay'
+import { HGSS_DEMO, hgssFriendName } from './nds/hgss/hgssFriendDemo'
+import { isHgss } from './nds/hgss/hgssRom'
 import { STARTER_VAR, starterFor } from '@shared/sinnohRun/story'
 import { createMon } from './dex'
 import { gameDex } from './gameData'
@@ -11,7 +13,7 @@ import { readDsTrainers } from './nds/gen4/gen4TrainerData'
 import { loadGameNames, speciesName } from './frNames'
 import { loadSave } from './saveStore'
 import { platinumRom } from './sinnohData'
-import { sinnohAlly, sinnohAllyBack } from './sinnohPartnerData'
+import { backStrip, sinnohAlly, sinnohAllyBack } from './sinnohPartnerData'
 
 let pending: number | null = null // numéro DS du partenaire du prochain combat contre deux dresseurs
 let current: number | null = null // partenaire du combat en cours (son image de dos)
@@ -58,15 +60,16 @@ const counterpart = async (): Promise<number> => DEMO_TRAINER[(await loadSave())
 export async function loadSinnohDemo(): Promise<{ ally: StoredMon; foe: { species: string; level: number }; attackTurns: number; texts: WallyTexts } | null> {
   const rom = await platinumRom()
   if (!rom) return null
-  const num = starterFor((await loadSave()).story.vars[STARTER_VAR] ?? 0, 2)
+  const johto = isHgss(rom) // Johto : le monstre et la proie sont fixes
+  const num = johto ? HGSS_DEMO.ally.num : starterFor((await loadSave()).story.vars[STARTER_VAR] ?? 0, 2)
   const species = gameDex.species.all().find((x) => x.num === num)?.id as string | undefined
-  const ally = species ? createMon(species, 5, { moves: [DEMO_MOVE[num]] }) : null
+  const ally = species ? createMon(species, 5, { moves: [johto ? HGSS_DEMO.ally.move : DEMO_MOVE[num]] }) : null
   if (!ally) return null
-  const name = readDsTrainers(rom).names[await counterpart()]
+  const name = johto ? hgssFriendName(rom, sinnohGirl()) : readDsTrainers(rom).names[await counterpart()]
   const names = await loadGameNames()
   return {
     ally: { ...ally, nickname: speciesName(names, ally.species) ?? undefined },
-    foe: { species: 'bidoof', level: 2 },
+    foe: johto ? HGSS_DEMO.foe : { species: 'bidoof', level: 2 },
     attackTurns: 1, // un seul coup : le monstre sauvage doit rester debout
     texts: {
       usedItem: tr(`${name} lance une {ITEM} !`, `${name} threw a {ITEM}!`),
@@ -82,6 +85,7 @@ export const allyTrainer = (): number | null => current
 
 export async function demoBack(): Promise<string | null> {
   const rom = await platinumRom()
+  if (rom && isHgss(rom)) return backStrip(rom, sinnohGirl() ? 0 : 1) // l'autre héros
   return rom ? sinnohAllyBack(rom, await counterpart()) : null
 }
 

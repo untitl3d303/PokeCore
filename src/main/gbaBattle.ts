@@ -1,7 +1,9 @@
 import { decompressLz77 } from '@shared/lz77'
 import type { Reader } from './gbaMaps'
 import { findDexOrder } from './gbaDexOrder'
-import { nationalOf } from '@shared/dexOrder'
+import { internalOf, nationalOf } from '@shared/dexOrder'
+import { UNOWN_LETTERS, UNOWN_NUM } from '@shared/unown'
+import { unownSpecies } from './gbaUnown'
 import { encodePngRgba } from './pngRgba'
 
 export interface Seg {
@@ -76,9 +78,9 @@ export function findTables(r: Reader): { pics: Seg[]; pals: Seg[] } {
   return { pics, pals }
 }
 
-export function renderMon(r: Reader, pic: Seg, pal: Seg, species: number): Buffer {
+export function renderMon(r: Reader, pic: Seg, pal: Seg, species: number, palSpecies = species): Buffer {
   const tiles = decompressLz77(r.rom, r.off(r.u32(pic.start + species * 8)))
-  const palBytes = decompressLz77(r.rom, r.off(r.u32(pal.start + species * 8)))
+  const palBytes = decompressLz77(r.rom, r.off(r.u32(pal.start + palSpecies * 8)))
   const rgba = Buffer.alloc(64 * 64 * 4)
   for (let ty = 0; ty < 8; ty++) {
     for (let tx = 0; tx < 8; tx++) {
@@ -98,6 +100,23 @@ export function renderMon(r: Reader, pic: Seg, pal: Seg, species: number): Buffe
     }
   }
   return rgba
+}
+
+// Zarbi B à « ? » : images rangées après les autres espèces, palette de l'espèce.
+function unownPics(r: Reader, front: Seg, back: Seg, normal: Seg, shiny: Seg | null, species: number): BattleFile[] {
+  const files: BattleFile[] = []
+  for (let letter = 1; letter < UNOWN_LETTERS; letter++) {
+    const at = unownSpecies(letter)
+    if (at >= Math.min(front.len, back.len)) break
+    for (const [tag, pal] of [['', normal], ['-s', shiny]] as const) {
+      if (!pal) continue
+      for (const [side, pic] of [['f', front], ['b', back]] as const) {
+        const own = renderMon(r, pic, pal, at, species)
+        files.push({ name: `mon-${side}${tag}-${UNOWN_NUM}-${letter}.png`, data: encodePngRgba(64, 64, own) })
+      }
+    }
+  }
+  return files
 }
 
 export function extractBattleGfx(r: Reader): BattleGfx | null {
@@ -125,5 +144,6 @@ export function extractBattleGfx(r: Reader): BattleGfx | null {
       // espèce illisible : ignorée
     }
   }
+  files.push(...unownPics(r, front, back, normal, shiny, internalOf(order, UNOWN_NUM)))
   return { count, files }
 }

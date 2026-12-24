@@ -35,7 +35,7 @@ export default function EndingScreen({ onDone }: Props) {
     void (async () => {
       const [d, t] = await Promise.all([window.api.endingData().catch(() => null), window.api.getTeam().catch(() => [])])
       const mons = t.slice(0, 6)
-      const sp = await Promise.all(mons.map((m) => window.api.getBattleSprites(m.dex <= MAX_SPECIES ? m.dex : 0, m.shiny).catch(() => null)))
+      const sp = await Promise.all(mons.map((m) => window.api.getBattleSprites(m.dex <= MAX_SPECIES ? m.dex : 0, m.shiny, { form: m.form }).catch(() => null)))
       if (!alive) return
       setData(d)
       setTeam(mons)

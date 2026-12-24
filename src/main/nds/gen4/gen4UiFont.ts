@@ -11,6 +11,28 @@ export interface DsGlyphs {
   glyphs: Map<string, string> // 256 valeurs : 0 rien, 1 encre, 2 ombre, 3 fond
 }
 
+/** Les 256 pixels du glyphe de rang g : 0 rien, 1 encre, 2 ombre, 3 fond. */
+function glyphPixels(blob: Buffer, g: number): number[] {
+  const px = new Array<number>(256).fill(0)
+  for (let t = 0; t < 4; t++)
+    for (let y = 0; y < 8; y++) {
+      const row = blob.readUInt16LE(16 + g * 64 + t * 16 + y * 2)
+      for (let x = 0; x < 8; x++) {
+        // Dans chaque octet, le pixel de gauche est dans les bits hauts.
+        const byte = x < 4 ? row >> 8 : row & 0xff
+        px[((t >> 1) * 8 + y) * 16 + (t & 1) * 8 + x] = (byte >> (6 - (x & 3) * 2)) & 3
+      }
+    }
+  return px
+}
+
+const ARROW = 287 // caractère « ▶ »
+/** HeartGold écrit la flèche des menus avec sa police (Platine en a une image) : 8x16, fond transparent. */
+export function fontArrow(rom: NdsRom): Uint8Array {
+  const px = glyphPixels(fontArchive(rom)[0], ARROW - 1)
+  return Uint8Array.from({ length: 128 }, (_, i) => px[(i >> 3) * 16 + (i & 7)] % 3)
+}
+
 export function readFont(blob: Buffer): DsGlyphs {
   const widthsAt = blob.readUInt32LE(4)
   const count = blob.readUInt32LE(8)
@@ -20,18 +42,8 @@ export function readFont(blob: Buffer): DsGlyphs {
   for (let g = 0; g < count; g++) {
     const ch = decodeChars([g + 1])
     if (ch.length !== 1 || out.widths.has(ch)) continue
-    const px = new Array<number>(256).fill(0)
-    for (let t = 0; t < 4; t++)
-      for (let y = 0; y < 8; y++) {
-        const row = blob.readUInt16LE(16 + g * 64 + t * 16 + y * 2)
-        for (let x = 0; x < 8; x++) {
-          // Dans chaque octet, le pixel de gauche est dans les bits hauts.
-          const byte = x < 4 ? row >> 8 : row & 0xff
-          px[((t >> 1) * 8 + y) * 16 + (t & 1) * 8 + x] = (byte >> (6 - (x & 3) * 2)) & 3
-        }
-      }
     out.widths.set(ch, blob[widthsAt + g])
-    out.glyphs.set(ch, px.join(''))
+    out.glyphs.set(ch, glyphPixels(blob, g).join(''))
   }
   return out
 }

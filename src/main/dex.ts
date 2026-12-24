@@ -1,6 +1,7 @@
 import { gameDex, levelUpMoves } from './gameData'
 import { expForLevel } from '@shared/exp'
 import { perfectIvStats } from '@shared/difficulty'
+import { isLetter, randomLetter, UNOWN_NUM } from '@shared/unown'
 import { calcStat, emptyStats, STAT_IDS, type StatId, type Stats, type StoredMon } from '@shared/mon'
 
 export interface CreateOptions {
@@ -12,6 +13,7 @@ export interface CreateOptions {
   ball?: string
   growthRate?: number // courbe de croissance de l'espèce (0 à 5), lue dans la ROM
   perfectIvs?: number // nombre de statistiques à 31 IV (tirées au hasard)
+  letter?: number // Zarbi : lettre imposée (Ruines) ; absente = tirée au hasard
 }
 
 export function computeStats(p: StoredMon): Stats | null {
@@ -61,6 +63,7 @@ export function createMon(
     caughtAt: Date.now(),
     currentHp: 1
   }
+  if (sp.num === UNOWN_NUM) mon.letter = isLetter(opts.letter) ? opts.letter : randomLetter()
   if (mon.shiny) mon.shinyOdds = odds // l'Arène refuse les Shiny tirés à un taux modifié
   const stats = computeStats(mon)
   if (stats) mon.currentHp = stats.hp

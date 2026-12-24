@@ -76,7 +76,7 @@ export function exec(vm: G4Vm, c: G4Cmd): boolean {
     case OP.jumpIfSide: return jump(vm, c, (a[0] === 1 ? vm.defender : vm.attacker) & 1 ? 1 : 2)
     case OP.jumpIfWeather: return jump(vm, c, req.weather ?? 0)
     case OP.jumpIfFriendly: return (vm.attacker & 1) === (vm.defender & 1) ? jump(vm, c, 0) : false
-    case OP.switchBg: vm.bg.switch(a[0], a[1] & 0xffff, a[1] >>> 16, false); return false
+    case OP.switchBgExtra: case OP.switchBg: vm.bg.switch(a[0], a[1] & 0xffff, a[1] >>> 16, false); return false
     case OP.switchBgSides: vm.bg.switch(vm.defender & 1 ? a[0] : a[1], 0, 0, false); return false
     case OP.restoreBg: vm.bg.switch(a[0], a[1] & 0xffff, a[1] >>> 16, true); return false
     case OP.setBg: vm.bg.set(a[0]); return false

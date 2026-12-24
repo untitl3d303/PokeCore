@@ -1,6 +1,7 @@
 import type { CoopLive } from '@shared/coop/proximity'
 import type { PresenceTable } from '@shared/coop/presence'
 import { tr } from '@shared/lang/tr'
+import { friendColor } from '@shared/miniMap'
 
 interface Props {
   here: { group: number; index: number }
@@ -21,7 +22,9 @@ export default function CoopPanel({ here, friends, table, live, placeName, onJoi
     const f = table[n]?.state
     return !!f && f.group === here.group && f.map === here.index
   }
-  const joinBtn = (n: string, label: string, cls: string) => (
+  // le point de la couleur de l'ami, la même que sur la Minimap
+  const dot = (n: string) => <i className="cp-dot" style={{ background: friendColor(table[n]?.state.nameColor, friends.indexOf(n)) }} />
+  const joinBtn = (n: string, label: React.ReactNode, cls: string) => (
     <button
       type="button"
       tabIndex={-1}
@@ -39,7 +42,15 @@ export default function CoopPanel({ here, friends, table, live, placeName, onJoi
     <div className="cp">
       <div className="cp-bar">
         <strong>{placeName(here.group, here.index)}</strong>
-        {near.map((n) => (with_(n) || !join.includes(n) ? <span key={n} className="cp-near">{n}</span> : <span key={n}>{joinBtn(n, n, 'cp-near')}</span>))}
+        {near.map((n) => {
+          const name = (
+            <>
+              {dot(n)}
+              {n}
+            </>
+          )
+          return with_(n) || !join.includes(n) ? <span key={n} className="cp-near">{name}</span> : <span key={n}>{joinBtn(n, name, 'cp-near')}</span>
+        })}
         {bonus && bonus.xp > 1 && <span className="cp-x">{tr('XP', 'EXP')} ×{bonus.xp}</span>}
         {bonus && bonus.shiny > 1 && <span className="cp-x">Shiny ×{bonus.shiny}</span>}
       </div>
@@ -47,7 +58,10 @@ export default function CoopPanel({ here, friends, table, live, placeName, onJoi
         const f = table[n]?.state
         return (
           <div key={n} className={`cp-row ${f ? '' : 'is-off'}`}>
-            <b>{n}</b>
+            <b>
+              {dot(n)}
+              {n}
+            </b>
             <span>{!f ? tr('hors ligne', 'offline') : with_(n) ? tr('avec toi', 'with you') : placeName(f.group, f.map)}</span>
             {f && !with_(n) && (join.includes(n) ? joinBtn(n, tr('Rejoindre', 'Join'), 'cp-join') : <em title={lockTip}>{tr('jamais visité', 'not visited')}</em>)}
           </div>

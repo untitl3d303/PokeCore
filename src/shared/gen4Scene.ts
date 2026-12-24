@@ -1,8 +1,10 @@
 // Ce que l'écran de combat de Sinnoh reçoit de la ROM Platine, et ses places : écran de 256 x 192, la scène
-// en occupe les 144 lignes du haut (la bande de texte couvre le reste, comme sur la console).
+// en occupe les 152 lignes du haut : 8 de plus que sur la console, la créature du joueur et son terrain sont entiers.
 import type { MonAnimStep } from './gen4MonAnim'
 
-export const G4_SCENE = { w: 256, h: 144 } as const
+export const G4_SCENE = { w: 256, h: 152 } as const
+/** Bande du bas : 64 lignes, soit 30 % de l'écran comme à Kanto et Hoenn (48 sur 160) ; 216 en tout, 5 fois 1080. */
+export const G4_BAND_H = 64
 export const G4_BG = { w: 512, h: 256 } as const
 
 export interface G4Image {

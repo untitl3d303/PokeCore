@@ -6,6 +6,8 @@ import { readDsTrainers } from './nds/gen4/gen4TrainerData'
 import { trainerBackFrames, trainerImage } from './nds/gen4/gen4Trainers'
 import { encodePngRgba } from './pngRgba'
 import { sinnohTrainerSetup } from './sinnohTrainers'
+import { hgssBackIndex } from './nds/hgss/hgssBacks'
+import { isHgss } from './nds/hgss/hgssRom'
 
 const FRAMES = 5 // l'écran de combat attend une bande de cinq poses
 const SIZE = 80
@@ -22,12 +24,17 @@ export async function sinnohAlly(rom: NdsRom, trainer: number, rivalName?: strin
 export function sinnohBackIndex(rom: NdsRom, trainer: number): number {
   const { trainers } = readDsTrainers(rom)
   const cls = trainers[trainer]?.cls
+  if (isHgss(rom)) return cls === undefined ? -1 : hgssBackIndex(cls)
   return cls === undefined ? -1 : BACK_OF.findIndex((id) => trainers[id]?.cls === cls)
 }
 
 /** Bande de cinq poses (PNG base64) : vue de dos, sinon le portrait de face répété ; null si ni l'un ni l'autre. */
 export function sinnohAllyBack(rom: NdsRom, trainer: number): string | null {
-  const back = sinnohBackIndex(rom, trainer)
+  return backStrip(rom, sinnohBackIndex(rom, trainer), trainer)
+}
+
+/** Même bande à partir du rang de la vue de dos (`trainer` ne sert qu'au portrait de secours). */
+export function backStrip(rom: NdsRom, back: number, trainer = -1): string | null {
   let frames: NdsImage[] = back < 0 ? [] : trainerBackFrames(rom, back).slice(0, FRAMES)
   if (frames.length < FRAMES) {
     const front = trainerImage(rom, readDsTrainers(rom).trainers[trainer]?.cls ?? -1)

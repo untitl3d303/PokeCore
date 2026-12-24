@@ -134,7 +134,7 @@ export default function ShinyHuntPanel({ hidden }: { hidden: boolean }) {
             {recent.length === 0 && <p className="text-slate-500">{tr('Aucun Shiny pour l’instant.', 'No Shiny yet.')}</p>}
             {recent.map((e, i) => (
               <div key={`${e.name}-${e.at}-${i}`} className="flex items-center gap-2">
-                <MonIcon n={e.dex} />
+                <MonIcon n={e.dex} form={e.form} />
                 <span className="flex-1 truncate">
                   <strong>{e.name}</strong> · {nameOf(e.dex)} {tr('N.', 'Lv.')}
                   {e.level}

@@ -4,6 +4,7 @@ import type { SortInfo } from '@shared/pcSort'
 import { gameDex } from './gameData'
 import type { GameNames } from '@shared/names'
 import { speciesName } from './frNames'
+import { formOf } from '@shared/unown'
 import { teamMonView } from './teamView'
 import { linkLabel } from './soulLink'
 import { eggName, eggStepsOf } from './eggView'
@@ -20,6 +21,7 @@ function monView(mon: StoredMon, names: GameNames | null, withDetail = true, sav
     level: mon.level,
     shiny: !egg && mon.shiny,
     dex: egg ? EGG_DEX : gameDex.species.get(mon.species).num,
+    form: egg ? undefined : formOf(gameDex.species.get(mon.species).num, mon),
     egg: mon.egg !== undefined ? true : undefined,
     hp: mon.currentHp,
     status: mon.status,

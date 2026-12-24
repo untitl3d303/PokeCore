@@ -5,6 +5,8 @@ import { audio, SCENE_BGM, SE } from '../audio'
 import { isBackKey } from './controls'
 import { isConfirmKey } from './menuNav'
 import MoveLearnPanel from './MoveLearnPanel'
+import DsEvolutionScreen from './DsEvolutionScreen'
+import { useDsSkin } from './dsSkin'
 import { MonFrontOnce } from './gbaMonAnimCanvas'
 import type { MonAnims } from '@shared/monAnim'
 import type { PendingLearn } from '@shared/moveLearn'
@@ -18,7 +20,14 @@ type Phase = 'anim' | 'done' | 'cancelled'
 
 // Écran d'évolution : le sprite alterne entre l'ancienne et la nouvelle forme, de plus en plus vite.
 // B (ou Échap) arrête l'évolution ; le monstre pourra évoluer plus tard (menu Équipe / PC).
-export default function EvolutionScreen({ evo, onDone }: Props) {
+// Sinnoh en mode « comme la ROM » : la scène de la console ; sinon l'écran ordinaire.
+export default function EvolutionScreen(props: Props) {
+  const ds = useDsSkin()
+  if (ds === undefined) return <div data-menu-lock className="fixed inset-0 z-[80] bg-black" />
+  return ds?.menus?.evolution ? <DsEvolutionScreen skin={ds} {...props} /> : <PlainEvolution {...props} />
+}
+
+function PlainEvolution({ evo, onDone }: Props) {
   const [from, setFrom] = useState<string | null>(null)
   const [to, setTo] = useState<string | null>(null)
   const [toAnim, setToAnim] = useState<MonAnims | undefined>(undefined) // Émeraude : la nouvelle forme s'anime

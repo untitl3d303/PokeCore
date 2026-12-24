@@ -39,7 +39,7 @@ const KEY_POCKET = 2 // poche « Objets rares » de la ROM
 let session: PvpSession | null = null
 
 // Vue de combat traduite avec MA ROM : noms d'attaques, et jetons {{mon:n}} / {{item:n}} -> noms du jeu.
-function localize(view: BattleView, names: GameNames | null): BattleView {
+export function localize(view: BattleView, names: GameNames | null): BattleView {
   const walk = (x: unknown): unknown =>
     typeof x === 'string' ? untoken(x, names)
     : Array.isArray(x) ? x.map(walk)
@@ -163,7 +163,7 @@ async function handle(sender: WebContents, req: DuelRequest): Promise<unknown> {
       const p = save.duelPending?.id === req.id ? save.duelPending : null
       const opponent = p?.opponent ?? String(req.guest ?? '').slice(0, 16)
       const r = authorityDecide(save, String(req.id), String(req.guest ?? '').slice(0, 16), winner, req.reason ?? 'cancel', onWon(save, opponent, p?.certifiable))
-      return settled(save, r, p?.theirStake ?? null, !!p && p.stake.kind !== 'none', req.location, names)
+      return settled(save, r, p?.theirStake ?? null, !!p && p.stake.kind !== 'none', req.location, names, winner === null && req.reason === 'ko')
     }
     case 'apply': {
       // invité : seul le résultat de l'autorité compte
@@ -171,7 +171,7 @@ async function handle(sender: WebContents, req: DuelRequest): Promise<unknown> {
       const save = await loadSave()
       const p = save.duelPending?.id === req.id ? save.duelPending : null
       const r = guestApply(save, String(req.id), side(req.winner), onWon(save, p?.opponent ?? '', p?.certifiable))
-      return settled(save, r, p?.theirStake ?? null, !!p && p.stake.kind !== 'none', req.location, names)
+      return settled(save, r, p?.theirStake ?? null, !!p && p.stake.kind !== 'none', req.location, names, req.draw === true)
     }
     case 'answer': {
       const save = await loadSave()
@@ -227,13 +227,15 @@ async function settled(
   their: Stake | null,
   staked: boolean,
   location: DuelLocation | null,
-  names: GameNames | null
+  names: GameNames | null,
+  draw = false
 ): Promise<DuelSettled> {
   if (!r.done) return { done: false, message: null }
   await writeSave(save)
   await commit(location)
   const message =
-    r.outcome === 'refund' ? (staked ? msg().duelRefundStake : msg().duelRefund)
+    draw && r.outcome === 'refund' ? (staked ? msg().duelDrawStake : msg().duelDraw)
+    : r.outcome === 'refund' ? (staked ? msg().duelRefundStake : msg().duelRefund)
     : r.outcome === 'win' ? (their && their.kind !== 'none' ? msg().duelWonStake(stakeLabel(their)) : msg().duelWon)
     : msg().duelLost
   return { done: true, message: untoken(r.lost ? `${message} ${r.lost}` : message, names) }

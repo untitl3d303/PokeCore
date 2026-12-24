@@ -4,9 +4,13 @@ import {
   GEN4_ALIAS, GEN4_BGM, GEN4_CYCLING_ROAD_ZONE, GEN4_FIRST_SEQ, gen4StoryMusic, isGen4Distortion, isGen4Night,
   type PlatinePcm, type PlatineRequest
 } from '@shared/gen4Songs'
+import { dsTowerClassOf } from '@shared/sinnohFrontier'
 import { sinnohZone } from '@shared/sinnoh'
 import { sinnohFlag, sinnohTrainerId } from '@shared/sinnohFlags'
-import { openGen4Sound, type Gen4Sound } from './nds/gen4/gen4Sound'
+import { JOHTO_ALIAS } from '@shared/johtoSongs'
+import { createJohtoSound } from './johtoSound'
+import { openGen4Sound, SOUND_PATH, type Gen4Sound } from './nds/gen4/gen4Sound'
+import { isHgss } from './nds/hgss/hgssRom'
 import { readDsTrainers } from './nds/gen4/gen4TrainerData'
 import type { NdsRom } from './nds/ndsRom'
 import { loadSave } from './saveStore'
@@ -99,22 +103,24 @@ export function createPlatineSound(deps: PlatineDeps = DEPS): {
     for (const id of ids) queue = queue.then(() => song(s, id)).catch(() => null)
   }
 
-  const sequence = async (s: Gen4Sound, id: number): Promise<PlatinePcm | 'none' | 'unmapped'> => {
+  const sequence = async (s: Gen4Sound, id: number, loop?: boolean): Promise<PlatinePcm | 'none' | 'unmapped'> => {
     let seq = id
     if (id < GEN4_FIRST_SEQ) {
-      const name = GEN4_ALIAS[id]
+      const name = (isHgss(opened!.rom) ? JOHTO_ALIAS : GEN4_ALIAS)[id]
       if (name === undefined) return 'unmapped'
       seq = s.id(name)
     }
     if (seq < 0 || !s.names[seq]) return 'none'
-    if (!s.names[seq].startsWith('SEQ_SE_')) return (await song(s, seq)) ?? 'none'
+    if (loop || !s.names[seq].startsWith('SEQ_SE_')) return (await song(s, seq)) ?? 'none'
     const e = s.se(seq)
     return e ? { left: e.left, right: e.right, rate: e.rate, loopStart: -1, loopEnd: -1 } : 'none'
   }
 
   const trainer = (rom: NdsRom, id: number): { cls: number; double: boolean } | null => {
     const n = sinnohTrainerId(id)
-    return n === null ? null : (readDsTrainers(rom).trainers[n] ?? null)
+    if (n === null) return null
+    const cls = dsTowerClassOf(n) // Tour de Combat : la classe suffit
+    return cls === undefined ? (readDsTrainers(rom).trainers[n] ?? null) : { cls, double: false }
   }
 
   const mapMusic = async (s: Gen4Sound, req: Extract<PlatineRequest, { op: 'map' }>): Promise<number> => {
@@ -128,18 +134,21 @@ export function createPlatineSound(deps: PlatineDeps = DEPS): {
     return story ? s.id(story) : s.zoneMusic(zone, hour)
   }
 
+  const johto = createJohtoSound({ flags: () => deps.flags(), hour: () => deps.hour(), trainer }, prepare)
+
   return {
     async handle(req) {
       const s = await sound()
       if (!s) return null
       const rom = opened!.rom
+      if (isHgss(rom) && req.op !== 'sound' && req.op !== 'cry') return johto(rom, s, req)
       if (req.op === 'info') {
         // bruitages courts : rendus d'avance pour partir sans délai
         const battle = [...s.tables.battle, ...s.tables.eyes.values()]
         for (const c of [undefined, 62, 63, 69, 65, 73, 86, 97, 2]) battle.push(c === undefined ? s.id('SEQ_WINPOKE') : s.trainerMusic(c).victory)
         return { battle: [...new Set(battle)] }
       }
-      if (req.op === 'sound') return sequence(s, req.id)
+      if (req.op === 'sound') return sequence(s, req.id, req.loop)
       if (req.op === 'map') {
         const id = await mapMusic(s, req)
         prepare(s, [id, s.wildMusic(0), s.id('SEQ_WINPOKE')])

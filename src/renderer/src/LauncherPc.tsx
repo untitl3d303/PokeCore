@@ -188,7 +188,7 @@ export default function LauncherPc({ onClose }: { onClose: () => void }) {
             return (
               <PcCell
                 key={slot}
-                mon={m ? { name: egg ? tr('OEUF', 'EGG') : m.name, level: m.level, dex: m.dex, shiny: m.shiny && !egg, egg, illegit: m.illegit } : null}
+                mon={m ? { name: egg ? tr('OEUF', 'EGG') : m.name, level: m.level, dex: m.dex, form: m.form, shiny: m.shiny && !egg, egg, illegit: m.illegit } : null}
                 selected={Boolean(m) && m?.uid === chosen}
                 draggable={Boolean(m) && !filtered}
                 title={m ? `${egg ? tr('OEUF', 'EGG') : m.name} · ${m.trainer}${m.orphan ? tr(' (sauvegarde supprimée)', ' (save deleted)') : ''}${m.illegit ? tr(' · non légit', ' · not legit') : ''}` : undefined}

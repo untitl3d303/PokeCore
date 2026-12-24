@@ -10,12 +10,12 @@ import { tr } from '@shared/lang/tr'
 // Sprite de face lu dans la ROM (mis en cache ici, une fois par espèce et par chromatique).
 const spriteCache = new Map<string, Promise<string | null>>()
 onRomRegionChange(() => spriteCache.clear())
-function loadSprite(dex: number, shiny: boolean, female: boolean): Promise<string | null> {
-  const key = `${dex}-${shiny ? 1 : 0}-${female ? 1 : 0}`
+function loadSprite(dex: number, shiny: boolean, female: boolean, form = 0): Promise<string | null> {
+  const key = `${dex}-${shiny ? 1 : 0}-${female ? 1 : 0}-${form}`
   let p = spriteCache.get(key)
   if (!p) {
     p = window.api
-      .getBattleSprites(dex, shiny, { female })
+      .getBattleSprites(dex, shiny, { female, form })
       .then((s) => s.front)
       .catch(() => null)
     spriteCache.set(key, p)
@@ -27,19 +27,20 @@ function loadSprite(dex: number, shiny: boolean, female: boolean): Promise<strin
   return p
 }
 
-export function MonSprite({ dex: realDex, shiny, className, egg, female = false }: { dex: number; shiny: boolean; className: string; egg?: boolean; female?: boolean }) {
+export function MonSprite({ dex: realDex, shiny, className, egg, female = false, form: realForm = 0 }: { dex: number; shiny: boolean; className: string; egg?: boolean; female?: boolean; form?: number }) {
+  const form = egg ? 0 : realForm
   const dex = egg ? EGG_DEX : realDex // un oeuf montre l'image d'oeuf, jamais son espèce
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
     setSrc(null)
-    void loadSprite(dex, shiny, female).then((s) => {
+    void loadSprite(dex, shiny, female, form).then((s) => {
       if (alive) setSrc(s)
     })
     return () => {
       alive = false
     }
-  }, [dex, shiny, female])
+  }, [dex, shiny, female, form])
   if (!src) return <span className={className} />
   return <img src={src} alt="" draggable={false} className={`${className} object-contain`} style={{ imageRendering: 'pixelated' }} />
 }

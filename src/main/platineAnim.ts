@@ -2,7 +2,8 @@
 // Les octets sont recopiés : le clonage vers la fenêtre emporterait sinon toute l'archive autour.
 import type { G4Bundle, G4Request } from '../shared/gen4Effect/types'
 import type { G4BallData } from '../shared/gen4Effect/ball'
-import { openNds, type NdsRom } from './nds/ndsRom'
+import type { NdsRom } from './nds/ndsRom'
+import { openGen4 } from './nds/hgss/hgssRom'
 import { loadGen4Anims, type G4Anims } from './nds/gen4/gen4MoveScript'
 import { loadGen4Ball } from './nds/gen4/gen4BattleBalls'
 
@@ -13,7 +14,7 @@ const cache = new Map<string, G4Bundle | (G4BallData & { positions: Int32Array }
 function use(path: string): NonNullable<typeof open> {
   if (open?.path === path) return open
   closePlatineAnim()
-  const rom = openNds(path)
+  const rom = openGen4(path)
   return (open = { path, rom, anims: loadGen4Anims(rom) })
 }
 

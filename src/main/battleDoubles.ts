@@ -175,9 +175,9 @@ export function foeDoublesCommand(
     let idx = tgt ? pick(foe, tgt.mon, moves) : 0
     if (idx < 0 || idx >= moves.length) idx = 0
     const m = moves[idx]
-    const target = m.target ?? gameDex.moves.get(m.id ?? m.move).target
+    const target = m.target // absent (attaque en cours ou verrouillée) : le simulateur refuse toute cible
     let loc = ''
-    if (needsTarget(target)) {
+    if (target && needsTarget(target)) {
       const isFoeTarget = target !== 'adjacentAlly' && target !== 'adjacentAllyOrSelf'
       loc = ` ${isFoeTarget && tgt ? tgt.slot + 1 : defaultLoc(target, s as Slot)}`
     }

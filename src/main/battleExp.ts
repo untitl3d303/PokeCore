@@ -2,7 +2,7 @@ import type { PartyResult } from '@shared/battle'
 import { msg } from './gameLang'
 import { applyXpPolicy, NO_XP_POLICY, type XpPolicy } from '@shared/coop/xpPolicy'
 import { expForLevel, expProgress, levelForExp, MAX_LEVEL } from '@shared/exp'
-import type { StoredMon } from '@shared/mon'
+import { STAT_IDS, type StoredMon } from '@shared/mon'
 import { gameDex, movesLearnedAt } from './gameData'
 import { computeStats } from './dex'
 
@@ -15,7 +15,7 @@ export function expGain(expYield: number, foeLevel: number, participants: number
 }
 
 export interface RewardIo {
-  say: (text: string) => void
+  say: (text: string, stats?: { before: number[]; after: number[] }) => void
   // Demande quelle attaque oublier (0 à 3), ou -1 pour ne pas apprendre.
   ask: (p: StoredMon, move: string) => Promise<number>
   // Informe l'écran de l'état du monstre (niveau, PV, barre d'expérience).
@@ -68,12 +68,14 @@ export async function giveExp(p: StoredMon, rawGain: number, growthRate: number,
   const target = levelForExp(growthRate, p.exp)
   while (p.level < target) {
     io.show(p, 1) // barre pleine avant le message de niveau
-    const oldMax = computeStats(p)?.hp ?? 0
+    const old = computeStats(p)
+    const oldMax = old?.hp ?? 0
     p.level++
-    const newMax = computeStats(p)?.hp ?? oldMax
+    const now = computeStats(p)
+    const newMax = now?.hp ?? oldMax
     // En 3e génération, les PV actuels augmentent de la différence de PV max.
     p.currentHp = Math.min(newMax, p.currentHp + Math.max(0, newMax - oldMax))
-    io.say(msg().levelUp(name, p.level))
+    io.say(msg().levelUp(name, p.level), old && now ? { before: STAT_IDS.map((s) => old[s]), after: STAT_IDS.map((s) => now[s]) } : undefined)
     io.show(p, p.level >= target ? expProgress(growthRate, p.level, p.exp) : 0)
     for (const move of await movesLearnedAt(p.species, p.level)) await learn(p, move, io)
   }

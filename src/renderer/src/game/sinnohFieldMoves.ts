@@ -1,5 +1,6 @@
 // Sinnoh, côté fenêtre : questions devant l'eau / la cascade / le mur, attaques lancées depuis l'équipe, Vol.
 // Les textes et les conditions sont ceux des scripts communs de la ROM (Surf : badge vérifié ici, comme le jeu).
+import { JOHTO_MOVE, JOHTO_TEAM_MOVES, hasJohtoBadge, type JohtoMoveName } from '@shared/johtoField'
 import { tr } from '@shared/lang/tr'
 import type { MapData } from '@shared/maps'
 import { MOVE, MOVE_BADGE, type FieldMoveName } from '@shared/sinnohField'
@@ -7,6 +8,7 @@ import { SINNOH_BADGE } from '@shared/sinnohFlags'
 import { ROM_BASE } from '@shared/scriptIr'
 import { isFlashOn, setFlash } from './MapScene'
 import type MapScene from './MapScene'
+import { getPlayRegion } from './neighbors'
 import { scriptWeather } from './weatherFx'
 
 export interface SinnohMoveDeps {
@@ -30,11 +32,31 @@ export const fieldUsed = (kind: number): void => void (used = kind)
 const OBSTACLE_LOOK: Partial<Record<FieldMoveName, number>> = { rocksmash: 2085, cut: 2086 }
 const nothing = (): string => tr('Ça n’aurait aucun effet ici.', 'It would have no effect here.')
 
-async function usable(d: SinnohMoveDeps, name: FieldMoveName): Promise<number | null> {
-  const badge = MOVE_BADGE[name]
-  if (badge >= 0 && !(await d.flags()).includes(SINNOH_BADGE + badge)) return null
-  const slot = await d.partySlot(MOVE[name])
+const johto = (): boolean => getPlayRegion() === 'johto'
+type AnyMove = FieldMoveName | JohtoMoveName
+
+async function usable(d: SinnohMoveDeps, name: AnyMove): Promise<number | null> {
+  if (johto()) {
+    if (!hasJohtoBadge(await d.flags(), name as JohtoMoveName)) return null
+  } else {
+    const badge = MOVE_BADGE[name as FieldMoveName]
+    if (badge >= 0 && !(await d.flags()).includes(SINNOH_BADGE + badge)) return null
+  }
+  const slot = await d.partySlot((johto() ? JOHTO_MOVE : MOVE)[name as FieldMoveName & JohtoMoveName])
   return slot < 6 ? slot : null
+}
+
+// Johto : la fenêtre pose elle-même la question (les scripts communs de HeartGold ne sont pas encore joués en entier).
+async function askJohto(d: SinnohMoveDeps, name: JohtoMoveName, look: string, question: string): Promise<boolean> {
+  const slot = await usable(d, name)
+  if (slot === null) {
+    await d.say(look)
+    return false
+  }
+  await d.say(question)
+  if ((await d.choose([tr('Oui', 'Yes'), tr('Non', 'No')])) !== 0) return false
+  await d.band(slot)
+  return true
 }
 
 async function run(d: SinnohMoveDeps, script: 'surf' | 'waterfall' | 'rockclimb' | 'strength' | 'defog'): Promise<boolean> {
@@ -47,6 +69,7 @@ async function run(d: SinnohMoveDeps, script: 'surf' | 'waterfall' | 'rockclimb'
 
 /** Face à l'eau : la ROM ne propose rien sans le badge et l'attaque. */
 export async function askSurf(d: SinnohMoveDeps): Promise<boolean> {
+  if (johto()) return askJohto(d, 'surf', tr('L’eau est profonde.', 'The water is deep.'), tr('L’eau est profonde. Utiliser SURF ?', 'The water is deep. Use SURF?'))
   if ((await usable(d, 'surf')) === null) {
     await d.say(tr('L’eau est profonde.', 'The water is deep.'))
     return false
@@ -54,21 +77,41 @@ export async function askSurf(d: SinnohMoveDeps): Promise<boolean> {
   return run(d, 'surf')
 }
 
-export const askWaterfall = (d: SinnohMoveDeps): Promise<boolean> => run(d, 'waterfall')
-export const askClimb = (d: SinnohMoveDeps): Promise<boolean> => run(d, 'rockclimb')
+export const askWaterfall = (d: SinnohMoveDeps): Promise<boolean> =>
+  johto() ? askJohto(d, 'waterfall', tr('Un mur d’eau s’écrase avec un grondement.', 'A wall of water is crashing down.'), tr('C’est une grande cascade. Utiliser CASCADE ?', 'It’s a large waterfall. Use WATERFALL?')) : run(d, 'waterfall')
+export const askClimb = (d: SinnohMoveDeps): Promise<boolean> =>
+  johto() ? askJohto(d, 'rockclimb', tr('La paroi est très raide.', 'The wall is very steep.'), tr('La paroi est très raide. Utiliser ESCALADE ?', 'The wall is very steep. Use ROCK CLIMB?')) : run(d, 'rockclimb')
+/** Johto : face à un tourbillon en Surf. */
+export const askWhirlpool = (d: SinnohMoveDeps): Promise<boolean> =>
+  askJohto(d, 'whirlpool', tr('Un énorme tourbillon barre la route.', 'A huge whirlpool blocks the way.'), tr('Un énorme tourbillon barre la route. Utiliser SIPHON ?', 'A huge whirlpool blocks the way. Use WHIRLPOOL?'))
+
+/** Johto, Ruines d'Alpha : geste devant le mur d'une salle (« flash », « item:85 »...) -> script à jouer, ou null. */
+export function ruinsAt(d: SinnohMoveDeps, gesture: string): number | null {
+  const at = d.map()?.dsField?.[`ruins:${gesture}`]
+  const scene = d.scene()
+  if (!at || !scene) return null
+  const tile = scene.getTile()
+  return tile.x === 6 && tile.y === 3 && scene.getFacing() === 'up' ? at - ROM_BASE : null
+}
 
 /** Attaques proposées dans l'équipe. */
-export const SINNOH_TEAM_MOVES = Object.keys(MOVE)
+export const teamMoves = (): string[] => (johto() ? JOHTO_TEAM_MOVES : Object.keys(MOVE))
 
 export async function fromTeam(d: SinnohMoveDeps, id: string): Promise<void> {
-  if (!(id in MOVE)) return d.say(nothing())
-  const name = id as FieldMoveName
+  if (!teamMoves().includes(id)) return d.say(nothing())
+  const name = id as AnyMove
   if (name === 'fly') return fly(d)
   const slot = await usable(d, name)
   if (slot === null) return d.say(tr('Il faut un nouveau badge pour utiliser cette capacité.', 'You need a new Badge to use this move.'))
   const scene = d.scene()
   if (!scene) return
   if (name === 'flash') {
+    const wall = ruinsAt(d, 'flash')
+    if (wall !== null) {
+      await d.band(slot)
+      await d.play(wall)
+      return
+    }
     if (!scene.isDark() || isFlashOn()) return d.say(nothing())
     await d.band(slot)
     setFlash(true)
@@ -81,12 +124,13 @@ export async function fromTeam(d: SinnohMoveDeps, id: string): Promise<void> {
     return
   }
   if (name === 'strength') {
+    if (!d.map()?.dsField?.strength) return d.say(nothing()) // Johto : se lance en appuyant sur A devant le rocher
     ;(await d.vars())[0x8000] = slot
     await run(d, 'strength')
     return
   }
   // les autres agissent sur ce qui est devant : comme un appui sur A
-  const look = OBSTACLE_LOOK[name]
+  const look = OBSTACLE_LOOK[name as FieldMoveName]
   if (look !== undefined && scene.facingObject()?.graphicsId !== look) return d.say(nothing())
   if (!scene.useFacing()) await d.say(nothing())
 }

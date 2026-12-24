@@ -3,6 +3,7 @@
 // forme « à moi », le nom affiché porte déjà la précision.
 import type { AbilityMsgKey, BattleTexts } from '@shared/battleTexts'
 import type { NdsRom } from '../ndsRom'
+import { DS_LINES } from './gen4BattleLines'
 import { TEXT_ARCHIVE } from './gen4Names'
 import { readGen4Text } from './gen4Text'
 import { trainerClassNames } from './gen4Trainers'
@@ -90,6 +91,7 @@ export function gen4BattleTexts(rom: NdsRom): BattleTexts {
     abilityMsg: msgs,
     ballThrow: { used: at(857, { '103:0': '{PLAYER}', '108:1': '{ITEM}' }), fails: [863, 864, 865, 866].map((i) => at(i, {})), caught: at(867, mon) },
     noMovesLeft: at(608, mon),
-    weatherStarts: { rain: at(872, {}), sandstorm: at(873, {}), sun: at(808, {}) }
+    lines: Object.fromEntries(Object.entries(DS_LINES).map(([key, [i, roles]]) => [key, at(i, roles)])),
+    weatherStarts: { rain: at(872, {}), sandstorm: at(873, {}), sun: at(808, {}), hail: at(810, {}) }
   }
 }

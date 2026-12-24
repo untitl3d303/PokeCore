@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { isBackKey } from './controls'
+import { uniqueSeals } from '@shared/sinnohSeals'
 import { isConfirmKey, menuDirection, moveCursor } from './menuNav'
 import { BOX_SIZE, PARTY_MAX, type PcAction, type PcMonView, type PcView } from '@shared/pcStorage'
 import type { PcSortKey } from '@shared/pcSort'
@@ -10,6 +11,7 @@ import { tr } from '@shared/lang/tr'
 
 interface Props {
   onClose: () => void
+  onSeals?: () => void // Sinnoh et Johto : éditeur des capsules
 }
 
 const BOX_COLS = 6
@@ -21,7 +23,7 @@ type Selection = { kind: 'party'; index: number } | { kind: 'box'; slot: number 
 const cell = (mon: PcMonView | null | undefined): PcCellMon | null =>
   mon ? { ...mon, fainted: mon.hp <= 0, types: mon.detail?.types } : null
 
-export default function PcScreen({ onClose }: Props) {
+export default function PcScreen({ onClose, onSeals }: Props) {
   const [view, setView] = useState<PcView | null>(null)
   const [selected, setSelected] = useState<Selection>(null)
   const [cursor, setCursor] = useState<{ zone: 'party' | 'box'; i: number }>({ zone: 'box', i: 0 })
@@ -42,6 +44,12 @@ export default function PcScreen({ onClose }: Props) {
   useEffect(() => {
     void window.api.getPc().then(setView)
   }, [])
+
+  async function openSeals(): Promise<void> {
+    const d = await window.api.sinnohSeals({ kind: 'edit' })
+    if (d && uniqueSeals(d.seals) > 0) onSeals?.()
+    else setNote(tr("Tu n'as pas encore de sceau.", "You don't have any seal yet."))
+  }
 
   async function act(action: PcAction): Promise<void> {
     const next = await window.api.pcAct(action)
@@ -104,6 +112,7 @@ export default function PcScreen({ onClose }: Props) {
         return
       }
       if (!view) return
+      if (onSeals && e.code === 'KeyC') return void openSeals()
       if (e.key === 'PageUp' || e.key === 'PageDown') {
         const n = view.names.length
         void act({ type: 'show', box: (box + (e.key === 'PageUp' ? n - 1 : 1)) % n })
@@ -227,7 +236,12 @@ export default function PcScreen({ onClose }: Props) {
             {arrow(1, '▶')}
           </div>
           <SortBar active={sortKey} all={sortAll} onSort={sort} onToggleAll={() => setSortAll((v) => !v)} />
-          <button type="button" tabIndex={-1} onClick={onClose} className={`${PC_BTN} ml-auto`}>
+          {onSeals && (
+            <button type="button" tabIndex={-1} onClick={() => void openSeals()} className={`${PC_BTN} ml-auto`}>
+              {tr('Capsules (C)', 'Capsules (C)')}
+            </button>
+          )}
+          <button type="button" tabIndex={-1} onClick={onClose} className={`${PC_BTN} ${onSeals ? '' : 'ml-auto'}`}>
             {tr('Fermer (Échap)', 'Close (Esc)')}
           </button>
         </header>

@@ -2,8 +2,10 @@
 // Données lues dans la ROM par structure (src/main/gbaFrontier.ts -> battle-frontier.json) ; état dans save.tent.tower.
 import { EM_SPECIAL_ONLY } from './specialMap'
 import type { RentalMon, TentMon, TentState, TentTrainer } from './battleTent'
+import type { PyramidTables } from './frontierPyramid'
 import type { FactoryTables } from './frontierFactory'
 import type { PikeTables } from './frontierPike'
+import type { MultiState } from './towerMulti'
 
 export const STAGES = 7 // FRONTIER_STAGES_PER_CHALLENGE
 export const LVL_50 = 0
@@ -55,6 +57,8 @@ export interface FrontierData {
   brainGfxAll?: number[] // image de personnage du maître de chaque installation
   brains?: { cls: number; pic: number; name: string }[] // classe, image de combat et nom du maître de chaque installation
   pike?: PikeTables // Fosse de Combat : monstres sauvages, personnages, indices, soins avant la Reine (absent d'un ancien fichier : relu dans la ROM)
+  pyramid?: PyramidTables // Pyramide de Combat : modèles d'étage, plans, objets, monstres sauvages, indices (absent d'un ancien fichier : relu dans la ROM)
+  partnerTexts?: Record<number, string[]> // combat multi : [classe] = salut, 1er monstre, 2e monstre, accord, refus (absent d'un ancien fichier : relu)
   factory?: FactoryTables // Usine de combat : tranches de fiches, IV, styles de combat (absent d'un ancien fichier : relu dans la ROM)
 }
 
@@ -67,7 +71,11 @@ export interface TowerState {
   records?: number[] // plus longue série par [mode * 2 + niveau] (Salon des records ; absent des anciennes parties)
   brain?: boolean // le prochain adversaire est le maître de la Tour
   brainSymbol?: number // 0 équipe d'argent, 1 équipe d'or
-  mode: number // 0 simple, 1 double
+  mode: number // 0 simple, 1 double, 2 multi (partenaire de l'ordinateur), 3 multi à deux joueurs
+  multi?: MultiState
+  link?: { name: string; gender: 0 | 1; team: import('./mon').StoredMon[]; authority: boolean } // mode 3 : l'ami du défi en cours
+  orphan?: boolean // mode 3 : l'ami a disparu, la série de celui qui reste n'est pas cassée
+  recordMates?: string[] // mode 3 : avec qui le record a été fait [niveau]
 }
 export const newTower = (): TowerState => ({ streaks: [0, 0, 0, 0, 0, 0, 0, 0], active: 0, outcome: 0, heardBrain: 0, bp: 0, mode: 0 })
 
@@ -86,9 +94,10 @@ export function setActive(t: TowerState, mode: number, lvl: number, on: boolean)
 }
 
 // Contexte du jeu rangé dans VAR_0x8004 pour le processus principal (mode, installation, symboles) : le reste est lu à l'hôte.
-export const packArg = (v4: number, mode: number, facility: number, symbols: number): number => (v4 & 0xff) | (((mode + 1) & 15) << 8) | (((facility + 1) & 15) << 12) | ((symbols & 3) << 16)
-export function unpackArg(v: number): { v4: number; mode: number; facility: number; symbols: number } {
-  return { v4: v & 0xff, mode: ((v >> 8) & 15) - 1, facility: ((v >> 12) & 15) - 1, symbols: (v >> 16) & 3 }
+// talked : VAR_LAST_TALKED (objet ramassé, dresseur de la Pyramide)
+export const packArg = (v4: number, mode: number, facility: number, symbols: number, talked = 0): number => (v4 & 0xff) | (((mode + 1) & 15) << 8) | (((facility + 1) & 15) << 12) | ((symbols & 3) << 16) | ((talked & 0xff) << 20)
+export function unpackArg(v: number): { v4: number; mode: number; facility: number; symbols: number; talked: number } {
+  return { v4: v & 0xff, mode: ((v >> 8) & 15) - 1, facility: ((v >> 12) & 15) - 1, symbols: (v >> 16) & 3, talked: (v >> 20) & 0xff }
 }
 
 // GetFrontierTrainerFixedIvs : 3 par tranche de 20 dresseurs jusqu'à 199, 21 de 200 à 219, 31 ensuite.
@@ -178,26 +187,21 @@ export const EM_APPRENTICE = emn(407) // CallApprenticeFunction (aucun apprenti 
 export const APPRENTICE_SET_GFX = 23
 export const FLAG_HIDE_APPRENTICE = 0x2bd
 // gérés par les hôtes (renderer tentHost / main battleTent)
-export const FRONTIER_SPECIALS = [EM_BP_GIVE, EM_BP_TAKE, EM_BP_GET, EM_APPRENTICE]
+export const FRONTIER_SPECIALS = [EM_BP_GIVE, EM_BP_TAKE, EM_BP_GET, EM_APPRENTICE, emn(453), emn(505)] // 453, 505 : Tour à deux (shared/towerLink)
 
-const NO_WINDOW = 'fenêtre des Points de Combat / des objets : décor seul, pas dessiné'
+const NO_WINDOW = 'icône des lots du Coin des échanges : décor seul, pas dessiné'
 export const FRONTIER_NO_EFFECT: Record<number, string> = {
-  ...Object.fromEntries([455, 456, 457, 461, 462].map((n) => [emn(n), NO_WINDOW])),
-  [emn(243)]: 'CallBattlePyramidFunction : appelé par les scripts communs de la Zone ; valeur neutre hors Pyramide (0)',
+  ...Object.fromEntries([461, 462].map((n) => [emn(n), NO_WINDOW])),
+  [emn(432)]: 'OffsetCameraForBattle : décalage de caméra de quelques pixels en combat multi',
   [emn(406)]: 'CloseBattlePikeCurtain : rideau de l\'accueil de la Fosse (décor seul, pas animé)',
   [emn(340)]: 'TryHideBattleTowerReporter : pas de reporter',
   [emn(448)]: 'BufferBattleTowerElevatorFloors : affichage des étages de l\'ascenseur seul',
-  [emn(494)]: 'SaveForBattleTowerLink : réseau, refusé avant (choix du défi en équipe)',
-  [emn(526)]: 'TrySetBattleTowerLinkType : réseau, refusé avant',
-  [emn(524)]: 'RemoveRecordsWindow : fenêtre des records seule'
-}
-const LATER_ZONE = 'Zone de Combat, autres bâtiments (partie 2 : Salon des records, salons, Maître des capacités, Dôme, Pyramide ; Palais, Arène, Usine et Fosse sont jouables)'
-const LATER_MULTI = 'Tour de Combat en équipe (partenaire) ou en réseau : plus tard, le hall refuse proprement'
-export const FRONTIER_LATER: Record<number, string> = {
-  ...Object.fromEntries([440, 441, 434, 442, 454, 468, 469, 474, 475, 478].map((n) => [emn(n), LATER_ZONE])),
-  ...Object.fromEntries([432, 453, 505, 506].map((n) => [emn(n), LATER_MULTI]))
+  [emn(494)]: 'SaveForBattleTowerLink : rien de plus que la sauvegarde déjà faite',
+  [emn(526)]: 'TrySetBattleTowerLinkType : type de câble, sans objet',
+  [emn(524)]: 'RemoveRecordsWindow : fenêtre des records seule',
+  [emn(506)]: 'BattleTowerReconnectLink : le salon reste relié, rien à rouvrir'
 }
 
-// Bâtiments de la Zone pas encore jouables (Dôme 18, Pyramide 25 ; le Palais 22, l'Arène 28, l'Usine 31 et la Fosse 34 sont ouverts) : la porte reste fermée, avec un message.
-const CLOSED_LOBBIES = [18, 25]
+// Bâtiments de la Zone pas encore jouables (aucun : le Dôme 18, le Palais 22, la Pyramide 25, l'Arène 28, l'Usine 31 et la Fosse 34 sont ouverts) : la porte reste fermée, avec un message.
+const CLOSED_LOBBIES: number[] = []
 export const isClosedFacility = (w: { group: number; index: number }): boolean => w.group === 26 && CLOSED_LOBBIES.includes(w.index)

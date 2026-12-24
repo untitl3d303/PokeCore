@@ -1,5 +1,6 @@
 // Balls vendues ou trouvées à Sinnoh en plus des quatre de base : clés du Sac et taux de la 4e génération.
 // Seulement à Sinnoh : sans contexte, le combat et son menu restent ceux des autres régions.
+import { SPORT } from './johtoBalls'
 import { DS_ITEM_BASE } from './sinnohItems'
 
 const DUSK = `item:${DS_ITEM_BASE + 13}`
@@ -10,7 +11,8 @@ const CHERISH = `item:${DS_ITEM_BASE + 16}`
 /** Clé du Sac -> numéro d'objet (nom et icône). */
 export const SINNOH_BALLS: Record<string, number> = {
   netball: 6, diveball: 7, nestball: 8, repeatball: 9, timerball: 10, luxuryball: 11, premierball: 12,
-  [DUSK]: DS_ITEM_BASE + 13, [HEAL]: DS_ITEM_BASE + 14, [QUICK]: DS_ITEM_BASE + 15, [CHERISH]: DS_ITEM_BASE + 16
+  [DUSK]: DS_ITEM_BASE + 13, [HEAL]: DS_ITEM_BASE + 14, [QUICK]: DS_ITEM_BASE + 15, [CHERISH]: DS_ITEM_BASE + 16,
+  [SPORT]: DS_ITEM_BASE + 499 // HeartGold : la Ball du concours d'insectes
 }
 
 export const isHealBall = (ball: string): boolean => ball === HEAL
@@ -37,6 +39,7 @@ export function sinnohBonus(ball: string, c: BallContext, t: BallTarget): number
   if (ball === 'timerball') return Math.min(4, 1 + Math.max(0, t.turn - 1) / 10)
   if (ball === DUSK) return c.dark ? 3.5 : 1
   if (ball === QUICK) return t.turn <= 1 ? 4 : 1
+  if (ball === SPORT) return 1.5
   return 1
 }
 

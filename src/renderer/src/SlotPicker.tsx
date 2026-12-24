@@ -21,15 +21,15 @@ function when(iso: string | null): string {
   }
 }
 
-export function MonSprite({ dex, shiny, name }: { dex: number; shiny: boolean; name: string }) {
+export function MonSprite({ dex, form, shiny, name }: { dex: number; form?: number; shiny: boolean; name: string }) {
   const [src, setSrc] = useState<string | null>(null)
   useEffect(() => {
     let alive = true
-    void window.api.getBattleSprites(dex, shiny).then((s) => alive && setSrc(s.front))
+    void window.api.getBattleSprites(dex, shiny, { form }).then((s) => alive && setSrc(s.front))
     return () => {
       alive = false
     }
-  }, [dex, shiny])
+  }, [dex, shiny, form])
   return <div className="h-12 w-12 shrink-0">{src && <img src={src} alt={name} title={name} className="h-12 w-12" style={{ imageRendering: 'pixelated' }} />}</div>
 }
 
@@ -70,7 +70,7 @@ export default function SlotPicker({ slots, selected, onSelect, onDelete }: Prop
                 {s.party.length === 0 && <span className="text-xs text-slate-500">{tr('Pas encore de {#Mon}', 'No {#Mon} yet')}</span>}
                 {s.party.map((p, i) => (
                   <div key={i} className="flex flex-col items-center">
-                    <MonSprite dex={p.dex} shiny={p.shiny} name={p.name} />
+                    <MonSprite dex={p.dex} form={p.form} shiny={p.shiny} name={p.name} />
                     <span className="text-[10px] text-slate-400">{tr('N.', 'Lv.')}{p.level}</span>
                   </div>
                 ))}

@@ -13,6 +13,8 @@ import type { PalaceTable } from '@shared/palace'
 
 export interface HallBattle extends TowerBattle {
   keep?: boolean // Fosse : les copies du défi gardent PV, PP et statut après le combat (src/main/frontierRun.ts)
+  dome?: boolean // Dôme : double K.O. et dernières attaques notés après le combat
+  pyramid?: boolean // Pyramide : les objets du Sac de combat servent, le dresseur battu est noté
   palace?: PalaceTable
   arena?: boolean
 }

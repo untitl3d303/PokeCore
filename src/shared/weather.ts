@@ -17,7 +17,7 @@ export const WEATHER = {
   drought: 12,
   downpour: 13,
   bubbles: 14,
-  blizzard: 15 // Sinnoh seulement
+  blizzard: 16 // Sinnoh seulement ; pas 15, pris par la météo anormale d’Émeraude
 } as const
 
 import type { DsSky } from './dsSky'
@@ -61,6 +61,7 @@ export interface WeatherEffect {
   bubbles?: WeatherBubbles // bulles des fonds marins (14)
   drought?: WeatherDrought // sécheresse (12)
   sky?: DsSky // Sinnoh : images de la ROM DS
+  loopSe?: number // bruit en boucle tant que dure cette météo (Johto : la pluie)
 }
 
 // Pluie : nombre de gouttes visibles (une de plus toutes les delay + 1 images), averse = gouttes plus rapides ; orage et averse

@@ -10,7 +10,9 @@ export const OP = {
   extra: 55, addMonSprite: 58, removeMonSprite: 60, projection: 62, cameraFlip: 63, jumpIfSide: 64, cry: 65,
   waitCry: 66, resetVars: 67, jumpIfWeather: 70, jumpIfContest: 71, jumpIfFriendly: 72, spriteManager: 73,
   loadChar: 74, loadPltt: 75, loadCell: 76, loadAnim: 77, addSpriteFunc: 78, addSprite: 79, freeSprites: 80,
-  monSpriteVisible: 81, waitButtons: 84
+  monSpriteVisible: 81, waitButtons: 84,
+  // HeartGold seul : luminosité, changement de fond à trois arguments, saut selon un mode du combat
+  brightness: 85, switchBgExtra: 86, jumpIfMode: 87
 } as const
 
 /** Nombre d'arguments fixes par numéro ; -1 : longueur variable (func, extra, addSpriteFunc). */
@@ -19,7 +21,7 @@ const ARGS: readonly number[] = [
   0, 1, 2, 1, 5, 4, 3, 0, 0, 0, 3, 2, 1, 1, 3, 5, 5, 0, 0, 0, // 20-39
   0, 0, 0, 0, 1, -1, 3, 4, 8, 6, 0, 2, 3, 1, 0, -1, 0, 1, 4, 0, // 40-59
   1, 1, 2, 2, 3, 3, 1, 0, 1, 1, 5, 1, 1, 8, 2, 3, 2, 2, -1, 8, // 60-79
-  1, 2, 3, 1, 0 // 80-84
+  1, 2, 3, 1, 0, 1, 3, 1 // 80-87 (85 à 87 : HeartGold)
 ]
 
 /** Commandes de saut : positions des arguments qui sont des décalages. */

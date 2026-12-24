@@ -2,7 +2,9 @@
 import type { BattleSprites, PuppetSprite } from '@shared/battle'
 import { puppetOriginInStill } from '@shared/mcss'
 import { isPlatinumCode } from '@shared/rom'
+import { isHgss } from './hgss/hgssRom'
 import { encodePngRgba } from '../pngRgba'
+import { dsFormGroup } from './dsForms'
 import { dsShadow } from './dsShadows'
 import { creatureImage } from './gen4/gen4Creatures'
 import { creatureIcon } from './gen4/gen4Icons'
@@ -65,10 +67,11 @@ export const dsPng = (im: { width: number; height: number; rgba: Uint8Array }): 
 
 const drop = (b: Box): number => Math.min(MAX_DROP, Math.max(0, b.y1 - b.y0 + 3 - FOE_ROOM))
 
-function side(rom: NdsRom, num: number, back: boolean, shiny: boolean, animated: boolean): { img: string; size: number; y: number; puppet?: PuppetSprite } | null {
-  // Platine : images fixes de 80x80, sans pièces animées
-  const platinum = isPlatinumCode(rom.code)
-  const still = platinum ? creatureImage(rom, num, { back, shiny }) : readMonImage(rom, num, { back, shiny })
+function side(rom: NdsRom, num: number, back: boolean, shiny: boolean, animated: boolean, form: number): { img: string; size: number; y: number; puppet?: PuppetSprite } | null {
+  // Platine et HeartGold : images fixes de 80x80, sans pièces animées
+  const platinum = isPlatinumCode(rom.code) || isHgss(rom)
+  const group = platinum ? num : dsFormGroup(rom, num, form)
+  const still = platinum ? creatureImage(rom, num, { back, shiny, form }) : readMonImage(rom, num, { back, shiny, group })
   if (!still) return null
   const b = opaqueBox(still)
   if (!b) return null
@@ -76,9 +79,9 @@ function side(rom: NdsRom, num: number, back: boolean, shiny: boolean, animated:
   const out = { img: cut(still, q), size: q.size, y: GROUND - b.y1 + q.y + q.size / 2 + (back ? 0 : drop(b)) }
   if (!animated || platinum) return out
   try {
-    const puppet = readPuppet(rom, num, { back })
+    const puppet = readPuppet(rom, group, { back })
     if (!puppet) return out
-    const parts = readMonParts(rom, num, { back, shiny })
+    const parts = readMonParts(rom, num, { back, shiny, group })
     const at = puppetOriginInStill(puppet, (x, y) => x >= 0 && y >= 0 && x < parts.width && y < parts.height && parts.rgba[(y * parts.width + x) * 4 + 3] > 127, b)
     return { ...out, puppet: { parts: url(parts.width, parts.height, parts.rgba), puppet, x: at.x - q.x, y: at.y - q.y, shadow: dsShadow(rom, num, back) } }
   } catch (e) {
@@ -90,14 +93,14 @@ function side(rom: NdsRom, num: number, back: boolean, shiny: boolean, animated:
 const memos = new WeakMap<NdsRom, Map<string, BattleSprites>>() // une mémoire par ROM (Blanc 2 et Platine)
 
 // `animated` : comme dans Blanc 2 (animé, à sa place de la DS) ; sinon image fixe posée dans le décor GBA.
-export function dsBattleSprites(rom: NdsRom, num: number, shiny: boolean, animated: boolean): BattleSprites {
+export function dsBattleSprites(rom: NdsRom, num: number, shiny: boolean, animated: boolean, form = 0): BattleSprites {
   let memo = memos.get(rom)
   if (!memo) memos.set(rom, (memo = new Map()))
-  const key = `${num}:${shiny}:${animated}`
+  const key = `${num}:${form}:${shiny}:${animated}`
   let s = memo.get(key)
   if (!s) {
-    const f = side(rom, num, false, shiny, animated)
-    const b = side(rom, num, true, shiny, animated)
+    const f = side(rom, num, false, shiny, animated, form)
+    const b = side(rom, num, true, shiny, animated, form)
     s = { front: f?.img ?? null, back: b?.img ?? null, frontY: f?.y, backY: b?.y, frontSize: f?.size, backSize: b?.size, frontPuppet: f?.puppet, backPuppet: b?.puppet }
     if (memo.size > 60) memo.clear()
     memo.set(key, s)
@@ -106,12 +109,12 @@ export function dsBattleSprites(rom: NdsRom, num: number, shiny: boolean, animat
 }
 
 // Icône 32x64 (2 images l'une sous l'autre), même format que celle de la GBA.
-export function dsMonIcon(rom: NdsRom, num: number): string {
-  if (isPlatinumCode(rom.code)) {
-    const frames = [creatureIcon(rom, num), creatureIcon(rom, num, { frame: 1 })]
+export function dsMonIcon(rom: NdsRom, num: number, form = 0): string {
+  if (isPlatinumCode(rom.code) || isHgss(rom)) {
+    const frames = [creatureIcon(rom, num, { form }), creatureIcon(rom, num, { form, frame: 1 })]
     const rgba = Buffer.concat(frames.map((f) => Buffer.from(f!.rgba.buffer, f!.rgba.byteOffset, f!.rgba.byteLength)))
     return url(32, 64, rgba)
   }
-  const im = readMonIcon(rom, num)
+  const im = readMonIcon(rom, num, false, dsFormGroup(rom, num, form))
   return url(im.width, im.height, im.rgba)
 }

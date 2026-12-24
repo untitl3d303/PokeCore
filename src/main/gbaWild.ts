@@ -2,6 +2,8 @@ import type { WildArea, WildSlot, WildTables } from '@shared/wild'
 import type { Reader } from './gbaMaps'
 import { findDexOrder } from './gbaDexOrder'
 import { nationalOf } from '@shared/dexOrder'
+import { UNOWN_NUM } from '@shared/unown'
+import { findUnownRooms } from './gbaUnown'
 
 function validWild(r: Reader, p: number): boolean {
   if (r.u16(p + 2) !== 0 || r.u8(p) > 120) return false
@@ -29,6 +31,16 @@ function readSlots(r: Reader, ptr: number, count: number, order: number[] | null
     })
   }
   return { rate: r.u8(info), slots }
+}
+
+// Salles des Ruines = les cartes dont les 12 places à terre sont des Zarbi, dans l'ordre des cartes (la 1re salle d'abord).
+function letterRooms(r: Reader, out: Record<string, WildTables>): void {
+  const number = (key: string): number => key.split('-').reduce((n, x) => n * 256 + Number(x), 0)
+  const rooms = Object.keys(out)
+    .filter((k) => out[k].land?.slots.every((s) => s.species === UNOWN_NUM))
+    .sort((a, b) => number(a) - number(b))
+  const letters = rooms.length ? findUnownRooms(r.rom) : null
+  if (letters?.length === rooms.length) rooms.forEach((k, i) => (out[k].land!.letters = letters[i]))
 }
 
 // En-tête sauvage (20 o) : groupe, carte, 2 o vides, puis pointeurs terre (12 emplacements), eau (5), Éclate-Roc (5), pêche (10).
@@ -61,5 +73,6 @@ export function extractWild(r: Reader): Record<string, WildTables> {
     if (fish) t.fish = fish
     if (land || water || rock || fish) out[`${r.u8(o)}-${r.u8(o + 1)}`] = t
   }
+  letterRooms(r, out)
   return out
 }

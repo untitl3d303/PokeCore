@@ -190,7 +190,9 @@ export const GEN4_ALIAS: Readonly<Record<number, string>> = {
   18: GEN4_SE.slidingDoor, 23: GEN4_SE.ball, 33: GEN4_SE.exp, 34: GEN4_SE.bikeHop, 37: GEN4_SE.fall, 45: GEN4_SE.warpIn,
   49: GEN4_SE.ballBounce0, 50: GEN4_SE.ballBounce1, 51: GEN4_SE.ballBounce2, 52: GEN4_SE.ballBounce3, 53: GEN4_SE.ballAbsorb, 54: GEN4_SE.ballThrow,
   106: GEN4_SE.eggHatch, 107: GEN4_SE.trayEnter, 108: GEN4_SE.trayBall, 109: GEN4_SE.trayEmpty, 241: GEN4_SE.door, 247: GEN4_SE.ballCaught,
-  256: GEN4_FANFARE.heal, 257: GEN4_FANFARE.levelUp, 259: GEN4_FANFARE.evolved, 263: GEN4_BGM.evolution, 264: GEN4_BGM.evolution, 319: ''
+  256: GEN4_FANFARE.heal, 257: GEN4_FANFARE.levelUp, 259: GEN4_FANFARE.evolved, 263: GEN4_BGM.evolution, 264: GEN4_BGM.evolution, 319: '',
+  // scène d'évolution (numéros libres de la table des chansons GBA)
+  900: 'SEQ_SE_DP_W025', 901: 'SEQ_SE_DP_W060C', 902: 'SEQ_SE_DP_W062', 903: 'SEQ_SE_DP_W080', 904: 'SEQ_SE_DP_KON', 905: 'SEQ_FANFA1'
 }
 
 /** Numéros spéciaux passés par le chemin des sons : cri, musique imposée par un script, musique de rencontre. */
@@ -210,7 +212,7 @@ export interface PlatinePcm {
 
 export type PlatineRequest =
   | { op: 'info' }
-  | { op: 'sound'; id: number }
+  | { op: 'sound'; id: number; loop?: boolean } // loop : bruit continu, avec ses points de boucle
   | { op: 'map'; group: number; index: number; surf: boolean; bike: boolean; special: number }
   | { op: 'battle'; trainer?: number; species?: number }
   | { op: 'encounter'; trainer: number }

@@ -61,7 +61,8 @@ export function pump(): void {
 
 function done(ref: MatchRef, o: MatchOutcome): void {
   if (!cup) return
-  if (o && 'team' in o) cup = recordGame(cup, ref, o.team)
+  if (o && 'draw' in o) cup = setLive(cup, ref, null) // match nul : rien de compté, pump le relance
+  else if (o && 'team' in o) cup = recordGame(cup, ref, o.team)
   else if (o) cup = walkover(cup, ref, o.loser === 0 ? 0 : 1)
   else cup = walkover(cup, ref, 1) // annulé sans coupable : le joueur du haut passe (le tournoi avance toujours)
   publish()

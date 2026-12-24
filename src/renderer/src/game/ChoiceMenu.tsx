@@ -6,16 +6,18 @@ import ChoiceBox from './ChoiceBox'
 interface Props {
   options: string[]
   cancelable: boolean
+  initial?: number // entrée surlignée à l'ouverture (ascenseur : étage actuel)
   onPick: (index: number) => void // -1 = annulé (touche B)
 }
 
 // Menu de choix des scripts (multichoice) : haut/bas, Entrée/A pour valider, B pour annuler si c'est permis.
 // Dessin : ChoiceBox (cadre ROM ou HUD selon Paramètres > Thème > Cadres).
-export default function ChoiceMenu({ options, cancelable, onPick }: Props) {
-  const [sel, setSel] = useState(0)
+export default function ChoiceMenu({ options, cancelable, initial = 0, onPick }: Props) {
+  const [sel, setSel] = useState(initial < options.length ? initial : 0)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.repeat && !menuDirection(e.keyCode)) return // touche tenue depuis le texte : ne choisit pas à la place du joueur
       if (isBackKey(e)) {
         e.preventDefault()
         if (cancelable) onPick(-1)

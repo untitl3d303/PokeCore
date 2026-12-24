@@ -28,10 +28,12 @@ export function readNcgr(blob: Buffer): Ncgr {
 
 // Déchiffrement : la graine est le premier u16, puis on avance d'un générateur linéaire à chaque u16
 // et on applique un ou exclusif avec ses 16 bits bas. Le premier u16 devient donc toujours 0.
-export function decryptChars(data: Buffer): Buffer {
+export function decryptChars(data: Buffer, fromEnd = false): Buffer {
   const out = Buffer.alloc(data.length)
-  let seed = data.readUInt16LE(0)
-  for (let i = 0; i + 1 < data.length; i += 2) {
+  const words = data.length >> 1
+  let seed = data.readUInt16LE(fromEnd ? data.length - 2 : 0)
+  for (let n = 0; n < words; n++) {
+    const i = (fromEnd ? words - 1 - n : n) * 2 // HeartGold : portraits des dresseurs chiffrés depuis la fin
     out.writeUInt16LE(data.readUInt16LE(i) ^ (seed & 0xffff), i)
     seed = (Math.imul(seed, 0x41c64e6d) + 0x6073) >>> 0
   }

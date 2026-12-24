@@ -22,8 +22,8 @@ export const CYCLING_SPECIALS = [GET_PLAYER_AVATAR_BIKE, EM_SWAP_REGISTERED_BIKE
 
 // Vieil homme du Centre de Lavandia : toujours le barde (pas d'échange de sauvegardes entre jeux) ; image lue dans la ROM
 export const EM_CURRENT_MAUVILLE_MAN = em(100) // Script_GetCurrentMauvilleMan -> VAR_RESULT = 0 (MAUVILLE_MAN_BARD)
-export const EM_BARD_SONG_CHANGED = em(101) // HasBardSongBeenChanged : 0 (chanson d'origine)
-export const EM_PLAY_BARD_SONG = em(106) // PlayBardSong : chant (voix des mots choisis) plus tard, le script continue
+export const EM_BARD_SONG_CHANGED = em(101) // HasBardSongBeenChanged (main/tvSpecials.ts)
+export const EM_PLAY_BARD_SONG = em(106) // PlayBardSong : paroles écrites à l'écran, sans voix chantée (renderer tvHost)
 export const EM_OLD_MAN_GFX = em(107) // SetMauvilleOldManObjEventGfx : VarSet(VAR_OBJ_GFX_ID_0, barde), exécuté dans la ROM
 export const MAUVILLE_MAN_SPECIALS = [EM_CURRENT_MAUVILLE_MAN, EM_BARD_SONG_CHANGED, EM_PLAY_BARD_SONG]
 // Autres personnages du vieil homme (branché seulement sur le barde) : jamais atteints tant que EM100 rend 0

@@ -140,10 +140,13 @@ export function inheritIvs<T extends Record<string, number>>(a: T, b: T, rand: (
 export interface SpecialResult {
   result: number // valeur pour specialvar (VAR_RESULT ou autre)
   vars?: Record<number, number> // variables posées par le special (0x8005 = prix)
+  chat?: import('./easyChat').ChatRequest // écran des mots choisis à ouvrir
   str?: Record<number, string> // 0..2 = {STR1}..{STR3}, 3 = gStringVar4 (affiché par le special 141)
   menu?: { options: string[]; values: number[]; cancel: number; target: number } // choix à faire par le joueur
   bag?: { pocket: number; cancel: number; target: number } // choix d'un objet dans le vrai Sac, bloqué sur une poche (annulé = cancel)
   pick?: { cancel: number; target: number; noEgg?: boolean } // choix d'un monstre dans l'écran Équipe (annulé = cancel)
+  light?: number // Pyramide de Combat : rayon du cercle de lumière (pixels) après le special
+  choose?: { labels: string[] } // Pyramide : objet à ôter (Sac plein) ; le special est rejoué avec VAR_0x8005 = choix + 1
 }
 
 export interface DaycareTick {

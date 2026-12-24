@@ -1,9 +1,12 @@
+import { conditionsOf } from '@shared/pokeblock'
+import { isJohto, isSinnoh } from './sinnohPlay'
 import { SINNOH_BALLS } from '@shared/sinnohBalls'
 import type { SaveData, StatId, StoredMon } from '@shared/mon'
 import type { GameNames } from '@shared/names'
 import { CATEGORY_FR, hiddenPower, NATURE_FR, TYPE_FR, type TeamMonView } from '@shared/team'
 import { maxPpOf } from '@shared/itemUse'
 import { gameDex } from './gameData'
+import { formOf } from '@shared/unown'
 import { computeStats } from './dex'
 import { itemLabel, itemNumberOf } from './bagUse'
 import { linkLabel } from './soulLink'
@@ -32,10 +35,13 @@ export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView 
       name: p.nickname ?? frSpecies,
       species: frSpecies,
       dex: sp.num,
+      form: formOf(sp.num, p),
       level: p.level,
       shiny: p.shiny,
       contestRibbons: p.contestRibbons?.some((r) => r > 0) ? p.contestRibbons : undefined,
       artistRibbon: p.ribbons?.includes('artist') || undefined,
+      sinnohRibbons: isSinnoh() && !isJohto() && p.sinnohRibbons?.some((r) => r > 0) ? p.sinnohRibbons : undefined,
+      cond: isSinnoh() && !isJohto() && p.cond ? conditionsOf(p) : undefined,
       gender: p.gender,
       types: sp.types.map((t) => TYPE_FR[t.toLowerCase()] ?? t),
       nature: NATURE_FR[nat.id] ?? nat.name,
@@ -61,7 +67,7 @@ export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView 
           category: CATEGORY_FR[m.category.toLowerCase()] ?? m.category,
           power: m.basePower,
           accuracy: m.accuracy === true ? 0 : m.accuracy,
-          pp: p.pp?.[i] ?? maxPp,
+          pp: Math.min(p.pp?.[i] ?? maxPp, maxPp), // le maximum change d'une génération à l'autre
           maxPp
         }
       }),

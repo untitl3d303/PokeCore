@@ -27,17 +27,17 @@ export interface TriangleTurn {
 }
 
 // La roche est touchée : trop de pas depuis la dernière fois -> retour au départ ; à la 11e fois, Deoxys sort.
-export function triangleTouch(vars: Record<number, number>, caps: number[], awakened: boolean): TriangleTurn {
+export function triangleTouch(vars: Record<number, number>, caps: number[], awakened: boolean, keys = { steps: VAR_DEOXYS_STEPS, num: VAR_DEOXYS_NUM }): TriangleTurn {
   if (awakened) return { result: 3, move: null }
-  const num = vars[VAR_DEOXYS_NUM] ?? 0
-  const steps = vars[VAR_DEOXYS_STEPS] ?? 0
-  vars[VAR_DEOXYS_STEPS] = 0
+  const num = vars[keys.num] ?? 0
+  const steps = vars[keys.steps] ?? 0
+  vars[keys.steps] = 0
   if (num !== 0 && steps > (caps[num - 1] ?? 0)) {
-    vars[VAR_DEOXYS_NUM] = 0
+    vars[keys.num] = 0
     return { result: 0, move: 0 }
   }
   if (num >= TRIANGLE_SPOTS - 1) return { result: 2, move: null }
-  vars[VAR_DEOXYS_NUM] = num + 1
+  vars[keys.num] = num + 1
   return { result: 1, move: num + 1 }
 }
 

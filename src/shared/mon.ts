@@ -27,6 +27,7 @@ export interface StoredMon {
   evs: Stats
   moves: string[]
   shiny: boolean
+  letter?: number // Zarbi : 0 à 27 (A..Z, « ! », « ? ») ; absente = déduite de l'uid (shared/unown)
   gender: 'M' | 'F' | 'N'
   ball: string
   originGame: string
@@ -52,22 +53,31 @@ export interface StoredMon {
   tradedIn?: true // reçu par échange : ne compte pas pour le dex Shiny (sauf évolution par échange)
   shinyOdds?: number // Shiny : taux réel de son tirage (1 sur N) ; absent = Shiny d'avant le step 501
   candyMode?: true // né ou monté dans une partie en mode Super Bonbon : pas légitime en Arène
+  sinnohRibbons?: number[] // rubans de concours de Sinnoh (même forme que contestRibbons, comptés à part)
   cond?: Partial<import('./pokeblock').Conditions> // conditions de concours (sang-froid, beauté, grâce, intelligence, robustesse, lustre) données par les blocs ; absent = 0
 }
 
 export interface SaveData {
   money: number // PROVISOIRE : 3000 au départ
   contestWinners?: (import('./contestHall').ContestWinnerSave | null)[] // gagnants des concours (13 places, voir contestHall) : tableaux du Hall et du Musée de Nénucrique
+  berryPowder?: number // Poudre Baies (Pot Poudre), 0 à 99999
+  berryCrushRecords?: number[] // meilleures vitesses du Croque-Baies (2, 3, 4, 5 joueurs), en 256es d'appuis par seconde
   blenderRecords?: number[] // records de vitesse du mixeur à baies (2, 3, 4 joueurs), en centièmes de tour par minute
-  coins?: number // jetons de la salle de jeux (Boîte Jetons), 9999 au plus ; absent = 0
+  coins?: number // jetons de la salle de jeux (Boîte Jetons), 9999 au plus (50 000 sur DS) ; absent = 0
   quickItem?: string // objet assigné au bouton rapide (clé du sac)
   flute?: 'black' | 'white' // Flûte Noire (moins de rencontres) ou Blanche (plus) jouée
   repelSteps?: number // pas restants de l'effet Repousse
   vsSeekerSteps?: number // Cherche VS : pas faits avec l'objet dans le Sac (100 = batterie pleine)
+  watchFrom?: number // montre de Sinnoh : total des pas quand le podomètre est parti de zéro
+  watchMarks?: { x: number; y: number }[] // montre de Sinnoh : places des 6 repères de la carte
+  watchHistory?: { uid: string; dex: number; at: number; letter?: number }[] // montre de Sinnoh : dernières créatures obtenues, gardées même relâchées
   repelItem?: string // dernier Repousse utilisé (clé du sac) : proposé de nouveau à la fin de l'effet
   repelMax?: number // pas du dernier Repousse utilisé (compteur affiché)
   hotbar?: (string | null)[] // 10 raccourcis d'objets (touches 1 à 0), clés du sac
   safari?: { balls: number; steps: number; feeders?: Feeder[]; from?: SaveLocation } // Hoenn : feeders = mangeoires posées ; au Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
+  johtoBug?: import('./johtoBug').JohtoBugSave // Johto : concours d'insectes (équipe confiée)
+  johtoSafari?: import('./johtoSafari').JohtoSafariSave // Johto : Parc Safari (zones posées, Balls, prises)
+  seals?: import('./sinnohSeals').SealSave // Sinnoh et Johto : sceaux, capsules et leurs porteurs
   pokeblocks?: Pokeblock[] // blocs du Coffret (Hoenn ; remplis par le mixeur et les concours, B7)
   respawn?: number // lieu de soin (setrespawn) : 1 = Bourg Palette
   sinnohRespawn?: SaveLocation // Sinnoh : case devant le dernier Centre qui a soigné
@@ -90,7 +100,7 @@ export interface SaveData {
   items: Record<string, number> // sac : identifiant Showdown -> quantité
   lastToPc?: string // uid du dernier monstre envoyé au PC (équipe pleine)
   pcItems?: Record<string, number> // PC du joueur (objets rangés) ; absent = objets de départ de la ROM pas encore posés
-  dex: { seen: number[]; caught: number[] } // numéros du dex
+  dex: { seen: number[]; caught: number[]; unownSeen?: number; unown?: number[] } // numéros du dex ; unownSeen : première lettre de Zarbi vue ; unown : lettres vues à Johto
   visited?: string[] // cartes de l'extérieur déjà visitées ("groupe-carte"), destinations du Vol
   visitedZones?: number[] // zones déjà visitées (villes, routes, grottes ; coop/seenZones) : on ne rejoint un ami que là
   location?: SaveLocation // où le joueur se trouvait à la dernière sauvegarde manuelle
@@ -101,13 +111,24 @@ export interface SaveData {
   wildKos?: number // monstres sauvages mis K.O. (pas les captures ; carte Dresseur, step 568)
   intro?: { gender: 0 | 1; rivalName: string } // présent = le discours d'ouverture du Prof. a été fait
   roamer?: import('./postLeague').RoamerState // Latios / Latias errant (Émeraude, après la Ligue)
+  honey?: import('./honey').HoneyState // Sinnoh : arbres à Miel enduits
+  sinnohRoam?: import('./sinnohRoam').SinnohRoam // créatures errantes de Sinnoh
+  sinnohBerries?: import('./sinnohBerries').SinnohBerrySave // Platine : plants de baies
+  sinnohPoffins?: import('./sinnohPoffin').Poffin[] // Platine : Boîte à Poffins
+  sinnohFashion?: import('./sinnohFashion').FashionSave // Platine : accessoires et fonds de la Boîte Mode
+  sinnohSeabreak?: true // stèle de la route 224 gravée : chemin du Paradis Fleuri ouvert
+  sinnohEventGifts?: true // objets d'évènement reçus après la Ligue (Sinnoh)
   trainerId?: number // numéro de dresseur (0-65535), tiré à la 1re lecture par un special de Hoenn (baie de la Route 120)
+  sbFought?: { day: number; keys: string[] } // bases d'amis dont on a déjà affronté (ou éconduit) le propriétaire aujourd'hui
   secretBase?: import('./secretBase').SecretBaseSave // base secrète du joueur (Émeraude) ; absent = pas de base
   roomDeco?: { group: number; index: number; deco: import('./secretBase').PlacedDeco[] } // poupées et coussins de la chambre (carte où l'on a utilisé l'ordinateur) ; absent = rien
   decorInv?: Record<number, number> // décorations possédées (numéro -> quantité, posées comprises)
   dewfordTrend?: import('./dewfordTrend').DewfordTrend // phrase à la mode de Myokara (Émeraude), tirée à la 1re lecture
+  trainerTower?: import('./trainerTower').TowerState // Tour des Dresseurs (Île 7) : défi en cours, chronomètre, records, lots
   hill?: import('./trainerHill').HillState // Butte d'entraînement d'Émeraude : défi en cours, chronomètre, meilleurs temps
   tent?: import('./battleTent').TentState // Tente de combat de Poivressel : défi en cours, monstres loués, récompense
+  tv?: import('./tvShows').TvSave // télé d'Émeraude : phrases, émissions en attente, reporters, chanson du barde
+  dsFrontier?: import('./sinnohFrontier').DsFrontierSave // Sinnoh et Johto : série de la Zone de Combat et points
   daycare?: DaycareData // monstre gardés à la pension et oeuf en attente
   berries?: import('./berryTree').BerrySave // arbres à baies (Émeraude) : états et heure de la dernière mise à jour ; absent = pas encore lus
   duelPending?: import('./coop/duel').DuelEscrow // mise bloquée pendant un combat entre joueurs (rendue si on gagne)
@@ -115,6 +136,7 @@ export interface SaveData {
   duelOutbox?: import('./coop/reconcile').DuelResultOut[] // résultats décidés par moi (autorité), en attente de l'accusé de l'invité
   tradesPending?: import('./coop/reconcile').TradeRecord[] // échanges entre joueurs en attente (séquestre / décision non accusée)
   tradesDone?: string[] // échanges entre joueurs terminés (« !tx » = annulés)
+  hofClears?: number // nombre de sacres à la Ligue (poupées d'Olga)
   hallOfFame?: import('./coop/hallOfFame').HofEntry // 1re victoire sur la Ligue : équipe et temps de jeu (Panthéon coop)
 }
 
@@ -133,6 +155,7 @@ export interface SaveStatus {
   party: number // taille de l'équipe
   introDone: boolean
   girl?: boolean // héroïne choisie au discours d'ouverture (images du vélo Cross)
+  rivalName?: string // nom du rival (discours d'ouverture ; à Johto : donné au policier)
   trainerName: string // nom choisi dans le jeu (discours du Prof.)
   dexCaught: number
   slotId: string // emplacement de sauvegarde actif
@@ -150,7 +173,7 @@ export interface SlotSummary {
   playSeconds: number
   badges: number
   dexCaught: number
-  party: { dex: number; shiny: boolean; level: number; name: string }[]
+  party: { dex: number; form?: number; shiny: boolean; level: number; name: string }[]
   introDone: boolean
   random: RandomOptions | null
   region: Region

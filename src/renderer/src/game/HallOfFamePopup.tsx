@@ -59,7 +59,7 @@ function useSprites(entries: HofEntry[]): Record<string, string | null> {
       entries.flatMap((e) =>
         e.team.map((m, i) =>
           window.api
-            .getBattleSprites(m.dex, m.shiny)
+            .getBattleSprites(m.dex, m.shiny, { form: m.form })
             .then((s) => [`${e.player}/${i}`, s.front] as const)
             .catch(() => [`${e.player}/${i}`, null] as const)
         )

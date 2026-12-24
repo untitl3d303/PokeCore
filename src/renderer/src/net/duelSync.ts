@@ -21,7 +21,7 @@ export function resultText(winner: Side | null, reason: DuelResultOut['reason'],
     reason === 'forfeit' ? (won ? tr(`${other} abandonne. `, `${other} forfeited. `) : tr('Tu abandonnes. ', 'You forfeited. '))
     : reason === 'disconnect' ? (won ? tr(`${other} s'est déconnecté. `, `${other} disconnected. `) : tr('Connexion perdue. ', 'Connection lost. '))
     : ''
-  return why + (message ?? (winner === null ? tr('Combat annulé.', 'Battle cancelled.') : won ? tr('Tu as gagné !', 'You won!') : tr('Tu as perdu.', 'You lost.')))
+  return why + (message ?? (winner === null ? (reason === 'ko' ? tr('Match nul.', "It's a draw.") : tr('Combat annulé.', 'Battle cancelled.')) : won ? tr('Tu as gagné !', 'You won!') : tr('Tu as perdu.', 'You lost.')))
 }
 
 // Autorité : décide (une fois), règle sa sauvegarde, puis envoie le résultat à l'invité (renvoyé tant qu'il n'a pas accusé).
@@ -42,14 +42,15 @@ export async function onResult(from: string, m: { id: string; winner: Side | nul
     if (journal.pending?.id !== m.id) send(from, { k: 'ack', id: m.id }) // rien à régler chez moi : l'autorité peut oublier
     return
   }
-  const r = await call<DuelSettled>({ op: 'apply', id: m.id, winner: m.winner, location: where() })
+  const r = await call<DuelSettled>({ op: 'apply', id: m.id, winner: m.winner, draw: m.winner === null && m.reason === 'ko', location: where() })
   await refreshJournal()
   send(from, { k: 'ack', id: m.id })
   if (!r.done) return
   const cur = getDuel().state
   if (cur && cur.id === m.id) {
     // combat fini : l'écran de combat reste ouvert sur la fin (le joueur le ferme) ; annulé : il se ferme
-    if (m.winner === null) set({ state: { ...cur, phase: 'cancelled', cancelReason: 'void' }, battle: false, view: null, waiting: false })
+    if (m.winner === null && m.reason === 'ko') set({ state: { ...cur, phase: 'done', winner: undefined, reason: 'ko' } }) // match nul : l'écran de combat reste jusqu'à sa fermeture
+    else if (m.winner === null) set({ state: { ...cur, phase: 'cancelled', cancelReason: 'void' }, battle: false, view: null, waiting: false })
     else set({ state: { ...cur, phase: 'done', winner: m.winner, reason: m.reason === 'cancel' ? undefined : m.reason } })
   }
   set({ notice: (live ? '' : tr(`Combat contre ${from} : `, `Battle against ${from}: `)) + resultText(m.winner, m.reason, 1, from, r.message) })

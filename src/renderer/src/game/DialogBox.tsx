@@ -9,7 +9,8 @@ import { getDisplay, subscribeDisplay } from '../settings/displayStore'
 import HudTextbox from './HudTextbox'
 import { useDsSkin } from './dsSkin'
 import { DsDialogFrame } from './DsDialog'
-import { getMapRegion } from './neighbors'
+import PhoneCallCard from './PhoneCallCard'
+import { getPlayRegion } from './neighbors'
 import type { Region } from '@shared/game'
 import { romHud, type DialogHud } from '@shared/romHud'
 
@@ -30,8 +31,8 @@ let frameRead = 0
 const frameListeners = new Set<() => void>()
 function subscribeFrame(l: () => void): () => void {
   frameListeners.add(l)
-  if (frameRegion !== getMapRegion()) {
-    frameRegion = getMapRegion()
+  if (frameRegion !== getPlayRegion()) {
+    frameRegion = getPlayRegion()
     romFrame = null // autre région : jamais l'ancien cadre en attendant
     romMenu = null
   }
@@ -252,11 +253,12 @@ function HudFrame({ text, waiting }: FrameProps) {
 
 export default function DialogBox() {
   const st = useSyncExternalStore(subscribeDialog, getDialogState)
-  useDsSkin() // habillage DS lu dès le début de la partie, avant le premier message
+  const skin = useDsSkin() // habillage DS lu dès le début de la partie, avant le premier message
   if (!st.open) return null
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-10 z-10 flex justify-center px-4">
-      <div className="pointer-events-auto w-full max-w-3xl" onClick={advance}>
+      <div className="pointer-events-auto w-full max-w-3xl" onClick={(e) => advance(e.timeStamp)}>
+        <PhoneCallCard skin={skin} />
         <DialogFrame text={st.text} waiting={st.waiting} />
       </div>
     </div>

@@ -13,6 +13,7 @@ import { currentRules } from './nuzlocke'
 import { BEAUTY_EVO } from '@shared/pokeblock'
 import { noteShinyEvolution } from './shinyHunt'
 import { placeMethod, sinnohEvoData } from './source/evoData'
+import { isJohto } from './sinnohPlay'
 import { itemFromDs } from '@shared/sinnohItems'
 import { itemKey as bagKey } from './storyOps'
 import type { Gen4EvoMethod } from './nds/gen4/gen4LevelMoves'
@@ -63,6 +64,7 @@ function sinnohOption(from: number, to: number, id: string): EvoOption | undefin
   const x = sinnohEvoData()?.table[from]?.find((e) => e.to === to)
   if (!x) return undefined
   if (x.method === 'heldDay' || x.method === 'heldNight') return { to: id, kind: 'level', level: 1, held: itemFromDs(x.param), when: x.method === 'heldDay' ? 'day' : 'night' }
+  if (x.method === 'beauty' && !isJohto()) return { to: id, kind: 'level', level: 1, beauty: x.param } // Platine : Beauté des Poffins (Barpau)
   if (x.method === 'partySpecies') return { to: id, kind: 'level', level: 1, partner: x.param }
   if (x.method === 'magneticField' || x.method === 'mossRock' || x.method === 'iceRock') return { to: id, kind: 'level', level: 1, place: x.method }
   return undefined
@@ -118,7 +120,7 @@ export function evolutionOptions(mon: StoredMon): EvoOption[] {
     const special = sinnohOption(sp.num, evo.num, evo.id)
     if (special) out.push(special)
     else if (evo.id in ADAPTED) out.push({ to: evo.id, ...ADAPTED[evo.id] })
-    else if (evo.id === 'milotic' && (modernRules() || sinnohEvoData())) out.push({ to: evo.id, kind: 'trade' }) // Sinnoh : pas de Poffins, donc pas de Beauté
+    else if (evo.id === 'milotic' && (modernRules() || sinnohEvoData())) out.push({ to: evo.id, kind: 'trade' }) // HeartGold : pas de Poffins (Platine : voir sinnohOption)
     else if (evo.id === 'milotic') out.push({ to: evo.id, kind: 'level', level: 1, beauty: BEAUTY_EVO }) // Émeraude : à la montée de niveau avec assez de Beauté
     else if (evo.evoType === 'levelMove') out.push({ to: evo.id, kind: 'level', level: 1, move: toID(evo.evoMove) })
     else if (evo.evoType === 'useItem') {

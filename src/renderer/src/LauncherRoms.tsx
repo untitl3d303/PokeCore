@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { REGIONS } from '@shared/game'
+import { REGIONS, SOON_REGIONS } from '@shared/game'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
+import { JOHTO_PLAYABLE } from '@shared/johtoGate'
 import { ROM_STATUS_LABEL, romLanguage, romTitle, type RomEntry, type RomInfo } from '@shared/rom'
 import { reloadLang } from './settings/langStore'
 import { tr } from '@shared/lang/tr'
@@ -146,6 +147,17 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
             'Facultatif : la ROM Platine (.nds) ajoute la région de Sinnoh et la génération 4 au Random.',
             'Optional: the Platinum ROM (.nds) adds the Sinnoh region and generation 4 to Random.'
           )}
+        </p>
+      )}
+      {JOHTO_PLAYABLE && (
+        <p className="text-xs text-slate-400">
+          {tr('Facultatif : la ROM HeartGold (.nds) ajoute la région de Johto (en construction).', 'Optional: the HeartGold ROM (.nds) adds the Johto region (work in progress).')}
+        </p>
+      )}
+      {SOON_REGIONS.length > 0 && (
+        <p className="text-xs text-sky-300">
+          {tr('Bientôt : ', 'Coming soon: ')}
+          {SOON_REGIONS.map((r) => `${r.game} (${r.name})`).join(', ')}.
         </p>
       )}
       <p className="text-xs text-slate-400">

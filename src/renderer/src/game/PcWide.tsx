@@ -5,7 +5,9 @@ import { STAT_IDS } from '@shared/mon'
 import { STAT_LABELS, type TeamMonView } from '@shared/team'
 import ItemIcon from './ItemIcon'
 import { eggStepsText } from './eggStepsText'
+import { SinnohRibbons } from './sinnohRibbons'
 import { eggHint, IvHexagon, ivColor, MonSprite, RibbonList } from './MonSummary'
+import { SinnohConditions } from './sinnohConditions'
 import { tr } from '@shared/lang/tr'
 
 // Pièces communes aux deux PC (jeu et lanceur) : cadre en largeur, cases, boutons de tri, fiche.
@@ -60,6 +62,7 @@ export interface PcCellMon {
   name: string
   level: number
   dex: number
+  form?: number // lettre de Zarbi
   shiny: boolean
   egg?: boolean
   dead?: boolean
@@ -98,7 +101,7 @@ export function PcCell({ mon, team, selected, cursor, onClick, ...rest }: CellPr
     >
       {mon && (
         <>
-          <MonSprite dex={mon.dex} egg={mon.egg} shiny={mon.shiny} className={`${team ? 'h-[66px] w-[66px]' : 'h-[58px] w-[58px]'} shrink-0 ${mon.dead ? 'opacity-40 grayscale' : ''}`} />
+          <MonSprite dex={mon.dex} form={mon.form} egg={mon.egg} shiny={mon.shiny} className={`${team ? 'h-[66px] w-[66px]' : 'h-[58px] w-[58px]'} shrink-0 ${mon.dead ? 'opacity-40 grayscale' : ''}`} />
           <span className={team ? 'flex min-w-0 flex-1 flex-col' : 'flex w-full min-w-0 items-baseline justify-center gap-1.5'}>
             <span className={`truncate text-[17px] font-bold ${mon.shiny ? 'text-[var(--accent)]' : ''}`}>
               {mon.shiny ? '★ ' : ''}
@@ -182,7 +185,7 @@ export function PcSummary({ mon, tags, footer }: { mon: TeamMonView | null | und
         ) : (
           <>
             <div className="flex items-center gap-3">
-              <MonSprite dex={mon.dex} shiny={mon.shiny} female={mon.gender === 'F'} className="h-[92px] w-[92px] shrink-0" />
+              <MonSprite dex={mon.dex} form={mon.form} shiny={mon.shiny} female={mon.gender === 'F'} className="h-[92px] w-[92px] shrink-0" />
               <div className="flex min-w-0 flex-col items-start gap-1">
                 <div className={`max-w-full truncate text-[25px] leading-7 font-bold ${mon.shiny ? 'text-[var(--accent)]' : ''}`}>
                   {mon.shiny ? '★ ' : ''}
@@ -240,6 +243,8 @@ export function PcSummary({ mon, tags, footer }: { mon: TeamMonView | null | und
               <div className="flex min-w-0 flex-1 justify-center">
                 <IvHexagon ivs={mon.ivs} className="h-[160px] w-[160px]" />
                 <RibbonList ribbons={mon.contestRibbons} artist={mon.artistRibbon} />
+                <SinnohRibbons ribbons={mon.sinnohRibbons} />
+                <SinnohConditions cond={mon.cond} />
               </div>
             </div>
           </>

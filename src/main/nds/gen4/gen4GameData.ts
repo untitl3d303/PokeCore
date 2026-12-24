@@ -1,11 +1,13 @@
 // Données de texte et de chiffres de Platine aux formats lus dans la ROM GBA (noms, encyclopédie, croissance, CT).
 // ROM françaises (banques reconnues par leur contenu). Aucun numéro de banque ni d'adresse écrit.
-import { DS_ITEM_BASE, DS_ITEM_COUNT, itemToDs } from '@shared/sinnohItems'
+import { DS_ITEM_BASE, itemToDs } from '@shared/sinnohItems'
 import type { GrowthData } from '@shared/growth'
 import type { GameNames } from '@shared/names'
 import type { DexEntry } from '../../gbaDex'
 import { titleCase } from '../../gbaNames'
 import type { NdsRom } from '../ndsRom'
+import { hgssTmMoves } from '../hgss/hgssMoves'
+import { isHgss } from '../hgss/hgssRom'
 import type { NdsSpecies } from '../ndsSpecies'
 import { readGen4DexTexts, type Gen4DexTexts } from './gen4Dex'
 import { readGen4Items } from './gen4Items'
@@ -57,7 +59,7 @@ export const gen4TextLists = memo((rom): Gen4TextLists => {
   const dex: Gen4DexTexts = dexTexts(rom)
   const items = readGen4Items(rom)
   const trainers = readDsTrainers(rom)
-  const menu = find('menu principal', (t) => t.length < 20 && /^POK.DEX$/.test(t[0]) && /^POK.MON$/.test(t[1] ?? ''))
+  const menu = find('menu principal', (t) => t.length < 40 && /^POK.DEX$/.test(t[0]) && /^POK.MON$/.test(t[1] ?? ''))
   return {
     types: find('types', (t) => t.length === 18 && t[0] === 'NORMAL'),
     natures: dex.natures,
@@ -94,7 +96,7 @@ export const gen4GameNames = memo((rom): GameNames => {
     itemPockets[id] = gba && pocket === 6 ? 1 : pocket
   }
   for (let id = 0; id < GBA_ITEMS; id++) put(id, itemToDs(id), true)
-  for (let n = 1; n < DS_ITEM_COUNT; n++) if (itemToDs(DS_ITEM_BASE + n) === n) put(DS_ITEM_BASE + n, n, false)
+  for (let n = 1; n < d.names.length; n++) if (itemToDs(DS_ITEM_BASE + n) === n) put(DS_ITEM_BASE + n, n, false)
   return {
     species: dex.species.map((s, n) => (n === 0 ? '' : titleCase(s))),
     moves: dex.moves.map((m, n) => (n === 0 ? '' : m)),
@@ -153,6 +155,6 @@ export const gen4RegionalDex = memo((rom): number[] => {
 
 /** CT01..CT50 puis les 8 CS (forme de tms.json). CT51..CT92 sont des objets propres à la DS : sinnohTmMove. */
 export function gen4Tms(rom: NdsRom): number[] {
-  const all = readGen4Items(rom).tmMoves
+  const all = isHgss(rom) ? hgssTmMoves(rom) : readGen4Items(rom).tmMoves
   return [...all.slice(0, 50), ...all.slice(92, 100)]
 }

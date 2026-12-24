@@ -24,6 +24,8 @@ import type { MenuScreens } from '@shared/menuScreens'
 import RomPartyMenu from './RomPartyMenu'
 import RomBagMenu from './RomBagMenu'
 import DsPartyMenu from './DsPartyMenu'
+import DsLearnMenu from './DsLearnMenu'
+import type { DsMenuSkin } from '@shared/dsMenus'
 import DsBagMenu from './DsBagMenu'
 import { BAG_CATEGORIES, BAG_PAGE, bagCategories, bagPages, moveBagCursor, type BagCategory } from '@shared/battleBag'
 
@@ -275,6 +277,8 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   }
 
   // cadres ROM : Équipe et Sac s'ouvrent en plein écran, avec leur propre clavier
+  // Sinnoh, cinquième attaque : les écrans de la console
+  const dsLearn = !glass && ds?.menus?.sheet && screenSlot ? view.learnPrompt?.ds : undefined
   const romScreen = !glass && !!(ds?.menus || menus) && !!screenSlot && !!ui?.fontNormal && !!ui.font && !learn && !(ask && !ask.picking) && (current === 'party' || current === 'target' || current === 'bag')
 
   // « Voulez-vous changer de monstre ? » : le curseur démarre sur NON (case 2), le joueur va sur OUI lui-même.
@@ -304,7 +308,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   }, [promptKey])
 
   useEffect(() => {
-    if (romScreen) return
+    if (romScreen || dsLearn) return
     const onKey = (e: KeyboardEvent): void => {
       if (promptKey && (e.repeat || performance.now() - promptOpenedAt.current < 400)) return
       if (isBackKey(e)) {
@@ -360,6 +364,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   )
   const link = 'mt-2 text-sm text-slate-300 underline'
 
+  if (dsLearn && screenSlot) return createPortal(<DsLearnMenu skin={ds as DsMenuSkin} learn={dsLearn} onAnswer={(forget) => onAct({ type: 'learn', forget })} />, screenSlot)
   if (romScreen && ui && screenSlot) {
     const Bag = ds?.menus ? DsBagMenu : RomBagMenu
     const partyProps = {

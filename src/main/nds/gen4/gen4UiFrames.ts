@@ -1,7 +1,8 @@
 // Boîtes de dialogue, cadre des menus, flèche d'attente et curseur.
 import type { NdsRom } from '../ndsRom'
 import { archive, blit, canvas, chars, drawTile, fill, paint, palette, tile4, type Img } from './gen4UiGfx'
-import type { DsFonts } from './gen4UiFont'
+import { isHgss } from '../hgss/hgssRom'
+import { fontArrow, type DsFonts } from './gen4UiFont'
 import { menuArrow } from './gen4UiSearch'
 
 export const FRAME_COUNT = 20
@@ -63,5 +64,5 @@ export function waitArrows(rom: NdsRom, style = 0): Img[] {
 }
 
 export function menuCursor(rom: NdsRom, fonts: DsFonts): Img {
-  return paint(menuArrow(rom), 8, fonts.textPalette)
+  return paint(isHgss(rom) ? fontArrow(rom) : menuArrow(rom), 8, fonts.textPalette)
 }

@@ -3,7 +3,6 @@
 import type { Side } from '@pkmn/sim'
 import type { PalaceTable } from '@shared/palace'
 import { defaultLoc, needsTarget, type Slot } from './battleDoubles'
-import { gameDex } from './gameData'
 import { palaceMove, type PalaceFlags, type PalaceRequestMove } from './battlePalace'
 import type { SimMon } from './simTypes'
 
@@ -50,8 +49,8 @@ export function palaceDoublesCommand(
       continue
     }
     const m = moves[c.index]
-    const target = m.target ?? gameDex.moves.get(m.id ?? m.move).target
-    const loc = needsTarget(target) ? ` ${target !== 'adjacentAlly' && target !== 'adjacentAllyOrSelf' ? tgt.slot + 1 : defaultLoc(target, s as Slot)}` : ''
+    const target = m.target // absent : aucune cible acceptée
+    const loc = target && needsTarget(target) ? ` ${target !== 'adjacentAlly' && target !== 'adjacentAllyOrSelf' ? tgt.slot + 1 : defaultLoc(target, s as Slot)}` : ''
     cmds.push(`move ${c.index + 1}${loc}`)
   }
   return { cmd: cmds.join(', '), unable }

@@ -1,3 +1,4 @@
+import { fieldSounds } from './gbaFieldSe'
 import type { Reader } from './gbaMaps'
 import { encodePngRgba } from './pngRgba'
 import { spritePalette, toPng, type SpriteOut } from './gbaSprites'
@@ -259,6 +260,7 @@ export function extractFieldFx(r: Reader): { meta: FieldFxMeta; files: FieldFxFi
   if (!table) return null
   const files: FieldFxFile[] = []
   const meta: FieldFxMeta = { cutSe: callbackSe(r, table, FLDEFF.cutTree), smashSe: callbackSe(r, table, FLDEFF.rockSmash), blobDirs: null, band: false, bandIndoor: false }
+  Object.assign(meta, fieldSounds(r, meta.cutSe))
   const blob = surfBlob(r, table)
   if (blob) meta.blobDirs = blob.dirs
   const steps = bandSteps(r, table)

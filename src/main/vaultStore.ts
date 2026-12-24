@@ -6,6 +6,7 @@ import { syncSlot, type VaultFile, type VaultMonView } from '@shared/vault'
 import type { GameNames } from '@shared/names'
 import { gameDex } from './gameData'
 import { speciesName } from './frNames'
+import { formOf } from '@shared/unown'
 import { teamMonView } from './teamView'
 import { eggTeamView } from './eggView'
 
@@ -47,6 +48,7 @@ export async function vaultView(names: GameNames | null, liveSlots: Set<string>)
       name: egg?.name ?? mon.nickname ?? speciesName(names, mon.species) ?? mon.species,
       species: egg?.species ?? speciesName(names, mon.species) ?? mon.species,
       dex: egg?.dex ?? sp.num,
+      form: egg ? undefined : formOf(sp.num, mon),
       level: mon.level,
       shiny: !egg && mon.shiny,
       illegit: mon.illegit === true,

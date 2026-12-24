@@ -9,6 +9,8 @@ import { SINNOH_BADGE, SINNOH_TRAINER } from '@shared/sinnohFlags'
 // Sinnoh : fiches de la ROM Platine qui portent le portrait du héros et de l'héroïne
 const SINNOH_HERO = [613, 616]
 import { word } from '@shared/lang/words'
+import { JOHTO_HERO } from '@shared/johtoHero'
+import { getPlayRegion } from './neighbors'
 import MonIcon from './MonIcon'
 import './trainer.css'
 
@@ -48,7 +50,7 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
     let alive = true
     if (base === SINNOH_BADGE) {
       void window.api
-        .getTrainerPic(SINNOH_TRAINER + SINNOH_HERO[card.gender === 1 ? 1 : 0])
+        .getTrainerPic(SINNOH_TRAINER + (getPlayRegion() === 'johto' ? JOHTO_HERO : SINNOH_HERO)[card.gender === 1 ? 1 : 0])
         .then((b64) => alive && setPortrait(b64 ? `data:image/png;base64,${b64}` : null))
         .catch(() => null)
       return () => {
@@ -57,7 +59,7 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
     }
     void window.api
       .getOakIntro()
-      .then((p) => alive && setPortrait(!p ? null : p.kind === 'birch' ? (card.gender === 1 ? p.girl : p.boy) : card.gender === 1 ? p.leaf : p.red))
+      .then((p) => alive && setPortrait(p?.kind === 'birch' ? (card.gender === 1 ? p.girl : p.boy) : p?.kind === 'oak' ? (card.gender === 1 ? p.leaf : p.red) : null))
       .catch(() => null)
     return () => {
       alive = false
@@ -155,7 +157,7 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
       <div className="grid shrink-0 grid-cols-6 gap-2.5">
         {team.map((m) => (
           <div key={m.uid} className="trc-panel flex min-w-0 items-center gap-1.5 px-2.5 py-1 text-sm">
-            {m.egg ? <span className="h-8 w-8 shrink-0" /> : <MonIcon n={m.dex} />}
+            {m.egg ? <span className="h-8 w-8 shrink-0" /> : <MonIcon n={m.dex} form={m.form} />}
             <span className="min-w-0 truncate font-semibold">{m.egg ? tr('Œuf', 'Egg') : m.name}</span>
             {!m.egg && <span className="trc-lbl shrink-0 normal-case tracking-normal">{tr('N.', 'Lv.')}{m.level}</span>}
           </div>

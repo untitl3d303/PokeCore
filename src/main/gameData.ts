@@ -1,14 +1,18 @@
 import { Dex } from '@pkmn/dex'
 import { isSinnoh } from './sinnohPlay'
 
-// Génération des règles : tout (attaques, stats, types, learnsets, simulateur) vient de monstre Showdown
-// à cette génération. Pour passer à une génération supérieure, on change seulement cette valeur.
+// Génération des régions GBA. Les règles (attaques, objets, simulateur) viennent de Showdown à la génération de la
+// région jouée : 3e à Kanto et Hoenn, 4e à Sinnoh et Johto (rulesGen). La région change sans relancer l'appli :
+// gameDex relit donc la génération à chaque accès, ne rien garder de lui d'une partie à l'autre si cela en dépend.
 export const GEN = 3
-export const gameDex = Dex.forGen(GEN)
-export const battleFormat = `gen${GEN}customgame`
-export const doublesFormat = `gen${GEN}doublescustomgame` // combats doubles (dresseurs « double » de la ROM)
+export const gbaDex = Dex.forGen(GEN) // toujours la 3e : duels entre joueurs, IA des ROM GBA
+export const battleFormat = `gen${GEN}customgame` // duels entre joueurs
+export const rulesGen = (): 3 | 4 => (isSinnoh() ? 4 : GEN)
+export const gameDex: typeof gbaDex = new Proxy(gbaDex, { get: (_, key) => Reflect.get(Dex.forGen(rulesGen()), key) })
+/** Format du simulateur pour un combat contre la partie (sauvage ou dresseur). */
+export const regionFormat = (doubles: boolean): string => `gen${rulesGen()}${doubles ? 'doubles' : ''}customgame`
 
-export const LAST_GEN = 5 // dernières espèces et attaques connues (celles de la ROM DS) ; les règles de combat restent celles de GEN
+export const LAST_GEN = 5 // dernières espèces et attaques connues (celles de la ROM DS) ; les règles restent celles de rulesGen
 
 // Générations cochées dans le Random de la partie active (null = partie sans Random). Branché par saveStore.
 let playGens: () => number[] | null = () => null
@@ -32,7 +36,7 @@ export function setNativeLearnsets(f: (species: string) => Promise<Learnset | nu
 }
 
 /** Dernière génération présente dans la région jouée, sans Random : Sinnoh a la 4e. */
-export const homeGen = (): number => (isSinnoh() ? 4 : GEN)
+export const homeGen = (): number => rulesGen()
 
 // Une évolution existe si sa génération est cochée. Une espèce garde toujours celles de sa génération ou d'avant.
 export function evolutionAllowed(from: { gen: number }, to: { gen: number }): boolean {

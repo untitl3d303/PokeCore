@@ -1,5 +1,7 @@
 import type { VsSeekerData } from './vsSeeker'
 import type { SafariData } from './safariData'
+import type { PuzzleArt } from './johtoPuzzle'
+import type { JohtoSceneAsk, LegendArt, TrainShot } from './johtoScenes'
 import type { Pokeblock } from './safariEm'
 import type { BlockCaseView, BlockGiveResult } from './pokeblockCase'
 import type { FieldFxMeta } from './fieldFx'
@@ -25,6 +27,7 @@ export interface ProfileData {
   nameColor: number // couleur du pseudo en coop (-1 = au hasard, 0-7 = coop/nameColor.ts)
 }
 import type { TownMapData } from './townMap'
+import type { MiniMapPlace, MiniMapRoads } from './miniMap'
 import type { SinnohTownData } from './sinnohTownMap'
 import type { CableCarMeta } from './cableCarScene'
 import type { LavaFxMeta, LavaSheet } from './lavaFx'
@@ -121,7 +124,7 @@ export interface BirchIntroPayload {
   meta: BirchIntroMeta
 }
 
-export type IntroPayload = (OakIntroPayload & { kind: 'oak' }) | BirchIntroPayload
+export type IntroPayload = (OakIntroPayload & { kind: 'oak' }) | BirchIntroPayload | import('./rowanIntro').RowanPayload
 
 export interface MoveAnimGfx {
   pics: Record<string, string>
@@ -151,7 +154,7 @@ import type { PokenavTutorial } from './pokenav'
 import type { RematchView } from './emRematch'
 
 // Parc Safari : Safari Balls et pas restants
-export type SafariStatus = { balls: number; steps: number; from?: SaveLocation }
+export type SafariStatus = { balls: number; steps: number; from?: SaveLocation; label?: string; quit?: string; swap?: string } // label, quit, swap : concours d'insectes (Johto)
 
 export const IPC = {
   romImport: 'rom:import',
@@ -171,6 +174,8 @@ export const IPC = {
   battleUpdate: 'battle:update',
   duelCall: 'duel:call', // combat entre joueurs (src/main/duel.ts)
   duelUpdate: 'duel:update',
+  towerLink: 'towerlink:call', // Tour de Combat à deux (src/main/towerLink.ts)
+  towerLinkUpdate: 'towerlink:update',
   battleSprites: 'battle:sprites',
   battleBackground: 'battle:background',
   battleTransition: 'battle:transition',
@@ -180,6 +185,19 @@ export const IPC = {
   hudFont: 'hud:font',
   itemIcon: 'item:icon',
   monIcon: 'mon:icon',
+  johtoFollower: 'johto:follower',
+  johtoFollowerTalk: 'johto:followerTalk',
+  johtoPlaceSign: 'johto:placeSign',
+  sinnohSignBoard: 'sinnoh:signBoard',
+  sinnohSeals: 'sinnoh:seals',
+  sinnohPoffins: 'sinnoh:poffins',
+  sinnohContest: 'sinnoh:contest',
+  sinnohWatch: 'sinnoh:watch',
+  sinnohPlants: 'sinnoh:plants',
+  sinnohWatchData: 'sinnoh:watchData',
+  sinnohWatchMarks: 'sinnoh:watchMarks',
+  sinnohWatchIcon: 'sinnoh:watchIcon',
+  sinnohWatchSteps: 'sinnoh:watchSteps',
   g4Scene: 'ds:g4Scene',
   platineAnim: 'platine:anim',
   platineBall: 'platine:ball',
@@ -210,10 +228,13 @@ export const IPC = {
   wallClock: 'wallclock:get',
   slotMachine: 'slot:get',
   slotLuck: 'slot:luck',
+  kantoSlot: 'slot:kanto',
   slotCoins: 'slot:coins',
   rouletteGet: 'roulette:get',
   blenderGet: 'blender:get',
   blenderFinish: 'blender:finish',
+  berryCrushGet: 'berry-crush:get',
+  berryCrushFinish: 'berry-crush:finish',
   contestGet: 'contest:get',
   contestSpecial: 'contest:special',
   contestSession: 'contest:session',
@@ -292,6 +313,8 @@ export const IPC = {
   hotbarSet: 'bag:hotbar-set',
   dexGet: 'dex:get',
   townMap: 'town:map',
+  miniMapPlace: 'mini-map:place',
+  miniMapRoads: 'mini-map:roads',
   ferryDest: 'ferry:dest',
   cableCarDest: 'cablecar:dest',
   cableCarScene: 'cablecar:scene',
@@ -321,11 +344,19 @@ export const IPC = {
   vsSeekerDrain: 'vsseeker:drain',
   repelStatus: 'repel:status',
   safariGet: 'safari:get',
+  johtoScene: 'johto:scene',
   daycareSpecial: 'daycare:special',
   tentSpecial: 'tent:special',
+  annexSpecial: 'tent:annex',
   tentView: 'tent:view',
+  domeView: 'dome:view',
+  domePick: 'dome:pick',
+  towerCall: 'tower:call',
   hillCall: 'hill:call',
+  sbCall: 'sb:call',
+  pyramidCall: 'pyramid:call',
   tentPick: 'tent:pick',
+  sinnohTower: 'sinnoh:tower',
   stateSpecial: 'special:state',
   gridSpecial: 'special:grid',
   cyclingResults: 'special:cycling',
@@ -341,10 +372,15 @@ export const IPC = {
   repelAllows: 'repel:allows',
   fish: 'fish:cast',
   sinnohStarter: 'sinnoh:starter',
+  sinnohStarterCase: 'sinnoh:starter-case',
+  johtoStarterCase: 'johto:starter-case',
+  johtoLabBalls: 'johto:lab-balls',
+  johtoPhoneCaller: 'johto:phone-caller',
   sinnohHealed: 'sinnoh:healed',
   sinnohFly: 'sinnoh:fly',
   sinnohTownMap: 'sinnoh:town-map',
   sinnohMoving: 'sinnoh:moving',
+  sinnohSharp: 'sinnoh:sharp',
   sinnohGender: 'sinnoh:gender',
   shopGet: 'shop:get',
   shopAct: 'shop:act',
@@ -396,6 +432,8 @@ export interface PreloadApi {
   battleAct: (action: BattleAction) => Promise<void>
   duelCall: (req: import('./coop/duelProtocol').DuelRequest) => Promise<unknown> // combat entre joueurs (renderer : net/duelApi.ts)
   onDuelUpdate: (cb: (u: import('./coop/duelProtocol').DuelUpdate) => void) => () => void
+  towerLink: (req: import('./towerLink').LinkRequest) => Promise<unknown> // Tour de Combat à deux
+  onTowerLink: (cb: (u: import('./towerLink').LinkUpdate) => void) => () => void
   onBattleUpdate: (cb: (view: BattleView) => void) => () => void
   getBattleSprites: (dexNum: number, shiny: boolean, look?: import('./monLook').MonLook) => Promise<BattleSprites>
   getBattleUi: () => Promise<BattleUi | null>
@@ -411,7 +449,20 @@ export interface PreloadApi {
   getBadgeImage: (n: number) => Promise<string | null> // sprite 16x16 du badge n (0-7), lu dans la ROM
   getItemIcon: (n: number) => Promise<string | null> // icône 24x24 de l'objet n (PNG en data URL), lue dans la ROM
   getEggGfx: () => Promise<{ hatch: string | null; shard: string | null; front: string | null }> // animation d'éclosion (4 images 32x32, 4 éclats 8x8) et image de l'oeuf, lues dans la ROM
-  getMonIcon: (id: number) => Promise<string | null> // icône 32x64 (2 images) de l'espèce id, lue dans la ROM (compagnon)
+  getMonIcon: (id: number, form?: number) => Promise<string | null> // icône 32x64 (2 images) de l'espèce id, lue dans la ROM (compagnon)
+  getJohtoFollower: (who: import('./johtoFollower').PetWho) => Promise<import('./johtoFollower').PetView | null> // dessin de terrain
+  sinnohSeals: <A extends import('./sinnohSeals').SealAsk>(ask: A) => Promise<import('./sinnohSeals').SealAnswer<A> | null> // sceaux : éditeur et étal
+  sinnohPoffins: <A extends import('./sinnohPoffinBox').PoffinAsk>(ask: A) => Promise<import('./sinnohPoffinBox').PoffinAnswer<A> | null> // Boîte à Poffins
+  sinnohContest: <A extends import('./sinnohContestShow').ContestAsk>(ask: A) => Promise<import('./sinnohContestShow').ContestAnswer<A> | null> // concours : épreuves
+  sinnohWatch: () => Promise<import('./sinnohWatch').WatchArt | null> // montre : images de la ROM
+  sinnohPlants: (seen: number[]) => Promise<import('./sinnohBerries').SinnohPlantView | null> // Platine : plants de baies à dessiner
+  sinnohWatchData: (at: import('./mon').SaveLocation | null) => Promise<import('./sinnohWatchArt').WatchData> // montre : ce qu'elle lit de la partie
+  sinnohWatchMarks: (marks: { x: number; y: number }[]) => Promise<void> // repères de la carte
+  sinnohWatchIcon: (species: number) => Promise<import('./dsImg').Img | null> // 0 = oeuf
+  sinnohWatchSteps: (reset: boolean) => Promise<number>
+  sinnohSignBoard: (group: number, index: number, type: number, icon: number, local: number) => Promise<import('./signBoard').SignBoard | null>
+  getJohtoPlaceSign: (group: number, index: number, name: string) => Promise<string | null> // panneau d'entrée de zone de HeartGold
+  johtoFollowerTalk: (uid: string) => Promise<import('./johtoFollower').PetTalk | null>
   getRomBytes: () => Promise<Uint8Array | null>
   getAvatarParts: () => Promise<Record<number, import('./avatarRom').PartSheet> | null> // planches de marche de la ROM (personnage composé)
   getSaveStatus: () => Promise<SaveStatus>
@@ -432,10 +483,13 @@ export interface PreloadApi {
   completeIntro: (r: { gender: 0 | 1; rivalName: string; playerName: string }) => Promise<SaveStatus>
   getWallClock: (mode: 'start' | 'view', gender: 0 | 1) => Promise<import('./wallClock').WallClockPayload | null> // horloge murale (Émeraude)
   getSlotMachine: (machine: number) => Promise<import('./slotMachine').SlotPayload | null> // machine à sous (Émeraude)
+  getKantoSlotMachine: () => Promise<import('./kantoSlotTypes').KantoSlotPayload | null> // machine à sous (Rouge Feu / Vert Feuille)
   slotLuck: (machine: number) => Promise<number> // GetSlotMachineId : chance 0..5
   setSlotCoins: (coins: number) => Promise<void> // jetons à la fin de la partie
   getRoulette: () => Promise<import('./rouletteTypes').RoulettePayload | null> // roulette (Émeraude)
   blenderGet: () => Promise<import('./blenderTypes').BlenderPayload | null> // mixeur à baies : images, textes, baies du Sac (null = pas Émeraude)
+  berryCrushGet: () => Promise<import('./berryCrushTypes').CrushPayload | null> // Croque-Baies : images, textes, règles, baies et poudre
+  berryCrushFinish: (id: number, seat: number, res: import('./berryCrush').CrushResults) => Promise<import('./berryCrushTypes').CrushPayload | null> // fin d'une partie (une seule fois)
   blenderFinish: (items: number[], rpm: number, block: import('./blenderTypes').BlenderBlock) => Promise<import('./blenderTypes').BlenderFinish> // fin du mélange : baie retirée, bloc rangé
   contestGet: (slot: number, fromScript?: boolean) => Promise<import('./contestGfxTypes').ContestPayload | null> // concours (Émeraude) : données de la ROM + le monstre de la case `slot` (null = pas Émeraude ou case vide)
   contestSpecial: (id: number, v: { v8004: number; v8005: number; v8006: number; rank: number; category: number }) => Promise<import('./daycare').SpecialResult | null> // specials du Hall des concours (état du concours, rubans, tableaux)
@@ -507,8 +561,10 @@ export interface PreloadApi {
   getDexInfo: () => Promise<{ category: string; height: number; weight: number; text: string }[] | null>
   /** dex régional : numéros nationaux dans son ordre (Kanto 1-151, Hoenn 202 en Émeraude) */
   getRegionalDex: () => Promise<number[]>
-  getDex: () => Promise<{ seen: number[]; caught: number[] }>
+  getDex: () => Promise<{ seen: number[]; caught: number[]; unownSeen?: number }>
   getTownMap: (here: { group: number; index: number; x: number; y: number } | null) => Promise<TownMapData | null>
+  miniMapPlace: (who: { id: string; group: number; index: number; x: number; y: number }[]) => Promise<MiniMapPlace | null> // who[0] = « me »
+  miniMapRoads: (key: string) => Promise<MiniMapRoads | null>
   getFerryDest: (port: number) => Promise<{ group: number; map: number; x: number; y: number } | null>
   getCableCarDest: (towardRoute: boolean) => Promise<{ group: number; map: number; x: number; y: number } | null>
   getSbSparkle: () => Promise<{ sheet: LavaSheet; png: string } | null> // paillettes du tapis brillant (cache) ; null = pas d'image
@@ -548,11 +604,19 @@ export interface PreloadApi {
   safariFeederPlace: (map: number, x: number, y: number, slot: number) => Promise<{ index: number; name: string }> // pose le bloc `slot` du Coffret
   safariBlocks: () => Promise<Pokeblock[]> // blocs du Coffret
   safariGet: () => Promise<{ status?: SafariStatus; data: SafariData | null }> // Parc Safari : balles/pas restants, scripts et textes de la ROM
+  johtoScene: <A extends JohtoSceneAsk>(ask: A) => Promise<(A extends { kind: 'puzzle' } ? PuzzleArt : A extends { kind: 'unown' } ? import('./johtoScenes').UnownHint : A extends { kind: 'eyes' | 'waves' } ? LegendArt : A extends { kind: 'voltorb' } ? { art: import('./johtoVoltorb').VoltorbArt; tables: import('./johtoVoltorb').VoltorbTables } : TrainShot) | null> // Johto : images d'une grande scène animée
   daycareSpecial: (id: number, v8004: number, v8005: number) => Promise<SpecialResult | null> // specials de la pension (MAIN_SPECIALS)
   tentSpecial: (id: number, v: [number, number, number], here: SaveLocation | null) => Promise<SpecialResult | null> // Tente de Poivressel (VAR_0x8004-0x8006)
+  annexSpecial: (id: number, v: number[], vals: Record<number, number>) => Promise<SpecialResult | null> // salles annexes de la Zone de Combat (src/main/frontierAnnex.ts)
   tentView: () => Promise<TentView | null> // écran de location / d'échange
+  domeView: () => Promise<import('./frontierDome').DomeView | null> // Dôme de Combat : tableau et fiches
+  domePick: (picks: number[]) => Promise<boolean> // les 2 monstres envoyés au prochain combat
+  towerCall: (op: string, ...args: unknown[]) => Promise<unknown> // Tour des Dresseurs (src/main/trainerTowerIpc.ts)
   hillCall: (op: string, ...args: unknown[]) => Promise<unknown> // Butte d'entraînement (src/main/trainerHillIpc.ts)
+  sbCall: (op: string, ...args: unknown[]) => Promise<unknown> // bases secrètes, combat contre le propriétaire (src/main/sbBattle.ts)
+  pyramidCall: (op: string, ...args: unknown[]) => Promise<unknown> // Pyramide de Combat (src/main/pyramidBattle.ts)
   tentPick: (mode: 'rent' | 'swap' | 'own', picks: number[]) => Promise<boolean>
+  sinnohTower: (req: import('./sinnohFrontierFlow').DsTowerAsk) => Promise<unknown> // Tour de Combat DS
   stateSpecial: (id: number, st: StoryStateIn) => Promise<StateSpecialReply | null> // specials Émeraude qui lisent drapeaux / variables / carte (STATE_SPECIALS)
   gridSpecial: (id: number, grid: { width: number; height: number; blocks: number[] }, v8004: number) => Promise<{ x: number; y: number; id: number; imp: boolean }[] | null> // arène de Voltère : blocs posés par la ROM
   cyclingResults: (frames: number, collisions: number) => Promise<{ result: number; str1: string; str2: string; vars: [number, number, number] } | null> // Piste Cyclable : note et textes de la ROM
@@ -569,9 +633,14 @@ export interface PreloadApi {
   fish: (group: number, index: number, rod: number, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts }> // pêche : ok = l'eau de la carte a des monstres ; roll : tire celui qui mord
   // Sinnoh, équipe vide : sans numéro, les trois monstres proposés (null = rien à choisir) ; avec, le monstre est donné
   sinnohStarter: (pick?: number) => Promise<string[] | null>
+  sinnohStarterCase: () => Promise<import('./starterCase').StarterCaseData<string> | null>
+  johtoPhoneCaller: (who: number) => Promise<import('./johtoPhone').PhoneCaller | null>
+  johtoStarterCase: () => Promise<import('./johtoStarterCase').JohtoCaseData<string> | null>
+  johtoLabBalls: (group: number, index: number) => Promise<import('./johtoLabBalls').JohtoLabBalls | null>
   sinnohGender: (pick?: 0 | 1) => Promise<string | null> // sans choix : la question de la ROM ; avec : retenu
   sinnohFly: () => Promise<{ name: string; group: number; index: number; x: number; y: number }[]> // villes déjà visitées
-  sinnohMoving: (group: number, index: number) => Promise<{ doors: import('./doorAnim').DoorInfo | null; anim: import('./sinnohAnim').SinnohAnim | null } | null> // décor animé, après le fixe
+  sinnohMoving: (group: number, index: number) => Promise<{ doors: import('./doorAnim').DoorInfo | null; anim: import('./sinnohAnim').SinnohAnim | null; heal?: import('./dsHeal').DsHealArt } | null> // décor animé, après le fixe
+  sinnohSharp: (group: number, index: number, at: import('./sharpDecor').PieceSpot, options: import('./sharpDecor').SharpOptions) => Promise<{ png: Uint8Array; top: Uint8Array | null } | null> // une pièce du décor net
   sinnohTownMap: (who: { id: string; group: number; index: number; x: number; y: number }[]) => Promise<SinnohTownData | null> // null : pas d'image
   sinnohHealed: (at: SaveLocation) => Promise<void> // soin à Sinnoh : retenu comme lieu de retour si c'est un Centre
   getBag: () => Promise<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number; field?: boolean; desc?: string; compat?: ('apte' | 'non' | 'connue')[] }[]>

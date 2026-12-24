@@ -16,6 +16,7 @@ import { compatIndex, emptyDaycare, levelAfter } from '@shared/daycare'
 import { compatOf } from './daycare'
 import { readTutorMoves } from './sinnohTutors'
 import { platinumRom } from './sinnohData'
+import { isHgss } from './nds/hgss/hgssRom'
 import { writeSave } from './saveStore'
 
 export interface NpcTrade {
@@ -32,8 +33,8 @@ export interface NpcTrade {
 /** Les échanges proposés par des personnages (une entrée de 20 mots chacun) et leurs noms. */
 export function readNpcTrades(rom: NdsRom): NpcTrade[] {
   const langs = ['fra', 'eng', 'ita', 'spa', 'ger']
-  let files: Buffer[] = []
-  for (const l of langs) {
+  let files: Buffer[] = isHgss(rom) ? rom.narc('a/1/1/2') : [] // HeartGold : archive sans nom, même disposition
+  for (const l of isHgss(rom) ? [] : langs) {
     const path = [...rom.files.keys()].find((k) => k.startsWith(`resource/${l}/`) && k.endsWith('_trade/fld_trade.narc'))
     if (path) { files = rom.narc(path); break }
   }

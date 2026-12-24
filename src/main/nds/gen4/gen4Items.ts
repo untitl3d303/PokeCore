@@ -1,10 +1,18 @@
 // Données des objets de Platine : noms, descriptions, prix, poches, CT/CS, boutiques, objets cachés, baies.
 // Les tables du programme sont retrouvées par leur forme, jamais par adresse.
+import { isFactoryCounter } from './gen4FactoryData'
+import { findContestShop, findFashionBanks, type AccessoryTrade } from './gen4ContestShop'
 import { itemFromDs, DS_ITEM_COUNT } from '../../../shared/sinnohItems'
 import type { NdsRom } from '../ndsRom'
 import { readArm9 } from '../ndsIcons'
 import { overlayCount, readOverlay } from '../ndsOverlay'
+import { isHgss } from '../hgss/hgssRom'
+import { hgssTmMoves } from '../hgss/hgssMoves'
+import { readHgssFossils, readHgssShops } from '../hgss/hgssShops'
+import { readHgssHidden } from '../hgss/hgssHidden'
+import { findDailyHidden, findPrizes } from './gen4Casino'
 import { itemIconTable, itemNames } from './gen4Icons'
+import { findSealBanks } from './gen4Seals'
 import { TEXT_ARCHIVE } from './gen4Names'
 import { readGen4Text } from './gen4Text'
 
@@ -22,8 +30,13 @@ export interface Gen4Items {
   mart: { item: number; badges: number }[] // boutique normale : objet (Sac) et rang de badges exigé (1 à 6)
   specialties: number[][] // boutiques spéciales (Sac), dans l'ordre du jeu
   hidden: Map<number, DsItem> // indice = script caché - 8000
+  hiddenRange: Map<number, number> // portée de recherche (0 à 2) ; vide à HeartGold
   berries: DsItem[] // indice = numéro de plant
   banks: Gen4ItemBanks
+  accShop?: AccessoryTrade[] // Platine : trocs d'accessoires de la boutique de fleurs
+  fashion?: { accessories: number; backdrops: number } // Platine : banques des noms de la Boîte Mode
+  prizes: [item: number, price: number][] // lots du comptoir de Voilaroc (numéros DS), dans l'ordre du jeu
+  dailyHidden: number[][] // rangs d'objets cachés qui reviennent : deux par liste et par jour
   fossils: [item: number, species: number][] // numéros DS et national, dans l'ordre du jeu
 }
 
@@ -33,15 +46,27 @@ export interface Gen4ItemBanks {
   plurals: number
   pockets: number
   menu: number // entrées des menus communs
+  /** Boîtes d'argent et de jetons des scripts : banque et réplique de la somme (le titre de l'argent la précède). */
+  moneyBank: number
+  moneyLine: number
+  coinBank: number
+  coinLine: number
+  /** Réplique « N PCo » de la banque des menus (boîte des points de combat) ; -1 si absente. */
+  bpLine: number
+  factoryCounter: number // comptoir de l'Usine de Combat ; -1 si absent
   classes: number
   trainers: number
   places: number
   species: number
+  berries: number // noms courts des 64 baies
   moves: number
   types: number
   natures: number
   counterpart: number // 0 garçon, 1 fille
   apps: number // applications de la Montre
+  commercials: number // publicités de la télé
+  seals: number // noms des sceaux des Balls ; -1 si absente
+  sealPlurals: number
 }
 
 const TM_COUNT = 92
@@ -103,7 +128,7 @@ function findSpecialties(a: Buffer, base: number): number[][] {
 }
 
 // Objets cachés : fiches de 8 octets (objet, quantité, portée, 0, numéro).
-function findHidden(a: Buffer): Gen4Items['hidden'] {
+function findHidden(a: Buffer): Pick<Gen4Items, 'hidden' | 'hiddenRange'> {
   const ok = (o: number): boolean => {
     const item = a.readUInt16LE(o)
     return item > 0 && item < DS_ITEM_COUNT && a[o + 2] > 0 && a[o + 2] <= 10 && a[o + 3] <= 10 && a.readUInt16LE(o + 4) === 0 && a.readUInt16LE(o + 6) < 400
@@ -112,7 +137,11 @@ function findHidden(a: Buffer): Gen4Items['hidden'] {
     let n = 0
     while (o + n * 8 + 8 <= a.length && ok(o + n * 8)) n++
     if (n <= 100) continue
-    return new Map(Array.from({ length: n }, (_, i) => [a.readUInt16LE(o + i * 8 + 6), { item: itemFromDs(a.readUInt16LE(o + i * 8)), qty: a[o + i * 8 + 2] }]))
+    const id = (i: number): number => a.readUInt16LE(o + i * 8 + 6)
+    return {
+      hidden: new Map(Array.from({ length: n }, (_, i) => [id(i), { item: itemFromDs(a.readUInt16LE(o + i * 8)), qty: a[o + i * 8 + 2] }])),
+      hiddenRange: new Map(Array.from({ length: n }, (_, i) => [id(i), a[o + i * 8 + 3]]))
+    }
   }
   throw new Error('objets cachés introuvables')
 }
@@ -135,26 +164,42 @@ function findBerries(rom: NdsRom): DsItem[] {
   throw new Error('baies introuvables')
 }
 
-function findBanks(banks: string[][]): Gen4ItemBanks {
+// `partial` (HeartGold) : une banque pas reconnue vaut -1.
+function findBanks(banks: string[][], count: number, partial = false): Gen4ItemBanks {
   const find = (what: string, ok: (t: string[]) => boolean): number => {
     const i = banks.findIndex(ok)
-    if (i < 0) throw new Error(`banque de texte introuvable : ${what}`)
+    if (i < 0 && !partial) throw new Error(`banque de texte introuvable : ${what}`)
     return i
   }
+  const isMoney = (s: string, i: number, t: string[]): boolean => t[i - 1] === 'Argent' && /^\{137:[^}]*\} ₽$/.test(s)
+  const isCoins = (s: string): boolean => /^\{136:[^}]*\} Jet\.$/.test(s)
+  const moneyBank = banks.findIndex((t) => t.some(isMoney))
+  const coinBank = banks.findIndex((t) => t.some(isCoins))
+  const menu = find('menus', (t) => t.length > 200 && t[0] === 'POISON' && t[5] === 'QUITTER')
   return {
-    items: find('objets', (t) => t.length === DS_ITEM_COUNT && t[17] === 'Potion'),
-    plurals: banks.map((t) => t.length === DS_ITEM_COUNT && t[17] === 'Potion').lastIndexOf(true), // en français, le pluriel s'écrit pareil
-    pockets: find('poches', (t) => t.length === 8 && t[0] === 'OBJETS' && t[4] === 'BAIES'),
-    menu: find('menus', (t) => t.length > 200 && t[0] === 'POISON' && t[5] === 'QUITTER'),
-    classes: find('classes', (t) => t.length > 90 && t.length < 128 && t[2] === 'Gamin'),
+    bpLine: banks[menu]?.findIndex((s) => /^\{135:[^}]*\} PCo$/.test(s)) ?? -1,
+    moneyBank,
+    factoryCounter: banks.findIndex(isFactoryCounter),
+    moneyLine: banks[moneyBank]?.findIndex(isMoney) ?? -1,
+    coinBank,
+    coinLine: banks[coinBank]?.findIndex(isCoins) ?? -1,
+    items: find('objets', (t) => t.length === count && t[17] === 'Potion'),
+    plurals: banks.map((t) => t.length === count && t[17] === 'Potion').lastIndexOf(true), // en français, le pluriel s'écrit pareil
+    pockets: find('poches', (t) => t.length === 8 && t[0].endsWith('OBJETS') && t[4].endsWith('BAIES')),
+    menu,
+    classes: find('classes', (t) => t.length > 90 && t.length < 140 && t[2] === 'Gamin'),
     trainers: find('dresseurs', (t) => t.length > 900 && t[1] !== undefined && t[0].trim() === '-'),
     places: find('lieux', (t) => t.length < 256 && t[1] === 'Bonaugure'),
+    berries: find('baies', (t) => t.length === 64 && t[0] === 'Ceriz' && t[6] === 'Oran'),
     species: find('créatures', (t) => t.length >= 494 && t[1] === 'BULBIZARRE'),
     moves: find('attaques', (t) => t.length >= 468 && t[33] === 'Charge'),
     types: find('types', (t) => t.length === 18 && t[0] === 'NORMAL'),
     natures: find('natures', (t) => t.length === 25 && t[0] === 'Hardi'),
+    commercials: banks.findIndex((t) => t.length === 35 && /Cent(re|er)/.test(t[0])),
     apps: find('applications', (t) => t.length === 25 && t[0] === 'MONTRE DIGITALE'),
-    counterpart: find('rival féminin', (t) => t.length === 2 && t[0] === 'Louka')
+    seals: findSealBanks(banks).names,
+    sealPlurals: findSealBanks(banks).plurals,
+    counterpart: find('rival féminin', (t) => t.length === 2 && (t[0] === 'Louka' || t[0] === 'Luth'))
   }
 }
 
@@ -181,18 +226,37 @@ export function readGen4Items(rom: NdsRom): Gen4Items {
   const sheet = (n: number): Buffer => data[icons[n].data]
   const a = readArm9(rom)
   const base = rom.read(0x28, 4).readUInt32LE(0)
+  const { hidden, hiddenRange } = isHgss(rom) ? { hidden: readHgssHidden(a), hiddenRange: new Map<number, number>() } : findHidden(a)
   const items: Gen4Items = {
     names,
+    hiddenRange,
     descs: descs.map((d) => d.replace(/\s*[\n\r\f]\s*/g, ' ').trim()),
     prices: names.map((_, n) => sheet(n)?.readUInt16LE(0) ?? 0),
     pockets: names.map((_, n) => POCKETS[((sheet(n)?.readUInt16LE(8) ?? 0) >> 7) & 15] ?? 1),
-    tmMoves: findTms(a),
-    mart: findMart(a),
-    specialties: findSpecialties(a, base),
-    hidden: findHidden(a),
-    berries: findBerries(rom),
-    banks: findBanks(banks),
-    fossils: findFossils(a)
+    ...(isHgss(rom)
+      ? {
+          ...readHgssShops(a, base),
+          tmMoves: hgssTmMoves(rom),
+          hidden,
+          prizes: [], // HeartGold a son propre comptoir (hgss/ops)
+          dailyHidden: [],
+          berries: [], // HeartGold n'a pas de plants déjà garnis en début de partie
+          fossils: readHgssFossils(rom),
+          banks: findBanks(banks, names.length, true)
+        }
+      : {
+          tmMoves: findTms(a),
+          mart: findMart(a),
+          specialties: findSpecialties(a, base),
+          hidden,
+          prizes: findPrizes(a),
+          dailyHidden: findDailyHidden(a, hidden),
+          berries: findBerries(rom),
+          banks: findBanks(banks, names.length),
+          fashion: findFashionBanks(banks),
+          accShop: findContestShop(rom),
+          fossils: findFossils(a)
+        })
   }
   cache.set(rom, items)
   return items

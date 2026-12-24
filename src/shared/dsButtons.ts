@@ -1,6 +1,7 @@
 // Boutons de la ROM raccourcis ou élargis sans jamais étirer un pixel, et curseur de choix.
 import { blit, canvas, cut, type Box, type Img } from './dsImg'
 import type { DsType, DsUi } from './dsUi'
+import { isJohtoButton, JOHTO_BACK, JOHTO_EMPTY, JOHTO_MOVE } from './johtoDsCut'
 
 function trim(i: Img): Img {
   let x0 = i.width, y0 = i.height, x1 = 0, y1 = 0
@@ -64,8 +65,9 @@ interface Cut { left: number[]; middle: number; rows: number[] }
 const many = (n: number, count: number): number[] => Array<number>(count).fill(n)
 
 /** Bouton réduit par choix de rangées et de colonnes de la ROM (le côté droit est le miroir du gauche). */
-function pick(src: Img, w: number, { left, middle, rows }: Cut): Img {
+function pick(src: Img, w: number, platine: Cut, johto: Cut): Img {
   const s = trim(src)
+  const { left, middle, rows } = isJohtoButton(s) ? johto : platine
   return pickPixels(s, [...left, ...many(middle, w - 2 * left.length), ...left.map((c) => s.width - 1 - c).reverse()], rows)
 }
 
@@ -74,11 +76,11 @@ const MOVE: Cut = { left: [0, 2, 8, 10, 11, 13], middle: 38, rows: [1, 3, 6, 10,
 // Bouton vide gris de l'écran du bas, coupé aux mêmes hauteurs.
 const EMPTY: Cut = { left: [0, 2, 3, 8, 9, 10], middle: 38, rows: [1, 3, 5, 7, ...many(8, 14), 49, 50, 51] }
 export const moveButton = (ui: DsUi<Img>, type: DsType | null, w: number): Img =>
-  type ? pick(ui.moves.buttons[type][0], w, MOVE) : pick(ui.moves.emptyButton, w, EMPTY)
+  type ? pick(ui.moves.buttons[type][0], w, MOVE, JOHTO_MOVE) : pick(ui.moves.emptyButton, w, EMPTY, JOHTO_EMPTY)
 
 // Retour : forme du menu principal en bleu, réduite de la même façon.
 export const backButton = (ui: DsUi<Img>, w: number): Img =>
-  pick(ui.action.chips.run, w, { left: [0, 1, 2, 3, 4, 10], middle: 40, rows: [1, 2, 4, ...many(22, 12), 44] })
+  pick(ui.action.chips.run, w, { left: [0, 1, 2, 3, 4, 10], middle: 40, rows: [1, 2, 4, ...many(22, 12), 44] }, JOHTO_BACK)
 
 /** Coins du curseur à un pixel hors du bouton des quatre côtés ; `arm` raccourcit la branche verticale. */
 export function cursor(ui: DsUi<Img>, dst: Img, b: Box, arm?: number): void {

@@ -27,7 +27,7 @@ export default function ArenaBattle({ me }: { me: string }) {
   const btn = 'rounded-xl px-4 py-1 text-sm font-semibold text-white'
   if (b.watching) return <Watch />
   // combat annulé (équipe refusée, déconnexion avant le début...) : seulement un message
-  const cancelled = b.result && (b.result.winner === null || !b.view)
+  const cancelled = b.result && ((b.result.winner === null && b.result.reason === 'cancel') || !b.view)
   return (
     <div className="fixed inset-0 z-[60] bg-black">
       {b.view && !cancelled && <BattleScreen group={0} index={0} onTallGrass={false} arena pvp={{ view: b.view, act }} onClose={closeArenaBattle} />}

@@ -45,22 +45,23 @@ function readMon(r: Reader, o: number, order: number[] | null): HillMon | null {
   return { species, item: r.u16(o + 2), moves, evs, ivs, ability: (bits >>> 31) & 1, personality: r.u32(o + 28), nickname: decode(r, o + 32, true) ?? '', friendship: r.u8(o + 43) }
 }
 
-export function readTrainer(r: Reader, o: number, ec: number | null, order: number[] | null): HillTrainer | null {
+// `loose` (Tour des Dresseurs) : davantage de classes, dresseurs de remplissage sans nom ni monstres tolérés.
+export function readTrainer(r: Reader, o: number, ec: number | null, order: number[] | null, loose?: { classes: number }): HillTrainer | null {
   const name = decode(r, o, true)
   const cls = r.u8(o + 11)
-  if (!name || cls >= FACILITY_CLASSES) return null
+  if ((!name && !loose) || cls >= (loose?.classes ?? FACILITY_CLASSES)) return null
   const speech = (k: number): SpeechWord[] =>
     Array.from({ length: 6 }, (_, i) => {
       const w = ec === null ? null : easyChatWord(r, ec, r.u16(o + 16 + k * 12 + i * 2))
       return w !== null && typeof w === 'object' && 'species' in w ? { mon: nationalOf(order, w.species) } : w
     })
-  const mons: HillMon[] = []
+  const mons: (HillMon | null)[] = []
   for (let i = 0; i < 6; i++) {
     const m = readMon(r, o + 64 + i * MON, order)
-    if (!m) return null
+    if (!m && !loose) return null
     mons.push(m)
   }
-  return { name, cls, before: speech(0), win: speech(1), lose: speech(2), after: speech(3), mons }
+  return { name: name ?? '', cls, before: speech(0), win: speech(1), lose: speech(2), after: speech(3), mons: mons as HillMon[] }
 }
 
 export function readFloor(r: Reader, o: number, ec: number | null, order: number[] | null): HillFloor | null {

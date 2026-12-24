@@ -120,7 +120,7 @@ export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate,
                 <div className="mt-1 flex flex-wrap gap-1">
                   {slot.party.map((p, i) => (
                     <div key={i} className="flex flex-col items-center">
-                      <MonSprite dex={p.dex} shiny={p.shiny} name={p.name} />
+                      <MonSprite dex={p.dex} form={p.form} shiny={p.shiny} name={p.name} />
                       <span className="text-[10px] text-slate-400">{tr('N.', 'Lv.')}{p.level}</span>
                     </div>
                   ))}

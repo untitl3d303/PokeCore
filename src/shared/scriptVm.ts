@@ -1,3 +1,4 @@
+import type { Redirect } from './sinnohTurnback'
 import { decodeMovements, type Dir, type MoveAct } from './movement'
 import { ROM_BASE, type IrInstr, type ScriptIR } from './scriptIr'
 import { fillDs, newDsState, runDsOp } from './sinnohOps'
@@ -6,10 +7,12 @@ import type { RotArrows } from './rotatingTiles'
 import { EM_CABLE_CAR } from './hoennScenes'
 import { CREATE_EVENT_MON } from './eventIslands'
 import { ticketGift } from './eventTickets'
+import { EM_LATI_BATTLE, emRoomKey } from './emIslands'
 import { isPartyPick, LoopGuard, PARTY_CANCEL, VAR_PARTY_SLOT } from './scriptGuards'
 import { GAME_CLEAR_SPECIAL } from './ending'
 import { IS_NATIONAL_DEX } from './kantoPostgame'
 import { EM_BLENDER_RECORDS } from './blenderSpecials'
+import { HAS_BERRY, JOIN_GROUP, LEAD_GROUP, LINKUP_END, WIRELESS, reachesSpecial } from './berryPowder'
 import { recordsText } from './blenderRecords'
 import { EM_WALDA_NAMING, ENABLE_NATIONAL_DEX } from './specialCoverage'
 import { CAMERA_SPECIALS, EM_LEGENDARY_BATTLE, EM_STORE_PLAYER_COORDS } from './hoennScenes'
@@ -22,6 +25,7 @@ import { withWords } from './lang/words'
 import type { RematchState } from './emRematch'
 import { KANTO_SIZE_SPECIALS, kantoSize } from './kantoSize'
 import { FACING_DIRECTION, SET_HIDDEN_ITEM_FLAG } from './kantoServices'
+import { FAN_TRY_GAIN, KANTO_FAN_SPECIALS, kantoFanSpecial } from './kantoFanClub'
 import { LEAGUE_SPECIALS, leagueSpecial } from './leagueSpecials'
 import { EM_START_REGI_BATTLE } from './postLeague'
 import { CH, LINK_REFUSED, LINKUP_FAILED, MAX_LINK_PLAYERS, PARTY_NOTHING_CHOSEN } from './contestHall'
@@ -50,6 +54,7 @@ export interface ObjectHome {
   dir?: Dir
   movement?: number
   visible?: boolean
+  veil?: boolean // Johto : pas dessiné, mais toujours là
 }
 
 // Changement d'un objet de la carte demandé par un script de chargement (la scène n'existe pas encore) : rejoué à sa création.
@@ -57,6 +62,7 @@ export type StageOp =
   | { k: 'show'; id: number; on: boolean; gfx?: number }
   | { k: 'pos'; id: number; x: number; y: number }
   | { k: 'warp'; index: number; x: number; y: number }
+  | { k: 'doors'; from: { x: number; y: number }; to: Redirect }
   | { k: 'home'; id: number; home: ObjectHome }
   | { k: 'turn'; target: number; dir: Dir }
   | { k: 'movement'; id: number; type: number }
@@ -96,10 +102,13 @@ export interface VmHost {
   showText?: (text: string) => Promise<void> // affiche le texte, résolu quand tout est écrit (message + waitmessage)
   waitButton?: () => Promise<void> // attend une touche puis ferme la boîte (waitbuttonpress)
   closeText?: () => void // ferme la boîte (closemessage)
+  waitSound?: (kind: 'se' | 'fanfare') => Promise<void> // waitse / waitfanfare : résolu à la fin du son
   moveObject?: (target: number, acts: MoveAct[]) => void // applymovement (255 = joueur) : démarre sans attendre
   waitMovement?: (target: number) => Promise<void> // waitmovement (0 = tous)
+  petOut?: () => Promise<boolean> // Johto : une créature suit le joueur ici
   showObject?: (localId: number, visible: boolean) => void // addobject / removeobject
   setObjectPos?: (localId: number, x: number, y: number) => void
+  setWarpDests?: (from: { x: number; y: number }, to: Redirect) => void // Grotte Retour : portes redirigées, celle près de `from` ramène en arrière
   setWarpPos?: (index: number, x: number, y: number) => void // Sinnoh : déplace une porte de la carte
   setSignPos?: (index: number, x: number, y: number) => void // Sinnoh : déplace un panneau
   setObjectHome?: (localId: number, home: ObjectHome) => void
@@ -134,6 +143,7 @@ export interface VmHost {
   trainerSight?: (trainerId: number) => void // le dresseur vous repère : musique de rencontre
   trainerBattle?: (trainerId: number, second?: number) => Promise<boolean> // combat de dresseur ; vrai = victoire ; second = 2e dresseur (combat double à deux adversaires)
   hillBattle?: () => Promise<boolean> // Butte d'entraînement (trainerbattle de type 12) : texte, combat, suite ; faux = défi perdu, le script s'arrête
+  pyramidBattle?: () => Promise<number | null> // Pyramide de Combat (trainerbattle de type 9) : null = gagné (ou déjà battu) ; sinon script à suivre (défi perdu)
   pairWith?: (trainerId: number) => number[] | null // Émeraude : arguments du trainerbattle de l'autre dresseur qui voit le joueur en même temps (null = combat seul)
   canDouble?: () => Promise<boolean> // au moins 2 monstres en forme (combat double) ; absent = on suppose que oui
   rematch?: (trainerId: number, type: number, flags: Set<number>) => number // réglage « Dresseurs reset » : dresseur à affronter (0 = pas de revanche)
@@ -237,7 +247,9 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
   const SILPH_SCOPE = 0x167
   // Ligue, Fan Club, Pacifiville, ferry : variables et drapeaux seulement (shared/leagueSpecials)
   const leagueCall = (id: number): number | undefined => {
-    const r = leagueSpecial(id, { vars, setFlag: (f, on) => { if (on) flags.add(f); else flags.delete(f); host.flagChanged?.(f, on) } }, vars[0x8004] ?? 0)
+    const setFlag = (f: number, on: boolean): void => { if (on) flags.add(f); else flags.delete(f); host.flagChanged?.(f, on) }
+    const kantoFan = id === FAN_TRY_GAIN && (host.sys ?? sysIds('firered')) !== sysIds('emerald')
+    const r = (kantoFan ? undefined : leagueSpecial(id, { vars, setFlag }, vars[0x8004] ?? 0)) ?? kantoFanSpecial(id, { vars, setFlag, buffers, names: ir.fanNames ?? [] }, vars[0x8004] ?? 0) // Fan Club de Safrania
     if (r !== undefined) vars[VAR_RESULT] = r & 0xffff
     return r
   }
@@ -276,9 +288,9 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
   const std = (id: number): Frame | null => (ir.std[id] === undefined ? null : { script: String(ir.std[id]), index: 0 })
 
   try {
-    // Célio après la quête : les deux tickets d'abord, puis son dialogue (shared/eventTickets)
+    // Célio après la quête (Norman après la Ligue à Émeraude) : les tickets d'abord, puis son dialogue (shared/eventTickets)
     const owns = async (op: string, item: number): Promise<boolean> => (await host.story?.(op, [item, 1])) === 1
-    const gift = (host.sys ?? sysIds('firered')) !== sysIds('emerald') ? await ticketGift(ir, cur.script, flags, vars, (i) => owns('checkitem', i), (i) => owns('checkitemspace', i)) : null
+    const gift = await ticketGift(ir, cur.script, flags, vars, (i) => owns('checkitem', i), (i) => owns('checkitemspace', i), (host.sys ?? sysIds('firered')) === sysIds('emerald'))
     if (gift) {
       ir = { ...ir, scripts: gift.scripts }
       stack.push(cur)
@@ -297,8 +309,8 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
       const [op, ...a] = ins
       switch (op) {
         case 'nop': case 'nop1': case 'waitstate': case 'waitmessage': case 'setmysteryeventstatus':
-        case 'waitse': case 'waitfanfare': case 'savebgm':
-        // sans effet ici : destinations de warp mémorisées pour les câbles/trous, cadres de texte, braille (Îles Sevii), compteur de jetons
+        case 'savebgm':
+        // sans effet ici : destinations de warp mémorisées pour les câbles/trous, cadres de texte, compteur de jetons
         case 'setescapewarp':
         case 'drawbox': case 'drawboxtext': case 'erasebox': case 'op_d3':
         case 'op_c0': case 'op_c1': case 'op_c2': case 'waitmoncry':
@@ -329,6 +341,8 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'dofieldeffect': await host.fieldEffect?.(a[0], fieldArgs.slice()); break // le script attend juste après (waitstate)
         case 'setfieldeffectargument': fieldArgs[a[0]] = getVar(a[1]); break // ex. 0 = case d'équipe du monstre (VAR_RESULT)
         case 'setdynamicwarp': host.setDynamicWarp?.({ group: a[0], map: a[1], warpId: a[2], x: a[3], y: a[4] }); break
+        case 'waitse': await host.waitSound?.('se'); break
+        case 'waitfanfare': await host.waitSound?.('fanfare'); break // le texte reste le temps de la fanfare
         case 'waitbuttonpress': await host.waitButton?.(); break
         case 'closemessage': case 'closebraillemessage': host.closeText?.(); break
         case 'getplayerxy': { // a = [variable de x, variable de y]
@@ -360,7 +374,12 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           else await host.waitMovement?.(getVar(a[0]) === 0x7f ? 255 : getVar(a[0]))
           break
         case 'addobject': case 'addobjectat': case 'showobjectat': host.showObject?.(getVar(a[0]), true); break
-        case 'removeobject': case 'removeobjectat': case 'hideobjectat': hideObject(getVar(a[0])); break
+        case 'removeobject': case 'removeobjectat': hideObject(getVar(a[0])); break
+        case 'hideobjectat':
+          // Émeraude : simple mise à l'écart, sans drapeau (l'hôtesse du port revient à la visite suivante)
+          if ((host.sys ?? sysIds('firered')) === sysIds('emerald')) host.showObject?.(getVar(a[0]), false)
+          else hideObject(getVar(a[0]))
+          break
         case 'setobjectmovementtype': host.setObjectMovement?.(a[0], a[1]); break
         case 'setobjectxy': case 'setobjectxyperm': host.setObjectPos?.(a[0], a[1], a[2]); break
         case 'turnobject': host.turnObject?.(a[0], FACING[a[1]] ?? 'down'); break
@@ -410,7 +429,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'setvar':
           vars[a[0]] = a[1]
           // Ho-Oh (Roc Nombril) : le script ne désigne l'objet qu'après le combat (le jeu le retire au retour sur la carte)
-          if (a[0] === VAR_LAST_TALKED && caughtHere && (host.sys ?? sysIds('firered')) !== sysIds('emerald')) hideObject(a[1])
+          if (a[0] === VAR_LAST_TALKED && caughtHere) hideObject(a[1])
           break
         case 'addvar': vars[a[0]] = ((vars[a[0]] ?? 0) + a[1]) & 0xffff; break
         case 'subvar': vars[a[0]] = ((vars[a[0]] ?? 0) - a[1]) & 0xffff; break
@@ -440,6 +459,11 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           if (a[0] === 12 && host.hillBattle) {
             if (await host.hillBattle()) break
             return
+          }
+          if (a[0] === 9 && host.pyramidBattle) {
+            const lost = await host.pyramidBattle()
+            if (lost !== null) cur = at(lost)
+            break
           }
           // a = [type, numéro du dresseur, 0, ...pointeurs en deux demi-mots]
           const ptr = (i: number): number => ((a[i] | (a[i + 1] << 16)) >>> 0)
@@ -575,8 +599,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'buffernumberstring': buffers[a[0] % 3] = String(getVar(a[1])); break
         case 'bufferstring': buffers[a[0] % 3] = textAt(a[1]); break
         case 'message': case 'messageautoscroll': case 'messageinstant': case 'pokenavcall': case 'braillemessage': {
-          // braille (Émeraude : Chambre scellée, Régis) : texte relu en lettres à l'extraction ; Rouge Feu n'affiche rien
-          if (op === 'braillemessage' && (host.sys ?? sysIds('firered')) !== sysIds('emerald')) break
+          // braille (Chambre scellée, Régis ; Îles Sevii : Grotte à Points, porte de l'Île 6) : texte relu en lettres à l'extraction
           // garde-fou : un script qui montre des dizaines de messages d'affilée boucle (menu d'une commande special non gérée)
           if (++messages > MAX_MESSAGES) {
             host.unsupported?.('LOOP')
@@ -596,8 +619,8 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'yesnobox': loop.decision(); vars[VAR_RESULT] = (await host.yesNo()) ? 1 : 0; break
         case 'special':
           if (known(a[0])) loop.decision()
-          if (a[0] === 312 || a[0] === EM_LEGENDARY_BATTLE || a[0] === EM_START_REGI_BATTLE) await startWild(true)
-          else if (a[0] === CREATE_EVENT_MON && (host.sys ?? sysIds('firered')) !== sysIds('emerald')) {
+          if (a[0] === 312 || a[0] === EM_LEGENDARY_BATTLE || a[0] === EM_START_REGI_BATTLE || a[0] === EM_LATI_BATTLE) await startWild(true)
+          else if (a[0] === CREATE_EVENT_MON) {
             wild = { species: nat(vars[0x8004] ?? 0), level: vars[0x8005] ?? 0, item: vars[0x8006] ?? 0 } // seteventmon des îles d'événement
           }
           else if (CAMERA_SPECIALS.spawn.includes(a[0])) host.camera?.spawn()
@@ -668,6 +691,11 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
               return
             }
           }
+          else if (a[0] === LEAD_GROUP || a[0] === JOIN_GROUP) {
+            // guichet sans câble : le Croque-Baies se joue ici (écran de l'hôte), puis le script se termine
+            await host.special(a[0], vars[0x8004] ?? 0, { vars, buffers, flags, trainer: lastTrainer })
+            vars[VAR_RESULT] = LINKUP_END
+          }
           else if (LINK_REFUSED.includes(a[0])) vars[VAR_RESULT] = LINKUP_FAILED // concours en réseau sans lien : la ROM annule proprement
           else if (a[0] === CH.multiplayerId) vars[VAR_RESULT] = MAX_LINK_PLAYERS // GetContestMultiplayerId : pas de lien
           else if (a[0] === CH.rand) vars[VAR_RESULT] = Math.floor(Math.random() * Math.max(1, vars[VAR_RESULT] ?? 1)) // GenerateContestRand : hasard modulo VAR_RESULT
@@ -699,7 +727,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
               return
             }
           }
-          else if (LEAGUE_SPECIALS.includes(a[0])) leagueCall(a[0])
+          else if (LEAGUE_SPECIALS.includes(a[0]) || KANTO_FAN_SPECIALS.includes(a[0])) leagueCall(a[0])
           else if (a[0] === 141 && buffers[3]) {
             // ShowFieldMessageStringVar4 : affiche le texte préparé par le special précédent (ex. 185, entente à la pension)
             await (host.showText ?? host.message)(buffers[3])
@@ -716,10 +744,13 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           if (!known(a[0]) && code && isPartyPick(code, cur.index - 1)) vars[VAR_PARTY_SLOT] = PARTY_CANCEL
           break
         case 'specialvar':
+          // adaptateur sans fil : « branché » seulement au guichet du Coin Direct (avec le Pot Poudre), pour atteindre le Croque-Baies
+          if (a[1] === WIRELESS && !reachesSpecial(ir, cur.script, cur.index, HAS_BERRY)) { vars[a[0]] = 0; break }
           if (a[1] === OUTCOME_SPECIAL) { vars[a[0]] = outcome; break }
           if (a[1] === FACING_SPECIAL || a[1] === FACING_DIRECTION) { vars[a[0]] = host.facing?.() ?? 1; break }
           if (a[1] === IS_NATIONAL_DEX) { vars[a[0]] = flags.has((host.sys ?? sysIds('firered')).nationalDex) ? 1 : 0; break }
-          if (LEAGUE_SPECIALS.includes(a[1])) { vars[a[0]] = (leagueCall(a[1]) ?? 0) & 0xffff; break }
+          if (LEAGUE_SPECIALS.includes(a[1]) || KANTO_FAN_SPECIALS.includes(a[1])) { vars[a[0]] = (leagueCall(a[1]) ?? 0) & 0xffff; break }
+          { const key = emRoomKey(a[1], vars, flags); if (key !== undefined) { vars[a[0]] = key; break } }
           if (known(a[1])) loop.decision(); vars[a[0]] = (await host.special(a[1], vars[0x8004] ?? 0, { vars, buffers, flags, trainer: lastTrainer })) & 0xffff; break
         default: {
           const show = async (t: string): Promise<void> => (host.showText ?? host.message)(withWords(fillDs(t, ds)))

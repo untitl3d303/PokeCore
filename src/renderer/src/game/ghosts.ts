@@ -6,9 +6,9 @@ import { ghostSheet, planGhost } from '@shared/coop/ghostPose'
 import { ensureAvatarTexture } from './avatarTexture'
 import { assignNameColors } from '@shared/coop/nameColor'
 import { getRenderScale } from './gameScale'
-import { SurfBlob } from './surfBlob'
+import { SURF_HOP, SurfBlob } from './surfBlob'
 import type { BlobDir } from '@shared/fieldFx'
-import { Follower } from './follower'
+import { Follower, picKey } from './follower'
 import { getMapRegion } from './neighbors'
 import { bikeGirl } from './bikeState'
 import { raise } from './liftSprite'
@@ -36,6 +36,8 @@ interface Ghost {
   pet: Follower // son monstre qui le suit
   at: { x: number; y: number } // case du dernier pas joué
   z: number // hauteur précédente (previousElevation) : au-dessus ou sous le pont
+  surf: boolean // état Surf du dernier pas joué
+  blob?: SurfBlob // sa monture (absente sans image)
 }
 
 // Les autres joueurs sur la carte : sprite du dresseur (de la ROM), nom au-dessus, sans collision.
@@ -107,6 +109,11 @@ export class GhostLayer {
     label.texture.setFilter(Phaser.Textures.FilterMode.LINEAR)
   }
 
+  /** Les amis et leurs compagnons, à l'écran (le Monde Distorsion les couche avec leur surface). */
+  sprites(): Phaser.GameObjects.Sprite[] {
+    return [...this.items.values()].flatMap((g) => (g.pet.image ? [g.sprite, g.pet.image] : [g.sprite]))
+  }
+
   private place(name: string, s: PlayerState): void {
     const g = this.items.get(name)
     if (!g) {
@@ -125,23 +132,24 @@ export class GhostLayer {
       })
       const ref: { g?: Ghost } = {}
       const st = (): PlayerState | undefined => ref.g?.last
-      const pet = new Follower(this.scene, sprite, s.x, s.y, s.dir, false, () => !st()?.surf && !st()?.bike && !st()?.spectator, () => st()?.pet ?? null, false)
-      const ng: Ghost = { sprite, label, last: s, queue: [], flip: false, walking: false, pet, at: { x: s.x, y: s.y }, z: this.startZ(s.x, s.y) }
+      const pet = new Follower(this.scene, sprite, s.x, s.y, s.dir, false, () => !st()?.surf && !st()?.bike && !st()?.spectator, () => (st()?.pet ? picKey(st()!.pet!, st()!.petForm) : null), false)
+      const ng: Ghost = { surf: !!s.surf, sprite, label, last: s, queue: [], flip: false, walking: false, pet, at: { x: s.x, y: s.y }, z: this.startZ(s.x, s.y) }
       ref.g = ng
       pet.applyDex()
       this.items.set(name, ng)
       if (this.blobDirs && this.surfSheet) {
         const surfKey = this.surfSheet.key
-        new SurfBlob(this.scene, sprite, this.blobDirs, () => ({ on: sprite.texture.key === surfKey, dir: ng.last.dir }))
+        ng.blob = new SurfBlob(this.scene, sprite, this.blobDirs, () => ({ on: sprite.texture.key === surfKey, dir: ng.last.dir }))
       }
       this.pose(ng, s, null)
       return
     }
     const plan = planGhost(g.last, s)
-    const petChanged = g.last.pet !== s.pet
+    const petChanged = g.last.pet !== s.pet || g.last.petForm !== s.petForm
     g.last = s
     if (petChanged) g.pet.applyDex()
     if (plan === 'same') {
+      if (!g.walking && g.queue.length === 0) g.surf = !!s.surf
       // Battement de coeur ou demi-tour : nouvelle direction, sans toucher à un pas en cours.
       if (!g.walking && g.queue.length === 0) this.pose(g, s, null)
       return
@@ -151,6 +159,8 @@ export class GhostLayer {
       this.scene.tweens.killTweensOf([g.sprite, g.label])
       g.queue = []
       g.walking = false
+      g.blob?.release()
+      g.surf = !!s.surf
       g.idle?.remove()
       const [px, py] = pixel(s)
       g.z = this.startZ(s.x, s.y)
@@ -184,7 +194,12 @@ export class GhostLayer {
     const gait = gaitOf(!!s.surf, !!s.bike, !!s.run)
     const late = g.queue.length
     const base = stepMs(gait)
-    const duration = late >= 3 ? base * 0.5 : late >= 1 ? base * 0.75 : base
+    // il monte sur sa monture ou en descend : même saut que le joueur
+    const hop = !!s.surf !== g.surf && Math.abs(s.x - g.at.x) + Math.abs(s.y - g.at.y) === 1
+    const down = hop && !s.surf
+    g.surf = !!s.surf
+    const look = down ? { ...s, surf: true } : s // assis jusqu'à l'atterrissage
+    const duration = hop ? SURF_HOP.dur * GBA_FRAME_MS : late >= 3 ? base * 0.5 : late >= 1 ? base * 0.75 : base
     const foot = g.flip ? 1 : 0
     let shown = ''
     const anim = (ms: number): void => {
@@ -192,12 +207,18 @@ export class GhostLayer {
       const k = `${p.walk}${p.run}`
       if (k === shown) return
       shown = k
-      this.pose(g, s, p.walk, p.run)
+      this.pose(g, look, p.walk, p.run)
     }
     anim(0)
+    if (hop) {
+      const [wx, wy] = down ? pixel(g.at) : pixel(s)
+      g.blob?.hold(wx, wy, s.dir, down, spriteDepth(wy, g.z))
+    }
+    const y0 = g.sprite.y
     let t0 = this.scene.time.now
     const [px, py] = pixel(s)
-    g.pet.step(g.at.x, g.at.y, s.x, s.y, duration, false)
+    if (down) g.pet.snapUnder(s.x, s.y, true) // pas sur l'eau : il sort au pas suivant
+    else g.pet.step(g.at.x, g.at.y, s.x, s.y, duration, false)
     g.z = lastElevation(g.z, this.elevAt(s.x, s.y), this.elevAt(g.at.x, g.at.y))
     g.at = { x: s.x, y: s.y }
     this.scene.tweens.add({
@@ -206,11 +227,22 @@ export class GhostLayer {
       y: py,
       duration,
       onStart: () => (t0 = this.scene.time.now),
-      onUpdate: () => {
+      onUpdate: (tw) => {
+        if (hop) g.sprite.y = y0 + (py - y0) * tw.progress - Math.sin(Math.PI * tw.progress) * SURF_HOP.arc
         g.sprite.setDepth(spriteDepth(g.sprite.y, g.z))
         anim(this.scene.time.now - t0)
       },
-      onComplete: () => this.next(g)
+      onComplete: () => {
+        if (hop) {
+          g.sprite.y = py
+          g.blob?.release()
+          if (down) {
+            shown = ''
+            this.pose(g, s, null)
+          }
+        }
+        this.next(g)
+      }
     })
     this.scene.tweens.add({ targets: g.label, x: px, y: py - 22, duration })
   }

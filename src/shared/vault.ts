@@ -19,6 +19,7 @@ export interface VaultMonView {
   name: string
   species: string
   dex: number
+  form?: number // Zarbi : lettre
   level: number
   shiny: boolean
   illegit: boolean // créé ou modifié par le menu dev

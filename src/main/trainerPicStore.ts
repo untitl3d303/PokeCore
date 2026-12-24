@@ -1,5 +1,7 @@
 import { readFile } from 'fs/promises'
 import { join } from 'path'
+import { extractTrainerPics } from './gbaTrainerPics'
+import { activeReader } from './romSpecials'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
 import type { BattleMusic } from './gbaBattleMusic'
@@ -11,8 +13,13 @@ import type { BattleTransitionInfo, MugshotView } from '@shared/api'
 import { teamTransition } from '@shared/battleTransition'
 import type { TransitionMeta } from '@shared/transitionFrames'
 import { TENT_TRAINER, tentOpponent } from './battleTent'
+import { TENT_PARTNER, TENT_TRAINER_B } from '@shared/battleTent'
 import { hillTrainerOf } from '@shared/trainerHill'
 import { hillOpponent } from './trainerHill'
+import { towerTrainerOf } from '@shared/trainerTower'
+import { SB_TRAINER } from '@shared/secretBaseBattle'
+import { sbFoeLook } from './sbBattle'
+import { loadTower, towerFoe } from './trainerTower'
 
 // Dos du joueur (bande de 5 cadres 320x64, PNG en base64) selon le genre choisi dans l'intro ; null si absent.
 // who : dos d'un partenaire (Émeraude : Timmy pour la capture guidée, Pierre) au lieu du joueur.
@@ -29,6 +36,14 @@ export async function getPlayerBack(who?: 'wally' | 'steven'): Promise<string | 
   }
 }
 
+// Image de dresseur numéro pic : cache, sinon (classe qu'aucun dresseur ordinaire n'utilise : Tour des Dresseurs, Dôme) lue dans la ROM
+export async function picImage(dir: string, pic: number): Promise<string | null> {
+  const cached = await readFile(join(dir, `tp-${pic}.png`)).catch(() => null)
+  if (cached) return cached.toString('base64')
+  const r = await activeReader()
+  return (r && extractTrainerPics(r, [pic])[0]?.data.toString('base64')) || null
+}
+
 // Image du dresseur adverse (PNG en base64), lue dans le cache de l'utilisateur ; null si elle n'existe pas.
 export async function getTrainerPic(trainerId: number): Promise<string | null> {
   const rom = await activeRom()
@@ -36,9 +51,9 @@ export async function getTrainerPic(trainerId: number): Promise<string | null> {
   const dir = cacheDirFor(rom.sha1)
   try {
     const table = JSON.parse(await readFile(join(dir, 'trainers.json'), 'utf-8')) as { pic: number }[]
-    const pic = trainerId === TENT_TRAINER ? (await tentOpponent())?.pic : hillTrainerOf(trainerId) ? (await hillOpponent(trainerId))?.pic : table[trainerId]?.pic
+    const pic = trainerId === SB_TRAINER ? (await sbFoeLook())?.pic : trainerId === TENT_TRAINER ? (await tentOpponent())?.pic : trainerId === TENT_TRAINER_B || trainerId === TENT_PARTNER ? (await tentOpponent(trainerId === TENT_PARTNER ? 'partner' : 'b'))?.pic : hillTrainerOf(trainerId) ? (await hillOpponent(trainerId))?.pic : towerTrainerOf(trainerId) ? (await towerFoe(trainerId))?.pic : table[trainerId]?.pic
     if (pic === undefined) return null
-    return (await readFile(join(dir, `tp-${pic}.png`))).toString('base64')
+    return await picImage(dir, pic)
   } catch {
     return null
   }
@@ -59,9 +74,13 @@ export async function getTrainerMusic(trainerId: number): Promise<{ encounter: n
   if (!rom || !Number.isInteger(trainerId) || trainerId < 0) return null
   try {
     const table = JSON.parse(await readFile(join(cacheDirFor(rom.sha1), 'trainers.json'), 'utf-8')) as { cls: number; mus?: number }[]
-    if (trainerId === TENT_TRAINER || hillTrainerOf(trainerId)) {
+    if (towerTrainerOf(trainerId) && (await loadTower())) {
+      // Tour des Dresseurs : thèmes de dresseur ordinaires (le jeu lit la fiche 0), rencontre jouée par son script
+      return { encounter: ENCOUNTER_BY_MUS[0], battle: 297, victory: 310 }
+    }
+    if (trainerId === SB_TRAINER || trainerId === TENT_TRAINER || hillTrainerOf(trainerId)) {
       // Tente / Butte : musique d'un dresseur de la ROM de la même classe (le jeu la choisit par classe, GetBattleBGM)
-      const o = trainerId === TENT_TRAINER ? await tentOpponent() : await hillOpponent(trainerId)
+      const o = trainerId === SB_TRAINER ? await sbFoeLook() : trainerId === TENT_TRAINER ? await tentOpponent() : await hillOpponent(trainerId)
       const same = o ? table.findIndex((t) => t.cls === o.cls) : -1
       return same >= 0 ? getTrainerMusic(same) : null
     }

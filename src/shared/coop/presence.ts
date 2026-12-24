@@ -2,6 +2,7 @@
 import type { PlayerPos } from './proximity'
 import { cleanLook, type Look } from '../avatar'
 import { cleanNameColor } from './nameColor'
+import { cleanForm } from '../unown'
 
 export const LOCAL_PLAYER = 'local' // identifiant du joueur de cet ordinateur dans la liste de positions
 export const PRESENCE_TIMEOUT_MS = 8000
@@ -26,6 +27,7 @@ export interface PlayerState {
   base?: string // Émeraude : dans la base secrète de ce joueur (deux bases de même forme = la même carte)
   girl?: boolean // Sinnoh : héroïne (vrai) ou héros (faux), planche de la ROM DS
   pet?: number // espèce du monstre qui le suit sur la carte (absente = rangé)
+  petForm?: number // sa forme (lettre de Zarbi)
 }
 
 export interface Seen {
@@ -63,6 +65,8 @@ export function cleanState(raw: unknown): PlayerState | null {
   if (typeof r.base === 'string' && /^[\w-]{1,32}$/.test(r.base)) out.base = r.base
   const pet = int(r.pet, 1, 999)
   if (pet !== null) out.pet = pet
+  const petForm = cleanForm(r.petForm)
+  if (pet !== null && petForm) out.petForm = petForm
   return out
 }
 

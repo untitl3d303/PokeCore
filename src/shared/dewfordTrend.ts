@@ -18,6 +18,7 @@ const MASK_BITS = 9
 export type EasyChatWords = Record<number, string[]>
 export interface DewfordTrend {
   words: [number, number]
+  changed?: boolean // le joueur a déjà proposé une expression
   luck?: number // popularité + tirage de la console (0..65535) : chance des machines à sous (GetSlotMachineId)
 }
 

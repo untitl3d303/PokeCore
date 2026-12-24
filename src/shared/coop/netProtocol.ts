@@ -10,6 +10,7 @@ import type { ShinyNetMsg } from '../shinyHunt'
 import type { HofNetMsg } from './hallOfFame'
 import type { SbNetMsg } from './secretBases'
 import type { BlendMsg } from './blendNet'
+import type { CrushMsg } from './berryCrushNet'
 import type { SoulLinkMsg } from '../soulLink'
 import type { ArenaMsg, ArenaState } from '../arena/room'
 
@@ -86,6 +87,7 @@ export type NetMessage =
   | ShinyNetMsg // mode Shiny Hunt : mon dex Shiny (shinyHunt.ts)
   | SbNetMsg // coop Émeraude : ma base secrète (secretBases.ts)
   | BlendMsg // coop Émeraude : mixeur à baies entre amis (blendNet.ts)
+  | CrushMsg // Croque-Baies entre amis (berryCrushNet.ts)
   | HofNetMsg // Panthéon coop : 1re victoire sur la Ligue (hallOfFame.ts)
   | SoulLinkMsg // Soul Link : ma table de captures liées (soulLink.ts)
   | TradeMessage // échange de monstre entre joueurs (tradeProtocol.ts)
@@ -105,13 +107,15 @@ export type NetMessage =
   | { type: 'arena-refused'; error: 'not-invited' | 'full' }
   | { type: 'arena-closed' }
   | { type: 'arena-kicked' }
+  | { type: 'mech'; m?: unknown } // portes et barrières de Kanto et Hoenn partagées (shared/coop/mechSync.ts)
   | { type: 'gym'; m?: unknown } // arène de Sinnoh partagée (shared/coop/gymSync.ts : parseGymMsg)
   | { type: 'arena-b'; m?: unknown } // combat de l'Arène (shared/arena/battle.ts : parseArenaBattle)
+  | { type: 'tower' } // Tour de Combat à deux (shared/coop/towerLinkNet.ts : parseLinkMsg)
 
 const TYPES = new Set([
   'friend-request', 'friend-accept', 'friend-decline', 'friend-remove', 'presence',
-  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', 'shiny', 'hof', 'sbase', 'blend', ...TRADE_TYPES,
-  'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye', 'gym',
+  'lobby-invite', 'lobby-vouch', 'lobby-join', 'lobby-msg', 'lobby-state', 'lobby-refused', 'lobby-closed', 'lobby-kicked', 'pos', 'duel', 'chat', 'shiny', 'hof', 'sbase', 'blend', 'tower', ...TRADE_TYPES,
+  'room-probe', 'room-here', 'room-join', 'room-state', 'room-refused', 'room-msg', 'room-bye', 'gym', 'mech',
   'arena-invite', 'arena-join', 'arena-msg', 'arena-state', 'arena-refused', 'arena-closed', 'arena-kicked', 'arena-b'
 ])
 

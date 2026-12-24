@@ -28,14 +28,19 @@ export class Platine {
   special = 0
   private sounds = new Map<number, { song: Promise<DsSong | null | undefined>; bytes: number }>()
   private cries = new Map<number, AudioBuffer>()
+  /** Jeu DS dont viennent les sons : Platine et HeartGold n'ont pas les mêmes, on repart à zéro en changeant. */
+  private game = ''
 
   constructor(private readonly ctx: () => AudioContext, private readonly ask: PlatineAsk = ipc) {}
 
   /** Relit si la partie est à Sinnoh ; vrai si cela vient de changer. */
   async refresh(): Promise<boolean> {
-    const info = (await this.ask({ op: 'info' }).catch(() => null)) as { battle: number[] } | null
-    const changed = this.on !== (info !== null)
-    this.on = info !== null
+    const info = (await this.ask({ op: 'info' }).catch(() => null)) as { battle: number[]; game?: string } | null
+    const on = info !== null
+    const game = info?.game ?? ''
+    const changed = this.on !== on || this.game !== game
+    this.game = game
+    this.on = on
     this.battleSongs = info?.battle ?? []
     if (changed) {
       this.sounds.clear()
@@ -57,22 +62,23 @@ export class Platine {
   }
 
   /** Son d'un numéro ; null : rien à jouer ; undefined : ce numéro n'est pas de Platine (chemin habituel). */
-  song(id: number): Promise<DsSong | null | undefined> {
-    const hit = this.sounds.get(id)
+  song(id: number, loop = false): Promise<DsSong | null | undefined> {
+    const key = loop ? -id : id // bruit continu : autre rendu que le bruitage joué une fois
+    const hit = this.sounds.get(key)
     if (hit) {
-      this.sounds.delete(id)
-      this.sounds.set(id, hit)
+      this.sounds.delete(key)
+      this.sounds.set(key, hit)
       return hit.song
     }
     const entry = { song: Promise.resolve(undefined) as Promise<DsSong | null | undefined>, bytes: 0 }
-    this.sounds.set(id, entry)
-    entry.song = this.ask({ op: 'sound', id }).then((r) => {
+    this.sounds.set(key, entry)
+    entry.song = this.ask({ op: 'sound', id, ...(loop && { loop }) }).then((r) => {
       const res = r as PlatinePcm | 'none' | 'unmapped' | null
       if (res === null || res === 'unmapped') return undefined
       if (res === 'none' || !res.left.length) return null
       const buf = this.buffer(res.left, res.right, res.rate)
       entry.bytes = res.left.length * 8
-      this.trim(id)
+      this.trim(key)
       const sec = (n: number): number => (n < 0 ? -1 : n / res.rate)
       return { buf, loopStart: sec(res.loopStart), loopEnd: sec(res.loopEnd) }
     })

@@ -3,6 +3,8 @@
 
 export const DS_ITEM_BASE = 0x1000
 export const DS_ITEM_COUNT = 468
+/** HeartGold garde les numéros de Platine et ajoute les siens à la suite (Noigrumes, {#Ball}s de Fargas...). */
+export const DS_ITEM_END = 537
 
 // [premier numéro DS, premier numéro GBA, nombre d'objets qui se suivent]
 const SHARED: [number, number, number][] = [
@@ -47,22 +49,23 @@ for (const [ds, gba, count] of SHARED)
 
 /** Numéro du Sac d'un objet Platine (0 = aucun). */
 export function itemFromDs(n: number): number {
-  if (!Number.isInteger(n) || n <= 0 || n >= DS_ITEM_COUNT) return 0
+  if (!Number.isInteger(n) || n <= 0 || n >= DS_ITEM_END) return 0
   return toGba.get(n) ?? DS_ITEM_BASE + n
 }
 
 /** Numéro Platine d'un objet du Sac ; 0 si l'objet n'existe pas en 4e génération. */
 export function itemToDs(id: number): number {
-  if (id > DS_ITEM_BASE && id < DS_ITEM_BASE + DS_ITEM_COUNT) return id - DS_ITEM_BASE
+  if (id > DS_ITEM_BASE && id < DS_ITEM_BASE + DS_ITEM_END) return id - DS_ITEM_BASE
   return toDs.get(id) ?? 0
 }
 
 /** Objet qui n'existe qu'en 4e génération (nom, prix, icône lus dans la ROM DS). */
-export const isDsItem = (id: number): boolean => id > DS_ITEM_BASE && id < DS_ITEM_BASE + DS_ITEM_COUNT
+export const isDsItem = (id: number): boolean => id > DS_ITEM_BASE && id < DS_ITEM_BASE + DS_ITEM_END
 
-// Poche Platine (0 objets, 1 soins, 2 balls, 3 CT/CS, 4 baies, 5 lettres, 6 combat, 7 rares), par tranches de numéros.
+// Poche DS (0 objets, 1 soins, 2 balls, 3 CT/CS, 4 baies, 5 lettres, 6 combat, 7 rares), par tranches de numéros.
 const POCKET_RANGES: [number, number, number][] = [
-  [1, 16, 2], [17, 54, 1], [55, 64, 6], [137, 148, 5], [149, 212, 4], [328, 427, 3], [428, 467, 7]
+  [1, 16, 2], [17, 54, 1], [55, 64, 6], [137, 148, 5], [149, 212, 4], [328, 427, 3], [428, 467, 7],
+  [468, 484, 7], [492, 500, 2], [501, 504, 7], [532, 536, 7] // HeartGold
 ]
 
 export const dsPocketOf = (n: number): number => POCKET_RANGES.find(([a, b]) => n >= a && n <= b)?.[2] ?? 0

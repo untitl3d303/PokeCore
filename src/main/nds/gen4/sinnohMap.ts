@@ -5,13 +5,17 @@ import { DYNAMIC_MAP } from '../../../shared/dynamicWarp'
 import { SINNOH_HOME_ZONE, sinnohMapId } from '@shared/sinnoh'
 import { isGen4Distortion } from '../../../shared/gen4Songs'
 import type { NdsRom } from '../ndsRom'
-import { distortionLayout } from './gen4DistortionMap'
+import { distortionLayout, type Layout } from './gen4DistortionMap'
+import { distortionArt } from './gen4DistortionArt'
+import { distortionSky } from './gen4DistortionSky'
 import { distortionRides } from './gen4DistortionRides'
 import { readEvents, type Door } from './gen4Events'
 import { blockAltitude, readPlates, tileHeights } from './gen4Heights'
-import { ARCHIVES, findHeaderTables, readMatrix, readZoneHeaders, type MapMatrix, type ZoneHeader } from './gen4Maps'
+import { readMatrix, readZoneHeaders, type MapMatrix, type ZoneHeader } from './gen4Maps'
 import { readZone, zoneBlocks, type ZoneMap } from './gen4Zone'
 import { cellOf, relief, wallCodes } from './sinnohTiles'
+import { isHgss } from '../hgss/hgssRom'
+import { spinCells } from '../hgss/hgssSpin'
 
 export type SinnohMap = Omit<MapData, 'pngBase64' | 'topPngBase64' | 'sprites' | 'scenery'>
 
@@ -31,17 +35,6 @@ function world(rom: NdsRom): World {
   let w = worlds.get(rom)
   if (w) return w
   const zones = readZoneHeaders(rom)
-  const h = rom.read(0x20, 0x10)
-  const code = rom.read(h.readUInt32LE(0), h.readUInt32LE(12))
-  const counts = {
-    area: rom.narc(ARCHIVES.area).length,
-    matrix: rom.narc(ARCHIVES.matrix).length,
-    scripts: rom.narc(ARCHIVES.scripts).length,
-    events: rom.narc(ARCHIVES.events).length,
-    wild: rom.narc(ARCHIVES.wild).length,
-    text: rom.narc(ARCHIVES.text).length
-  }
-  const [table] = findHeaderTables(code, zones.length, counts)
   const cache = new Map<number, Door[]>()
   w = {
     zones,
@@ -50,7 +43,7 @@ function world(rom: NdsRom): World {
       if (!d) cache.set(z, (d = readEvents(rom, zones[z].events).doors))
       return d
     },
-    flags: (z) => code.readUInt16LE(table + z * 24 + 22)
+    flags: (z) => zones[z].flags
   }
   worlds.set(rom, w)
   return w
@@ -117,6 +110,7 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
   const { width, height } = map
   const warped = new Set(warps.filter((p) => p.x >= 0 && p.y >= 0 && p.x < width && p.y < height).map((p) => p.y * width + p.x))
   const cells = map.tiles.map((t, i) => cellOf(t, warped.has(i)))
+  if (isHgss(rom)) spinCells(cells, map.tiles) // Jadielle : cases flèche
 
   // Porte posée sur un mur qui n'est pas une vraie porte : porte si on peut y entrer par le bas, sinon case libre.
   for (const i of warped) {
@@ -146,7 +140,7 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
     walls: wallCodes(cells.map((c) => c.closed), width),
     warps,
     connections: layout ? [] : connectionsOf(w, zone, m, map),
-    dw: layout ? { ...layout.dw, rides: distortionRides(rom, layout).all } : undefined,
+    dw: layout ? distortionData(rom, layout) : undefined,
     bikeOk: (flags & 0x1000) !== 0,
     flyOk: (flags & 0x8000) !== 0, // VOL : dehors seulement, comme sur DS
     runOk: (flags & 0x2000) !== 0,
@@ -170,4 +164,10 @@ export function sinnohHome(rom: NdsRom): { zone: number; x: number; y: number } 
   const door = sinnohMap(rom, zone).warps.find((p) => p.group === home.group && p.index === home.index)
   if (!door) throw new Error('porte de la maison du héros introuvable')
   return { zone, x: door.x, y: door.y + 1 }
+}
+
+/** Monde Distorsion : les passages de la carte à plat, et ses images tirées de la ROM. */
+function distortionData(rom: NdsRom, layout: Layout): NonNullable<MapData['dw']> {
+  const rides = distortionRides(rom, layout).all
+  return { ...layout.dw, rides, art: distortionArt(rom, layout, rides), sky: distortionSky(rom) }
 }

@@ -2,6 +2,8 @@
 // La table est retrouvée par sa forme : autant de fiches de 24 octets que de noms internes de zone,
 // dont chaque numéro d'archive tombe dans l'archive correspondante.
 import type { NdsRom } from '../ndsRom'
+import { readHgssZones } from '../hgss/hgssMaps'
+import { isHgss } from '../hgss/hgssRom'
 
 export const ARCHIVES = {
   area: 'fielddata/areadata/area_data.narc',
@@ -28,10 +30,13 @@ export interface ZoneHeader {
   nightMusic: number
   wild: number // NO_WILD = pas de rencontres
   events: number
-  place: number // indice du nom de lieu affiché
+  place: number
+  label?: number // indice du nom de lieu affiché
   weather: number
   camera: number
   flags: number // type de carte (bits 0-6), fond de combat (bits 7-11), vélo, course...
+  follow?: number // HeartGold : créature qui suit (0 jamais, 1 petites seulement, 2 toutes)
+  radio?: boolean // HeartGold : la radio se capte ici
 }
 
 type Counts = Record<'area' | 'matrix' | 'scripts' | 'events' | 'wild' | 'text', number>
@@ -57,6 +62,7 @@ export function findHeaderTables(code: Buffer, n: number, c: Counts): number[] {
 }
 
 export function readZoneHeaders(rom: NdsRom): ZoneHeader[] {
+  if (isHgss(rom)) return readHgssZones(rom)
   const names = rom.file(ZONE_NAMES)
   const n = names.length / 16
   const h = rom.read(0x20, 0x10)
@@ -82,6 +88,7 @@ export function readZoneHeaders(rom: NdsRom): ZoneHeader[] {
       wild: u16(14),
       events: u16(16),
       place: code[o + 18],
+      label: code[o + 19], // fenêtre du nom de lieu à l’entrée (0 = aucune)
       weather: code[o + 20],
       camera: code[o + 21],
       flags: u16(22)

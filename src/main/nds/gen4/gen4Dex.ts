@@ -36,7 +36,8 @@ export function readGen4DexTexts(rom: NdsRom): Gen4DexTexts {
   return {
     species: base.species.slice(0, SPECIES),
     moves: base.moves.slice(0, MOVES),
-    moveDescs: find('descriptions des attaques', (t) => t.length === MOVES && long(t, 25) && french(t)),
+    // la banque des descriptions d'objets a la même taille et vient avant : les attaques sont la dernière
+    moveDescs: find('descriptions des attaques', (t) => t.length === MOVES && long(t, 25) && french(t), true),
     abilities: find('talents', (t) => t.length === ABILITIES && t[1] === 'Puanteur'),
     abilityDescs: find('descriptions des talents', (t) => t.length === ABILITIES && long(t, 20)),
     items: itemNames(rom),

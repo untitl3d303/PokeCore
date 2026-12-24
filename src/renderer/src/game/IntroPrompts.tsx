@@ -26,7 +26,7 @@ export function useIntroPrompts(stageW = 240): IntroPrompts {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (isConfirmKey(e.keyCode) && !ask && !nameBox) advance()
+      if (!e.repeat && isConfirmKey(e.keyCode) && !ask && !nameBox) advance(e.timeStamp)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

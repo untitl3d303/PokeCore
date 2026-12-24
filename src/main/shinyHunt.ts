@@ -4,6 +4,7 @@ import type { BattleResult } from '@shared/battle'
 import type { SaveData, StoredMon } from '@shared/mon'
 import { shinyHuntOf } from '@shared/rules'
 import { chainOdds, cleanShinyHuntSave, nextChain, recordShiny, type ChainOutcome, type ShinyHuntRules, type ShinyHuntSave, type ShinyHuntView } from '@shared/shinyHunt'
+import { formOf } from '@shared/unown'
 import { gameDex } from './gameData'
 import { getRun } from './runStore'
 import { loadSave } from './saveStore'
@@ -44,7 +45,7 @@ export function settleShiny(save: SaveData, result: BattleResult, captured?: Sto
   const enc = encounter
   encounter = null
   let s = state(save)
-  if (captured?.shiny) s = recordShiny(s, dexNum(captured.species), captured.level, Date.now())
+  if (captured?.shiny) s = recordShiny(s, dexNum(captured.species), captured.level, Date.now(), true, formOf(dexNum(captured.species), captured))
   if (enc && activeHunt(save)?.chain) {
     const outcome: ChainOutcome = result === 'caught' ? 'caught' : result === 'win' ? 'ko' : result === 'lose' ? 'lost' : enc.wildFled ? 'fled' : 'ran'
     s = { ...s, chain: nextChain(s.chain, outcome, captured?.species ?? enc.species) }
@@ -58,7 +59,7 @@ const receivedByTrade = (mon: StoredMon): boolean => !!mon.tradedIn || !!mon.tru
 // Shiny offert (cadeau, starter) ou sorti d'un oeuf : il compte comme une capture (sauf oeuf reçu par échange).
 export function noteShinyGift(save: SaveData, mon: StoredMon): void {
   if (!mon.shiny || receivedByTrade(mon)) return
-  save.shinyHunt = recordShiny(state(save), dexNum(mon.species), mon.level, Date.now())
+  save.shinyHunt = recordShiny(state(save), dexNum(mon.species), mon.level, Date.now(), true, formOf(dexNum(mon.species), mon))
 }
 
 // Évolution d'un Shiny : la nouvelle espèce compte, sauf s'il a été reçu par échange (anti-triche),

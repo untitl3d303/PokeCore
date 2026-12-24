@@ -3,6 +3,7 @@
 // Le joueur qui propose est l'autorité : il règle, il fait tourner le simulateur, il annonce le gagnant.
 import { tr } from '../lang/tr'
 import type { StoredMon } from '../mon'
+import { cleanForm, dropBadLetter } from '../unown'
 import type { PcData } from '../pcStorage'
 import { addToPc, findFreeSlot } from '../pcStorage'
 
@@ -56,7 +57,7 @@ export type DuelEvent =
   | { type: 'stake'; side: Side; stake: Stake }
   | { type: 'ready'; side: Side; ready: boolean }
   | { type: 'started' }
-  | { type: 'end'; winner: Side; reason: DuelEndReason }
+  | { type: 'end'; winner: Side | null; reason: DuelEndReason } // null = match nul
   | { type: 'cancel'; reason: string }
 
 export function newDuel(id: string, proposer: string, guest: string, certifiable: boolean, auto = false): DuelState {
@@ -102,7 +103,7 @@ export function duelReduce(s: DuelState, e: DuelEvent): DuelState {
     case 'started':
       return s.phase === 'starting' ? { ...s, phase: 'battle' } : s
     case 'end':
-      return s.phase === 'battle' ? { ...s, phase: 'done', winner: e.winner, reason: e.reason } : s
+      return s.phase === 'battle' ? { ...s, phase: 'done', winner: e.winner ?? undefined, reason: e.reason } : s
     case 'cancel':
       if (s.phase === 'battle' || s.phase === 'done' || s.phase === 'cancelled') return s
       return { ...s, phase: 'cancelled', cancelReason: e.reason }
@@ -218,7 +219,9 @@ export function cleanTeam(raw: unknown): StoredMon[] {
       stats(m.ivs) && stats(m.evs) && m.egg === undefined
     )
   }
-  return raw.filter((m) => m && typeof m === 'object' && ok(m as Record<string, unknown>)).slice(0, 6) as StoredMon[]
+  const out = raw.filter((m) => m && typeof m === 'object' && ok(m as Record<string, unknown>)).slice(0, 6) as StoredMon[]
+  out.forEach(dropBadLetter)
+  return out
 }
 
 // Équipe pour ce combat seulement (la sauvegarde n'est pas touchée) : sans oeufs, soignée,

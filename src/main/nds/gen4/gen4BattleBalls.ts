@@ -5,6 +5,8 @@ import { overlayCount, readOverlay } from '../ndsOverlay'
 import { openSdat } from '../sdat'
 import type { G4BallData, G4BallMotion, G4BallSounds } from '../../../shared/gen4Effect/ball'
 import { sheetOf } from './gen4MoveGfx'
+import { isHgss } from '../hgss/hgssRom'
+import { hgssBallFiles } from '../hgss/hgssBalls'
 
 /** Rang de l'image de chaque Ball, par numéro d'objet (1 Master ... 16 Mémoire). */
 const IMAGE: Record<number, number> = { 1: 1, 2: 2, 3: 3, 4: 0, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 10: 9, 11: 10, 12: 11, 13: 13, 14: 14, 15: 12, 16: 15 }
@@ -101,13 +103,14 @@ export function loadGen4Ball(rom: NdsRom, item: number): G4BallData {
   if (!path) throw new Error('archive des Balls introuvable')
   const arc = rom.narc(path)
   const k = IMAGE[id]
-  const at = 285 + k * 3
+  const f = isHgss(rom) ? hgssBallFiles(id) : { palette: 91 + k, chars: 285 + k * 3, burst: id, effect: 0x12 + id, recall: 0x24 }
+  const at = f.chars
   const particles = rom.narc('wazaeffect/effectdata/ball_particle.narc')
   return {
-    sheet: sheetOf(arc[at], arc[91 + k], arc[at + 2], arc[at + 1]),
-    burst: particles[id],
-    effect: particles[0x12 + id],
-    recall: particles[0x24],
+    sheet: sheetOf(arc[at], arc[f.palette], arc[at + 2], arc[at + 1]),
+    burst: particles[f.burst],
+    effect: particles[f.effect],
+    recall: particles[f.recall],
     color: ballColors(rom)[id],
     motion: ballMotion(rom),
     sounds: ballSounds(rom)

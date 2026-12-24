@@ -1,9 +1,10 @@
 import type { DoorInfo } from './doorAnim'
 import type { SinnohAnim } from './sinnohAnim'
+import type { DsHealArt } from './dsHeal'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 159
+export const CACHE_VERSION = 163
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -117,7 +118,10 @@ export interface MapData {
   owned?: number[] // ROM DS, zones non rectangulaires : 0 = case du cadre qui appartient à une voisine (comme hors de la carte)
   lift?: number[] // ROM DS : pixels dont les personnages sont remontés à l écran, par case (hauteur du terrain)
   liftOver?: number[] // idem pour qui passe AU-DESSUS (pont, elevations = 15) ; ailleurs, même valeur que lift
+  daylight?: import('./daylight').Daylight // Sinnoh : lumière selon l'heure, sur les cartes en plein air
   sinnohAnim?: SinnohAnim // Sinnoh : eau, fleurs, cascades, éoliennes (vignettes par-dessus l'image)
+  johtoDecor?: import('./johtoDecor').JohtoDecor // Johto : retouches de décor des arènes
+  dsHeal?: DsHealArt // Centres DS : images de la machine de soin du Centre
   sinnohAnimPending?: boolean // Sinnoh : portes et vignettes encore en calcul, à demander ensuite (sinnohMoving)
   scenery?: SceneryPiece[]
   view?: ViewBox // ROM DS, intérieurs : partie dessinée du cadre (la caméra se borne à elle, la pièce est centrée)
@@ -132,11 +136,16 @@ export interface MapData {
   collision: number[]
   counters?: number[] // indices des cases comptoir (on parle au PNJ qui est derrière)
   dsGym?: import('./sinnohGym').GymData // Sinnoh : mécanisme de l'arène
+  boulderHoles?: [number, number][] // Johto : trous où un rocher poussé tombe à l'étage du dessous
+  iceBlocks?: number[] // Johto : personnages qui sont des blocs de glace à pousser
   dw?: import('./distortion').DwData // Monde Distorsion : murs dépliés, sauts, rochers
+  dsFollow?: number // Johto : créature qui suit dans ce lieu (shared/johtoFollower petAllowed)
   dsField?: Record<string, number> // Sinnoh : scripts des attaques de terrain (shared/sinnohField SCRIPT)
   ledges?: number[] // corniches : 0 rien, 1 saut vers l'est, 2 ouest, 3 nord, 4 sud
   elevations?: number[] // hauteur de chaque case 0-15 (plateaux de grotte, ponts) ; absent = une seule hauteur
   walls?: number[] // bords à sens unique (liserés de plateau), codes de shared/tileWalls ; absent = aucun
+  entrance?: { x: number; y: number } // case d'arrivée imposée (Pyramide de Combat : l'entrée de l'étage tiré)
+  pyramid?: { retire: number; rest: string; quit: string } // Pyramide : script d'abandon et questions du menu (ROM)
   wildAttr?: number[] // par case : comportement | type de rencontre << 9 (1 terre : herbe, sol de grotte ; 2 eau), attributs ROM
   wildRates?: { land?: number; water?: number } // taux des tables sauvages de la carte, absent = pas de sauvages
   reflect?: import('./stepFxRules').ReflectMask // cases qui reflètent : pixels où le reflet se voit

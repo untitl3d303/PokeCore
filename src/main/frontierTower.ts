@@ -19,6 +19,9 @@ import { extractFrontier } from './gbaFrontier'
 import { loadGameNames } from './frNames'
 import { healedCopy } from './palaceTent'
 import { rentalMon, loadTentData } from './battleTent'
+import { MODE_MULTI } from '@shared/towerMulti'
+import { MODE_LINK } from '@shared/towerLink'
+import { multiCall, openLevel, trainerMons } from './frontierMulti'
 
 const VAR_RESULT = 0x800d
 let cache: { sha1: string; data: FrontierData } | null = null
@@ -30,7 +33,7 @@ export async function loadFrontier(): Promise<FrontierData | null> {
   const file = join(cacheDirFor(rom.sha1), 'battle-frontier.json')
   try {
     const data = JSON.parse(await readFile(file, 'utf-8')) as FrontierData
-    if (!data.brainTeams || !data.brains || !data.brainGfxAll || !data.factory || !data.pike) throw new Error('ancien fichier : maîtres, tables de l\'Usine, et de la Fosse à relire dans la ROM')
+    if (!data.brainTeams || !data.brains || !data.brainGfxAll || !data.factory || !data.pike || !data.pyramid || !data.partnerTexts) throw new Error('ancien fichier : maîtres, tables de l\'Usine, de la Fosse et de la Pyramide à relire dans la ROM')
     cache = { sha1: rom.sha1, data }
     return data
   } catch {
@@ -57,6 +60,7 @@ export interface TowerCall {
   mode: number // VAR_FRONTIER_BATTLE_MODE
   facility: number // VAR_FRONTIER_FACILITY
   symbols: number // symboles gagnés pour cette installation
+  talked?: number // VAR_LAST_TALKED (Pyramide : objet ramassé, dresseur battu)
   here: SaveLocation | null
   out: SpecialResult
   set: (k: number, val: number) => void
@@ -69,7 +73,7 @@ export async function towerCall(id: number, c: TowerCall): Promise<boolean> {
   const sub = v[0]
   const inTower = s.facility === 'tower'
   const t = towerOf(s)
-  if (c.mode === 0 || c.mode === 1) t.mode = c.mode
+  if (c.mode >= 0 && c.mode <= MODE_LINK) t.mode = c.mode
   const lvl = s.lvlMode === 1 ? 1 : 0
   const streak = streakOf(t, t.mode, lvl)
   if (id === EM_FRONTIER_UTIL) {
@@ -84,7 +88,12 @@ export async function towerCall(id: number, c: TowerCall): Promise<boolean> {
         out.str = { 0: String(p) }
         return true
       }
-      case 17: setStreak(t, t.mode, lvl, Math.min(MAX_STREAK, streak + 1)); return true
+      case 17: {
+        const next = Math.min(MAX_STREAK, streak + 1)
+        if (t.mode === MODE_LINK && t.link && next > (t.records?.[MODE_LINK * 2 + lvl] ?? 0)) (t.recordMates ??= [])[lvl] = t.link.name
+        setStreak(t, t.mode, lvl, next)
+        return true
+      }
       case 22: {
         // SetFacilityBrainObjectEvent : le prochain adversaire est Anabel, équipe d'argent ou d'or selon ses symboles
         t.brain = true
@@ -97,10 +106,12 @@ export async function towerCall(id: number, c: TowerCall): Promise<boolean> {
   }
   if (id !== EM_BATTLE_TOWER) return false
   if (sub === 3 && !inTower) return false // tower_setopponent des tentes de Vergazon et d'Autéquia
+  if (inTower && (t.mode === MODE_MULTI || t.mode === MODE_LINK) && (await multiCall(c))) return true
   switch (sub) {
     case 0:
       Object.assign(s, { status: 1, battleNum: 0, paused: 0, trainerIds: [], lastFoes: [], foes: [], opponent: 0, lobby: c.here ?? undefined, facility: 'tower' })
       t.brain = false
+      t.orphan = false
       if (!isActive(t, t.mode, lvl)) setStreak(t, t.mode, lvl, 0)
       return true
     case 1: // tower_get : série en cours, série active
@@ -109,7 +120,7 @@ export async function towerCall(id: number, c: TowerCall): Promise<boolean> {
       return true
     case 2: // tower_set
       if (v[1] === 1) setStreak(t, t.mode, lvl, v[2])
-      else if (v[1] === 2) setActive(t, t.mode, lvl, v[2] !== 0)
+      else if (v[1] === 2 && !(v[2] === 0 && t.mode === MODE_LINK && t.orphan)) setActive(t, t.mode, lvl, v[2] !== 0)
       return true
     case 3: { // tower_setopponent : dresseur suivant et son image de personnage
       if (!f || !d) return true
@@ -162,6 +173,8 @@ export interface TowerBattle {
   team: StoredMon[]
   foes: StoredMon[]
   double: boolean
+  // combat multi : second adversaire et partenaire
+  multi?: { b: { name: string; cls: number; pic: number; foes: StoredMon[] }; partner: { name: string; mons: StoredMon[] } }
 }
 
 export async function towerBattle(d: TentData, f: FrontierData, s: TentState): Promise<TowerBattle | null> {
@@ -169,8 +182,9 @@ export async function towerBattle(d: TentData, f: FrontierData, s: TentState): P
   const lvl = s.lvlMode === 1 ? 1 : 0
   if (!s.own?.length) return null
   const team = s.own.map((m, i) => scaled(m, lvl, `tent-${i}`))
-  const level = lvl === LVL_50 ? LEVEL_50 : Math.max(LEVEL_OPEN_MIN, ...s.own.map((m) => m.level))
+  const level = openLevel(s)
   const double = t.mode === 1
+  if (t.mode === MODE_MULTI) return multiBattle(d, f, s, team, level)
   if (t.brain) {
     const set = f.brainMons[t.brainSymbol ?? 0] ?? f.brainMons[0]
     const foes = set.map((b, i) => brainMon(b, level, `foe-${i}`)).filter((m): m is StoredMon => m !== null)
@@ -178,20 +192,34 @@ export async function towerBattle(d: TentData, f: FrontierData, s: TentState): P
   }
   const tr = f.trainers[s.opponent]
   if (!tr || s.foes.length === 0) return null
-  const iv = fixedIv(s.opponent)
-  const foes = s.foes
-    .map((r, i) => {
-      const m = rentalMon(f, r, `foe-${i}`, level)
-      if (!m) return null
-      const mon: StoredMon = { ...m, ivs: { hp: iv, atk: iv, def: iv, spa: iv, spd: iv, spe: iv }, friendship: m.moves.includes('frustration') ? 0 : 255 }
-      mon.currentHp = computeStats(mon)?.hp ?? 1
-      return mon
-    })
-    .filter((m): m is StoredMon => m !== null)
+  const foes = trainerMons(f, s.opponent, s.foes, level, 'foe')
   return { name: tr.name, cls: d.trainerClass[tr.cls] ?? 0, pic: d.trainerPic[tr.cls] ?? 0, team, foes, double }
 }
 
-export async function towerOpponent(d: TentData, f: FrontierData, s: TentState): Promise<{ pic: number; cls: number } | null> {
+// Combat multi : mes 2 monstres et ceux du partenaire contre les deux dresseurs.
+function multiBattle(d: TentData, f: FrontierData, s: TentState, team: StoredMon[], level: number): TowerBattle | null {
+  const m = towerOf(s).multi
+  const a = f.trainers[s.opponent]
+  const b = f.trainers[m?.foeB ?? -1]
+  const p = m?.partner
+  if (!a || !b || !p || s.foes.length !== 4) return null
+  const side = (n: number, list: typeof s.foes, uid: string): StoredMon[] => trainerMons(f, n, list, level, uid)
+  const info = (tr: typeof a): { name: string; cls: number; pic: number } => ({ name: tr.name, cls: d.trainerClass[tr.cls] ?? 0, pic: d.trainerPic[tr.cls] ?? 0 })
+  return {
+    ...info(a), team, foes: side(s.opponent, s.foes.slice(0, 2), 'foe'), double: false,
+    multi: {
+      b: { ...info(b), foes: side(m!.foeB!, s.foes.slice(2), 'foe') },
+      partner: { name: f.trainers[p.trainer].name, mons: side(p.trainer, p.mons, 'ally') }
+    }
+  }
+}
+
+export async function towerOpponent(d: TentData, f: FrontierData, s: TentState, who?: 'b' | 'partner'): Promise<{ pic: number; cls: number } | null> {
+  if (who) {
+    const m = towerOf(s).multi
+    const t = f.trainers[(who === 'b' ? m?.foeB : m?.partner?.trainer) ?? -1]
+    return t ? { pic: d.trainerPic[t.cls] ?? 0, cls: d.trainerClass[t.cls] ?? 0 } : null
+  }
   if (towerOf(s).brain) return { pic: d.trainerPic[0x4c] ?? f.brain.pic, cls: d.trainerClass[0x4c] ?? f.brain.cls }
   const tr = f.trainers[s.opponent]
   return tr ? { pic: d.trainerPic[tr.cls] ?? 0, cls: d.trainerClass[tr.cls] ?? 0 } : null
@@ -200,5 +228,8 @@ export async function towerOpponent(d: TentData, f: FrontierData, s: TentState):
 export async function towerView(d: TentData, f: FrontierData, s: TentState): Promise<TentView> {
   const tr = towerOf(s).brain ? undefined : f.trainers[s.opponent]
   const names = await loadGameNames()
-  return { offer: [], foes: [], lose: tr ? speechText(tr.lose, (n) => names?.moves[n] ?? '', (n) => names?.species[n] ?? '') : '', texts: d.texts }
+  const multi = towerOf(s).mode === MODE_MULTI || towerOf(s).mode === MODE_LINK
+  const second = multi ? f.trainers[towerOf(s).multi?.foeB ?? -1] : undefined // combat multi : les deux dresseurs battus parlent
+  const lose = [tr, second].map((x) => (x ? speechText(x.lose, (n) => names?.moves[n] ?? '', (n) => names?.species[n] ?? '') : '')).filter(Boolean).join('\n\n')
+  return { offer: [], foes: [], lose, texts: d.texts, ...(multi ? { multi } : {}) }
 }

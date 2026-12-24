@@ -4,16 +4,28 @@
 // - sol fendu : 3 images après le pas, le bloc devient un trou (trou de grotte si c'était le sol fendu de grotte,
 //   sinon celui du Pilier Céleste) ; y remarcher fait tomber.
 import { EM_CRACKED_FLOOR, EM_ONLY } from './gameProfile'
+import type { ScriptState } from './scriptVm'
 
 export interface StepCallbacks {
   ash?: { id: number; grass: number; normal: number; otherNormal: number; delay: number; item: number; var: number }
   crack?: { id: number; cracked: number; hole: number; otherHole: number }
-  ice?: { id: number; cracked: number; broken: number; var: number } // arène d'Atalanopolis (shared/iceGym) : blocs de glace fendue / cassée, compteur de pas
+  ice?: { id: number; cracked: number; broken: number; var: number; coords?: [number, number][] } // glace fine (shared/iceGym) : blocs fendu / cassé, variable ; coords = Grotte de Glace (Rouge Feu)
 }
 
 export const EM_ASH_GRASS = EM_ONLY | 0x24 // MB_ASHGRASS
 export const CRACK_DELAY = 3 // images entre le pas et le trou (CrackedFloorPerStepCallback)
 export const ASH_MAX = 9999
+
+// Sac à Suie : une cendre de plus, seulement si le sac est dans le Sac (compteur de la ROM, 9999 au plus).
+export async function collectAsh(
+  ash: { item: number; var: number },
+  api: { storyOp: (op: string, a: number[]) => Promise<number>; loadStory: () => Promise<ScriptState>; setStory: (s: ScriptState) => Promise<void> }
+): Promise<void> {
+  if (!(await api.storyOp('checkitem', [ash.item, 1]))) return
+  const st = await api.loadStory()
+  st.vars[ash.var] = Math.min(ASH_MAX, (st.vars[ash.var] ?? 0) + 1)
+  await api.setStory(st)
+}
 
 export interface StepChange {
   block: number // bloc posé à la case

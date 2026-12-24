@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { romTitle, type RomEntry } from '@shared/rom'
 import { canPlayRegion, type RomKind } from '@shared/romKinds'
-import { REGIONS } from '@shared/game'
+import { REGIONS, SOON_REGIONS } from '@shared/game'
+import { SoonTag } from './ui/SoonRegion'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
+import { JOHTO_PLAYABLE } from '@shared/johtoGate'
 import { tr } from '@shared/lang/tr'
 import ExtractLog from './ExtractLog'
 import { NoticeLine, pickRom, type Notice } from './LauncherRoms'
@@ -49,6 +51,7 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
   const [gba, setGba] = useState<RomEntry | null>(null)
   const [emerald, setEmerald] = useState<RomEntry | null>(null)
   const [platinum, setPlatinum] = useState<RomEntry | null>(null)
+  const [heartGold, setHeartGold] = useState<RomEntry | null>(null)
   const { ds, refresh: refreshDs } = useDsRom()
   const [notice, setNotice] = useState<Notice>(null)
   const [busy, setBusy] = useState(false)
@@ -59,6 +62,7 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
       setGba(l.find((e) => e.region === 'kanto' && e.status === 'ok') ?? null)
       setEmerald(l.find((e) => e.region === 'hoenn' && e.status === 'ok') ?? null)
       setPlatinum(l.find((e) => e.region === 'sinnoh' && e.status === 'ok') ?? null)
+      setHeartGold(l.find((e) => e.region === 'johto' && e.status === 'ok') ?? null)
       onOk(REGIONS.some((r) => canPlayRegion(usable, r.id)))
     })
   }
@@ -124,6 +128,15 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
           'To play in Sinnoh (beta), alone or with friends, and generation 4 in Random. French version.'
         )}
       </RomCard>}
+      {!only && JOHTO_PLAYABLE && <RomCard
+        title={tr('HeartGold (.nds)', 'HeartGold (.nds)')}
+        tag={tr('Région de Johto', 'Johto region')}
+        picked={heartGold ? romTitle(heartGold.info) : undefined}
+        busy={busy}
+        onPick={() => void choose('ds')}
+      >
+        {tr('Pour visiter Johto (en construction). Version française.', 'To visit Johto (work in progress). French version.')}
+      </RomCard>}
       {show('ds') && <RomCard
         title={tr('Blanc 2 ou Noir 2 (.nds)', 'White 2 or Black 2 (.nds)')}
         tag={tr('Random et Arène', 'Random and Arena')}
@@ -136,6 +149,13 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
           'Required for Random (gen 4 and 5) and Arena battles. Can be added later.'
         )}
       </RomCard>}
+      {!only && SOON_REGIONS.map((r) => (
+        <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-slate-700 bg-slate-900 p-3 opacity-60">
+          <span className="text-sm font-semibold">{r.game}</span>
+          <span className="rounded bg-slate-700/60 px-2 py-0.5 text-xs text-slate-300">{tr(`Région de ${r.name}`, `${r.name} region`)}</span>
+          <SoonTag />
+        </div>
+      ))}
       <ExtractLog busy={busy} />
       <NoticeLine notice={notice} />
     </div>

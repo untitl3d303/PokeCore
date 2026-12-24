@@ -1,7 +1,10 @@
+import { PYRAMID_MAPS } from '@shared/frontierPyramid'
 import type { MapData, MapDataResult } from '@shared/maps'
 import type { Region } from '@shared/game'
 import { neighborOrigin } from '@shared/transition'
 import { coveredBy } from '@shared/mapFrame'
+import { sinnohMapId } from '@shared/sinnoh'
+import { SAFARI_ZONE } from '@shared/johtoSafari'
 import type { NeighborView } from './MapScene'
 import { LruCache, cached } from './lruCache'
 import { loadBerryField, markBerryObjects } from './berryField'
@@ -27,7 +30,12 @@ export function setMapRegion(r: Region): void {
   if (lastRegion !== r) for (const fn of regionListeners) fn()
   lastRegion = r
 }
-export function getMapRegion(): Region {
+/** Région dont le moteur s'applique : Johto se joue avec celui de Sinnoh (même console, mêmes numéros). */
+export function getMapRegion(): Exclude<Region, 'johto'> {
+  return mapRegion === 'johto' ? 'sinnoh' : mapRegion
+}
+/** Vraie région de la partie, Johto compris. */
+export function getPlayRegion(): Region {
   return mapRegion
 }
 
@@ -38,6 +46,11 @@ export function clearMapCache(): void {
 
 export function getMapCached(group: number, index: number): Promise<MapDataResult> {
   const region = mapRegion
+  // Johto, Parc Safari : ses zones changent avec le Customiseur, la carte est relue à chaque fois
+  const park = sinnohMapId(SAFARI_ZONE)
+  if (region === 'johto' && group === park.group && index === park.index) return window.api.getMap(region, group, index)
+  // Émeraude, Pyramide de Combat : l'étage (et son sommet) est tiré à chaque fois
+  if (region === 'hoenn' && group === 26 && (index === PYRAMID_MAPS.floor || index === PYRAMID_MAPS.top)) return window.api.getMap(region, group, index)
   return cached(maps, `${region}-${group}-${index}`, () => window.api.getMap(region, group, index))
 }
 

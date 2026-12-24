@@ -21,15 +21,24 @@ export interface MonSheet {
   moves: { num: number; type: DsType; category: 'Physical' | 'Special' | 'Status'; power: number; accuracy: number; pp: number; maxPp: number }[]
 }
 
+type SheetMove = MonSheet['moves'][number]
+
 export interface DsSheetSkin<I = string> {
   summary: { bg: I; fg: I }
   moves: { bg: I; fg: I }
   move: { bg: I; fg: I }
+  learn: { bg: I; fg: I } // cinquième attaque : la liste des quatre et la nouvelle
+  confirm: { bg: I; fg: I } // sa fiche, avec la barre « oublier »
   select: I // les deux boutons du bas de l'écran de choix, 208x40
   expTiles: I[] // tuiles 8x8 de la barre d'expérience, de 0 à 8 pixels remplis
   label: DsText // intitulés (blanc)
   value: DsText // valeurs (sombre)
-  words: string[] // banque de texte de l'écran d'équipe du combat
+  words: string[]
+  /** Noms des stats (rang du jeu) et étiquette d'équipier à la montée de niveau. */
+  statNames: string[]
+  star: I
+  starAt: [number, number]
+  starText: DsText // banque de texte de l'écran d'équipe du combat
   abilities: string[]
   abilityDescs: string[]
   moveNames: string[]
@@ -39,7 +48,7 @@ export interface DsSheetSkin<I = string> {
 // rangs dans la banque de l'écran d'équipe
 const W = {
   pp: 14, summary: 18, moves: 19, noItem: 20, level: 23, next: 25, hp: 28, atk: 32, def: 34, spa: 36, spd: 38, spe: 40,
-  power: 48, none: 50, accuracy: 51, category: 53, physical: 54, status: 55, special: 56
+  power: 48, none: 50, accuracy: 51, category: 53, physical: 54, status: 55, special: 56, forget: 58
 } as const
 
 const DOWN: Box = { x: 0, y: 152, w: 40, h: 40 }
@@ -60,7 +69,7 @@ const finish = (ui: DsMenuSkin, bg: Img, out: Img, boxes: (Box | null)[], sel: n
 }
 const centre = (out: Img, i: Img | undefined, x: number, y: number): void => void (i && blit(out, i, x - (i.width >> 1), y - (i.height >> 1)))
 
-function layer(s: DsSheetSkin<Img>, which: 'summary' | 'moves' | 'move'): { bg: Img; out: Img } {
+function layer(s: DsSheetSkin<Img>, which: 'summary' | 'moves' | 'move' | 'learn' | 'confirm'): { bg: Img; out: Img } {
   return { bg: s[which].bg, out: blit(canvas(256, 192), s[which].fg, 0, 0) }
 }
 
@@ -114,6 +123,16 @@ export function summaryScene(ui: DsMenuSkin, m: DsMon, sheet: MonSheet, sel: num
   return finish(ui, bg, out, SUMMARY_BOXES, sel)
 }
 
+function button(ui: DsMenuSkin, out: Img, b: Box, v: SheetMove): void {
+  const s = ui.menus.sheet!
+  const sys = ui.fonts.system
+  middle(ui, out, s.moveNames[v.num] ?? '', b.x + 8, 112, b.y + 8, ui.party.name)
+  centre(out, ui.types[v.type], b.x + 24, b.y + 32)
+  write(out, sys, s.words[W.pp] ?? '', b.x + 48, b.y + 24, s.label)
+  right(ui, out, String(v.pp), b.x + 88, b.y + 24, s.label)
+  write(out, sys, '/' + v.maxPp, b.x + 88, b.y + 24, s.label)
+}
+
 export function movesScene(ui: DsMenuSkin, m: DsMon, sheet: MonSheet, sel: number): DsScene {
   const s = ui.menus.sheet!
   const { bg, out } = layer(s, 'moves')
@@ -122,11 +141,7 @@ export function movesScene(ui: DsMenuSkin, m: DsMon, sheet: MonSheet, sel: numbe
   const boxes = MOVE_SPOTS.map((b, i): Box | null => {
     const v = sheet.moves[i]
     if (!v) return null
-    middle(ui, out, s.moveNames[v.num] ?? '', b.x + 8, 112, b.y + 8, ui.party.name)
-    centre(out, ui.types[v.type], b.x + 24, b.y + 32)
-    write(out, sys, s.words[W.pp] ?? '', b.x + 48, b.y + 24, s.label)
-    right(ui, out, String(v.pp), b.x + 88, b.y + 24, s.label)
-    write(out, sys, '/' + v.maxPp, b.x + 88, b.y + 24, s.label)
+    button(ui, out, b, v)
     return b
   })
   middle(ui, out, s.words[W.summary] ?? '', 104, 88, 166, ui.party.name)
@@ -134,29 +149,60 @@ export function movesScene(ui: DsMenuSkin, m: DsMon, sheet: MonSheet, sel: numbe
   return finish(ui, bg, out, [...boxes, ...SUMMARY_BOXES], sel)
 }
 
+function detail(ui: DsMenuSkin, out: Img, v: SheetMove | undefined): void {
+  if (!v) return
+  const s = ui.menus.sheet!
+  const sys = ui.fonts.system
+  const word = (i: number): string => s.words[i] ?? ''
+  write(out, sys, s.moveNames[v.num] ?? '', 32, 40, s.label)
+  centre(out, ui.types[v.type], 136, 48)
+  write(out, sys, word(W.pp), 160, 40, s.label)
+  const x = 184 + ((40 - textW(sys, '/')) >> 1)
+  right(ui, out, String(v.pp), x, 40, s.label)
+  write(out, sys, '/' + v.maxPp, x, 40, s.label)
+  const cat = word(W.category)
+  write(out, sys, cat, 8 + ((96 - textW(sys, cat)) >> 1), 64, s.label)
+  const kind = word(v.category === 'Physical' ? W.physical : v.category === 'Special' ? W.special : W.status)
+  write(out, sys, kind, 48 + Math.max(0, (56 - textW(sys, kind)) >> 1), 80, s.value)
+  write(out, sys, word(W.power), 8, 104, s.label)
+  right(ui, out, v.power > 1 ? String(v.power) : word(W.none), 104, 104, s.value)
+  write(out, sys, word(W.accuracy), 8, 128, s.label)
+  right(ui, out, v.accuracy ? String(v.accuracy) : word(W.none), 104, 128, s.value)
+  lines(ui, out, s.moveDescs[v.num] ?? '', 128, 64, s.value)
+}
+
 export function moveScene(ui: DsMenuSkin, m: DsMon, sheet: MonSheet, at: number, sel: number): DsScene {
   const s = ui.menus.sheet!
   const { bg, out } = layer(s, 'move')
   const sys = ui.fonts.system
-  const word = (i: number): string => s.words[i] ?? ''
   header(ui, out, m, sheet)
-  const v = sheet.moves[at]
-  if (v) {
-    write(out, sys, s.moveNames[v.num] ?? '', 32, 40, s.label)
-    centre(out, ui.types[v.type], 136, 48)
-    write(out, sys, word(W.pp), 160, 40, s.label)
-    const x = 184 + ((40 - textW(sys, '/')) >> 1)
-    right(ui, out, String(v.pp), x, 40, s.label)
-    write(out, sys, '/' + v.maxPp, x, 40, s.label)
-    const cat = word(W.category)
-    write(out, sys, cat, 8 + ((96 - textW(sys, cat)) >> 1), 64, s.label)
-    const kind = word(v.category === 'Physical' ? W.physical : v.category === 'Special' ? W.special : W.status)
-    write(out, sys, kind, 48 + Math.max(0, (56 - textW(sys, kind)) >> 1), 80, s.value)
-    write(out, sys, word(W.power), 8, 104, s.label)
-    right(ui, out, v.power > 1 ? String(v.power) : word(W.none), 104, 104, s.value)
-    write(out, sys, word(W.accuracy), 8, 128, s.label)
-    right(ui, out, v.accuracy ? String(v.accuracy) : word(W.none), 104, 128, s.value)
-    lines(ui, out, s.moveDescs[v.num] ?? '', 128, 64, s.value)
-  }
+  detail(ui, out, sheet.moves[at])
   return finish(ui, bg, out, [...MINI.map((b, i) => (sheet.moves[i] ? b : null)), DS_PARTY_CANCEL], sel)
+}
+
+/** Cinquième attaque : rangs 0 à 3 les attaques connues, 4 la nouvelle, 5 retour (abandon). */
+const LEARN_SPOTS: Box[] = [...MOVE_SPOTS, { x: 64, y: 144, w: 128, h: 48 }]
+
+export function learnScene(ui: DsMenuSkin, m: DsMon, sheet: MonSheet, sel: number): DsScene {
+  const { bg, out } = layer(ui.menus.sheet!, 'learn')
+  header(ui, out, m, sheet)
+  const boxes = LEARN_SPOTS.map((b, i): Box | null => {
+    const v = sheet.moves[i]
+    if (!v) return null
+    button(ui, out, b, v)
+    return b
+  })
+  return finish(ui, bg, out, [...boxes, DS_PARTY_CANCEL], sel)
+}
+
+const FORGET: Box = { x: 0, y: 152, w: 208, h: 40 }
+
+/** Fiche d'une des cinq : rang 0 « oublier » (pour la nouvelle : ne pas l'apprendre), 1 retour. */
+export function learnConfirmScene(ui: DsMenuSkin, m: DsMon, sheet: MonSheet, at: number, sel: number): DsScene {
+  const s = ui.menus.sheet!
+  const { bg, out } = layer(s, 'confirm')
+  header(ui, out, m, sheet)
+  detail(ui, out, sheet.moves[at])
+  middle(ui, out, s.words[W.forget] ?? '', 0, 208, 166, ui.party.name)
+  return finish(ui, bg, out, [FORGET, DS_PARTY_CANCEL], sel)
 }

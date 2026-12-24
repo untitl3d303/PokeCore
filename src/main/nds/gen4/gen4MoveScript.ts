@@ -69,7 +69,7 @@ export function loadGen4Anims(rom: NdsRom): G4Anims {
         else if (c.op === OP.func && a[0] >= 80 && a[0] <= 83) {
           const row = statTable[a[2]]
           if (row) out.overlays[a[2]] ??= moveBg(rom, [...row, row[2]]).img
-        } else if (c.op === OP.switchBg || c.op === OP.setBg) bg(a[0])
+        } else if (c.op === OP.switchBg || c.op === OP.switchBgExtra || c.op === OP.setBg) bg(a[0])
         else if (c.op === OP.switchBgSides) bg(a[0]), bg(a[1])
         else if (c.op === OP.addSprite || c.op === OP.addSpriteFunc) sheet(a.slice(2, 6))
       }

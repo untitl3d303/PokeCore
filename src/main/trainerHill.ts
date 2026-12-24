@@ -183,7 +183,7 @@ export async function hillRecords(): Promise<number[]> {
 // --- combat ---
 const GENDER_BYTE = 128 // limite de l'octet de personnalité pour une femelle (rapport 1/1)
 
-function toMon(hm: HillMon, level: number, uid: string): StoredMon | null {
+export function toMon(hm: HillMon, level: number, uid: string): StoredMon | null {
   const m = rentalMon({ mons: [{ species: hm.species, moves: hm.moves, item: hm.item, evSpread: 0, nature: hm.personality % 25 }] }, { id: 0, ability: hm.ability === 1 ? 1 : 0, female: (hm.personality & 0xff) < GENDER_BYTE }, uid, level)
   if (!m) return null
   const [hp, atk, def, spe, spa, spd] = hm.ivs

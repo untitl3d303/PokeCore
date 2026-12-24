@@ -10,7 +10,7 @@ import type { DaycareTexts } from '@shared/daycare'
 import type { FishTexts } from '@shared/fishing'
 import { setRomWords } from '@shared/lang/words'
 import type { DexEntry } from '../gbaDex'
-import { isSinnoh } from '../sinnohPlay'
+import { isJohto, isSinnoh } from '../sinnohPlay'
 import { platinumRom } from '../sinnohData'
 import { anyKey, anyNames, anySpecies } from '../nds/dsFallback'
 import { extend, withDsAbilities, withDsDex, withDsGrowth } from '../nds/dsMerge'
@@ -54,7 +54,7 @@ export async function platineNames(): Promise<GameNames | null> {
       species: ds ? extend(base.species, ds.species, BEYOND.species) : base.species,
       moves: ds ? extend(base.moves, ds.moves, BEYOND.moves) : base.moves,
       dsAbilities: ds ? extend(base.dsAbilities, ds.abilities, BEYOND.abilities) : base.dsAbilities,
-      berryTexts: (await fromPlatine(gen4FieldTexts))?.berries
+      berryTexts: isJohto() ? undefined : (await fromPlatine(gen4FieldTexts))?.berries // Johto : textes de terrain pas encore lus
     }
     names = { rom: base, key, full }
   }

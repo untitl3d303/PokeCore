@@ -16,6 +16,7 @@ import { playerEntry } from './contestEntry'
 import { paintWinner, personalityOf } from './contestPaint'
 import { loadGameNames, speciesName } from './frNames'
 import { cacheDirFor } from './mapCache'
+import { formOf } from '@shared/unown'
 import { activeRom } from './romStore'
 import { loadSave, writeSave } from './saveStore'
 import type { SaveData, StoredMon } from '@shared/mon'
@@ -83,7 +84,7 @@ async function envOf(save: SaveData): Promise<{ env: FlowEnv; commit: () => Prom
       const c = newContest(file.data, { category: category as 0, rank, player: entry as PlayerEntry, gameCleared: cleared }, Math.random)
       return {
         slot, category, rank, opponents: c.mons.slice(0, PLAYER_INDEX).map((m) => m.opponentIndex), round1: [...c.round1], outcome: null,
-        names: c.mons.map((m, i) => ({ nickname: m.nickname, trainer: m.trainer, species: m.species, gfx: m.gfx, shiny: i === PLAYER_INDEX && mon.shiny }))
+        names: c.mons.map((m, i) => ({ nickname: m.nickname, trainer: m.trainer, species: m.species, form: i === PLAYER_INDEX ? formOf(m.species, mon) : undefined, gfx: m.gfx, shiny: i === PLAYER_INDEX && mon.shiny }))
       }
     }
   }

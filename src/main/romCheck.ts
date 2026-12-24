@@ -5,6 +5,7 @@ import { dirname } from 'path'
 import type { Region } from '@shared/game'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
+import { JOHTO_PLAYABLE } from '@shared/johtoGate'
 import type { RomInfo, RomStatus } from '@shared/rom'
 
 // Fichier roms.json : la ROM retenue pour chaque carte (chemin + empreinte sha1).
@@ -60,9 +61,9 @@ export async function checkAll(file: string): Promise<{ region: Region; entry: S
   const data = await loadStore(file)
   const out: { region: Region; entry: StoredRom; status: RomStatus }[] = []
   let dirty = false
-  for (const region of ['kanto', 'hoenn', 'sinnoh'] as const) {
+  for (const region of ['kanto', 'hoenn', 'sinnoh', 'johto'] as const) {
     const entry = data[region]
-    if (!entry || (region === 'hoenn' && !HOENN_PLAYABLE) || (region === 'sinnoh' && !SINNOH_PLAYABLE)) continue // région cachée dans la version publiée
+    if (!entry || (region === 'hoenn' && !HOENN_PLAYABLE) || (region === 'sinnoh' && !SINNOH_PLAYABLE) || (region === 'johto' && !JOHTO_PLAYABLE)) continue // région cachée dans la version publiée
     const res = await checkStored(entry)
     if (res.fresh) {
       Object.assign(entry, res.fresh)

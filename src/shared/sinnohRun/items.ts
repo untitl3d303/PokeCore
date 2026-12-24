@@ -1,7 +1,10 @@
 // Objets, argent, boutiques, noms : instructions « ds » jouées par runScript.
 import { dsPocketOf, itemFromDs } from '../sinnohItems'
+import { COIN_MAX } from '../johtoVoltorb'
+import { fillDs } from '../sinnohOps'
 import { SINNOH_BADGE, sinnohFlag } from '../sinnohFlags'
 import type { SinnohOp } from './types'
+import { takeDsBpDue } from './sinnohFrontierOp'
 
 /** Drapeaux à nous, au-delà de ceux du jeu : objets cachés ramassés, plants de baies cueillis. */
 export const SINNOH_HIDDEN = 0x70000
@@ -21,9 +24,14 @@ export const itemsOp: SinnohOp = async (op, a, c) => {
     case 'dsitem': { // 0 donner, 1 retirer, 2 place libre, 3 en avoir
       const id = itemFromDs(num(a[1]))
       const count = num(a[2])
-      if (a[0] === 0) vars[a[3]] = id && (await story('additem', [id, count], 0)) ? 1 : 0
+      const due = a[0] === 0 ? takeDsBpDue() : 0 // payé en PCo : points et objet ensemble
+      if (due) vars[a[3]] = (await c.host.ds?.('frontier', 'buyitem', id, count, due)) ?? 0
+      else if (a[0] === 0) vars[a[3]] = id && (await story('additem', [id, count], 0)) ? 1 : 0
       else if (a[0] === 1) vars[a[3]] = await story('removeitem', [id, count])
-      else if (a[0] === 2) vars[a[3]] = 1 // le Sac n'a pas de limite
+      else if (a[0] === 2) { // pile de 999 au plus, 99 pour une CT ou CS (BAG_MAX du jeu)
+        const max = num(a[1]) >= 328 && num(a[1]) < 428 ? 99 : 999
+        vars[a[3]] = (await story('countitem', [id])) + count <= max ? 1 : 0
+      }
       else vars[a[3]] = await story('checkitem', [id, count])
       return true
     }
@@ -40,6 +48,10 @@ export const itemsOp: SinnohOp = async (op, a, c) => {
       c.flags.add(f >= SINNOH_BERRY ? f : sinnohFlag(f))
       return true
     }
+    case 'dsbox': { // a : montrer / fermer / mettre à jour, argent ou jetons, x, y, somme, titre
+      await c.host.ds?.('box', a[0], a[1], a[4] < 0 ? '' : c.textAt(a[4]), a[5] < 0 ? '' : c.textAt(a[5]))
+      return true
+    }
     case 'dsmoney': { // 0 gagner, 1 payer, 2 en avoir assez
       const amount = val(a[1], a[2])
       if (a[0] === 0) await story('addmoney', [amount])
@@ -53,8 +65,14 @@ export const itemsOp: SinnohOp = async (op, a, c) => {
       else if (a[0] === 1) await story('removecoins', [amount])
       else {
         const has = await story('checkcoins', [])
-        vars[a[3]] = a[0] === 2 ? has : a[0] === 3 ? (has + amount <= 9999 ? 1 : 0) : has >= amount ? 1 : 0
+        vars[a[3]] = a[0] === 2 ? has : a[0] === 3 ? (has + amount <= COIN_MAX ? 1 : 0) : has >= amount ? 1 : 0
       }
+      return true
+    }
+    case 'dsprize': { // a : rang, rang est une variable, sortie objet, sortie prix, puis les couples
+      const at = 4 + 2 * val(a[0], a[1])
+      vars[a[2]] = a[at] ?? 0
+      vars[a[3]] = a[at + 1] ?? 0
       return true
     }
     case 'dsmart': {
@@ -80,7 +98,9 @@ export const itemsOp: SinnohOp = async (op, a, c) => {
       const m = state.menu
       if (m?.base === undefined) return null
       m.values.push(num(a[0]))
-      m.labels.push(c.textAt(m.base + (a[1] & 0xffff)).replace(/\n+/g, ' '))
+      // entrée à trous (lot puis prix) : sur DS le prix est posé en colonne, ici après « : »
+      const entry = c.textAt(m.base + (a[1] & 0xffff)).replace('}{DS', '} : {DS')
+      m.labels.push(fillDs(entry, state).replace(/\n+/g, ' '))
       return true
     }
     case 'dsstr': text(a[0], a[1] + val(a[2], a[3])); return true

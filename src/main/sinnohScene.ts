@@ -1,4 +1,5 @@
 // Scène d'un combat de Sinnoh lue dans la ROM Platine : fond, plateformes, dresseurs et héros animés.
+import { dsTowerClassOf } from '@shared/sinnohFrontier'
 import { chooseBattleScene, zoneBattleBg, PLATFORM, bgId } from '@shared/gen4BattleScene'
 import type { G4Image, G4SceneData, G4SceneQuery, G4Trainer, G4Transition } from '@shared/gen4Scene'
 import type { Img } from '@shared/dsImg'
@@ -11,6 +12,8 @@ import { readDsTrainers } from './nds/gen4/gen4TrainerData'
 import { transitionFor, transitionImages, transitionSteps } from './nds/gen4/gen4BattleIntro'
 import { readZoneHeaders } from './nds/gen4/gen4Maps'
 import type { NdsRom } from './nds/ndsRom'
+import { hgssBackIndex } from './nds/hgss/hgssBacks'
+import { isHgss } from './nds/hgss/hgssRom'
 import { loadSave } from './saveStore'
 import { platinumRom } from './sinnohData'
 import { allyTrainer, demoTrainer } from './sinnohPartner'
@@ -41,8 +44,8 @@ export async function sinnohScene(q: G4SceneQuery): Promise<G4SceneData | null> 
   }
   const female = (await loadSave()).intro?.gender === 1
   const data = readDsTrainers(rom)
-  const classOf = (trainer: number): number | undefined => data.trainers[trainer]?.cls
-  const back = (cls: number | undefined, girl: boolean): G4Trainer | null => encodeTrainer(trainerBack(rom, backIndexOfClass(cls ?? (girl ? 1 : 0), girl)))
+  const classOf = (trainer: number): number | undefined => dsTowerClassOf(trainer) ?? data.trainers[trainer]?.cls
+  const back = (cls: number | undefined, girl: boolean): G4Trainer | null => encodeTrainer(trainerBack(rom, (isHgss(rom) ? hgssBackIndex : backIndexOfClass)(cls ?? (girl ? 1 : 0), girl)))
   const foes = [q.trainerId, q.trainerId2].flatMap((id) => {
     const ds = id === undefined ? null : sinnohTrainerId(id)
     const cls = ds === null ? undefined : classOf(ds)
@@ -54,7 +57,7 @@ export async function sinnohScene(q: G4SceneQuery): Promise<G4SceneData | null> 
     bg: dsPng(battleBackground(rom, choice.bg, choice.time)),
     platforms: { player: platform('player'), enemy: platform('enemy') },
     foes,
-    back: demo === null ? back(undefined, female) : back(classOf(demo), data.female?.[classOf(demo) ?? 0] ?? !female),
+    back: demo === null ? back(undefined, female) : isHgss(rom) ? back(undefined, !female) : back(classOf(demo), data.female?.[classOf(demo) ?? 0] ?? !female),
     partner: ally === null ? null : back(classOf(ally), data.female?.[classOf(ally) ?? 0] ?? false)
   }
 }
@@ -73,7 +76,7 @@ export async function sinnohTransition(q: G4TransitionQuery): Promise<G4Transiti
     const data = readDsTrainers(rom)
     const ds = q.trainerId === undefined ? null : sinnohTrainerId(q.trainerId)
     const t = transitionFor({
-      trainerClass: ds === null ? undefined : data.trainers[ds]?.cls,
+      trainerClass: ds === null ? undefined : isHgss(rom) ? 0 : dsTowerClassOf(ds) ?? data.trainers[ds]?.cls, // HeartGold : classes différentes, VS pas lu
       species: q.species,
       double: q.double,
       ground: sinnohBattleChoice(rom, q).ground,

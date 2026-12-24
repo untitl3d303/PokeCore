@@ -14,6 +14,7 @@ export interface NdsSpriteOptions {
   back?: boolean
   shiny?: boolean
   female?: boolean
+  group?: number // groupe d'images d'une forme (dsForms) ; absent = celui de l'espèce
 }
 
 const GROUP = 20
@@ -92,9 +93,9 @@ function reorder96(chars: Buffer): Buffer {
   return out
 }
 
-function files(rom: NdsRom, num: number): { arc: Buffer[]; base: number } {
+function files(rom: NdsRom, num: number, group = num): { arc: Buffer[]; base: number } {
   if (!Number.isInteger(num) || num < 1 || num > 649) throw new RangeError(`numéro de monstre hors plage : ${num}`)
-  return { arc: rom.narc('a/0/0/4'), base: num * GROUP }
+  return { arc: rom.narc('a/0/0/4'), base: group * GROUP }
 }
 
 // Case de l'image selon face/dos, parties ou fixe, femelle ; retombe sur le mâle si la case est vide.
@@ -109,7 +110,7 @@ function palette(arc: Buffer[], base: number, shiny: boolean): Uint8Array {
 
 // Image fixe 96x96, index 0 transparent.
 export function readMonImage(rom: NdsRom, num: number, o: NdsSpriteOptions = {}): NdsImage {
-  const { arc, base } = files(rom, num)
+  const { arc, base } = files(rom, num, o.group)
   const { chars } = charData(pick(arc, base, o.back ? 9 : 0, !!o.female))
   if (chars.length !== 0x1200) throw new Error(`image fixe inattendue (${chars.length} octets)`)
   const px = tilesToIndexed(reorder96(chars), 96, 96)
@@ -118,7 +119,7 @@ export function readMonImage(rom: NdsRom, num: number, o: NdsSpriteOptions = {})
 
 // Feuille de pièces (version animée) : pixels en lignes, 256 de large.
 export function readMonParts(rom: NdsRom, num: number, o: NdsSpriteOptions = {}): NdsImage {
-  const { arc, base } = files(rom, num)
+  const { arc, base } = files(rom, num, o.group)
   const { chars, tw } = charData(pick(arc, base, o.back ? 11 : 2, !!o.female))
   const width = tw > 0 && tw < 0x100 ? tw * 8 : 256
   const height = (chars.length * 2) / width

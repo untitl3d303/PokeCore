@@ -5,9 +5,9 @@ export type Dir = 'n' | 's' | 'o' | 'e'
 
 export type TileType =
   | 'sol' | 'herbe' | 'hautes-herbes' | 'sol-rencontre' | 'sol-montagne' | 'sable' | 'glace'
-  | 'neige' | 'boue' | 'boue-herbe' | 'flaque' | 'eau-basse' | 'eau' | 'cascade' | 'reflet'
+  | 'neige' | 'boue' | 'boue-herbe' | 'flaque' | 'eau-basse' | 'eau' | 'cascade' | 'tourbillon' | 'reflet'
   | 'pont' | 'pont-velo' | 'barriere' | 'rebord' | 'rebord-double' | 'glissade' | 'escalade'
-  | 'porte' | 'sortie' | 'escalier' | 'escalator' | 'teleporteur' | 'arene' | 'velo'
+  | 'porte' | 'sortie' | 'escalier' | 'trappe' | 'escalator' | 'teleporteur' | 'arene' | 'velo'
   | 'meuble' | 'baies' | 'inconnu'
 
 export interface TileKind {
@@ -33,6 +33,7 @@ add(0x08, 'sol-rencontre', { encounter: 'terre' }) // grottes
 add(0x0b, 'sol-rencontre', { encounter: 'terre' }) // vieux manoir
 add(0x0c, 'sol-montagne')
 add(0x10, 'eau', { encounter: 'eau', water: true }) // rivière, lac
+add(0x11, 'tourbillon', { water: true }) // HeartGold
 add(0x13, 'cascade', { water: true })
 add(0x15, 'eau', { encounter: 'eau', water: true }) // mer
 add(0x16, 'flaque')
@@ -47,6 +48,9 @@ add(0x49, 'barriere', { dirs: ['n', 's'] })
 add(0x4a, 'barriere', { dirs: ['e', 'o'] })
 each(0x38, 'e o n s', 'rebord')
 each(0x40, 'e o n s', 'glissade')
+add(0x3c, 'sortie', { dirs: ['n'] }) // échelles (HeartGold) : on part en poussant vers le haut ou le bas
+add(0x3d, 'sortie', { dirs: ['s'] })
+add(0x3e, 'trappe') // échelle qui descend : se prend en marchant dessus
 add(0x4b, 'escalade', { dirs: ['n', 's'] })
 add(0x4c, 'escalade', { dirs: ['e', 'o'] })
 for (const v of [0x56, 0x57, 0x58, 0x59]) add(v, 'arene')

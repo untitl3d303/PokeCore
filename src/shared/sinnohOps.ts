@@ -8,6 +8,8 @@ export interface DsState {
   buffers: string[]
   menu: { dest: number; cancelable: boolean; values: number[]; labels: string[]; base?: number } | null
   result?: number // issue du dernier combat, comme la DS : 1 gagné, 4 capturé, 5 fuite
+  berryPatch?: number // plant de baies à qui l'on parle
+  berryPick?: number // objet (DS) choisi dans le Sac pour le plant
 }
 
 export const newDsState = (): DsState => ({ buffers: [], menu: null })
@@ -42,6 +44,7 @@ export async function runDsOp(op: string, a: number[], c: DsContext): Promise<bo
     case 'dsbuffer': state.buffers[a[0]] = c.textAt(a[1]); return true
     case 'dsnumber': state.buffers[a[0]] = String(value(a[1])); return true
     case 'dspartyname': state.buffers[a[0]] = (await host.name?.('partymon', value(a[1]))) ?? '...'; return true
+    case 'dssign': await host.ds?.('sign', a[0], a[1], vars[0x800f] ?? 0); return true // le message suivant est un panneau
     case 'dsmsg': await c.show(c.textAt(a[1] + value(a[0]))); return true // numéro du message dans une variable
     case 'dsyesno': // la DS rend 0 pour oui, 1 pour non
       c.decision()

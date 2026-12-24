@@ -6,7 +6,9 @@ import { TYPE_COLOR, TYPE_FR as BATTLE_TYPE_FR } from '@shared/battle'
 import { isConfirmKey, menuDirection } from './menuNav'
 import ItemIcon from './ItemIcon'
 import { eggStepsText } from './eggStepsText'
+import { SinnohRibbons } from './sinnohRibbons'
 import { eggHint, IvHexagon, ivColor, MonSprite, RibbonList } from './MonSummary'
+import { SinnohConditions } from './sinnohConditions'
 import MenuFrame from './MenuFrame'
 import MonIcon from './MonIcon'
 import './team.css'
@@ -251,17 +253,18 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
   const monDex = mon ? (mon.egg ? EGG_DEX : mon.dex) : undefined // un oeuf montre l'image d'oeuf
   const monShiny = mon?.egg ? false : mon?.shiny
   const monFemale = !mon?.egg && mon?.gender === 'F'
+  const monForm = mon?.egg ? 0 : mon?.form
   useEffect(() => {
     if (monDex === undefined) return
     let alive = true
     setSprite(null)
-    void window.api.getBattleSprites(monDex, Boolean(monShiny), { female: monFemale }).then((s) => {
+    void window.api.getBattleSprites(monDex, Boolean(monShiny), { female: monFemale, form: monForm }).then((s) => {
       if (alive) (setSprite(s.front), setSpriteAnim(s.anim))
     })
     return () => {
       alive = false
     }
-  }, [monDex, monShiny, monFemale])
+  }, [monDex, monShiny, monFemale, monForm])
   const statMax = mon && !mon.egg ? Math.max(...STAT_IDS.map((id) => mon.stats[id])) * 1.08 : 1 // la plus haute statistique remplit presque la barre
   const btn = 'rounded-xl bg-slate-700 px-3 py-1 text-sm text-slate-100 hover:bg-slate-600'
 
@@ -351,7 +354,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                 className={`tm-card max-h-24 flex-1 ${swapFrom === i ? 'swap' : i === sel ? 'on' : ''} ${dragFrom === i ? 'opacity-50' : ''}`}
                 style={m.egg || i === sel || swapFrom === i ? undefined : hpTint(m.hp, m.stats.hp)}
               >
-                {m.egg ? <MonSprite dex={m.dex} egg shiny={false} className="h-14 w-14 shrink-0" /> : <MonIcon n={m.dex} className="tm-ic" />}
+                {m.egg ? <MonSprite dex={m.dex} egg shiny={false} className="h-14 w-14 shrink-0" /> : <MonIcon n={m.dex} form={m.form} className="tm-ic" />}
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="flex items-center gap-1.5">
                     <span className="nm">
@@ -526,7 +529,9 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                 <div className="flex min-h-[150px] flex-1 items-center justify-center gap-6">
                   <IvHexagon ivs={mon.ivs} className="h-52 w-52" />
                   <RibbonList ribbons={mon.contestRibbons} artist={mon.artistRibbon} />
+                  <SinnohConditions cond={mon.cond} />
                 </div>
+                <SinnohRibbons ribbons={mon.sinnohRibbons} />
               </>
             )}
           </div>

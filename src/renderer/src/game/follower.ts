@@ -1,9 +1,12 @@
 import { addPaddedSheet } from './paddedSheet'
 import Phaser from 'phaser'
-import { onRomRegionChange } from './neighbors'
+import { getPlayRegion, onRomRegionChange } from './neighbors'
 import type { Direction } from '@shared/maps'
+import type { MoveAct } from '@shared/movement'
+import { petAllowed, petFrame } from '@shared/johtoFollower'
+import { faceBack, loadPet, petReact, playPetActs, PET_POSE_MS, type PetSkin, type ShowEmote } from './johtoFollower'
 import { TOP_LAYER_DEPTH } from '@shared/elevation'
-import { behind, bottomGap, followerIndex, followStep } from '@shared/follower'
+import { behind, bottomGap, followerIndex, followStep, stepDir } from '@shared/follower'
 import { isPaused } from './controls'
 import { isDialogOpen } from './dialogBus'
 import { raise } from './liftSprite'
@@ -24,12 +27,19 @@ let off = ((): boolean => {
 })()
 let dex: number | null = null
 let index = -1
+let form = 0 // lettre de Zarbi
+let uid: string | null = null // Johto : quel monstre (sexe, forme et chromatique comptent)
+const johto = (): boolean => getPlayRegion() === 'johto'
 const subs = new Set<() => void>()
 const notify = (): void => subs.forEach((f) => f())
 
 export const followerOff = (): boolean => off
 export const followerSlot = (): number => index // place dans l'équipe du monstre qui suit (ou suivrait), -1 = aucun
 export const followerDex = (): number | null => (off ? null : dex)
+export const followerForm = (): number | undefined => (off ? undefined : form || undefined)
+// clé d'image : numéro + 1000 x forme
+export const picKey = (num: number, f = 0): number => num + 1000 * f
+const myPic = (): number | null => (off || dex === null ? null : picKey(dex, form))
 
 export function setFollowerOff(v: boolean): void {
   off = v
@@ -52,8 +62,12 @@ export async function refreshFollower(): Promise<void> {
     const team = await window.api.getTeam()
     index = followerIndex(team, false)
     const d = index >= 0 ? team[index].dex : null
-    if (d === dex) return
+    const id = d !== null && johto() ? team[index].uid : null
+    const f = index >= 0 ? (team[index].form ?? 0) : 0
+    if (d === dex && id === uid && f === form) return
     dex = d
+    form = f
+    uid = id
   } catch {
     return
   }
@@ -71,7 +85,7 @@ const loading = new Map<string, Promise<Icon | null>>()
 onRomRegionChange(() => loading.clear())
 
 function decodeIcon(id: number): Promise<Icon | null> {
-  return window.api.getMonIcon(id).then(
+  return window.api.getMonIcon(id % 1000, Math.floor(id / 1000)).then(
     (url) =>
       new Promise<Icon | null>((resolve) => {
         if (!url) return resolve(null)
@@ -127,9 +141,9 @@ interface Walk {
 // Le monstre qui suit le joueur : prend la case que le joueur quitte, à la même vitesse. Pas de collision.
 export class Follower {
   private sprite: Phaser.GameObjects.Sprite | null = null
-  private x: number
-  private y: number
-  private hidden: boolean // posé sous le joueur : apparaît au premier pas
+  x: number
+  y: number
+  hidden: boolean // posé sous le joueur : apparaît au premier pas
   private walk: Walk | null = null
   private flip = false
   private animMs = 0
@@ -137,6 +151,12 @@ export class Follower {
   private busy = false
   private dead = false
   private off: () => void
+  // Johto : dessins de terrain (null ailleurs), lieu, sens, et arrêt demandé par un script
+  private pet: PetSkin | null = null
+  private loading: Promise<void> = Promise.resolve()
+  area?: number
+  dir: Direction
+  held = false
 
   constructor(
     private scene: Phaser.Scene,
@@ -146,7 +166,7 @@ export class Follower {
     facing: Direction,
     seamless: boolean, // arrivée par un bord de carte : déjà derrière le joueur
     private canShow: () => boolean, // pas en Surf, ni à vélo, joueur visible...
-    private dexOf: () => number | null = followerDex, // ami en coop : son compagnon reçu par le réseau
+    private dexOf: () => number | null = myPic, // ami en coop : son compagnon reçu par le réseau
     private local = true // le mien : suit l'équipe et le choix Ranger / Faire sortir
   ) {
     const b = seamless ? behind(x, y, facing) : { x, y }
@@ -154,11 +174,16 @@ export class Follower {
     this.y = b.y
     this.hidden = !seamless
     if (facing === 'right') this.flip = true
+    this.dir = facing
     this.off = local ? onFollowerChange(() => this.applyDex()) : () => {}
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy())
     scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.destroy())
     this.applyDex()
     if (local) void refreshFollower()
+  }
+
+  get image(): Phaser.GameObjects.Sprite | null {
+    return this.sprite
   }
 
   // Espèce qui suit changée (ou rangée) : nouvelle icône.
@@ -167,6 +192,19 @@ export class Follower {
     if (d === null) {
       this.sprite?.destroy()
       this.sprite = null
+      this.pet = null
+      return
+    }
+    if (johto()) {
+      const who = this.local && uid ? { uid } : { dex: d % 1000 }
+      this.loading = loadPet(this.scene, who).then((pet) => {
+        if (!pet || !this.scene.sys?.isActive() || this.dexOf() !== d || this.dead) return
+        this.pet = pet
+        this.gap = 0 // planche coupée sous les pieds
+        if (!this.sprite) this.sprite = this.scene.add.sprite(0, 0, pet.key, petFrame(this.dir, 0, PET_POSE_MS)).setOrigin(0.5, 1)
+        else this.sprite.setTexture(pet.key)
+        this.place()
+      })
       return
     }
     void loadIcon(this.scene, d).then((gap) => {
@@ -184,6 +222,8 @@ export class Follower {
   step(px: number, py: number, nx: number, ny: number, dur: number, jump: boolean): void {
     const t = jump ? { x: nx - Math.sign(nx - px), y: ny - Math.sign(ny - py) } : { x: px, y: py }
     const plan = followStep(this.x, this.y, t.x, t.y, jump ? 2 : 1)
+    this.held = false
+    this.dir = plan.dir ?? stepDir(px, py, nx, ny) ?? stepDir(t.x, t.y, nx, ny) ?? this.dir
     if (plan.dir === 'left') this.flip = false
     else if (plan.dir === 'right') this.flip = true
     if (!plan.walk) {
@@ -206,7 +246,7 @@ export class Follower {
 
   // Joueur déplacé sans pas (script, téléportation) : le compagnon attend caché sous lui.
   snapUnder(px: number, py: number, force = false): void {
-    if (!force && (this.walk || Math.abs(this.x - px) + Math.abs(this.y - py) <= 1)) return
+    if (!force && (this.held || this.walk || Math.abs(this.x - px) + Math.abs(this.y - py) <= 1)) return
     this.walk = null
     this.x = px
     this.y = py
@@ -232,13 +272,66 @@ export class Follower {
       if (p >= 1) this.walk = null
     }
     this.animMs += delta
-    const frameMs = w ? FRAME_WALK_MS : FRAME_IDLE_MS
-    s.setFrame(Math.floor(this.animMs / frameMs) % 2)
-    s.setFlipX(this.flip)
+    if (this.pet) s.setFrame(petFrame(this.dir, this.animMs, w ? w.dur / 2 : PET_POSE_MS)) // piétine aussi à l'arrêt
+    else {
+      s.setFrame(Math.floor(this.animMs / (w ? FRAME_WALK_MS : FRAME_IDLE_MS)) % 2)
+      s.setFlipX(this.flip)
+    }
     // derrière le joueur s'il est sur la même ligne (juste sous lui à l'apparition), du même côté de la couche haute (pont)
     s.setDepth(s.y / 1000 - 0.0001 + (this.player.depth > TOP_LAYER_DEPTH ? TOP_LAYER_DEPTH + 1 : 0))
     // jamais le carré « texture absente » de Phaser
-    s.setVisible(!this.hidden && this.player.visible && this.canShow() && s.texture.key !== '__MISSING')
+    s.setVisible(!this.hidden && this.player.visible && this.canShow() && s.texture.key !== '__MISSING' && (!this.pet || petAllowed(this.area, this.pet)))
+  }
+
+  /** Johto : les scripts peuvent la déplacer (dessin de terrain présent). */
+  get native(): boolean {
+    return !!this.pet && !!this.sprite
+  }
+
+  /** Johto : les gestes des scripts sont pour elle. */
+  get scripted(): boolean {
+    return johto()
+  }
+
+  // Équipe relue et dessin prêt : un monstre reçu pendant la scène peut tout de suite sortir de sa Ball.
+  private async ready(): Promise<boolean> {
+    if (!this.native) {
+      if (this.local) await refreshFollower()
+      await this.loading
+    }
+    return !this.dead && this.native
+  }
+
+  // Présente ici : ni rangée, ni à vélo, ni sur l'eau, ni dans un lieu interdit.
+  async out(): Promise<boolean> {
+    return (await this.ready()) && this.canShow() && petAllowed(this.area, this.pet!)
+  }
+
+  // Absente : le geste est sauté (ni bulle en l'air ni attente).
+  async act(acts: MoveAct[], playerFacing: () => Direction, emote: ShowEmote): Promise<void> {
+    if (!(await this.out()) || !this.sprite) return
+    this.walk = null
+    this.place()
+    const at = (): { x: number; y: number } => ({ x: Math.round((this.player.x - TILE / 2) / TILE), y: Math.round(this.player.y / TILE) - 1 })
+    await playPetActs(this.scene, this, this.sprite, playerFacing, acts, emote, (side) => {
+      const p = at()
+      const b = side ? behind(p.x, p.y, faceBack(side)) : p
+      this.x = b.x
+      this.y = b.y
+      this.hidden = !side
+      this.place()
+    })
+  }
+
+  /** A sur sa case : elle se retourne et réagit ; null si elle n'est pas là. */
+  talk(x: number, y: number, facing: Direction): ((emote: ShowEmote) => Promise<void>) | null {
+    const s = this.sprite
+    const pet = this.pet
+    if (!this.local || !uid || !pet || !s?.visible || this.walk || this.x !== x || this.y !== y) return null
+    const id = uid
+    this.dir = faceBack(facing)
+    s.setFrame(petFrame(this.dir, 0, PET_POSE_MS))
+    return (emote) => petReact(id, pet.dex, s, emote)
   }
 
   private feet(x: number, y: number): { x: number; y: number } {

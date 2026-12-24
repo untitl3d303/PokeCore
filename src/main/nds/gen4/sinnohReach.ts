@@ -4,14 +4,15 @@ import type { DwRide } from '@shared/distortion'
 import { elevationAt, elevationBlocks, nextElevation, startElevation, surfStep } from '@shared/elevation'
 import type { MapData } from '@shared/maps'
 import { sinnohZone } from '@shared/sinnoh'
-import { ARROW_WARP } from '@shared/spinTiles'
+import { ARROW_WARP, SPIN_STOP, spinDir } from '@shared/spinTiles'
 import { wallBlocks, type WallDir } from '@shared/tileWalls'
 import { resolveSpawn } from '@shared/transition'
 import { behaviorOfAttr } from '@shared/wild'
 import { doorEnterable, isStepWarp } from '@shared/warpTiles'
 import { forcedSlide, waterfallBlocksStep } from '@shared/dive'
 import { EM_MUDDY_SLOPE } from '@shared/gameProfile'
-import { DS_BIKE_BRIDGE, climbsToward, isClimb } from '@shared/sinnohField'
+import { DS_WHIRLPOOL } from '@shared/johtoField'
+import { DS_BIKE_BRIDGE, DS_RAMP_EAST, DS_RAMP_WEST, climbsToward, isClimb } from '@shared/sinnohField'
 import type { SinnohMap } from './sinnohMap'
 
 export interface State {
@@ -37,6 +38,7 @@ export interface ReachAbilities {
   cascade: boolean
   climb: boolean // ESCALADE
   bike: boolean // ponts étroits et pentes boueuses
+  whirl: boolean // SIPHON (Johto)
 }
 
 export interface ReachOptions {
@@ -51,7 +53,7 @@ export interface ReachOptions {
 
 export function sinnohReach(mapOf: (zone: number) => SinnohMap, start: { zone: number; x: number; y: number }, options: ReachOptions = {}): Reach {
   const { local, blocked = () => false, onExit, done } = options
-  const can: ReachAbilities = { surf: true, cascade: true, climb: true, bike: true, ...options.can }
+  const can: ReachAbilities = { surf: true, cascade: true, climb: true, bike: true, whirl: true, ...options.can }
   const maps = new Map<number, SinnohMap | null>()
   const load = (z: number): SinnohMap | null => {
     let m = maps.get(z)
@@ -119,20 +121,22 @@ export function sinnohReach(mapOf: (zone: number) => SinnohMap, start: { zone: n
       return (c === 0 || c === 3) && !elevationBlocks(elev, elevationAt(m, x, y))
     }
     /** Fin d'un pas de (px, py) à (x, y) : hauteur, porte sous les pieds, glissade. */
-    const enter = (px: number, py: number, x: number, y: number, dir: WallDir, surf: boolean, before: number, depth = 0): void => {
+    const enter = (px: number, py: number, x: number, y: number, dir: WallDir, surf: boolean, before: number, depth = 0, spinning: WallDir | null = null): void => {
       if (blocked(s.zone, x, y)) return
       const elev = nextElevation(before, elevationAt(m, x, y), elevationAt(m, px, py))
       const beh = attrAt(x, y)
       // pente boueuse : on retombe tant qu'on ne la monte pas à vélo
       if (beh === EM_MUDDY_SLOPE && !(can.bike && dir === 'up') && depth < 200 && free(x, y + 1, before)) return enter(x, y, x, y + 1, 'down', surf, elev, depth + 1)
       if (!ARROW_WARP[beh] && isStepWarp(m.wildAttr?.[y * m.width + x]) && warp(m, x, y)) return
-      const slide = forcedSlide(beh, dir, surf && dir === 'up')
+      // cases flèche (Jadielle) : la glissade dure jusqu'à une case d'arrêt ou un mur
+      const spin = beh === SPIN_STOP ? null : spinDir(beh) ?? spinning
+      const slide = spin ? { dir: spin } : forcedSlide(beh, dir, surf && dir === 'up')
       if (slide && depth < 200) {
         const [, dx, dy] = DIRS.find((d) => d[0] === slide.dir)!
         const ax = x + dx
         const ay = y + dy
         const open = !outside(m, ax, ay) && !blocked(s.zone, ax, ay) && (surf ? surfStep(m.collision[ay * m.width + ax], elevationAt(m, ax, ay), elev) === 'swim' : free(ax, ay, elev))
-        if (open && !walled(x, y, ax, ay, slide.dir)) return enter(x, y, ax, ay, slide.dir, surf, elev, depth + 1)
+        if (open && !walled(x, y, ax, ay, slide.dir)) return enter(x, y, ax, ay, slide.dir, surf, elev, depth + 1, spin)
       }
       push({ zone: s.zone, x, y, elev, surf })
     }
@@ -173,6 +177,9 @@ export function sinnohReach(mapOf: (zone: number) => SinnohMap, start: { zone: n
         continue
       }
       if (walled(s.x, s.y, nx, ny, dir)) continue
+      // tremplin : franchi d’un bond de quatre cases, à vélo et dans son sens
+      if (!s.surf && can.bike && attrAt(nx, ny) === (dir === 'right' ? DS_RAMP_EAST : dir === 'left' ? DS_RAMP_WEST : -1) && free(s.x + 4 * dx, ny, s.elev))
+        enter(s.x, s.y, s.x + 4 * dx, ny, dir, false, s.elev)
       const i = ny * m.width + nx
       const ledge = m.ledges?.[i] ?? 0
       if (ledge) {
@@ -190,6 +197,7 @@ export function sinnohReach(mapOf: (zone: number) => SinnohMap, start: { zone: n
         if (!outside(m, ax, ay) && !blocked(s.zone, ax, ay)) push({ zone: s.zone, x: ax, y: ay, elev: startElevation(elevationAt(m, ax, ay)), surf: false })
         continue
       }
+      if (!can.whirl && attrAt(nx, ny) === DS_WHIRLPOOL) continue
       if (s.surf) {
         if (waterfallBlocksStep(attrAt(s.x, s.y), attrAt(nx, ny), dir)) {
           if (!can.cascade) continue

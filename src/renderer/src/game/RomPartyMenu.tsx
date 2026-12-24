@@ -36,18 +36,21 @@ export default function RomPartyMenu({ ui, menus, party, doubles, use, sendOut, 
   const [action, setAction] = useState<0 | 1 | null>(null) // fenêtre ECHANGER / RETOUR ouverte
   const [move, setMove] = useState<number | null>(null) // Huile : fenêtre de choix de l'attaque
   const [notice, setNotice] = useState<string | null>(null)
-  const [icons, setIcons] = useState<Record<number, string>>({})
+  const [icons, setIcons] = useState<Record<string, string>>({})
   const { images, info } = menus
   const small = ui.font!
   const normal = ui.fontNormal!
   const ink: [string, string] = [info.party.ink, info.party.shade]
   const actions = [sendOut ? tr('ENVOYER', 'SEND OUT') : tr('ECHANGER', 'SHIFT'), tr('RETOUR', 'CANCEL')]
 
-  const dexKey = mons.map((m) => m.dexNum ?? 0).join()
+  const iconKey = (m?: (typeof mons)[number]): string => `${m?.dexNum ?? 0}-${m?.look?.form ?? 0}`
+  const dexKey = mons.map(iconKey).join()
   useEffect(() => {
     let alive = true
-    for (const n of new Set(mons.map((m) => m.dexNum ?? 0)))
-      if (n > 0) void window.api.getMonIcon(n).then((src) => alive && src && setIcons((o) => ({ ...o, [n]: src })))
+    for (const key of new Set(dexKey.split(','))) {
+      const [n, form] = key.split('-').map(Number)
+      if (n > 0) void window.api.getMonIcon(n, form).then((src) => alive && src && setIcons((o) => ({ ...o, [key]: src })))
+    }
     return () => {
       alive = false
     }
@@ -185,7 +188,7 @@ export default function RomPartyMenu({ ui, menus, party, doubles, use, sendOut, 
       const pose = m.fainted ? 0 : Math.floor(f / speed) & 1
       const dx = !on && !s.big ? -4 : 0
       const dy = on ? (pose ? -3 : 1) : s.big ? -4 : 0
-      blit(g, img(icons[m.dexNum ?? 0]), 0, pose * 32, 32, 32, s.x + at.mon[0] - 16 + dx, s.y + at.mon[1] - 16 + dy)
+      blit(g, img(icons[iconKey(m)]), 0, pose * 32, 32, 32, s.x + at.mon[0] - 16 + dx, s.y + at.mon[1] - 16 + dy)
       if (m.item) blit(g, img(images['party-hold']), 0, 0, 8, 8, s.x + at.hold[0] - 4, s.y + at.hold[1] - 4)
       const st = m.fainted ? FAINTED : m.status ? STATUS_FRAME[m.status] : undefined
       if (st !== undefined) blit(g, img(images['party-status']), 0, st * 8, 32, 8, s.x + at.status[0] - 16, s.y + at.status[1] - 4)

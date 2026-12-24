@@ -26,6 +26,7 @@ import { randomStarters } from './randomizer'
 import { secretBaseApi } from './secretBase'
 import { SB_API_ALL } from '@shared/secretBase'
 import { lilycoveMain } from './lilycoveSpecials'
+import { tvSpecial } from './tvSpecials'
 import { DEWFORD_SPECIALS, newTrend, trendSpecial, type EasyChatWords } from '@shared/dewfordTrend'
 
 // EM304 IsStarterInParty : 1 si le starter choisi (v8004 = VAR_STARTER_MON, posé par l'hôte) est dans l'équipe
@@ -121,6 +122,8 @@ async function pokeblockByNature(): Promise<SpecialResult> {
 }
 
 export async function hoennSpecial(id: number, v8004: number, v8005 = 0): Promise<SpecialResult | null> {
+  const tv = await tvSpecial(id, v8004, v8005) // télé, mots choisis, reporters, barde
+  if (tv) return tv
   const deleter = await deleterSpecial(id, v8004, v8005) // marchand d'oubli de Nénucrique
   if (deleter) return deleter
   const lilycove = await lilycoveMain(id) // Nénucrique : loterie, dames, Fan Club (données de la ROM)

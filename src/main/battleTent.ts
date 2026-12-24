@@ -25,13 +25,18 @@ import { speciesId } from './trainerBattle'
 import { stevenSpecial, stevenStart } from './stevenBattle'
 import { SPECIAL_BATTLE_STEVEN, STEVEN_SPECIALS } from '@shared/stevenBattle'
 import { itemKey } from './storyOps'
+import { EM_LINK_PLAYER_GFX } from '@shared/towerLink'
 import { EM_BP_GET, EM_BP_GIVE, EM_BP_TAKE, MAX_POINTS, towerOf, unpackArg } from '@shared/frontier'
 import { loadFrontier, towerBattle, towerOpponent, towerView } from './frontierTower'
 import { frontierCall } from './frontierRoute'
 import { hallBattle, hallOpponent, hallView } from './frontierHallBattle'
 import { factoryBattle, factoryPickOk, factoryView } from './frontierFactoryBattle'
 import { pikeBattle } from './frontierPikeBattle'
+import { pyramidBattle } from './pyramidBattle'
+import { FACILITY_PYRAMID } from '@shared/frontierPyramid'
 import { HALL_SPECIALS, hallByKind } from '@shared/frontierHalls'
+import { domeBattle, domeKeep, domePickMons, domeView } from './frontierDomeBattle'
+import type { DomeView } from '@shared/frontierDome'
 import { computeStats } from './dex'
 
 const VAR_RESULT = 0x800d
@@ -88,6 +93,17 @@ export function rentalMon(d: { mons: TentMon[] }, r: RentalMon, uid: string, lev
 }
 
 // Dresseur adverse du défi en cours (Vergazon : table du Palais ; Poivressel : table de la tente).
+// images de personnage du jeu (héros, héroïne) et variables d'image des salles
+const GFX_BRENDAN = 0
+const GFX_MAY = 89
+const VAR_OBJ_GFX_ID_E = 0x401e
+const VAR_OBJ_GFX_ID_F = 0x401f
+export async function tentState(): Promise<TentState> {
+  return state()
+}
+export async function storeTentState(s: TentState): Promise<void> {
+  await store(s)
+}
 const trainerOf = (d: TentData, s: TentState): TentData['trainers'][number] | undefined =>
   (s.facility === 'palace' ? d.palace?.trainers ?? [] : s.facility === 'arena' ? d.arena?.trainers ?? [] : d.trainers)[s.opponent]
 
@@ -113,6 +129,13 @@ export async function tentSpecial(id: number, v: [number, number, number], here:
   if (arg) v = [arg.v4, v[1], v[2]]
   if (STEVEN_SPECIALS.includes(id)) return stevenSpecial(id, v) // combat multi avec Pierre (Algatia)
   if (id === EM_SPECIAL_TRAINER_BATTLE && v[0] === SPECIAL_BATTLE_STEVEN) return { result: stevenStart() ? 1 : 0, vars: {} }
+  if (id === EM_LINK_PLAYER_GFX) {
+    // couloir et salle de la Tour à deux : mon personnage et celui de l'ami (VAR_OBJ_GFX_ID_F / _E)
+    const save = await loadSave()
+    const gfx = (girl: number): number => (girl === 1 ? GFX_MAY : GFX_BRENDAN)
+    const mine = gfx(save.intro?.gender ?? 0)
+    return { result: 0, vars: { [VAR_OBJ_GFX_ID_F]: mine, [VAR_OBJ_GFX_ID_E]: gfx(save.tent?.tower?.link?.gender ?? 0) } }
+  }
   const d = await loadTentData()
   const s = await state()
   const out: SpecialResult = { result: 0, vars: {} }
@@ -136,7 +159,7 @@ export async function tentSpecial(id: number, v: [number, number, number], here:
     s.paused = 1
     out.vars![VAR_TEMP_CHALLENGE_STATUS] = 0
     await store(s)
-    await commitSave(v[1] === 2 && s.lobby && s.facility !== 'fpike' ? s.lobby : here) // Fosse : la pause reprend dans la salle à trois portes (son script de reprise)
+    await commitSave(v[1] === 2 && s.lobby && s.facility !== 'fpike' && s.facility !== 'fpyramid' ? s.lobby : here) // Fosse : la pause reprend dans la salle à trois portes (son script de reprise)
     return out
   }
   // GiveXTentPrize : le sac du jeu n'est jamais plein chez nous
@@ -157,7 +180,7 @@ export async function tentSpecial(id: number, v: [number, number, number], here:
   }
   if (arg) {
     // Zone de Combat : Tour (frontierTower), Palais et Arène (frontierHall) : séries, Points de Combat, maîtres
-    const call = { s, d, f: await loadFrontier(), v, mode: arg.mode, facility: arg.facility, symbols: arg.symbols, here, out, set, save: saveChallenge }
+    const call = { s, d, f: await loadFrontier(), v, mode: arg.mode, facility: arg.facility, symbols: arg.symbols, talked: arg.talked, here, out, set, save: saveChallenge }
     if (await frontierCall(id, call)) {
       await store(s)
       return out
@@ -169,7 +192,8 @@ export async function tentSpecial(id: number, v: [number, number, number], here:
     else if (v[0] === 2) frontierSet(s, v[1], v[2])
     else if (v[0] === FRONTIER_CHECK_INELIGIBLE) {
       // pas assez de monstres admis : VAR_0x8004 = 1, noms des légendaires déjà capturés dans {STR1}
-      const c = await checkIneligible(await loadSave(), arg?.facility === 0 && arg.mode === 1 ? 4 : PARTY) // double de la Tour : 4 monstres admis
+      s.pickFacility = arg?.facility // le choix des 3 monstres suit : Pyramide = aucun objet tenu
+      const c = await checkIneligible(await loadSave(), arg?.facility === 0 && arg.mode === 1 ? 4 : arg?.facility === 0 && arg.mode >= 2 ? 2 : PARTY, arg?.facility === FACILITY_PYRAMID) // Tour : 4 monstres admis en double, 2 en multi
       out.vars![0x8004] = c.bad ? 1 : 0
       out.result = c.bad ? 1 : 0
       out.str = { 0: c.names }
@@ -270,13 +294,31 @@ export async function tentPick(mode: 'rent' | 'swap' | 'own', picks: number[]): 
   return ok
 }
 
+// Dôme de Combat : tableau du tournoi, fin d'un combat, choix des 2 monstres
+export async function tentDomeView(): Promise<DomeView | null> {
+  const d = await loadTentData()
+  const f = await loadFrontier()
+  return d && f ? domeView(d, f, await state()) : null
+}
+export async function tentDomeKeep(tied: boolean, last: { mine?: string; theirs?: string }): Promise<void> {
+  const s = await state()
+  domeKeep(s, tied, last)
+  await store(s)
+}
+export async function tentDomePick(picks: number[]): Promise<boolean> {
+  const s = await state()
+  const ok = domePickMons(s, picks)
+  if (ok) await store(s)
+  return ok
+}
+
 // Dresseur adverse en cours : image et classe (image en combat, musique).
-export async function tentOpponent(): Promise<{ pic: number; cls: number } | null> {
+export async function tentOpponent(who?: 'b' | 'partner'): Promise<{ pic: number; cls: number } | null> {
   const d = await loadTentData()
   const s = await state()
   if (d && (s.facility === 'tower' || hallByKind(s.facility))) {
     const f = await loadFrontier()
-    return f ? (s.facility === 'tower' ? towerOpponent(d, f, s) : hallOpponent(d, f, s)) : null
+    return f ? (s.facility === 'tower' ? towerOpponent(d, f, s, who) : hallOpponent(d, f, s)) : null
   }
   const t = d ? trainerOf(d, s) : undefined
   return d && t ? { pic: d.trainerPic[t.cls] ?? 0, cls: d.trainerClass[t.cls] ?? 0 } : null
@@ -291,7 +333,10 @@ export interface TentBattle {
   palace?: PalaceTable // Vergazon : les monstres choisissent seuls leur attaque (chances par nature lues dans la ROM)
   arena?: boolean // Autéquia : règles de l'Arène (3 tours, jugement de l'arbitre)
   double?: boolean // Tour de Combat, combat double : 4 monstres de chaque côté
-  keep?: boolean // Fosse : PV, PP et statut des copies gardés après le combat (frontierRun)
+  keep?: boolean // Fosse, Pyramide : PV, PP et statut des copies gardés après le combat (frontierRun)
+  pyramid?: boolean // Pyramide : les objets du Sac de combat servent, le dresseur battu est noté
+  dome?: boolean // Dôme : double K.O. et dernières attaques notés après le combat
+  multi?: import('./frontierTower').TowerBattle['multi'] // Tour, combat multi
 }
 
 export async function tentBattle(): Promise<TentBattle | null> {
@@ -300,7 +345,7 @@ export async function tentBattle(): Promise<TentBattle | null> {
   const s = await state()
   if (s.facility === 'tower' || hallByKind(s.facility)) {
     const f = await loadFrontier()
-    return f ? (s.facility === 'tower' ? towerBattle(d, f, s) : s.facility === 'ffactory' ? factoryBattle(d, f, s) : s.facility === 'fpike' ? pikeBattle(d, f, s) : hallBattle(d, f, s)) : null
+    return f ? (s.facility === 'tower' ? towerBattle(d, f, s) : s.facility === 'ffactory' ? factoryBattle(d, f, s) : s.facility === 'fpike' ? pikeBattle(d, f, s) : s.facility === 'fpyramid' ? pyramidBattle(d, f, s) : s.facility === 'fdome' ? domeBattle(d, f, s) : hallBattle(d, f, s)) : null
   }
   const t = trainerOf(d, s)
   if (d.palace && s.facility === 'palace') {

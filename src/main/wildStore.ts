@@ -1,4 +1,6 @@
+import { johtoSafariRoll } from './johtoSafari'
 import { NATIONAL_COUNT } from '@shared/dexOrder'
+import { UNOWN_NUM } from '@shared/unown'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { Dex } from '@pkmn/dex'
@@ -7,11 +9,16 @@ import { LAND_WEIGHTS, ROCK_WEIGHTS, ROD_FIRST_SLOT, ROD_WEIGHTS, SINNOH_ROD_FIR
 import { cacheDirFor } from './mapCache'
 import { activeRom, listRoms } from './romStore'
 import { randomWild } from './randomizer'
-import { isSinnoh } from './sinnohPlay'
+import { johtoUnownWild } from './johtoUnown'
+import { isSinnoh, isJohto } from './sinnohPlay'
+import { radioWild } from './johtoRadio'
 import { platinumRom } from './sinnohData'
 import { platineFish } from './source/platine'
 import { sinnohTerrain, sinnohWild } from './nds/gen4/gen4Wild'
 import { sinnohZone } from '@shared/sinnoh'
+import { SINNOH_SWARM } from '@shared/sinnohRun/extras'
+import { withSwarm } from './sinnohSwarm'
+import { loadSave } from './saveStore'
 import { FISH_TEXT_FALLBACK, ROD_NAMES, type FishTexts, type Rod } from '@shared/fishing'
 
 // Textes de pêche lus dans la ROM au moment du cache (fishing.json), sinon ceux de secours.
@@ -44,6 +51,7 @@ const SINNOH_COUNT = 493 // espèces de la Gen 4
 export interface Encounter {
   species: string
   level: number
+  letter?: number // Zarbi des Ruines : lettre de la salle et de la place tirée
 }
 
 const rnd = (n: number): number => Math.floor(Math.random() * n)
@@ -51,7 +59,7 @@ const rnd = (n: number): number => Math.floor(Math.random() * n)
 // Tirage d'un emplacement comme le jeu (Random() % 100 découpé par les poids ROM), puis niveau entre min et max.
 // Pêche (0x8082880) : la canne choisit sa tranche de la table (Canne 0-1, Super Canne 2-4, Méga Canne 5-9) et ses poids.
 export function rollEncounter(area: WildArea, kind: WildKind | 'fish' | 'rock', rand: (n: number) => number = rnd, rod: Rod = 0, sinnoh = false): { species: number; level: number; slot: number } | null {
-  const weights = kind === 'fish' ? (sinnoh ? SINNOH_ROD_WEIGHTS : ROD_WEIGHTS)[ROD_NAMES[rod]] : kind === 'water' ? WATER_WEIGHTS : kind === 'rock' ? ROCK_WEIGHTS : LAND_WEIGHTS
+  const weights = area.weights ?? (kind === 'fish' ? (sinnoh ? SINNOH_ROD_WEIGHTS : ROD_WEIGHTS)[ROD_NAMES[rod]] : kind === 'water' ? WATER_WEIGHTS : kind === 'rock' ? ROCK_WEIGHTS : LAND_WEIGHTS)
   const first = kind === 'fish' ? (sinnoh ? SINNOH_ROD_FIRST_SLOT : ROD_FIRST_SLOT)[ROD_NAMES[rod]] : 0
   if (area.slots.length < first + weights.length) return null
   const index = first + slotFor(weights, rand(100))
@@ -75,7 +83,11 @@ async function loadWild(region: Region): Promise<Record<string, WildTables> | nu
 async function sinnohTables(group: number, index: number): Promise<WildTables | undefined> {
   try {
     const rom = await platinumRom()
-    return rom ? sinnohWild(rom, sinnohZone(group, index), new Date().getHours()) : undefined
+    if (!rom) return undefined
+    const zone = sinnohZone(group, index)
+    const tables = sinnohWild(rom, zone, new Date().getHours())
+    const got = (await loadSave()).story.flags.includes(SINNOH_SWARM) ? withSwarm(rom, zone, tables) : tables
+    return isJohto() ? radioWild(rom, zone, got) : got
   } catch {
     return undefined
   }
@@ -93,8 +105,13 @@ export async function sinnohBattleTerrain(group: number, index: number, grass: b
 
 // Taux de la table Éclate-Roc de la carte (absent = pas de monstre derrière les rochers).
 export async function rockRate(region: Region, group: number, index: number): Promise<number | undefined> {
+  if (isSinnoh()) return (await sinnohTables(group, index))?.rock?.rate
   return (await loadWild(region))?.[`${group}-${index}`]?.rock?.rate
 }
+
+let lastStep: { map: number; x: number; y: number } | null = null
+/** Dernier pas du joueur (le Parc Safari tire selon la zone où l'on est). */
+export const noteStep = (at: { map: number; x: number; y: number }): void => void (lastStep = at)
 
 export async function pickEncounter(
   region: Region,
@@ -103,6 +120,11 @@ export async function pickEncounter(
   kind: WildKind | 'fish' | 'rock' = 'land',
   rod: Rod = 0
 ): Promise<Encounter | null> {
+  const park = await johtoSafariRoll(group, index, kind, rod, lastStep) // Parc Safari de Johto : zone sous le joueur
+  if (park !== undefined) {
+    const id = speciesId(park.species)
+    return id ? { species: id, level: park.level } : null
+  }
   const sinnoh = isSinnoh()
   const tables = sinnoh ? await sinnohTables(group, index) : (await loadWild(region))?.[`${group}-${index}`]
   const area = tables?.[kind]
@@ -112,5 +134,11 @@ export async function pickEncounter(
   // Random : zone = carte + type de rencontre (terre, eau, pêche, Éclate-Roc)
   const species = randomWild(`${group}-${index}:${kind}`, enc.slot, enc.species, area.slots.map((s) => s.species))
   const id = speciesId(species)
-  return id ? { species: id, level: enc.level } : null
+  if (species === UNOWN_NUM && isJohto()) { // Ruines d'Alpha : lettre selon les puzzles, aucune rencontre avant le premier
+    const letter = await johtoUnownWild(group, index)
+    return id && letter !== null ? { species: id, level: enc.level, letter } : null
+  }
+  const pool = area.letterPool
+  const letter = species === UNOWN_NUM ? (area.letters?.[enc.slot] ?? pool?.[rnd(pool.length)]) : undefined
+  return id ? { species: id, level: enc.level, ...(letter === undefined ? {} : { letter }) } : null
 }

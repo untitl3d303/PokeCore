@@ -2,7 +2,7 @@ import { canJoin, seenZones } from '@shared/coop/seenZones'
 import { getMapZones } from './mapLabels'
 import { readFile } from 'fs/promises'
 import { join } from 'path'
-import { cellCenter, cellsOf, spotOf, type RegionMapInfo, type TownMapData } from '@shared/townMap'
+import { cellCenter, cellsOf, spotOf, type RegionMapInfo, type Spot, type TownMapData } from '@shared/townMap'
 import { profileOf } from '@shared/gameProfile'
 import { cacheDirFor } from './mapCache'
 import { activeRom, getActiveRegion } from './romStore'
@@ -87,7 +87,8 @@ async function buildFixed(sha1: string): Promise<Fixed | null> {
   return { region, images, icon, info, names, fly, dungeons, maps }
 }
 
-export async function getTownMap(here?: { group: number; index: number; x: number; y: number } | null): Promise<TownMapData | null> {
+// Partie fixe de la carte (images, grilles, cartes du jeu), gardée en mémoire.
+export async function regionData(): Promise<{ sha1: string; data: Fixed } | null> {
   if (isSinnoh()) return null // pas de carte de la région ni de Vol pour l'instant
   const rom = await activeRom()
   if (!rom) return null
@@ -96,10 +97,20 @@ export async function getTownMap(here?: { group: number; index: number; x: numbe
     if (!data) return null
     memo = { sha1: rom.sha1, data }
   }
-  const { maps, ...data } = memo.data
-  const m = here ? maps.find((q) => q.group === here.group && q.index === here.index) : undefined
-  // dans un bâtiment : le lieu (mapsec) est celui de la ville, on montre donc la ville
-  const spot = m && here ? spotOf(data.info, m.mapsec, here.x / Math.max(1, m.width), here.y / Math.max(1, m.height)) : null
+  return memo
+}
+
+// Place d'un joueur sur les cartes. Dans un bâtiment, le lieu (mapsec) est celui de la ville : on montre la ville.
+export function spotOnRegion(data: Fixed, here: { group: number; index: number; x: number; y: number }): Spot | null {
+  const m = data.maps.find((q) => q.group === here.group && q.index === here.index)
+  return m ? spotOf(data.info, m.mapsec, here.x / Math.max(1, m.width), here.y / Math.max(1, m.height)) : null
+}
+
+export async function getTownMap(here?: { group: number; index: number; x: number; y: number } | null): Promise<TownMapData | null> {
+  const found = await regionData()
+  if (!found) return null
+  const { maps: _maps, ...data } = found.data
+  const spot = here ? spotOnRegion(found.data, here) : null
   return { ...data, visited: (await loadSave()).visited ?? [], here: spot }
 }
 

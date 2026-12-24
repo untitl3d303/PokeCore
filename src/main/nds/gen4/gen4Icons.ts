@@ -18,7 +18,7 @@ const FORM_START: Record<number, number> = { 386: 496, 201: 500, 412: 527, 413: 
 const ICON_COUNT = 540
 
 // Numéro d'icône d'une espèce et d'une forme ; les formes sans icône à part gardent celle de base.
-function iconIndex(numero: number, form: number): number {
+export function iconIndex(numero: number, form: number): number {
   const first = FORM_START[numero]
   return first === undefined || form === 0 ? numero : first + form - 1
 }

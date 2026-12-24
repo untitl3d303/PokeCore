@@ -2,6 +2,10 @@
 import { ROM_BASE, type IrInstr, type ScriptIR } from '../../../shared/scriptIr'
 import { SINNOH_TRAINER, sinnohFlag, sinnohVar } from '../../../shared/sinnohFlags'
 import type { NdsRom } from '../ndsRom'
+import { isHgss } from '../hgss/hgssRom'
+import { readHgssCommand } from '../hgss/hgssScripts'
+import { hgssScriptRanges } from '../hgss/hgssStart'
+import { stdMsgBanks } from '../hgss/hgssStdMsg'
 import { ARCHIVES, readZoneHeaders, type ZoneHeader } from './gen4Maps'
 import { Compiler, scriptPtr, type Sources } from './gen4ScriptCompile'
 import { DW_CALL } from './gen4Distortion'
@@ -18,7 +22,7 @@ import { readDsTrainers } from './gen4TrainerData'
 export interface ZoneScripts {
   ir: ScriptIR
   entry: (scriptId: number) => number // numéro de script d'un PNJ/panneau -> valeur de ObjectEvent.script ; 0 = rien
-  berry?: (patch: number) => number // cueillette d'un plant de baies ; 0 = pas de baie
+  berry?: (patch: number) => number // dialogue d'un plant de baies ; 0 = pas de plant
 }
 
 // Plages sans script à lancer (baies, objets par terre ou cachés) et combats de dresseur (à part)
@@ -37,6 +41,7 @@ const LINES = { single: [0, 1, 2], first: [3, 4, 5, 6], second: [7, 8, 9, 10] }
 
 interface Game extends Sources {
   zones: ZoneHeader[]
+  code: Buffer
 }
 
 const GAMES = new WeakMap<NdsRom, Game>()
@@ -60,12 +65,13 @@ function trainerTexts(rom: NdsRom, texts: (b: number) => string[], banks: number
 function open(rom: NdsRom): Game {
   let game = GAMES.get(rom)
   if (game) return game
+  const hgss = isHgss(rom)
   const header = rom.read(0x20, 0x10)
   const code = rom.read(header.readUInt32LE(0), header.readUInt32LE(12))
   const files = rom.narc(ARCHIVES.scripts)
   const raw = rom.narc(ARCHIVES.text)
   const cache = new Map<number, string[]>()
-  const texts = (b: number): string[] => cache.get(b) ?? (cache.set(b, readGen4Text(raw[b])), cache.get(b)!)
+  const texts = (b: number): string[] => cache.get(b) ?? (cache.set(b, raw[b] ? readGen4Text(raw[b]) : []), cache.get(b)!)
   const zones = readZoneHeaders(rom)
   const origins = new Map<number, { x: number; z: number }>()
   game = {
@@ -78,16 +84,19 @@ function open(rom: NdsRom): Game {
       return o
     },
     items: () => ({ ...readGen4Items(rom), placeOf: (z) => zones[z]?.place ?? null }),
+    read: hgss ? readHgssCommand : readCommand,
+    stdMsg: hgss ? () => stdMsgBanks(rom, code) : undefined,
     file: (n) => files[n],
     texts,
-    ranges: findScriptRanges(code),
+    ranges: hgss ? hgssScriptRanges(rom) : findScriptRanges(code),
     zones,
+    code,
     trainerText: trainerTexts(rom, texts, raw.length),
     league: (trainer) => {
       const l = readLeague(rom)
       const mode = l.champion.includes(trainer) ? 2 : l.elite.includes(trainer) ? 1 : 0
       return mode ? [mode, ...l.reset] : []
-    }
+    },
   }
   GAMES.set(rom, game)
   return game
@@ -129,7 +138,7 @@ export function sinnohScripts(rom: NdsRom, zone: number, ids: number[]): ZoneScr
     if (!header || id <= 0) return 0
     if (id >= DW_CALL && id < DW_CALL + 100) return script(header.scripts, id - DW_CALL - 1, header.texts, true) // Monde Distorsion : appelé
     if (id < 2000) return script(header.scripts, id - 1, header.texts, false)
-    if (id >= BERRIES && id < SINGLE) return 0
+    if (id >= BERRIES && id < SINGLE && !isHgss(rom)) return 0 // HeartGold : arbres à Noigrumes
     if (id >= SINGLE && id < ITEMS) return trainer(id)
     if (id >= HIDDEN && id < AFTER_ITEMS) return hidden(id)
     const range = game.ranges.find((r) => id >= r.from)
@@ -154,15 +163,13 @@ export function sinnohScripts(rom: NdsRom, zone: number, ids: number[]): ZoneScr
     return at
   }
 
-  // Cueillette : le don « objet par terre » du jeu (message, Sac, plant retiré).
+  // Plant de baies : le dialogue du jeu (première entrée de son fichier), précédé du numéro de plant.
   const berry = (patch: number): number => {
-    const b = readGen4Items(rom).berries[patch]
-    const range = game.ranges.find((r) => ITEMS >= r.from)
-    const first = b && range ? script(range.file, 0, range.bank, false) : 0
-    const give = first ? compiler.ir.scripts[String(first - ROM_BASE)]?.find((i) => i[0] === 'goto') : undefined
-    if (!b || !give) return 0
+    const range = game.ranges.find((r) => BERRIES >= r.from)
+    const inner = !isHgss(rom) && range ? script(range.file, 0, range.bank, false) : 0
+    if (!inner) return 0
     const at = scriptPtr(TRAINER_FILE, BERRY_AT + patch)
-    compiler.ir.scripts[String(at - ROM_BASE)] = [['setvar', sinnohVar(0x8008), itemToDs(b.item)], ['setvar', sinnohVar(0x8009), b.qty], give]
+    compiler.ir.scripts[String(at - ROM_BASE)] = [['dsberryat', patch], ['goto', inner]]
     return at
   }
 
@@ -181,7 +188,7 @@ export function sinnohStartState(rom: NdsRom): { flags: number[]; vars: Record<n
   const back: number[] = []
   // lecture seule des réglages : les autres commandes sont sautées ; une condition arrête tout (aucune dans ce script)
   for (let n = 0; n < 5000 && buf && at !== undefined; n++) {
-    const c = readCommand(buf, at)
+    const c = game.read!(buf, at)
     if (!c || c.cmd === 0x1c || c.cmd === 0x1d) break
     const [a, b] = c.args
     if (c.cmd === 0x1e) flags.add(sinnohFlag(a))

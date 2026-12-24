@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { RomList } from '@shared/api'
 import { REGIONS, type Region } from '@shared/game'
+import SoonRegions from '../ui/SoonRegion'
 import { canPlayRegion, romNeeded } from '@shared/romKinds'
 import { tr } from '@shared/lang/tr'
 import Modal from '../ui/Modal'
@@ -77,13 +78,14 @@ export function RegionPicker({ value, canEdit, onPick }: { value: Region; canEdi
                 ) : (
                   <span className="rounded bg-rose-500/20 px-2 py-0.5 text-xs text-rose-300">{tr('ROM manquante', 'ROM missing')}</span>
                 )}
-                {(r.id === 'hoenn' || r.id === 'sinnoh') && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
+                {r.id !== 'kanto' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
               </div>
               <div className="text-sm text-slate-400">{r.game}</div>
               {!ok && <div className="text-xs text-amber-300">{romNeeded(r.id)}</div>}
             </button>
           )
         })}
+        <SoonRegions />
       </div>
     </div>
   )

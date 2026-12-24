@@ -4,6 +4,7 @@ import { isBackKey } from './controls'
 import { menuDirection } from './menuNav'
 import MenuFrame from './MenuFrame'
 import MonIcon from './MonIcon'
+import { UNOWN_NUM } from '@shared/unown'
 import { word } from '@shared/lang/words'
 import './dex.css'
 
@@ -36,6 +37,7 @@ const OFFSETS = Array.from({ length: 2 * SPAN + 1 }, (_, i) => i - SPAN)
 export default function DexScreen({ onClose }: Props) {
   const [seen, setSeen] = useState<number[]>([])
   const [caught, setCaught] = useState<number[]>([])
+  const [unown, setUnown] = useState(0) // lettre de Zarbi montrée
   const [names, setNames] = useState<string[]>([])
   const [regional, setRegional] = useState<number[]>(KANTO_DEX)
   const [order, setOrder] = useState<'regional' | 'national'>('regional') // tri : dex régional ou national
@@ -85,6 +87,7 @@ export default function DexScreen({ onClose }: Props) {
     void window.api.getDex().then((d) => {
       setSeen(d.seen)
       setCaught(d.caught)
+      setUnown(d.unownSeen ?? 0)
     })
     void window.api.getDexInfo().then(setInfo)
     void window.api.getRegionalDex().then((l) => l.length > 0 && setRegional(l))
@@ -111,13 +114,13 @@ export default function DexScreen({ onClose }: Props) {
     setSprite(null)
     if (!seenSet.has(sel)) return
     let alive = true
-    void window.api.getBattleSprites(sel, false).then((s) => {
+    void window.api.getBattleSprites(sel, false, { form: sel === UNOWN_NUM ? unown : 0 }).then((s) => {
       if (alive) setSprite(s.front)
     })
     return () => {
       alive = false
     }
-  }, [sel, seenSet])
+  }, [sel, seenSet, unown])
 
   const nameOf = (n: number): string | null => (seenSet.has(n) ? names[n] || `${tr('n°', 'No.')}${n}` : null)
   const inDex = new Set(dexList)
@@ -216,7 +219,7 @@ export default function DexScreen({ onClose }: Props) {
                   }}
                 >
                   <span className="n">{noOf(p)}</span>
-                  {nm ? <MonIcon n={n} className="ic" /> : <span className="ic h-8 w-8 shrink-0" />}
+                  {nm ? <MonIcon n={n} form={n === UNOWN_NUM ? unown : 0} className="ic" /> : <span className="ic h-8 w-8 shrink-0" />}
                   <span className="nm">{nm ?? '??????????'}</span>
                   <span className="dot">{caughtSet.has(n) ? '●' : ''}</span>
                 </button>

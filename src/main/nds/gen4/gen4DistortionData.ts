@@ -12,7 +12,7 @@ export interface Fall { zone: number; x: number; z: number; flag: number }
 export interface Path { to: Spot; next: number; set: number; clear: number }
 export interface Cmd { kind: number; args: Buffer }
 export interface DwEvent { at: Spot; cond: number; value: number; cmds: Cmd[] }
-export interface DwObject { cond: number; value: number; localId: number; gfx: number; movement: number; script: number; dir: number; at: Spot }
+export interface DwObject { cond: number; value: number; localId: number; gfx: number; movement: number; flag: number; script: number; dir: number; at: Spot }
 export interface DwProp { kind: number; at: Spot; cond: number; value: number }
 export interface DwMap {
   zone: number
@@ -23,6 +23,7 @@ export interface DwMap {
   events: DwEvent[]
   objects: DwObject[]
   props: DwProp[]
+  ghosts: { kind: number; at: Spot }[] // dalles et décors posés par l'archive
 }
 export interface Distortion {
   maps: Map<number, DwMap>
@@ -56,7 +57,12 @@ function readArchive(rom: NdsRom): Map<number, DwMap> {
       kind: file.readInt16LE(p + 36),
       index: file.readInt16LE(p + 38)
     }))
-    maps.set(zone, { zone, offset, platforms, jumps, lifts: [], events: [], objects: [], props: [] })
+    // après les plateformes, les sauts et la caméra : compte, déclencheurs, groupes, puis des fiches de 12 octets
+    const g = 20 + sizes[0] + sizes[1] + sizes[2]
+    const ghosts = Array.from({ length: file.readUInt32LE(16) ? file.readUInt32LE(g) : 0 }, (_, i) => g + 12 + i * 12).map((p) => ({
+      kind: file.readUInt16LE(p + 4), at: { x: file.readInt16LE(p + 6), y: file.readInt16LE(p + 8), z: file.readInt16LE(p + 10) }
+    }))
+    maps.set(zone, { zone, offset, ghosts, platforms, jumps, lifts: [], events: [], objects: [], props: [] })
   }
   return maps
 }
@@ -189,7 +195,7 @@ export function readDistortion(rom: NdsRom): Distortion {
       for (const [zone, at] of table)
         maps.get(zone)!.objects = pointers(c, at, 40, (v) => object(c, v))!.map((p) => ({
           cond: half(c, p), value: half(c, p + 2), localId: half(c, p + 8), gfx: half(c, p + 10), movement: half(c, p + 12),
-          script: half(c, p + 18), dir: short(c, p + 20),
+          flag: half(c, p + 16), script: half(c, p + 18), dir: short(c, p + 20),
           // x et z dans la fiche du personnage, hauteur en fin de fiche (16 par case, virgule fixe)
           at: { x: half(c, p + 32), z: half(c, p + 34), y: c.b.readInt32LE(p + 36 - c.base) >> 16 }
         }))

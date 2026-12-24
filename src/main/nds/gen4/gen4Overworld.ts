@@ -4,6 +4,8 @@ import { parseTex0, type Tex0 } from '../../../shared/ds3d/tex0'
 import { g3dBlocks } from '../../../shared/ds3d/g3d'
 import { overlayCount, readOverlay } from '../ndsOverlay'
 import type { NdsRom } from '../ndsRom'
+import { hgssLookTable } from '../hgss/hgssLooks'
+import { isHgss } from '../hgss/hgssRom'
 
 export const MMODEL = 'data/mmodel/mmodel.narc'
 
@@ -44,6 +46,11 @@ const tables = new WeakMap<NdsRom, Map<number, number>>()
 export function spriteTable(rom: NdsRom): Map<number, number> {
   let t = tables.get(rom)
   if (t) return t
+  if (isHgss(rom)) {
+    t = new Map([...hgssLookTable(rom)].map(([look, l]) => [look, l.file]))
+    tables.set(rom, t)
+    return t
+  }
   const files = rom.narc(MMODEL).length
   for (let i = 0; i < overlayCount(rom) && !t?.size; i++) t = findSpriteTable(readOverlay(rom, i), files)
   if (!t?.size) throw new Error('table des apparences introuvable')
@@ -62,7 +69,7 @@ function textures(b: Buffer): Tex0 | null {
 const rank = (name: string): number => parseInt(name.slice(name.lastIndexOf('.') + 1), 10) || 0
 
 /** Images d'une planche, dans l'ordre de ses animations (dos, face, gauche, droite par groupes de 4). */
-export function overworldImages(rom: NdsRom, file: number): Image[] {
+export function overworldImages(rom: NdsRom, file: number, palette = 0): Image[] {
   const b = rom.narc(MMODEL)[file]
   const t = b ? textures(b) : null
   if (!t) return []
@@ -70,7 +77,7 @@ export function overworldImages(rom: NdsRom, file: number): Image[] {
   const order = t.textures.map((x, i) => ({ x, i })).sort((a, b) => rank(a.x.name) - rank(b.x.name))
   for (const { x, i } of order) {
     // une palette par planche ; quelques objets en ont une par image
-    const rgba = t.decode(i, t.palettes.length === t.textures.length ? i : 0)
+    const rgba = t.decode(i, t.palettes.length === t.textures.length ? i : palette)
     if (!rgba) return []
     out.push({ w: x.w, h: x.h, rgba })
   }

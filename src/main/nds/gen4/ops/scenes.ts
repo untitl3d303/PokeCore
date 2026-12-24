@@ -1,4 +1,5 @@
 // Mise en scène : cartes, personnages, caméra, apparences : commandes DS -> instructions du moteur.
+import { JOFX } from '../../../../shared/johtoDecor'
 import { sinnohMapId } from '../../../../shared/sinnoh'
 import type { Translate } from './types'
 
@@ -10,13 +11,20 @@ const TEMP_X = 0x8fe0 // variables temporaires (non sauvegardées) pour la case 
 
 // Sans effet visible ici : comptoirs déplacés, animations de porte, secousses et clignotements,
 // sortie spéciale, partenaire (il suit grâce à son type de mouvement), attente de transition
-const SKIPPED = new Set([0x161, 0x162, 0x168, 0x18c, 0x25e, 0x261, 0x266, 0x283, 0x2cd, 0x1f8, 0x269, 0x26a, 0x308, 0x309, 0x6b, 0xbd])
+const SKIPPED = new Set([0x161, 0x162, 0x18c, 0x25e, 0x261, 0x266, 0x283, 0x2cd, 0x1f8, 0x269, 0x26a, 0x308, 0x309, 0x6b, 0xbd])
 
 export const translateScenes: Translate = (t) => {
   const { c, a, v, push } = t
-  if (SKIPPED.has(c.cmd)) return undefined
+  // Platine : 0x161/0x162 posent et retirent vraiment le partenaire (compilés plus loin)
+  if (SKIPPED.has(c.cmd) && !(!t.stdMsg && (c.cmd === 0x161 || c.cmd === 0x162))) return undefined
   const { x: ox, z: oz } = t.origin(t.zone)
   switch (c.cmd) {
+    // portes : 0x168 charge (carte, case, étiquette), 0x169 attend, 0x16a décharge, 0x16b ouvre, 0x16c ferme
+    case 0x168: return push(['dsdoor', 0, a[4], v(2), v(3), a[0] * 32 - ox, a[1] * 32 - oz])
+    case 0x169: case 0x16a: return push()
+    case 0x16b: return push(['dsdoor', 1, a[0]])
+    case 0x16c: return push(['dsdoor', 2, a[0]])
+    case 0x23b: return push(['jofx', JOFX.heal, v(0)]) // soin au Centre : nombre de Balls (HeartGold : sa commande 487)
     case 0x5f: return push(['waitmovement', 0], ['waitmovement', ENGINE_CAMERA])
     case 0x5e: {
       if (a[0] !== CAMERA) return null

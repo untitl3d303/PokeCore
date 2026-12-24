@@ -11,13 +11,18 @@ import { assembleZone, zoneBlocks, type ZoneMap } from './gen4Zone'
 
 const GAP = 20 // colonnes de vide entre le sol et les panneaux : ils ne se voient pas ensemble
 const WATERFALL = 21
+const VOID_WATER = 0x15
 export const INVISIBLE = 0x2000 // apparence « aucune » : une case à examiner
 const JUMP_TWICE: Record<number, DwDir> = { 0x5a: 'up', 0x5b: 'down', 0x5c: 'left', 0x5d: 'right' }
 const STEP: Record<DwDir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
 const inside = (p: Platform, s: Spot): boolean =>
   s.x >= p.bounds.x && s.x <= p.bounds.x + p.bounds.sx && s.y >= p.bounds.y && s.y <= p.bounds.y + p.bounds.sy && s.z >= p.bounds.z && s.z <= p.bounds.z + p.bounds.sz
 
+/** Une surface dépliée : sa boîte dans le monde et son rectangle dans la carte à plat. */
+export interface Face { kind: number; bounds: Platform['bounds']; x: number; y: number; w: number; h: number }
+
 export interface Layout {
+  faces: Face[]
   zone: ZoneMap
   data: DwMap
   floorY: number
@@ -76,7 +81,9 @@ function build(rom: NdsRom, header: ZoneHeader): Layout | null {
   const width = Math.max(floor.width, ...at.map((r) => r.x + r.w + 2))
   const height = Math.max(floor.height, ...at.map((r) => r.y + r.h + 2))
   const tiles = new Array<Tile | null>(width * height).fill(null)
-  floor.tiles.forEach((t, i) => (tiles[Math.floor(i / floor.width) * width + (i % floor.width)] = t))
+  // au 3e sous-sol le vide est noté « eau » : la console n'y laisse pas surfer
+  const sea = floor.tiles[0]?.kind === VOID_WATER
+  floor.tiles.forEach((t, i) => (tiles[Math.floor(i / floor.width) * width + (i % floor.width)] = sea && t?.kind === VOID_WATER ? { kind: 0, blocked: true } : t))
   const panels: DwData['panels'] = faces.map((p, n) => {
     const r = at[n]
     const walk: number[] = []
@@ -148,12 +155,14 @@ function build(rom: NdsRom, header: ZoneHeader): Layout | null {
   const lift = data.lifts.find((f) => f.dir < 2)
   const free = tiles.findIndex((t) => t && !t.blocked)
   const entry = lift ? cell(lift.at) : { x: free % width, y: Math.floor(free / width) }
-  const objects = data.objects.filter((o) => o.gfx !== INVISIBLE).map((o) => ({ localId: o.localId, cond: o.cond, value: o.value, ...cell({ ...o.at, y: floorY }, -1) }))
+  // un objet au sol (drapeau « déjà pris ») suit la règle ordinaire des cartes, pas l’avancée de la scène
+  const staged = data.objects.filter((o) => o.gfx !== INVISIBLE && !o.flag)
+  const objects = staged.map((o) => ({ localId: o.localId, cond: o.cond, value: o.value, ...cell({ ...o.at, y: floorY }, -1) }))
   // objets à l’étage haut : sur son panneau
-  data.objects.filter((o) => o.gfx !== INVISIBLE).forEach((o, i) => o.at.y > floorY + 1 && data.platforms.length && Object.assign(objects[i], cell(o.at)))
+  staged.forEach((o, i) => o.at.y > floorY + 1 && data.platforms.length && Object.assign(objects[i], cell(o.at)))
   const falls = readDistortion(rom).falls.filter((f) => f.zone === header.id).map((f) => ({ ...cell({ x: f.x, y: floorY, z: f.z }, -1), pit: f.flag }))
   const zone: ZoneMap = { originX: data.offset.x, originZ: data.offset.z, width, height, tiles }
-  return { zone, data, floorY, cell, dw: { floor: { w: floor.width, h: floor.height }, panels, jumps, objects, falls, entry } }
+  return { zone, data, floorY, cell, faces: faces.map((f, n) => ({ kind: f.kind, bounds: f.bounds, ...at[n] })), dw: { floor: { w: floor.width, h: floor.height }, panels, jumps, objects, falls, entry } }
 }
 
 // La cascade relie le plafond d'eau de l'étage du dessus au bassin de celui qui porte son dessin ; en surfant vers l'est.

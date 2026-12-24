@@ -83,7 +83,7 @@ export interface FileCheck {
 }
 
 /** Parcourt tout ce qui est atteignable depuis les départs d'un fichier et vérifie la forme. */
-export function checkScriptFile(b: Buffer): FileCheck | null {
+export function checkScriptFile(b: Buffer, read: (b: Buffer, at: number) => Command | null = readCommand): FileCheck | null {
   const entries = scriptEntries(b)
   if (!entries) return null
   const errors: string[] = []
@@ -93,7 +93,7 @@ export function checkScriptFile(b: Buffer): FileCheck | null {
   while (todo.length) {
     let at = todo.pop()!
     while (!seen.has(at)) {
-      const c = readCommand(b, at)
+      const c = read(b, at)
       if (!c) {
         errors.push(`illisible à ${at.toString(16)} (commande ${at + 2 <= b.length ? b.readUInt16LE(at).toString(16) : '?'})`)
         break

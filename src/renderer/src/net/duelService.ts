@@ -29,10 +29,10 @@ let ticks = 0
 const snap = getDuel
 
 // Autorité : fin du combat dans MON simulateur -> décision, règlement chez moi, résultat envoyé à l'invité.
-async function finish(winner: 0 | 1, reason: 'ko' | 'forfeit' | 'disconnect'): Promise<void> {
+async function finish(winner: 0 | 1 | null, reason: 'ko' | 'forfeit' | 'disconnect'): Promise<void> {
   const s = snap().state
   if (!s || snap().side !== 0 || isDecided(s.id)) return
-  const next: DuelState = s.phase === 'battle' ? duelReduce(s, { type: 'end', winner, reason }) : { ...s, phase: 'done', winner, reason }
+  const next: DuelState = s.phase === 'battle' ? duelReduce(s, { type: 'end', winner, reason }) : { ...s, phase: 'done', winner: winner ?? undefined, reason }
   set({ state: next })
   send(s.players[1], { k: 'state', state: next })
   const message = await hostDecide(s, winner, reason)

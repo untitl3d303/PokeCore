@@ -37,6 +37,9 @@ const ZERO2 = new Set([0x31e])
 export const translateStory: Translate = (ctx: TranslateCtx) => {
   const { c, a, v, isVar, push, text, items } = ctx
   const op = (name: string, ...args: number[]): undefined => push([name, ...args] as IrInstr)
+  // applications de la montre (Platine seulement : HeartGold n'a pas ces commandes)
+  if (!ctx.stdMsg && c.cmd === 0x133) return op('dsappgive', v(0))
+  if (!ctx.stdMsg && c.cmd === 0x134) return op('dsapphas', v(0), v(1))
   if (SKIPPED.has(c.cmd)) return undefined
   const service = SERVICES[c.cmd]
   if (service) return op(service[0], ...service.slice(1).map((i) => v(i as number)))
@@ -71,7 +74,7 @@ export const translateStory: Translate = (ctx: TranslateCtx) => {
     case 0x126: return op('dsdemo') // le compagnon montre comment attraper
     case 0x198: return op('dsmonspecies', v(0), v(1))
     case 0x20d: return push(['setvar', v(1), 1]) // attente d'une animation : finie
-    case 0x22d: return a[0] === 2 ? push(['setvar', v(1), 0]) : undefined // pas de dex national
+    case 0x22d: return a[0] === 2 ? (ctx.stdMsg ? push(['setvar', v(1), 0]) : op('dsnatdex', v(1))) : undefined // Dex national : après la Ligue
     case 0x246: return push(['setvar', v(0), 12]) // version Platine
     case 0x1c0: return op('dshasspecies', v(0), v(1))
     case 0x262: return op('dshasspecies', v(1), v(0))
@@ -80,8 +83,9 @@ export const translateStory: Translate = (ctx: TranslateCtx) => {
     case 0x247: return op('dsfirstmon', v(0))
     case 0x252: return push(['setvar', v(0), 500]) // cases libres au PC
     case 0x268: return op('dshour', v(0))
-    case 0x27e: case 0x32b: return push(['setvar', v(0), 0])
-    case 0x28b: return push(['setvar', v(1), 0]) // pas d’évènement distribué
+    case 0x32b: return ctx.stdMsg ? push(['setvar', v(0), 0]) : op('dsevent', v(0)) // Regigigas d'évènement : remplacé par la Ligue
+    case 0x27e: return push(['setvar', v(0), 0])
+    case 0x28b: return ctx.stdMsg ? push(['setvar', v(1), 0]) : op('dsevent', v(1)) // évènement distribué : après la Ligue
     case 0x2bc: return op('dsnotcaught', v(0))
     case 0x2a0: return op('dstag', v(0), v(1), v(2))
     case 0x319: return op('dswild', v(0), v(1), 1)

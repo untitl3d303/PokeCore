@@ -46,6 +46,7 @@ interface State {
 }
 interface Grass {
   fx: FxSprite
+  front?: FxSprite // skin composé : pointes d'herbe devant les pieds (la touffe entière passe derrière)
   cell: Cell
   long: boolean
   owner: Phaser.GameObjects.Sprite
@@ -65,6 +66,11 @@ interface Shot {
 const same = (a: Cell, b: Cell): boolean => a.x === b.x && a.y === b.y
 const centre = (c: Cell): { x: number; y: number } => ({ x: c.x * TILE + 8, y: c.y * TILE + 8 })
 const bottom = (c: Cell): number => (c.y + 1) * TILE
+
+// Skins composés (« Mon personnage », amis) : corps souvent trapus, la touffe de la console cachait tout le bas et le
+// personnage semblait coupé. Seules ces lignes du bas de la touffe restent devant : jambes visibles, pieds dans l'herbe.
+const SKIN_GRASS_ROWS = 2
+const isCustomSkin = (s: Phaser.GameObjects.Sprite): boolean => s.texture.key.startsWith('avatar-')
 
 export class StepFxLayer {
   private assets: StepFxAssets | null = null
@@ -266,16 +272,35 @@ export class StepFxLayer {
 
   // Devant qui est sur la case, derrière qui est plus bas ; les hautes herbes passent derrière pendant leur 1re image.
   private placeGrass(g: Grass, index: number): void {
-    const behind = !g.long && index === 0
-    const depth = spriteDepth(bottom(g.cell) + g.dy, g.elev) + (behind ? -0.0005 : 0.0005)
-    g.fx.place(centre(g.cell).x, centre(g.cell).y, depth, liftOf(g.owner))
+    const skin = !g.long && isCustomSkin(g.owner)
+    const behind = !g.long && (index === 0 || skin)
+    const base = spriteDepth(bottom(g.cell) + g.dy, g.elev)
+    const at = centre(g.cell)
+    g.fx.place(at.x, at.y, base + (behind ? -0.0005 : 0.0005), liftOf(g.owner))
+    this.placeFront(g, skin && index !== 0, base + 0.0005)
     // personnages plus grands (DS) : l'herbe devant eux ne monte pas plus haut que ce qui est caché
     const low = this.assets!.meta.longCover
     if (g.long && low !== undefined) g.fx.img.setCrop(0, g.fx.img.frame.realHeight - low, g.fx.img.frame.realWidth, low)
   }
 
+  private placeFront(g: Grass, on: boolean, depth: number): void {
+    if (!on) {
+      g.front?.destroy()
+      g.front = undefined
+      return
+    }
+    g.front ??= this.make(R.FXO.tallGrass) ?? undefined
+    if (!g.front) return
+    g.front.copyTime(g.fx)
+    const { x, y } = centre(g.cell)
+    g.front.place(x, y, depth, liftOf(g.owner))
+    const { realWidth: w, realHeight: h } = g.front.img.frame
+    g.front.img.setCrop(0, h - SKIN_GRASS_ROWS, w, SKIN_GRASS_ROWS)
+  }
+
   private removeGrass(g: Grass): void {
     g.fx.destroy()
+    g.front?.destroy()
     this.grass.splice(this.grass.indexOf(g), 1)
   }
 

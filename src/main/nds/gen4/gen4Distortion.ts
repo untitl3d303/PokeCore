@@ -9,6 +9,7 @@ import { ROM_BASE, type IrInstr, type ScriptIR } from '../../../shared/scriptIr'
 import { isGen4Distortion } from '../../../shared/gen4Songs'
 import { sinnohMapId } from '../../../shared/sinnoh'
 import { SINNOH_LOOK } from '../../../shared/sinnohLooks'
+import { sinnohFlag } from '../../../shared/sinnohFlags'
 import type { NdsRom } from '../ndsRom'
 import { readDistortion, type DwEvent } from './gen4DistortionData'
 import { distortionRides, eventMove, type LiftRide } from './gen4DistortionRides'
@@ -23,6 +24,7 @@ const FILE = 2001 // fichier virtuel des scripts fabriqués ici
 const BOULDER = 84
 const LEGEND = 230 // la créature de la salle : son script de combat (5) puis celui de la carte (2)
 const LEGEND_SCRIPTS = [5, 2]
+const isItem = (script: number): boolean => script >= 7000 && script < 8000 // objet au sol : pris une seule fois
 const RESULT = 0x800d
 const EQ = 1
 const NE = 5
@@ -85,6 +87,14 @@ export function distortionPeople(
   const done = scripts.add([['end']])
   const rides: DwRide[] = []
   const call = (id: number): IrInstr[] => (entry(DW_CALL + id) ? [['call', entry(DW_CALL + id)]] : [])
+  // La console recharge la carte au retour du combat, avec un drapeau que le script de combat baisse ensuite : on le
+  // relève le temps d'appeler le script de la carte.
+  const legend = (): IrInstr[] => {
+    const [fight, onLoad] = LEGEND_SCRIPTS.map(call)
+    const first = ir.scripts[String(entry(DW_CALL + LEGEND_SCRIPTS[1]) - ROM_BASE)]?.[0]
+    if (first?.[0] !== 'checkflag') return [...fight, ...onLoad]
+    return [...fight, ['setflag', first[1]], ...onLoad, ['clearflag', first[1]]] as IrInstr[]
+  }
   const coords: CoordEvent[] = []
   const trigger = (cell: { x: number; y: number }, script: number, value = 0): void =>
     void coords.push({ x: cell.x, y: cell.y, trigger: value, value: 0, script })
@@ -97,7 +107,7 @@ export function distortionPeople(
     const cell = l.cell(o.at.y > l.floorY + 1 ? o.at : { ...o.at, y: l.floorY })
     let script = o.script ? entry(o.script) : 0
     // le combat, puis la mise à jour que la console fait en revenant sur la carte (avancée 14, départ de la créature)
-    if (o.gfx === LEGEND && script) script = scripts.add([...LEGEND_SCRIPTS.flatMap(call), ['end']])
+    if (o.gfx === LEGEND && script) script = scripts.add([...legend(), ['end']])
     if (o.gfx === INVISIBLE) {
       if (script) signs.push({ ...cell, script })
       continue
@@ -108,7 +118,7 @@ export function distortionPeople(
     sprites[SINNOH_LOOK + o.gfx] = s
     objects.push({
       localId: o.localId, graphicsId: SINNOH_LOOK + o.gfx, ...cell, trainer: false, sight: 0, script,
-      movement: 7 + Math.min(3, Math.max(0, o.dir)), range: 0x11, flag: 0, ...(o.gfx === BOULDER ? { pushable: true } : {})
+      movement: 7 + Math.min(3, Math.max(0, o.dir)), range: 0x11, flag: o.flag && isItem(o.script) ? sinnohFlag(o.flag) : 0, ...(o.gfx === BOULDER ? { pushable: true } : {})
     })
   }
 

@@ -3,6 +3,7 @@
 import type { SpecialResult } from '@shared/daycare'
 import { DRAW_SEAGALLOP_MENU, DEST_COUNT } from '@shared/seviiFerry'
 import { DEOXYS_PALETTE, TRIANGLE_SPOTS, type DeoxysData } from '@shared/eventIslands'
+import { EM_DEOXYS_PALETTE } from '@shared/emIslands'
 import { SEVII_API, seviiPack } from '@shared/seviiData'
 import type { Reader } from './gbaMaps'
 import { decode } from './gbaText'
@@ -34,7 +35,7 @@ export function readSeviiMenu(r: Reader): { names: string[]; other: string; exit
 }
 
 export function readDeoxysData(r: Reader): DeoxysData | null {
-  const fn = specialFunc(r, DEOXYS_PALETTE)
+  const fn = specialFunc(r, DEOXYS_PALETTE) ?? specialFunc(r, EM_DEOXYS_PALETTE) // Émeraude : même table, autre numéro
   if (fn === null) return null
   for (const t of literals(r, fn, 0x20)) {
     const palettes = Array.from({ length: TRIANGLE_SPOTS }, (_, i) => Array.from({ length: 16 }, (_, k) => r.u16(t + i * 32 + k * 2)))

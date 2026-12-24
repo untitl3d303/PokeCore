@@ -27,6 +27,7 @@ export interface DsBattleMenus<I = string> {
   nextOff: I
   lastOff: I
   sheet?: import('./dsSheet').DsSheetSkin<I> // fiches RÉSUMÉ et CAPACITÉS
+  evolution?: { bg: I; spa: string; texts: { evolving: string; congrats: string; stopped: string } } // scène d'évolution de la ROM DS
 }
 export type DsMenuSkin = DsUi<Img> & { menus: DsBattleMenus<Img> }
 

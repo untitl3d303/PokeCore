@@ -15,6 +15,7 @@ export const fontCode = (font: FontData, ch: string): number => font.extra?.[ch]
 export interface MonCoords {
   front: number[]
   back: number[]
+  unown?: { front: number[]; back: number[] } // Zarbi : par lettre
 }
 
 // Images de l'interface de combat lues dans la ROM (données PNG) et police du jeu.

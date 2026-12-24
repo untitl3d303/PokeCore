@@ -1,13 +1,16 @@
 // Dresseurs de Sinnoh (ROM Platine) au format du moteur de combat : équipe, nom, classe, argent, portrait.
+import { dsTowerClassOf } from '@shared/sinnohFrontier'
 import { difficultyInfo, scaleLevel, type DifficultyInfo } from '@shared/difficulty'
 import type { StoredMon } from '@shared/mon'
 import { computeStats, createMon, createWithMoves } from './dex'
 import { itemFromDs } from '@shared/sinnohItems'
-import { foeRoll, foeTraits, formSpecies } from './sinnohFoeMon'
+import { foeRoll, foeTraits, formSpecies, overridePidGender } from './sinnohFoeMon'
 import { gen4Species } from './nds/gen4/gen4GameData'
 import { dsMoveId } from './source/sinnohLearn'
+import { hgssHeroPic } from './nds/hgss/hgssHeroPic'
 import { gameDex } from './gameData'
 import type { NdsRom } from './nds/ndsRom'
+import { isHgss } from './nds/hgss/hgssRom'
 import { readLeague } from './nds/gen4/gen4League'
 import { readDsTrainers, type DsTrainers } from './nds/gen4/gen4TrainerData'
 import { trainerImage } from './nds/gen4/gen4Trainers'
@@ -15,6 +18,17 @@ import { encodePngRgba } from './pngRgba'
 import { randomRivalSpecies, randomTrainerTeam } from './randomizer'
 import { speciesId, type TrainerSetup } from './trainerBattle'
 import { coverageMoveset } from './trainerMoveset'
+import { trainerCapsule } from './nds/gen4/gen4SealFx'
+
+/** Sceaux du dresseur ; capsules illisibles : aucun. */
+function foeSeals(rom: Parameters<typeof trainerCapsule>[0], id: number): ReturnType<typeof trainerCapsule> {
+  try {
+    return trainerCapsule(rom, id)
+  } catch (e) {
+    console.error('[sceaux] capsules des dresseurs', e)
+    return []
+  }
+}
 
 // Objets utilisés en combat : soins (Potion à Total Soin, 17 à 27) et objets de combat (Défense Spéc. à Attaque
 // Spéciale +, 55 à 62), sous leur numéro du Sac
@@ -45,11 +59,13 @@ export async function sinnohTrainerSetup(rom: NdsRom, id: number, opts: SinnohTr
   if (!t || t.party.length === 0) return null
   const diff = opts.diff ?? difficultyInfo('normal')
   const cls = data.classes[t.cls] ?? ''
-  const rival = data.names[id] !== '' && data.names[id] === rivalName(data)
+  const hgss = isHgss(rom) // Johto : le rival a sa classe à lui
+  const rival = data.names[id] !== '' && (hgss ? cls === 'Rival' : data.names[id] === rivalName(data))
   const team = randomTrainerTeam(data.trainers, data.classes, id)
   const species = gen4Species(rom)
   const female = data.female?.[t.cls] ?? false
   const foes: StoredMon[] = []
+  let pidGender: number | undefined // HeartGold : un sexe ou un talent imposé vaut aussi pour les suivants
   for (const [k, m] of t.party.entries()) {
     const rivalLine = rival ? randomRivalSpecies(m.species) : m.species
     const num = rivalLine !== m.species || !team ? rivalLine : (team[k] ?? m.species)
@@ -64,13 +80,16 @@ export async function sinnohTrainerSetup(rom: NdsRom, id: number, opts: SinnohTr
     const mon = moves.length > 0 ? createMon(sid, level, { ...made, moves }) : await createWithMoves(sid, level, made)
     if (!mon) continue
     // nature, sexe, talent et IV de la ROM ; les IV parfaits de la difficulté restent
-    const roll = foeRoll({ ivScale: m.ivScale, level: m.level, species: num, trainer: id, cls: t.cls, female })
+    if (m.override) pidGender = overridePidGender(pidGender ?? (female ? 120 : 136), m.override, species[num]?.genderRatio)
+    const roll = foeRoll({ ivScale: m.ivScale, level: m.level, species: num, trainer: id, cls: t.cls, female, pidGender })
     const traits = species[num] ? foeTraits(roll.pid, species[num]) : null
     if (traits) Object.assign(mon, { nature: traits.nature, gender: traits.gender, ability: traits.ability ?? mon.ability, friendship: species[num].friendship })
     for (const s of Object.keys(mon.ivs) as (keyof typeof mon.ivs)[]) if (!diff.perfectIvs || mon.ivs[s] !== 31) mon.ivs[s] = roll.ivs[s]
+    if (hgss) mon.friendship = mon.moves.includes('frustration') ? 0 : 255
     mon.currentHp = computeStats(mon)?.hp ?? mon.currentHp
     const held = heldFromDs(m.item) ?? (m.item > 0 ? `item:${itemFromDs(m.item)}` : undefined)
-    foes.push({ ...mon, ...(held ? { heldItem: held } : {}), uid: `foe-${foes.length}`, shiny: false })
+    const seals = m.capsule ? foeSeals(rom, m.capsule) : []
+    foes.push({ ...mon, ...(held ? { heldItem: held } : {}), ...(seals.length ? { seals } : {}), uid: `foe-${foes.length}`, shiny: false })
   }
   if (foes.length === 0) return null
   const last = t.party[t.party.length - 1].level
@@ -95,7 +114,9 @@ export function sinnohGymLeaders(rom: NdsRom): string[] {
 /** Portrait du dresseur (PNG en base64), null s'il n'existe pas. */
 export function sinnohTrainerPic(rom: NdsRom, id: number): string | null {
   const t = readDsTrainers(rom).trainers[id]
-  const img = t ? trainerImage(rom, t.cls) : null
+  const hero = isHgss(rom) ? hgssHeroPic(rom, id) : undefined
+  const cls = dsTowerClassOf(id) ?? t?.cls // Tour de Combat : portrait de la classe
+  const img = hero !== undefined ? hero : cls !== undefined ? trainerImage(rom, cls) : null
   return img ? encodePngRgba(img.width, img.height, Buffer.from(img.rgba)).toString('base64') : null
 }
 

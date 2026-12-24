@@ -31,9 +31,9 @@ export async function sinnohWildDouble(session: BattleSession, save: SaveData, a
   const badges = countBadges((f) => save.story.flags.includes(f), save.region)
   const level = scaleLevel(enc.level, currentDifficulty(), badges)
   const odds = boostedShinyOdds(wildShinyOdds(save, enc.species, shinyOddsFor(save.shinyOdds)))
-  const second = await createWithMoves(enc.species, level, { growthRate: at.rate?.(enc.species), shinyOdds: odds })
+  const second = await createWithMoves(enc.species, level, { growthRate: at.rate?.(enc.species), shinyOdds: odds, letter: enc.letter })
   if (!second) return [at.foe]
-  markSeen(save, second.species)
+  markSeen(save, second.species, second)
   session.partner = ally
   return [at.foe, second]
 }

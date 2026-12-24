@@ -4,6 +4,7 @@ import { app } from 'electron'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { Dex } from '@pkmn/dex'
+import { letterFromName, UNOWN_NUM } from '@shared/unown'
 import { tr } from '@shared/lang/tr'
 import type { StoredMon } from '@shared/mon'
 import type { GameNames } from '@shared/names'
@@ -49,7 +50,8 @@ export async function arenaTeamsSet(teams: unknown): Promise<void> {
 function setToMon(s: ArenaSet, i: number): StoredMon {
   const sp = Dex.species.get(s.species)
   const gender = s.gender ?? ((sp.gender as 'M' | 'F' | 'N' | undefined) || 'M')
-  return { uid: `arena-${i}`, species: sp.exists ? sp.name : s.species, nickname: s.name, level: s.level, exp: 0, nature: s.nature, ability: s.ability, ivs: { ...s.ivs }, evs: { ...s.evs }, moves: [...s.moves], shiny: !!s.shiny, gender, ball: 'pokeball', originGame: 'arena', originTrainer: '', caughtAt: 0, heldItem: s.item, currentHp: 1 }
+  const letter = sp.num === UNOWN_NUM ? letterFromName(s.species.split('-')[1]) : undefined
+  return { letter, uid: `arena-${i}`, species: sp.exists ? sp.name : s.species, nickname: s.name, level: s.level, exp: 0, nature: s.nature, ability: s.ability, ivs: { ...s.ivs }, evs: { ...s.evs }, moves: [...s.moves], shiny: !!s.shiny, gender, ball: 'pokeball', originGame: 'arena', originTrainer: '', caughtAt: 0, heldItem: s.item, currentHp: 1 }
 }
 
 // ---------- Monstres capturés (PC général) ----------

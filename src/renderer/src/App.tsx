@@ -159,6 +159,8 @@ export default function App() {
   // Raison de ne pas entrer (ROM de la région absente chez moi), ou null.
   async function regionRefusal(region: Region): Promise<string | null> {
     if (REGIONS.some((r) => r.id === region) && canPlayRegion(await window.api.listRoms(), region)) return null
+    if (region === 'johto')
+      return tr('Cette partie se joue à Johto : il te faut la ROM HeartGold (bouton ROM du lanceur).', 'This game takes place in Johto: you need the HeartGold ROM (ROM button in the launcher).')
     if (region === 'sinnoh')
       return tr('Cette partie se joue à Sinnoh : il te faut la ROM Platine (bouton ROM du lanceur).', 'This game takes place in Sinnoh: you need the Platinum ROM (ROM button in the launcher).')
     return region === 'hoenn'

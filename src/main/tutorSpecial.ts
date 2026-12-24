@@ -2,6 +2,7 @@
 // attaques de la ROM (tutors.json). Monstres aptes : sources « 3T » de Showdown, comme les CT (« 3M »).
 import { tr } from '@shared/lang/tr'
 import type { TutorView } from '@shared/moveLearn'
+import { ULTIMATE, ultimateByTutor } from '@shared/seviiSide'
 import type { StoredMon } from '@shared/mon'
 import type { GameNames } from '@shared/names'
 import { gameDex, learnsBy } from './gameData'
@@ -10,8 +11,10 @@ import { loadGameNames, speciesName } from './frNames'
 import { loadSave, writeSave } from './saveStore'
 import { loadTutors } from './tmStore'
 
+// Attaques ultimes du Cap Falaise (Rouge Feu) : numéros après la table de la ROM.
 async function tutorMove(index: number): Promise<string | null> {
-  const num = (await loadTutors())?.[index]
+  const table = await loadTutors()
+  const num = table?.[index] ?? (table ? ultimateByTutor(index)?.move : undefined)
   return num ? (gameDex.moves.all().find((m) => m.num === num)?.id ?? null) : null
 }
 
@@ -21,6 +24,8 @@ function moveLabel(id: string, names: GameNames | null): string {
 }
 
 async function canLearn(mon: StoredMon, moveId: string): Promise<boolean> {
+  const ultimate = ULTIMATE.find((u) => gameDex.moves.get(moveId).num === u.move)
+  if (ultimate) return gameDex.species.get(mon.species).num === ultimate.species // seul le starter final du même type
   return learnsBy(gameDex.species.get(mon.species).id, moveId, 'T')
 }
 

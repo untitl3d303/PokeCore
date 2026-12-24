@@ -8,6 +8,7 @@ import { SongRender, renderSample, type RenderedSong } from '@shared/m4a/render'
 import { readCry } from '@shared/m4a/voice'
 import type { DsSe } from '@shared/dsEffect/bundle'
 import { GEN4_CRY_ID, GEN4_EYES_ID, GEN4_SPECIAL_ID } from '@shared/gen4Songs'
+import { Ambient } from './ambient'
 import { Platine } from './platine'
 
 type PcmSe = DsSe
@@ -142,7 +143,7 @@ class GameAudio {
   private index: AudioIndex | null = null
   private loading: Promise<boolean> | null = null
   private cache = new Map<string, AudioBuffer>()
-  private current: { id: number; src: AudioBufferSourceNode; gain: GainNode } | null = null
+  private current: { id: number; src: AudioBufferSourceNode; gain: GainNode; at?: number } | null = null
   private wanted = -1
   private listeners = new Set<() => void>()
   /** Parties de Sinnoh : le son vient de la ROM Platine (audio/platine.ts). */
@@ -155,12 +156,52 @@ class GameAudio {
     if (!(await this.ds.refresh())) return
     this.stopSong(0)
     this.stopSe()
+    this.ambient.stop()
     this.mapOverride = null
     this.dsMap = null
+    this.radioOff(false)
     for (const id of this.dsBattle) BATTLE_SONGS.delete(id)
     this.dsBattle = this.ds.battleSongs
     for (const id of this.dsBattle) BATTLE_SONGS.add(id)
   }
+
+  /** Radio de Johto : son air (-1 : silence) remplace celui de la carte tant que la carte garde la même musique. */
+  private radio: { song: number; base: number } | null = null
+  onRadioStop: (() => void) | null = null
+  async radioPlay(song: number): Promise<void> {
+    const at = this.dsMap
+    const base = this.radio?.base ?? (this.ds.on && at ? await this.ds.map(at.group, at.index, false, false) : null)
+    if (base === null) return
+    this.radio = { song, base }
+    if (song < 0) this.stopSong(200)
+    else await this.playSong(song, { loop: true, fadeMs: 100 })
+  }
+
+  /** Radio coupée ; `restore` remet aussitôt la musique de la carte. */
+  radioOff(restore: boolean): void {
+    if (!this.radio) return
+    this.radio = null
+    this.onRadioStop?.()
+    if (restore && this.dsMap) void this.enterMap(this.dsMap.group, this.dsMap.index)
+  }
+
+  /** Bruit continu du terrain (pluie de Johto) : voir audio/ambient.ts. */
+  readonly ambient = new Ambient(async (id) => {
+    const song = this.ds.on ? await this.ds.song(id, true) : null
+    if (!song) return null
+    const ctx = this.context()
+    const src = ctx.createBufferSource()
+    src.buffer = song.buf
+    src.loop = song.loopEnd > 0
+    src.loopStart = Math.max(0, song.loopStart)
+    src.loopEnd = song.loopEnd
+    const g = ctx.createGain()
+    g.gain.value = 1.7 // rendu comme une musique : remonté au niveau des bruitages
+    src.connect(g)
+    this.out(g, 0)
+    src.start()
+    return () => src.stop()
+  })
 
   /** Surf (Sinnoh) : la musique change quand on entre dans l'eau ou qu'on en sort. */
   private surfProbe: (() => boolean) | null = null
@@ -293,6 +334,7 @@ class GameAudio {
   /** Musique de combat : sauvage, ou dresseur (selon sa classe). La carte reprend sa musique à la fin (restoreMapMusic). */
   private battleToken = 0
   async battleMusic(trainerId?: number, legendaryDex?: number): Promise<void> {
+    this.radioOff(false) // un combat coupe la radio
     this.battleToken++ // un nouveau combat annule toute remise de la musique de carte en attente
     await this.syncDs()
     if (this.ds.on) {
@@ -345,6 +387,7 @@ class GameAudio {
 
   /** Musique de rencontre d'un dresseur (quand il vous repère), avant le combat. */
   async trainerEncounter(trainerId: number): Promise<void> {
+    this.radioOff(false)
     await this.syncDs()
     if (this.ds.on) {
       const id = await this.ds.encounter(trainerId)
@@ -433,6 +476,10 @@ class GameAudio {
     if (this.ds.on) {
       this.dsMap = { group, index }
       this.surfed = this.surfProbe?.() ?? false
+      if (this.radio) {
+        if ((await this.ds.map(group, index, false, false)) === this.radio.base) return this.radio.song < 0 ? null : this.radio.song
+        this.radioOff(false)
+      }
       return this.ds.map(group, index, this.surfed, this.mapOverride !== null)
     }
     if (!(await this.init()) || !this.index) return null
@@ -492,13 +539,32 @@ class GameAudio {
     src.connect(gain)
     gain.connect(this.musicGain as GainNode)
     src.start()
-    this.current = { id, src, gain }
+    this.current = { id, src, gain, at: ctx.currentTime }
     src.onended = () => {
       if (this.current?.src === src) {
         this.current = null
         this.wanted = -1
         this.listeners.forEach((f) => f())
       }
+    }
+  }
+
+  /** Danse des concours de Sinnoh : prépare la chanson d'avance, sans la jouer. */
+  async warmSong(id: number): Promise<void> {
+    await this.renderSong(id)
+  }
+
+  /** Danse des concours de Sinnoh : position (ms) de la chanson réellement entendue à l'instant `perf` (performance.now). */
+  songClock(id: number): ((perf: number) => number) | null {
+    const ctx = this.ctx
+    const at = this.current?.id === id ? this.current.at : undefined
+    if (!ctx || at === undefined || ctx.state !== 'running') return null
+    return (perf) => {
+      const out = ctx.getOutputTimestamp?.()
+      const heard = out?.contextTime && out.performanceTime
+        ? out.contextTime + (perf - out.performanceTime) / 1000
+        : ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - (performance.now() - perf) / 1000
+      return (heard - at) * 1000
     }
   }
 

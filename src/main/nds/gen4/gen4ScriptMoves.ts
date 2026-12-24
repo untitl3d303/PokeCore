@@ -1,3 +1,5 @@
+import { DS_BOW } from '../../../shared/movement'
+
 // Actions de mouvement DS (haut, bas, gauche, droite) -> octets compris par shared/movement (bas, haut, gauche, droite).
 const DIR = [1, 0, 2, 3]
 const IGNORE = 0x5a
@@ -17,6 +19,7 @@ const ONE: Record<number, number[]> = {
   67: [0x60], 68: [0x61], // sortie et arrivée en tournoyant : disparaît / apparaît
   117: [0x43], 118: [0x42], 119: [0x44], 120: [0x45], // sauts du Monde Distorsion
   69: [0x60], 70: [0x61], 71: [0x4c], 72: [0x4d], 75: [0x62], 103: [0x65], // visible, verrou de direction, bulles
+  100: [DS_BOW],
   92: [0x44], 93: [0x45], 94: [0x16], 95: [0x17]
 }
 

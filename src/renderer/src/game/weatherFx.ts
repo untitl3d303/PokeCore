@@ -135,6 +135,7 @@ export class WeatherFx {
   }
 
   destroy(): void {
+    audio.ambient.stop()
     if (onChange === this.listener) onChange = null
     this.dropFog()
     this.blend = null
@@ -351,6 +352,7 @@ export class WeatherFx {
     while (this.acc >= FRAME_MS) {
       this.acc -= FRAME_MS
       this.frames++
+      audio.ambient.frame(payload?.data.effects[this.shown]?.loopSe ?? 0)
       if (state.current === WEATHER_ABNORMAL) {
         abnormalFrames++
         if (shownWeather(WEATHER_ABNORMAL, abnormalFrames) !== this.shown) {

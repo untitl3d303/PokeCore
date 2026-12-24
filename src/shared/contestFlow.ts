@@ -40,7 +40,7 @@ export interface FlowVars {
 const ok = (result: number, vars?: Record<number, number>, str?: Record<number, string>): SpecialResult => ({ result, vars, str })
 
 const saveOf = (s: ContestSession, who: number, kind: 'hall' | 'museum', caption: number): ContestWinnerSave => ({
-  species: s.names[who].species, nickname: s.names[who].nickname, trainer: s.names[who].trainer, rank: s.rank, shiny: s.names[who].shiny,
+  species: s.names[who].species, form: s.names[who].form, nickname: s.names[who].nickname, trainer: s.names[who].trainer, rank: s.rank, shiny: s.names[who].shiny,
   category: kind === 'hall' ? s.category : caption
 })
 

@@ -1,6 +1,6 @@
 // Niveau maximum (level cap) de l'équipe en coop : logique pure.
 // Les badges sont les drapeaux d'histoire badgeBase + n (n = 0 à 7) : 0x820 en Kanto, 0x867 en Hoenn (gameProfile.sysIds).
-import type { Region } from '../game'
+import { isDsRegion, type Region } from '../game'
 import { sysIds } from '../gameProfile'
 import { SINNOH_BADGE } from '../sinnohFlags'
 export const BADGE_COUNT = 8
@@ -15,7 +15,7 @@ export const HOENN_LEVEL_CAPS: readonly number[] = [15, 19, 24, 29, 31, 33, 42, 
 // Sinnoh : plus haut monstre de chaque champion au premier combat, dans l'ordre de Platine (vérifié sur la ROM par un test).
 export const SINNOH_LEVEL_CAPS: readonly number[] = [14, 22, 26, 32, 37, 41, 44, 50, 100]
 
-export const defaultLevelCaps = (region?: Region): readonly number[] => (region === 'hoenn' ? HOENN_LEVEL_CAPS : region === 'sinnoh' ? SINNOH_LEVEL_CAPS : LEVEL_CAPS_BY_BADGES)
+export const defaultLevelCaps = (region?: Region): readonly number[] => (region === 'hoenn' ? HOENN_LEVEL_CAPS : isDsRegion(region) ? SINNOH_LEVEL_CAPS : LEVEL_CAPS_BY_BADGES)
 
 // Table qui vaut pour cette région : une table laissée par défaut suit la région jouée, une table réglée à la main reste telle quelle.
 export function regionLevelCaps(table: readonly number[], region?: Region): number[] {
@@ -30,7 +30,7 @@ export function cleanLevelCaps(v: unknown): number[] {
 }
 
 export function badgeFlag(n: number, region?: Region): number {
-  return (region === 'sinnoh' ? SINNOH_BADGE : sysIds(region).badgeBase) + n
+  return (isDsRegion(region) ? SINNOH_BADGE : sysIds(region).badgeBase) + n
 }
 
 // Nombre de badges d'un joueur à partir de ses drapeaux.

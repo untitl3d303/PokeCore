@@ -16,7 +16,7 @@ function Mon({ m, n, onClick }: { m: ArenaPreviewMon; n?: number; onClick?: () =
       onClick={onClick}
       className={`relative flex items-center gap-2 rounded-lg border px-2 py-1 text-left text-sm ${n !== undefined ? 'border-amber-400 bg-amber-500/20' : 'border-slate-600 bg-slate-800/80'} ${onClick ? 'hover:border-amber-300' : 'cursor-default'}`}
     >
-      {m.dexNum > 0 && <MonIcon n={m.dexNum} />}
+      {m.dexNum > 0 && <MonIcon n={m.dexNum} form={m.form} />}
       <span className="min-w-0 flex-1 truncate">
         {m.name} {sex && <span className={m.gender === 'M' ? 'text-sky-300' : 'text-rose-300'}>{sex}</span>}
         {m.shiny && <span className="text-amber-300"> ✦</span>}

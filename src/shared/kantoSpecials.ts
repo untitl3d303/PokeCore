@@ -1,5 +1,7 @@
+import { KANTO_SLOT_ID } from './kantoSlot'
 // Specials de Kanto propres à Rouge Feu / Vert Feuille (logique pure) : Îles Écume, téléporteur de Léo,
 // lumières de la Ligue, diplôme. Numéros de la table gSpecials (Émeraude n'en a aucun : voir shared/specialMap).
+import { ELEVATOR_SPECIALS, SS_ANNE_LEAVES } from './kantoScenes'
 import { FOSSIL_CLOSE, FOSSIL_OPEN, SHAKE_SCREEN } from './kantoServices'
 
 export const SEAFOAM_DUMP = 348 // le courant dépose le joueur sur la terre ferme, au nord
@@ -10,7 +12,7 @@ export const LEAGUE_LIGHT = 417
 export const TELEPORT_HOUSING = 437
 export const TELEPORT_CABLE = 439
 
-export const KANTO_HOST_SPECIALS = [SHAKE_SCREEN, FOSSIL_OPEN, FOSSIL_CLOSE, SEAFOAM_DUMP, FORCE_SURF, TELEPORT_HOUSING, TELEPORT_CABLE, LEAGUE_LIGHT, SHOW_DIPLOMA]
+export const KANTO_HOST_SPECIALS = [SHAKE_SCREEN, FOSSIL_OPEN, FOSSIL_CLOSE, SEAFOAM_DUMP, FORCE_SURF, TELEPORT_HOUSING, TELEPORT_CABLE, LEAGUE_LIGHT, SHOW_DIPLOMA, ...ELEVATOR_SPECIALS, SS_ANNE_LEAVES, KANTO_SLOT_ID]
 
 // Dex complet (numéros nationaux pris) : Kanto sans Mew ; national sans les monstres d'événement.
 const span = (a: number, b: number): number[] => Array.from({ length: b - a + 1 }, (_, i) => a + i)

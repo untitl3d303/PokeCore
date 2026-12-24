@@ -113,7 +113,7 @@ export function readTrainer(r: Reader, o: number, ec: number | null, order: numb
 }
 
 // Tableaux classe Zone -> classe / image : chaque couple doit exister chez un dresseur de la ROM (le plus de couples gagne).
-function findClassTables(r: Reader, classes: number[]): { cls: number[]; pic: number[] } | null {
+export function findClassTables(r: Reader, classes: number[]): { cls: number[]; pic: number[] } | null {
   const trainers = extractTrainers(r)
   if (!trainers) return null
   const pairs = new Set(trainers.map((t) => t.cls * 256 + t.pic))

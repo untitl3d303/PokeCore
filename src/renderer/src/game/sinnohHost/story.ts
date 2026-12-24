@@ -88,6 +88,8 @@ export const storyHost: HostPart = (op, args, d) => {
     case 'starter': { // boîte de choix des trois monstres de départ
       if (d.silent) return SINNOH_STARTERS[0]
       return window.api.sinnohStarter(-1).then(async (labels) => {
+        const picked = await d.starterCase?.()
+        if (picked !== undefined && picked !== null) return SINNOH_STARTERS[picked] ?? SINNOH_STARTERS[0]
         const known = await window.api.getNames()
         const names: string[] = labels ?? SINNOH_STARTERS.map((n) => known?.species[n] || String(n))
         await d.message(tr('Choisis ton premier {#Mon}.', 'Choose your first {#Mon}.'))

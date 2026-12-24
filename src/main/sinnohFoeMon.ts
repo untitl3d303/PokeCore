@@ -15,6 +15,15 @@ export interface FoeSeed {
   trainer: number
   cls: number
   female: boolean // classe féminine
+  pidGender?: number // HeartGold : octet bas imposé par la fiche
+}
+
+/** HeartGold : octet bas de la personnalité selon le sexe (1 mâle, 2 femelle) et le talent (1, 2) imposés. */
+export function overridePidGender(base: number, override: number, ratio = 0): number {
+  const gender = override & 0xf
+  const ability = override >> 4
+  const out = gender ? ratio + (gender === 1 ? 2 : -2) : base
+  return ability === 1 ? out & ~1 : ability === 2 ? out | 1 : out
 }
 
 export function foeRoll(s: FoeSeed): { pid: number; ivs: Stats } {
@@ -22,7 +31,7 @@ export function foeRoll(s: FoeSeed): { pid: number; ivs: Stats } {
   const next = (): number => ((seed = (Math.imul(seed, 0x41c64e6d) + 0x6073) >>> 0), seed >>> 16)
   let r = seed
   for (let j = 0; j < s.cls; j++) r = next()
-  const pid = (r * 256 + (s.female ? 120 : 136)) >>> 0
+  const pid = (r * 256 + (s.pidGender ?? (s.female ? 120 : 136))) >>> 0
   const iv = Math.floor((s.ivScale * 31) / 255) & 0xff // la ROM garde un octet : Tanguy (fiche à 2500) tire au hasard
   const ivs = {} as Stats
   if (iv < 32) for (const id of STAT_IDS) ivs[id] = iv

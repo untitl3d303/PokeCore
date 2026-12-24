@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { KANTO_LAYOUT, REGION_CELL, mapsecAt, type Point, type TownMapData } from '@shared/townMap'
 import { isBackKey } from './controls'
 import MenuFrame from './MenuFrame'
+import MiniMapToggle from './MiniMapToggle'
 import { useMenuTabs } from './menuTabs'
 import { tr } from '@shared/lang/tr'
 
@@ -187,7 +188,10 @@ export default function TownMapScreen({ here, canFly, onFly, onClose, preload }:
             {pageTabs(true)}
             {status}
             {notes}
-            <div className="mt-auto">{closeBtn}</div>
+            <div className="mt-auto">
+              <MiniMapToggle />
+              {closeBtn}
+            </div>
           </div>
           {/* zone de la carte mesurée (container) : la carte y tient en largeur ET en hauteur, sans être rognée */}
           <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center" style={{ containerType: 'size' }}>
@@ -207,6 +211,7 @@ export default function TownMapScreen({ here, canFly, onFly, onClose, preload }:
       {status}
       {mapView(width)}
       {notes}
+      <MiniMapToggle />
       {closeBtn}
     </MenuFrame>
   )

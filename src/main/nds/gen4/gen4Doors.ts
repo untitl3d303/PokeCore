@@ -4,9 +4,11 @@ import { drawScene, type Instance } from './gen4AnimBlock'
 import { LIFT } from './gen4Heights'
 import { makeCanvas, type Canvas } from './gen4Raster'
 import { doorAnimOf, modelName } from './gen4TileAnim'
+import type { ModelAnim } from '../../../shared/ds3d/anim'
 import type { DsModel } from '../../../shared/ds3d/mdl0'
 import { posedModel, areaOf } from './gen4Area'
 import type { NdsRom } from '../ndsRom'
+import { isHgss } from '../hgss/hgssRom'
 
 export interface DoorShot {
   tx: number // case de la matrice où se tient la porte
@@ -18,41 +20,54 @@ export interface DoorShot {
   frames: number // nombre de vues d'ouverture, de la plus fermée à la grande ouverte
   ticks: number // durée de chacune, en images à 60 par seconde
   sliding: boolean
+  stairs?: boolean // escalier roulant : joué en le prenant, sans bruit de porte
+  rise?: 1 | -1 // HeartGold : l'escalier roulant monte (1) ou descend (-1) et emporte le héros
   data: Uint8Array // frames x w x h RGBA
 }
 
 const VIEWS = 4
 const SAME = 48 // écart de couleur toléré entre la porte seule et la porte vue sur l'image
 const DARK = [28, 20, 24, 255]
-const BUILD = 'fielddata/build_model/build_model.narc'
 const SLIDING = /^(p_door|door_pc|gym_door|ele_door)/
+
+/** L'objet à une image de son animation (pièces qui bougent ou image changée) ; null si on ne sait pas la dessiner. */
+export function animatedModel(rom: NdsRom, i: Instance, anim: ModelAnim, frame: number, tag: string): DsModel | null {
+  if (anim.kind === 'joint') return posedModel(rom, i.area, i.p.prop!, `${tag}${frame}`, anim.at(frame))
+  if (anim.kind === 'uv') {
+    // portes d'arène de HeartGold : la vitre glisse en faisant défiler sa texture (Platine : inchangé)
+    if (!isHgss(rom)) return null
+    const shifts = anim.at(frame)
+    const parts = i.p.model.parts.map((part) => {
+      const k = shifts.get(part.material)
+      return k ? { ...part, uv: part.uv.map((v, n) => v * k[n % 2] + k[2 + (n % 2)]) } : part
+    })
+    return { ...i.p.model, parts }
+  }
+  const tex = areaOf(rom, i.area).propTex
+  if (anim.kind !== 'pattern' || !tex) return null
+  const textures = [...i.p.model.textures]
+  const keys = anim.at(frame)
+  const parts = i.p.model.parts.map((part) => {
+    const key = keys.get(part.material)
+    const t = key ? tex.textures.findIndex((x) => x.name === key.tex) : -1
+    const rgba = t < 0 ? null : tex.decode(t, Math.max(0, tex.palettes.findIndex((x) => x.name === key!.pal)))
+    return rgba ? { ...part, texture: textures.push({ w: tex.textures[t].w, h: tex.textures[t].h, rgba }) - 1 } : part
+  })
+  return { ...i.p.model, parts, textures }
+}
 
 // l'objet à l'état s de son ouverture ; null si l'animation ne change rien qu'on sache dessiner
 function variants(rom: NdsRom, i: Instance): { models: DsModel[]; ticks: number } | null {
-  const anim = doorAnimOf(rom, i.p.prop!)
+  const anim = doorAnimOf(rom, i.p.prop!, areaOf(rom, i.area).build)
   if (!anim) return null
   const n = Math.min(VIEWS, anim.frames - 1)
   if (n < 1) return null
   const at = (k: number): number => Math.round(((k + 1) * (anim.frames - 1)) / n)
   const models: DsModel[] = []
   for (let k = 0; k < n; k++) {
-    if (anim.kind === 'joint') {
-      const m = posedModel(rom, i.area, i.p.prop!, `open${at(k)}`, anim.at(at(k)))
-      if (!m) return null
-      models.push(m)
-    } else if (anim.kind === 'pattern') {
-      const tex = areaOf(rom, i.area).propTex
-      if (!tex) return null
-      const textures = [...i.p.model.textures]
-      const keys = anim.at(at(k))
-      const parts = i.p.model.parts.map((part) => {
-        const key = keys.get(part.material)
-        const t = key ? tex.textures.findIndex((x) => x.name === key.tex) : -1
-        const rgba = t < 0 ? null : tex.decode(t, Math.max(0, tex.palettes.findIndex((x) => x.name === key!.pal)))
-        return rgba ? { ...part, texture: textures.push({ w: tex.textures[t].w, h: tex.textures[t].h, rgba }) - 1 } : part
-      })
-      models.push({ ...i.p.model, parts, textures })
-    } else return null
+    const m = animatedModel(rom, i, anim, at(k), 'open')
+    if (!m) return null
+    models.push(m)
   }
   // les deux consoles comptent le temps : 30 images par seconde sur DS, 60 ici
   return { models, ticks: Math.max(1, Math.round(((anim.frames - 1) * 2) / n)) }
@@ -67,7 +82,7 @@ export function doorShots(rom: NdsRom, block: Canvas, list: Instance[]): DoorSho
     if (px < block.x0 || px >= block.x0 + block.w || pz < block.y0 || pz >= block.y0 + block.h) continue
     const v = variants(rom, i)
     if (!v) continue
-    const rom3d = rom.narc(BUILD)[i.p.prop]
+    const rom3d = rom.narc(areaOf(rom, i.area).build)[i.p.prop]
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
     for (const model of [i.p.model, ...v.models])
       for (const part of model.parts)
@@ -108,7 +123,7 @@ export function doorShots(rom: NdsRom, block: Canvas, list: Instance[]): DoorSho
     })
     if (moved)
       // le milieu de la porte (une porte à battant est posée à sa charnière)
-      out.push({ tx: Math.floor((x0 + w / 2) / 16), tz: Math.floor((pz - 1) / 16), x: x0 - block.x0, y: y0 - block.y0, w, h, frames: v.models.length, ticks: v.ticks, sliding: SLIDING.test(modelName(rom3d)), data })
+      out.push({ tx: Math.floor((x0 + w / 2) / 16), tz: Math.floor((pz - 1) / 16), x: x0 - block.x0, y: y0 - block.y0, w, h, frames: v.models.length, ticks: v.ticks, sliding: SLIDING.test(modelName(rom3d)), stairs: /^stair/.test(modelName(rom3d)), ...(isHgss(rom) && /^stair_pc_[ud]/.test(modelName(rom3d)) ? { rise: modelName(rom3d).startsWith('stair_pc_u') ? 1 : -1 } as const : {}), data })
   }
   return out
 }

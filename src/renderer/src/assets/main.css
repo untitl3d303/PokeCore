@@ -7,6 +7,16 @@ body,
   margin: 0;
 }
 
+/* La page ne défile jamais, chaque écran a ses propres barres. Sans ça, une image du jeu un instant trop grande (retour
+   d'Alt+Tab) affichait deux barres qui prenaient de la place, donc l'image dépassait toujours : décalage sans fin. */
+html,
+body {
+  overflow: hidden;
+}
+#root {
+  overflow: clip; /* même un défilement demandé par le code (focus, scrollIntoView) ne décale plus la page */
+}
+
 /* Jeu : pas de surlignage du texte ni des sprites au clic ; les champs de saisie restent sélectionnables. */
 html {
   -webkit-user-select: none;

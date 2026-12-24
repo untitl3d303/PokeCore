@@ -71,6 +71,30 @@ export function saveHud(h: HudStyle): void {
   notify()
 }
 
+// Minimap (petit tracé des routes en haut à droite) : affichée sauf si le joueur l'a fermée.
+const MINIMAP_KEY = 'pokecoop.minimap'
+let minimap = loadMinimap()
+
+function loadMinimap(): boolean {
+  try {
+    return localStorage.getItem(MINIMAP_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+export const getMinimap = (): boolean => minimap
+
+export function saveMinimap(on: boolean): void {
+  minimap = on
+  try {
+    localStorage.setItem(MINIMAP_KEY, on ? 'on' : 'off')
+  } catch {
+    // réglage valable jusqu'à la fermeture
+  }
+  notify()
+}
+
 export const subscribeDisplay = (l: () => void): (() => void) => {
   listeners.add(l)
   return () => listeners.delete(l)

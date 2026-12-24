@@ -35,7 +35,8 @@ export function sinnohTrainerId(engineId: number): number | null {
 }
 
 // Un personnage accompagne le joueur (combats sauvages à deux) : drapeau, et variable où le script met son numéro
-export const SINNOH_PARTNER = 0x50100
+// (0x50100 à 0x50102 : montre, Ligue vaincue, essaims ; 0x50200 : Monde Distorsion ; 0x50300 : Johto ; 0x50400 : applis de la montre)
+export const SINNOH_PARTNER = 0x50103
 export const SINNOH_PARTNER_VAR = 0x503f
 
 // Badges : drapeaux 0x50000 + n (n = 0 à 7, dans l'ordre du jeu)

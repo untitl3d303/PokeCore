@@ -9,6 +9,9 @@ export interface BlobDir {
 export interface FieldFxMeta {
   cutSe: number | null // son joué quand l'arbre est coupé (FR : 121)
   smashSe: number | null // son joué quand le rocher se brise (FR : 124)
+  flySe?: number | null // VOL, FLASH, PLONGÉE (absents d'un ancien cache : silence)
+  flashSe?: number | null
+  diveSe?: number | null
   blobDirs: BlobDir[] | null // monture de Surf : bas, haut, gauche, droite
   band: boolean // bandeau extérieur extrait (fieldmove-band.png)
   bandIndoor: boolean // tuiles du bandeau intérieur extraites (fieldmove-band-in.png)

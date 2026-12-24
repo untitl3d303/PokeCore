@@ -14,7 +14,7 @@ import { BLOCK_PX, renderBlock, type BlockImage } from './gen4Render'
 import { zoneBlocks } from './gen4Zone'
 
 /** À augmenter quand le dessin change : les anciens fichiers ne sont plus relus. */
-export const SINNOH_IMAGES_VERSION = 3
+export const SINNOH_IMAGES_VERSION = 6
 
 export interface SinnohImages {
   png: Buffer
@@ -37,7 +37,7 @@ function zonesOf(rom: NdsRom): ZoneHeader[] {
 const EMPTY = 0xffff
 const SIZE = BLOCK_PX * BLOCK_PX
 
-interface Ctx {
+export interface Ctx {
   rom: NdsRom
   dir: string
   m: MapMatrix
@@ -46,7 +46,7 @@ interface Ctx {
 
 // Le dessin d'un bloc ne dépend que des 9 terrains autour (avec leur décor et leur hauteur), pas de sa place : deux
 // blocs au même contenu (pleine mer...) partagent les mêmes fichiers, d'une zone à l'autre.
-function blockKey(c: Ctx, bx: number, bz: number): string {
+export function blockKey(c: Ctx, bx: number, bz: number): string {
   const around: string[] = []
   for (let z = bz - 1; z <= bz + 1; z++)
     for (let x = bx - 1; x <= bx + 1; x++) {
@@ -71,7 +71,8 @@ function saveFixed(path: string, img: Fixed): void {
   save(path, deflateSync(Buffer.concat([img.base, img.top]), { level: 1 }))
 }
 
-function block(c: Ctx, bx: number, bz: number): Fixed {
+/** Décor fixe d'un bloc déjà sur le disque ; null s'il manque ou est abîmé. */
+export function readFixed(c: Ctx, bx: number, bz: number): Fixed | null {
   const path = binOf(c, bx, bz)
   if (existsSync(path)) {
     try {
@@ -81,6 +82,13 @@ function block(c: Ctx, bx: number, bz: number): Fixed {
       // fichier abîmé : on redessine
     }
   }
+  return null
+}
+
+function block(c: Ctx, bx: number, bz: number): Fixed {
+  const kept = readFixed(c, bx, bz)
+  if (kept) return kept
+  const path = binOf(c, bx, bz)
   const img = renderBlock(c.rom, c.m, bx, bz, c.areaAt, false)
   saveFixed(path, img)
   return img
@@ -162,7 +170,7 @@ interface Plan {
   ring: { x: number; z: number }[]
 }
 
-function planOf(rom: NdsRom, cacheDir: string, zone: number): Plan {
+export function planOf(rom: NdsRom, cacheDir: string, zone: number): Plan {
   const header = zonesOf(rom)[zone]
   if (!header) throw new Error(`zone inconnue : ${zone}`)
   const m = readMatrix(rom, header.matrix)

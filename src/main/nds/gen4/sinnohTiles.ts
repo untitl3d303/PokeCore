@@ -1,8 +1,9 @@
 // Cases d'une zone DS traduites pour la scène de carte, qui ne comprend que les numéros de comportement GBA :
 // collision, comportement | type de rencontre << 9, rebords, barrières, hauteurs des ponts et remontée à l'écran.
 import { EM_MUDDY_SLOPE } from '@shared/gameProfile'
+import { DS_WHIRLPOOL } from '@shared/johtoField'
 import { LONG_GRASS } from '@shared/stepFxRules'
-import { DS_BIKE_BRIDGE, DS_SNOW, DS_RAMP_EAST, DS_RAMP_WEST, DS_CLIMB_EW, DS_CLIMB_NS } from '@shared/sinnohField'
+import { DS_BIKE_BRIDGE, DS_SURF_UNDER, DS_SNOW, DS_RAMP_EAST, DS_RAMP_WEST, DS_CLIMB_EW, DS_CLIMB_NS } from '@shared/sinnohField'
 import { LIFT } from './gen4Heights'
 import { tileKind, type Tile } from './gen4Tiles'
 
@@ -40,6 +41,9 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
       break
     case 'eau':
       if (free) Object.assign(out, { coll: 2, attr: t.kind | (2 << 9) | (2 << 12) })
+      break
+    case 'tourbillon': // HeartGold : le bit « bloqué » ne compte pas, SIPHON passe
+      Object.assign(out, { coll: 2, attr: DS_WHIRLPOOL | (2 << 9) | (2 << 12) })
       break
     case 'cascade': // le bit « bloqué » ne compte pas : CASCADE passe
       Object.assign(out, { coll: 2, attr: 0x13 })
@@ -83,6 +87,9 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
     case 'escalier':
       if (warp && free) out.attr = ARROW[k.dirs![0] as keyof typeof ARROW]
       break
+    case 'trappe':
+      if (warp && free) out.attr = 0x60 // simple case de sortie
+      break
     case 'teleporteur':
     case 'escalator':
       if (warp) out.attr = t.kind
@@ -90,6 +97,8 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
     default:
       if (warp && t.kind === 0x60) out.attr = 0x60
   }
+  // ponts « au-dessus de l'eau » (large, et étroits à vélo) : à pied dessus, en Surf dessous
+  if (free && (t.kind === 0x73 || t.kind === 0x78 || t.kind === 0x7c)) out.attr |= DS_SURF_UNDER
   return out
 }
 
@@ -160,6 +169,8 @@ export function relief(heights: number[][], tiles: (Tile | null)[], colls: numbe
     }
 
   const elev = new Array<number>(n).fill(0)
+  // case à pied qui a sa propre hauteur ; pas l'eau (cascades) ni les pentes à vélo
+  const onFoot = (i: number): boolean => (colls[i] === 0 || colls[i] === 3) && heights[i].length > 0 && !!tiles[i] && tileKind(tiles[i]!.kind).type !== 'velo'
   deck.forEach((v, i) => {
     if (!v) return
     elev[i] = 15
@@ -170,6 +181,17 @@ export function relief(heights: number[][], tiles: (Tile | null)[], colls: numbe
       elev[j] = Math.abs(one[j]! - high) < Math.abs(one[j]! - low) ? 4 : 3
     }
   })
+  // Là où le sol disparaît sous une route haute (piste cyclable), la case n'a qu'un niveau : du sol, on n'y monte pas.
+  // Une case de pont à un seul niveau, deux étages au-dessus de sa voisine : haut (4) et bas (3), comme au bout d'un pont.
+  if (deck.some((v) => v))
+    one.forEach((low, i) => {
+      if (deck[i] || !onFoot(i)) return
+      for (const j of around(i))
+        if (!deck[j] && onFoot(j) && tileKind(tiles[j]!.kind).type.startsWith('pont') && one[j]! - low! >= 2 * DECK) {
+          elev[i] = 3
+          elev[j] = 4
+        }
+    })
   // Une case d'en haut et une d'en bas au même niveau et côte à côte se bloqueraient : on les libère.
   const level = elev.slice()
   level.forEach((e, i) => {

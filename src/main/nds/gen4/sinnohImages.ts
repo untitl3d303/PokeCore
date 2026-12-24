@@ -64,11 +64,12 @@ function ask(romPath: string, cacheDir: string, zone: number, moving: boolean): 
 }
 
 // sans le fil (tests) : même travail ici
-async function inline<T>(romPath: string, work: (rom: import('../ndsRom').NdsRom, c: typeof import('./gen4Compose')) => T): Promise<T> {
-  const [{ openNds }, compose] = await Promise.all([import('../ndsRom'), import('./gen4Compose')])
-  const rom = openNds(romPath)
+async function inline<T>(romPath: string, dir: string, work: (rom: import('../ndsRom').NdsRom, c: typeof import('./gen4Compose')) => T): Promise<T> {
+  const [{ openGen4 }, compose] = await Promise.all([import('../hgss/hgssRom'), import('./gen4Compose')])
+  const rom = openGen4(romPath)
   try {
-    return work(rom, compose)
+    const { SEABREAK_DIR, seabreakRom } = await import('./sinnohSeabreak')
+    return work(dir.endsWith(SEABREAK_DIR) ? seabreakRom(rom) : rom, compose)
   } finally {
     rom.close()
   }
@@ -87,7 +88,7 @@ export const sinnohAnimOf = (a: SinnohMoving['anim']): SinnohAnim | undefined =>
 
 export function getSinnohImages(romPath: string, cacheDir: string, zone: number): Promise<SinnohImages> {
   return once(`fixe|${romPath}|${cacheDir}|${zone}`, async () => {
-    if (!existsSync(WORKER_FILE)) return inline(romPath, (rom, c) => c.composeZone(rom, cacheDir, zone))
+    if (!existsSync(WORKER_FILE)) return inline(romPath, cacheDir, (rom, c) => c.composeZone(rom, cacheDir, zone))
     const r = await ask(romPath, cacheDir, zone, false)
     return imagesOf((r as { images: SinnohImages }).images)
   })
@@ -96,7 +97,7 @@ export function getSinnohImages(romPath: string, cacheDir: string, zone: number)
 export function getSinnohMoving(romPath: string, cacheDir: string, zone: number): Promise<SinnohMoving> {
   return once(`anim|${romPath}|${cacheDir}|${zone}`, async () => {
     if (!existsSync(WORKER_FILE))
-      return inline(romPath, (rom, c) => {
+      return inline(romPath, cacheDir, (rom, c) => {
         const it = c.composeMoving(rom, cacheDir, zone)
         for (;;) {
           const step = it.next()

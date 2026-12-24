@@ -3,6 +3,7 @@
 // il renvoie à chacun SA vue du combat (comme le combat entre joueurs, shared/coop/duelProtocol).
 import type { BattleAction, BattleView } from '../battle'
 import type { StoredMon } from '../mon'
+import { cleanForm } from '../unown'
 import { cleanTeam, type DuelEndReason } from '../coop/duel'
 import type { LegitContext } from './legit'
 import { ruleGen, type ArenaRules } from './rules'
@@ -21,8 +22,11 @@ export interface ArenaWireMon {
 // Format du simulateur : génération des règles, sans aperçu d'équipe du simulateur, clause Sommeil appliquée en combat.
 // (Les autres clauses sont vérifiées sur l'équipe avant le combat : main/arenaLegal.)
 export function arenaFormat(rules: Pick<ArenaRules, 'gens' | 'clauses'>, kind: 'single' | 'double' | 'multi' = 'single'): string {
-  const custom = ['!Team Preview', ...(rules.clauses.sleep ? ['Sleep Clause Mod'] : [])]
-  return `gen${ruleGen(rules)}${kind === 'single' ? '' : kind === 'double' ? 'doubles' : 'multi'}customgame@@@${custom.join(',')}`
+  const gen = ruleGen(rules)
+  // avant la 5e génération il n'y a pas d'aperçu : le simulateur refuse de lancer un combat où on l'enlève
+  const noPreview = gen < 5 ? [] : ['!Team Preview']
+  const custom = [...noPreview, ...(rules.clauses.sleep ? ['Sleep Clause Mod'] : [])]
+  return `gen${gen}${kind === 'single' ? '' : kind === 'double' ? 'doubles' : 'multi'}customgame${custom.length ? '@@@' + custom.join(',') : ''}`
 }
 
 // Copie du monstre pour ce combat seulement : soigné, PP pleins, niveau imposé, objet retiré si interdit.
@@ -65,6 +69,7 @@ export function arenaBattleTeam(team: StoredMon[], rules: Pick<ArenaRules, 'leve
 export interface ArenaPreviewMon {
   name: string
   dexNum: number
+  form?: number // lettre de Zarbi
   level: number
   shiny: boolean
   gender?: 'M' | 'F'
@@ -72,7 +77,7 @@ export interface ArenaPreviewMon {
 export type ArenaPreviewResult = { ok: true; teams: ArenaPreviewMon[][] } | { ok: false; side: ArenaSide | null; error: string }
 
 // Vue ou fin, envoyée par le main de l'hôte à son lanceur (vue brute : chaque joueur la traduit avec sa ROM).
-export type ArenaUpdate = { id: string } & ({ kind: 'view'; side: ArenaSide; view: BattleView } | { kind: 'end'; winner: ArenaTeam; reason: DuelEndReason })
+export type ArenaUpdate = { id: string } & ({ kind: 'view'; side: ArenaSide; view: BattleView } | { kind: 'end'; winner: ArenaTeam | null; reason: DuelEndReason })
 export type ArenaStartResult = { ok: true } | { ok: false; side: ArenaSide | null; error: string }
 
 // ---------- Réseau ----------
@@ -121,6 +126,7 @@ function cleanPreview(raw: unknown): ArenaPreviewMon[] {
       dexNum: Number.isInteger(num) && num > 0 && num < 1100 ? num : 0,
       level: Number.isInteger(lvl) && lvl >= 1 && lvl <= 100 ? lvl : 1,
       shiny: o.shiny === true,
+      ...(cleanForm(o.form) ? { form: cleanForm(o.form) } : {}),
       ...(o.gender === 'M' || o.gender === 'F' ? { gender: o.gender } : {})
     }
   })

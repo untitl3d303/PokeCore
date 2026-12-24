@@ -42,6 +42,12 @@ export class FxSprite {
     this.show()
   }
 
+  // Même instant qu'un autre effet du même type (deux moitiés d'une touffe).
+  copyTime(from: FxSprite): void {
+    this.t = from.t
+    this.show()
+  }
+
   // Avance la séquence ; index : commande en cours, done : finie (dernière image gardée).
   tick(delta: number): { index: number; done: boolean } {
     this.t += delta / GBA_MS

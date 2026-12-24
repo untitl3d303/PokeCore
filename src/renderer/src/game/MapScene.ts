@@ -3,10 +3,12 @@ import { rockTexture } from './rockFx'
 import { EM_FISH_GFX } from '@shared/fishing'
 import { takeVoyageCarry, type VoyageCarry, type VoyageReq } from './voyage'
 import { berryFrame, berrySpriteId, type TreesView, type TreeView } from '@shared/berryTree'
+import { plantPatchOf } from '@shared/sinnohBerries'
+import { SinnohPlants } from './sinnohPlants'
 import { beginMapTextures, mapTexture } from './mapTextures'
 import { dropHitch } from './fpsControl'
 import Phaser from 'phaser'
-import { BLOB_KEY, SurfBlob } from './surfBlob'
+import { BLOB_KEY, SURF_HOP, SurfBlob } from './surfBlob'
 import { CUT_TREE_ANIM, FIELD_POSE_ANIM, FIELD_POSE_GFX, ROCK_SMASH_ANIM, type BlobDir } from '@shared/fieldFx'
 import { TILE_ANIM_MS, type Direction, type MapConnection, type ObjectEvent, type ViewBox, type WarpEvent } from '@shared/maps'
 import type { Spawn, TransitionRequest } from '@shared/transition'
@@ -16,6 +18,8 @@ import { EMOTE_GLYPHS } from './emoteGlyphs'
 import { pcGlow } from './pcGlow'
 import { DoorFx } from './doorFx'
 import { startSinnohAnim } from './sinnohAnimLayer'
+import { johtoCostumeOn, startJohtoDecor } from './johtoDecor'
+import { rideEscalator } from './johtoEscalator'
 import type { SinnohAnim } from '@shared/sinnohAnim'
 import { playLavaPopOut, playLavaWarp } from './lavaFx'
 import { decorSpriteSpots, onDecorSpriteChange } from './decorSprites'
@@ -27,10 +31,10 @@ import { FOLLOW_MOVEMENT } from '@shared/sinnohLooks'
 import type { ObjectHome } from '@shared/scriptVm'
 import { TICK_MS, type DoorInfo } from '@shared/doorAnim'
 import { PC_FLASH_STATES, PC_FLASH_TICKS, pcBlocks, pcFlashBlock, pcPairs, pcScriptTile, type PcEffect } from '@shared/pcAnim'
-import { advance, closeDialog, getDialogState, isDialogOpen, openDialog, openDialogAuto, showDialogNow } from './dialogBus'
+import { advance, closeDialog, closeScriptDialog, getDialogState, isDialogOpen, openDialog, openDialogAuto, showDialogNow } from './dialogBus'
 import { runFishing } from './fishingRun'
 import { ARROW_WARP, SPIN_STOP, spinDir } from '@shared/spinTiles'
-import { diveKind, forcedSlide, isWaterfall, waterfallBlocksStep, type SlideKind } from '@shared/dive'
+import { diveKind, forcedSlide, ICE, isWaterfall, waterfallBlocksStep, type SlideKind } from '@shared/dive'
 import { rotatedFacing, rotatingMoves, type RotArrows } from '@shared/rotatingTiles'
 import { FALL_WARP, STRENGTH_BUTTON, doorEnterable, isStepWarp } from '@shared/warpTiles'
 import { moveIntent, newTurnState, releaseTurn, TURN_HOLD_MS } from '@shared/turnInPlace'
@@ -50,8 +54,10 @@ import { playRayquazaScene } from './raySceneFx'
 import { playCableCar, type CableCarData } from './cableCarFx'
 import { VOBJ_BASE, type StageOp } from '@shared/scriptVm'
 import type { TruckInfo } from '@shared/truckScene'
+import { redirectWarps, type Redirect } from '@shared/sinnohTurnback'
 import { startTruck } from './truckRun'
 import { NURSE_GRAPHICS } from '@shared/nurse'
+import { mewStep } from '@shared/mewHide'
 import { behaviorOfAttr, fluteFromRate, terrainOfAttr, newWildStepState, resetWildStep, wildMissed, wildStarted, wildStep, type WildKind } from '@shared/wild'
 import { elevationAt, elevationBlocks, lastElevation, nextElevation, spriteDepth, startElevation, surfStep } from '@shared/elevation'
 import { wallBlocks } from '@shared/tileWalls'
@@ -63,6 +69,7 @@ import { RotGateFx, type RotGatePayload } from './rotGateFx'
 import type { RotGatePuzzle } from '@shared/rotatingGate'
 import { FALLBACK_RADII, clampLevel, defaultFlashLevel, flashSpeed, flashUsedLevel, radiusOf, stepRadius } from '@shared/flash'
 import { Follower } from './follower'
+import { PARTNER_OBJ } from '@shared/johtoFollower'
 import { centeredBounds, getRenderScale, setupMapCamera } from './gameScale'
 import { openBounds } from './cameraBounds'
 import { getMapRegion, type SceneryView } from './neighbors'
@@ -70,6 +77,8 @@ import { ownsCell, pickNeighbor } from '@shared/mapFrame'
 import { hasLift, liftAlong, liftAtFeet } from '@shared/lift'
 import { liftOf, raise } from './liftSprite'
 import { darknessRects } from './darkness'
+import { startDayLight } from './dayLightFx'
+import { startSharpDecor } from './sharpDecorLayer'
 import { ensureAvatarTexture, getMyLook } from './avatarTexture'
 import type { PlayerState } from '@shared/coop/presence'
 import { bikeRefusal, BIKE_TEXT } from '@shared/bike'
@@ -79,7 +88,9 @@ import { EM_MUDDY_SLOPE, EM_ONLY } from '@shared/gameProfile'
 import type { MapData } from '@shared/maps'
 import { SinnohGym, type SinnohGymMap } from './sinnohGym'
 import { DistortionScene, type DistortionState } from './distortionScene'
-import { DS_BIKE_BRIDGE, DS_RAMP_EAST, DS_RAMP_WEST, climbsToward, isClimb } from '@shared/sinnohField'
+import { DS_WHIRLPOOL, whirlpoolSlide } from '@shared/johtoField'
+import { slideIceBlock } from '@shared/johtoGymIce'
+import { DS_BIKE_BRIDGE, DS_SURF_UNDER, DS_RAMP_EAST, DS_RAMP_WEST, climbsToward, isClimb } from '@shared/sinnohField'
 import { canRun, gaitOf, GBA_FRAME_MS, poseFrame, stepMs, stepPose, type Gait } from '@shared/gait'
 import { atMachTopSpeed, bikeBump, bikeGirl, bikeKind, isCycling, machCoasting, machStep, machStop, setCycling } from './bikeState'
 import { tr } from '@shared/lang/tr'
@@ -116,6 +127,10 @@ export function isDiving(): boolean {
 // changé par setflashlevel (immédiat) ou animateflash (cercle animé, arène de Myokara).
 let flash = false
 let flashLevel = 0
+let pyramidLight: number | null = null // Pyramide de Combat : rayon imposé (pixels), à la place des niveaux de Flash
+export function setPyramidLight(r: number | null): void {
+  pyramidLight = r
+}
 let flashAnim: { level: number; done: () => void } | null = null
 const radii = (): number[] => flashRadii() ?? FALLBACK_RADII
 export function isFlashOn(): boolean {
@@ -268,7 +283,11 @@ export interface MapSceneData {
   liftOver?: number[] // idem pour qui passe au-dessus d'un pont
   view?: ViewBox // partie dessinée d'un intérieur : bornes de la caméra
   scenery?: SceneryView[] // décor autour de la carte (images seulement)
+  daylight?: import('@shared/daylight').Daylight
   sinnohAnim?: SinnohAnim // Sinnoh : eau, fleurs, cascades en mouvement
+  sharp?: { group: number; index: number } // carte DS : décor net à demander par pièces (sharpDecorLayer)
+  johtoDecor?: import('@shared/johtoDecor').JohtoDecor // Johto : retouches de décor des arènes
+  johtoState?: () => import('./johtoDecor').DecorState | null | undefined
   image: HTMLImageElement
   width: number
   height: number
@@ -333,8 +352,12 @@ export interface MapSceneData {
   emergeTo?: { group: number; index: number }
   askDive?: (kind: 'dive' | 'emerge', x: number, y: number) => Promise<TransitionRequest | null> // question + destination ; null = on reste
   askWaterfall?: () => Promise<boolean> // face à une cascade en Surf : propose CASCADE
+  askWhirlpool?: () => Promise<boolean> // Johto : face à un tourbillon en Surf : propose SIPHON
   askClimb?: () => Promise<boolean> // Sinnoh : face à un mur rocheux : propose ESCALADE
   dsGym?: MapData['dsGym'] // Sinnoh : mécanisme d'arène (rempli par la carte)
+  iceBlocks?: MapData['iceBlocks'] // Johto : blocs de glace à pousser
+  dsFollow?: number // Johto : la créature suit-elle ici
+  boulderHoles?: MapData['boulderHoles'] // Johto : trous à rochers
   gymClock?: () => number // Sinnoh : heure de l'horloge de Vestigion
   dsBike?: boolean // Sinnoh : le vélo monte les pentes boueuses
   canSurf?: () => Promise<boolean> // face à l'eau : propose SURF ; vrai = on se met à surfer
@@ -373,7 +396,7 @@ export default class MapScene extends Phaser.Scene {
   private spinning: Direction | null = null // glissade en cours (cases flèche) jusqu'à une case d'arrêt ou un mur
   private spinMs = 0 // temps de glissade : choisit le côté montré pendant la rotation
   // pas en cours, avancé à chaque image (plus de tween : enchaîner les pas sans image figée entre deux cases)
-  private walk: { x0: number; y0: number; x1: number; y1: number; dur: number; t: number; jump: boolean; arc?: number; pose?: (frames: number) => void; done: () => void } | null = null
+  private walk: { x0: number; y0: number; x1: number; y1: number; dur: number; t: number; jump: boolean; arc?: number; flat?: boolean; pose?: (frames: number) => void; done: () => void } | null = null
   private gym: SinnohGym | null = null
   distortion: DistortionScene | null = null // Monde Distorsion
   private iceDir: string | null = null // sens de la glissade en cours à Frimapic
@@ -382,7 +405,10 @@ export default class MapScene extends Phaser.Scene {
   private acroFrames = 0
   private acroT = 0
   private acroLive = false
-  private stepFx: { dur: number; arc: number; pose?: (frames: number) => void } | null = null
+  private stepFx: { dur: number; arc: number; flat?: boolean; pose?: (frames: number) => void } | null = null
+  private surfBlob: SurfBlob | null = null
+  private landing: (() => void) | null = null // fin du saut vers ou depuis la monture
+  private camHop = 0 // hauteur du saut de Surf retirée de la vue
   private stepCarry = 0 // temps en trop du pas fini à cette image, donné au pas suivant
   private stepCarryFrame = -1
   private arrivalStepPending = false // arrivée par un bord relié : la case d'arrivée est testée une fois comme une fin de pas (déclencheur)
@@ -403,11 +429,13 @@ export default class MapScene extends Phaser.Scene {
   private turn = newTurnState() // touche tapée = tourner, maintenue = avancer
   private turnStepAt = 0 // dernier demi-tour compté comme un pas
   private wantInteract = false
+  private pressedAt = 0 // instant de l'appui : il ne compte pas pour une page de dialogue apparue après
   private wantBack = false // B : remonter à la surface (carte du fond)
   private climbing = false // CASCADE en cours : on monte les cases de cascade
   private slideKind: SlideKind | null = null // glissade imposée par la case (courant, glace, cascade)
   private nextFrameHook = 0
   private npcs: Npc[] = []
+  private plants = new SinnohPlants(this) // plants de baies (Platine)
   private mapCv: Phaser.Textures.CanvasTexture | null = null
   private topCv: Phaser.Textures.CanvasTexture | null = null
   private animSprites = new Map<number, Phaser.GameObjects.Sprite>() // case (y * largeur + x) -> image animée
@@ -434,6 +462,7 @@ export default class MapScene extends Phaser.Scene {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (isPaused()) return
+    this.pressedAt = e.timeStamp
     if ([32, 37, 38, 39, 40].includes(e.keyCode)) e.preventDefault()
     if (import.meta.env.DEV && e.keyCode === F3 && this.dbg) this.dbg.setVisible(!this.dbg.visible) // debug : pas dans la version des joueurs
     if (!e.repeat && (e.keyCode === ENTER || e.keyCode === getBindings().interact.code)) {
@@ -465,7 +494,12 @@ export default class MapScene extends Phaser.Scene {
     const { image, width, height } = this.mapData
     beginMapTextures(this.textures)
     if (this.mapData.sinnohAnim) startSinnohAnim(this, this.mapData.sinnohAnim)
+    if (this.mapData.daylight) startDayLight(this, this.mapData.daylight)
+    const sharp = this.mapData.sharp
+    // pas au Monde Distorsion ; pas non plus sur un décor que les scripts redessinent (meta)
+    if (sharp && !this.mapData.dw && !this.mapData.meta) startSharpDecor(this, { ...this.mapData, ...sharp })
     this.stills = []
+    this.plants.clear()
     // décor autour : ajouté en premier, donc sous la carte et les voisines à profondeur égale
     for (const p of this.mapData.scenery ?? []) {
       for (const [img, depth] of [[p.image, 0], [p.topImage, 100]] as const) {
@@ -514,6 +548,7 @@ export default class MapScene extends Phaser.Scene {
           .setOrigin(0.5, 1)
           .setDepth(spriteDepth(feetY, o.elevation ?? 3))
         if (this.lifted()) raise(still, this.liftBetween(still, still, 0, o.elevation ?? 3))
+        this.plants.add(o.graphicsId, still)
         this.stills.push({ sprite: still, z: o.elevation ?? 3 })
       }
     }
@@ -553,6 +588,7 @@ export default class MapScene extends Phaser.Scene {
     for (const op of this.mapData.stageOps ?? []) {
       if (op.k === 'pos') this.setObjectPos(op.id, op.x, op.y)
       else if (op.k === 'warp') this.setWarpPos(op.index, op.x, op.y)
+      else if (op.k === 'doors') this.setWarpDests(op.from, op.to)
       else if (op.k === 'home') this.setObjectHome(op.id, op.home, true)
       else if (op.k === 'show') this.showObject(op.id, op.on, op.gfx)
       else if (op.k === 'turn') this.turnObject(op.target, op.dir)
@@ -606,7 +642,8 @@ export default class MapScene extends Phaser.Scene {
       this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off('postupdate', onFrame))
     }
     // compagnon : rangé en Surf, à vélo et en mode spectateur
-    this.follower = new Follower(this, this.player, start.x, start.y, this.facing, arrived, () => !surfing && !diving && !isCycling() && !this.spectating && !this.playerHidden && !this.distortion?.tilted())
+    this.follower = new Follower(this, this.player, start.x, start.y, this.facing, arrived, () => !surfing && !diving && !isCycling() && !this.spectating && !this.playerHidden)
+    this.follower.area = this.mapData.dsFollow
     // effets sous les pieds : herbes, sable, eau, reflets, dresseurs déguisés
     this.stepGround = attachStepFx(this, {
       map: this.mapData,
@@ -618,7 +655,7 @@ export default class MapScene extends Phaser.Scene {
     })
     // monture de Surf sous le joueur assis (planche de Surf de la ROM seulement)
     if (this.mapData.surfBlobDirs && this.textures.exists(BLOB_KEY))
-      new SurfBlob(this, this.player, this.mapData.surfBlobDirs, () => ({ on: surfing && this.player.texture.key === 'spr-2', dir: this.facing }))
+      this.surfBlob = new SurfBlob(this, this.player, this.mapData.surfBlobDirs, () => ({ on: surfing && this.player.texture.key === 'spr-2', dir: this.facing }))
     // arrivée : en Surf sur une case d'eau (chute dans les courants des Îles Écume...), à pied ailleurs
     // (ROM FR 0x8055BE6 : MetatileBehavior_IsSurfable de la case d'arrivée -> état Surf)
     const startWater = this.mapData.collision[start.y * this.mapData.width + start.x] === 2
@@ -641,7 +678,7 @@ export default class MapScene extends Phaser.Scene {
     this.joinGym()
     this.distortion = this.mapData.dw ? new DistortionScene(this, {
       dw: this.mapData.dw, collision: this.mapData.collision, width: this.mapData.width, image: image as CanvasImageSource,
-      player: () => this.player, tile: () => ({ x: this.tx, y: this.ty }), state: () => this.mapData.dwState?.() ?? null,
+      player: () => this.player, others: () => [...(this.follower?.image ? [this.follower.image] : []), ...(this.ghosts?.sprites() ?? [])], tile: () => ({ x: this.tx, y: this.ty }), state: () => this.mapData.dwState?.() ?? null,
       idle: () => !this.moving && !this.locked && !this.scriptHold, surfing: () => surfing,
       put: (x, y) => this.dwPut(x, y), leap: (x, y) => this.moveTo(x, y, true), hold: (on) => { this.locked = on },
       fire: (x, y) => this.mapData.boulderSwitch?.(x, y), show: (id, on) => this.showObject(id, on), move: (id, x, y) => this.setObjectPos(id, x, y)
@@ -650,6 +687,7 @@ export default class MapScene extends Phaser.Scene {
     this.arriveByStairs()
     this.arriveFromGeyser()
     this.syncDecorSprites()
+    startJohtoDecor(this, this.mapData, (id) => (id === PLAYER_ID ? this.player : this.npcOf(id)?.sprite), () => this.refreshPose())
     const onDecor = (): void => this.syncDecorSprites()
     onDecorSpriteChange(onDecor)
     this.events.once('shutdown', () => onDecorSpriteChange(null, onDecor))
@@ -911,6 +949,12 @@ export default class MapScene extends Phaser.Scene {
     return new Promise((r) => this.time.delayedCall(180, r))
   }
 
+  // Porte d'un script DS, désignée par sa case : la plus proche porte dessinée.
+  scriptDoor(open: boolean, x: number, y: number): Promise<void> {
+    const at = this.doorFx?.near(x, y)
+    return this.doorAnim(open, at?.x ?? x, at?.y ?? y)
+  }
+
   // Arrivée par une porte : le joueur est caché, la porte s'ouvre, il sort d'un pas, la porte se referme.
   private arriveByDoor(): void {
     const fx = this.doorFx
@@ -1008,6 +1052,7 @@ export default class MapScene extends Phaser.Scene {
   }
 
   private poseNpc(n: Npc, walk: 0 | 1 | null): void {
+    if (plantPatchOf(n.o.graphicsId) >= 0) return // image posée par sinnohPlants
     if (n.o.berryTree !== undefined) {
       if (n.berry) n.sprite.setFrame(berryFrame(n.berry.stage, this.berryPhase)) // arbre : image selon le stade, 2 images en alternance
       return
@@ -1030,6 +1075,11 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // Fait vivre les PNJ : regards autour de soi et promenades dans leur zone.
+  /** Platine : l'état d'un plant vient de changer. */
+  refreshPlants(): void {
+    this.plants.refresh()
+  }
+
   // Arbres à baies : états (arbre -> baie, stade) ; un sol vide n'est pas dessiné mais reste un obstacle qui répond au joueur
   setBerryTrees(trees: TreesView): void {
     for (const n of this.npcs) {
@@ -1139,6 +1189,17 @@ export default class MapScene extends Phaser.Scene {
     return new Promise((resolve) => this.time.delayedCall(Math.max(1, ms), resolve))
   }
 
+  /** Case actuelle d'un personnage de la carte. */
+  objectCell(id: number): { x: number; y: number } | null {
+    const o = this.npcOf(id)?.o
+    return o ? { x: o.x, y: o.y } : null
+  }
+
+  // image d'un objet de la carte (scènes dessinées par l'hôte : départ du Paquebot)
+  spriteOf(id: number): Phaser.GameObjects.Sprite | undefined {
+    return this.npcOf(id)?.sprite
+  }
+
   private npcOf(id: number): Npc | undefined {
     return this.npcs.find((n) => n.o.localId === id)
   }
@@ -1242,6 +1303,8 @@ export default class MapScene extends Phaser.Scene {
   // Démarre une suite de mouvements sur un objet sans attendre (la suivante pour le même objet s'enchaîne).
   moveObject(target: number, acts: MoveAct[]): void {
     const prev = this.chains.get(target) ?? Promise.resolve()
+    const pet = target === PARTNER_OBJ && this.follower?.scripted ? this.follower : null
+    if (pet) return void this.chains.set(target, prev.then(() => pet.act(acts, () => this.facing, (s, e) => this.emoteAbove(s, e))))
     const npc = target === PLAYER_ID ? undefined : this.npcOf(target)
     this.chains.set(
       target,
@@ -1270,6 +1333,11 @@ export default class MapScene extends Phaser.Scene {
         }
       })
     )
+  }
+
+  // Johto : la créature suit-elle ? (question des scripts)
+  async petOut(): Promise<boolean> {
+    return (await this.follower?.out()) ?? false
   }
 
   private leavesMap(target: number, a: MoveAct): boolean {
@@ -1442,6 +1510,9 @@ export default class MapScene extends Phaser.Scene {
       case 'emote':
         await this.emoteAbove(sprite, a.e)
         return
+      case 'bow': // révérence de l'infirmière (la feuille d'images n'a pas de pose penchée)
+        await new Promise<void>((r) => this.tweens.add({ targets: sprite, y: sprite.y + 2, duration: 250, yoyo: true, hold: 250, onComplete: () => r() }))
+        return
       case 'obstacle':
         // arbre coupé / rocher brisé : images 0 à 3 de l'objet (animation 1 de la ROM), puis le script le retire
         for (const [f, d] of a.kind === 'cut' ? CUT_TREE_ANIM : ROCK_SMASH_ANIM) {
@@ -1517,6 +1588,7 @@ export default class MapScene extends Phaser.Scene {
     const npc: Npc = { o, sprite, behavior: b, run: startRun(b), home: { x: o.x, y: o.y }, facing: b.facing, frames: sp.still ? 1 : sp.frames, moving: false, nextAt: this.time.now + nextDelayMs(b, Math.random), z: this.startZ(o) }
     this.npcs.push(npc)
     this.poseNpc(npc, null)
+    this.plants.add(o.graphicsId, sprite)
     return npc
   }
 
@@ -1709,6 +1781,7 @@ export default class MapScene extends Phaser.Scene {
   setObjectHome(localId: number, home: ObjectHome, now = false): void {
     const n = this.npcOf(localId)
     if (!n) return
+    if (home.veil !== undefined) return void n.sprite.setAlpha(home.veil ? 0 : npcAlpha(n.o.movement))
     if (home.visible !== undefined) {
       if (home.visible) this.hiddenIds.delete(localId)
       else this.hiddenIds.add(localId)
@@ -1730,6 +1803,11 @@ export default class MapScene extends Phaser.Scene {
   }
   isWarping(): boolean {
     return this.warping
+  }
+
+  // Grotte Retour : les portes changent de destination à chaque salle
+  setWarpDests(from: { x: number; y: number }, to: Redirect): void {
+    this.mapData.warps = redirectWarps(this.mapData.warps, from, to)
   }
 
   // Porte déplacée par un script (copie : la carte en cache ne change pas)
@@ -1820,6 +1898,22 @@ export default class MapScene extends Phaser.Scene {
     const ty = n.sprite.y
     n.sprite.setPosition(px, py)
     return new Promise((resolve) => void this.tweens.add({ targets: n.sprite, x: tx, y: ty, duration: ms, onComplete: () => resolve() }))
+  }
+
+  // Cache-cache de Mew (shared/mewHide) : un pas du joueur ; invisible il reste touchable, d'où l'opacité et non le masquage
+  hideAndSeek(localId: number, step: number): void {
+    const n = this.npcOf(localId)
+    if (!n || n.moving) return
+    this.hiddenIds.delete(localId)
+    const grass = (x: number, y: number): boolean => [2, 3].includes(this.behaviorAt(x, y)) // hautes herbes, herbes longues
+    const m = mewStep(n.o, { x: this.tx, y: this.ty }, step, grass)
+    n.sprite.setVisible(true).setAlpha(m.visible ? 1 : 0)
+    if (m.dir) this.moveObject(localId, [{ k: 'walk', d: m.dir, frames: 16 }])
+  }
+
+  revealObject(localId: number): void {
+    this.hiddenIds.delete(localId)
+    this.npcOf(localId)?.sprite.setVisible(true).setAlpha(1)
   }
 
   shakeScreen(ms: number, intensity: number): Promise<void> {
@@ -1919,9 +2013,9 @@ export default class MapScene extends Phaser.Scene {
       return
     }
     if (!this.playerSheet) return
-    const id = diveSheet ? diveId : surfSheet ? 2 : bikeSheet ? bikeId : 0
+    const id = diveSheet ? diveId : surfSheet ? 2 : bikeSheet ? bikeId : johtoCostumeOn(this) && this.mapData.sprites[1150] ? 1150 : 0
     if (this.player.texture.key !== `spr-${id}`) this.player.setTexture(`spr-${id}`)
-    this.player.setFrame(id === 2 || diveSheet ? frameFor(this.mapData.sprites[id].frames, dir, 0) : poseFrame(this.mapData.sprites[id].frames, dir, walk, run && id === 0))
+    this.player.setFrame(id === 2 || diveSheet ? frameFor(this.mapData.sprites[id].frames, dir, 0) : poseFrame(this.mapData.sprites[id].frames, dir, walk, run && (id === 0 || id === 1150)))
   }
 
   private showMessage(text: string): void {
@@ -1976,6 +2070,29 @@ export default class MapScene extends Phaser.Scene {
         borderStep = null
       }
     })
+  }
+
+  private weldedIce = new WeakSet<ObjectEvent>() // blocs de glace soudés (Acajou)
+
+  private pushIce(o: ObjectEvent, dx: number, dy: number): boolean {
+    const n = this.npcOf(o.localId)
+    if (!n || this.weldedIce.has(o)) return false
+    const to = slideIceBlock(o.x, o.y, dx, dy, {
+      ice: (x, y) => this.behaviorAt(x, y) === ICE && this.isFree(x, y),
+      block: (x, y) => { const b = this.objectAt(x, y); return b && this.mapData.iceBlocks?.includes(b.localId) ? b.localId : null }
+    })
+    const other = to.hit === null ? undefined : this.objectAt(to.x + dx, to.y + dy)
+    if (other) {
+      this.weldedIce.add(other)
+      this.weldedIce.add(o)
+    }
+    const length = Math.abs(to.x - o.x) + Math.abs(to.y - o.y)
+    if (!length) return !!other
+    n.o.x = to.x
+    n.o.y = to.y
+    n.home = { x: to.x, y: to.y }
+    void this.tweenTo(n.sprite, to.x * TILE + TILE / 2, to.y * TILE + TILE, (length * STEP_MS) / 2)
+    return true
   }
 
   private objectAt(x: number, y: number): ObjectEvent | undefined {
@@ -2274,6 +2391,12 @@ export default class MapScene extends Phaser.Scene {
     const [fx, fy] = FACING[this.facing]
     if (this.gym?.push(this.tx + fx, this.ty + fy, this.facing)) return this.bumpSound()
     let o = this.objectAt(this.tx + fx, this.ty + fy)
+    const pet = !o && this.follower?.talk(this.tx + fx, this.ty + fy, this.facing) // Johto : la créature qui suit
+    if (pet) {
+      this.locked = true
+      void pet((s, e) => this.emoteAbove(s, e)).finally(() => (this.locked = this.warping))
+      return
+    }
     // Comptoir : la case devant moi est un comptoir, le vendeur / l'infirmière est juste derrière.
     if (!o && this.mapData.counters?.includes((this.ty + fy) * this.mapData.width + this.tx + fx)) o = this.objectAt(this.tx + 2 * fx, this.ty + 2 * fy)
     if (!o) {
@@ -2310,9 +2433,11 @@ export default class MapScene extends Phaser.Scene {
       const [wx, wy, wf] = [this.tx + fx, this.ty + fy, this.facing]
       const inMap = !this.isOutside(wx, wy)
       // CASCADE : face à une cascade en Surf, on la monte (question puis montée de toutes les cases)
-      if (surfing && inMap && wf === 'up' && isWaterfall(this.behaviorAt(wx, wy)) && this.mapData.askWaterfall) {
+      const whirl = this.behaviorAt(wx, wy) === DS_WHIRLPOOL
+      const cross = whirl ? this.mapData.askWhirlpool : wf === 'up' && isWaterfall(this.behaviorAt(wx, wy)) ? this.mapData.askWaterfall : undefined
+      if (surfing && inMap && cross) {
         this.locked = true
-        void this.mapData.askWaterfall().then((yes) => {
+        void cross().then((yes) => {
           this.locked = false
           if (!yes) return
           this.climbing = true
@@ -2331,7 +2456,7 @@ export default class MapScene extends Phaser.Scene {
       }
       if (this.tryDive('dive')) return
       // A face à l'eau profonde : un script posé là d'abord, sinon « Voulez-vous utiliser SURF ? »
-      if (!surfing && inMap && this.mapData.canSurf && this.mapData.collision[wy * this.mapData.width + wx] === 2) {
+      if (!surfing && !whirl && inMap && this.mapData.canSurf && this.mapData.collision[wy * this.mapData.width + wx] === 2) {
         this.locked = true
         void (async () => {
           if (sign && (await sign(wx, wy, wf))) {
@@ -2341,10 +2466,7 @@ export default class MapScene extends Phaser.Scene {
           const yes = await this.mapData.canSurf!().catch(() => false)
           this.locked = false
           if (yes && !surfing) {
-            surfing = true
-            setCycling(false) // SURF remplace le vélo
-            this.applySurfLook()
-            this.moveTo(wx, wy, false)
+            this.surfMount(wx, wy)
           }
         })()
         return
@@ -2438,9 +2560,9 @@ export default class MapScene extends Phaser.Scene {
         flashAnim.done()
         flashAnim = null
       }
-    } else this.lightR = radiusOf(rr, flashLevel)
+    } else this.lightR = pyramidLight ?? radiusOf(rr, flashLevel)
     g.clear()
-    if ((!flashAnim && flashLevel === 0) || this.lightR >= reach) {
+    if ((!flashAnim && flashLevel === 0 && pyramidLight === null) || this.lightR >= reach) {
       g.setVisible(false)
       return
     }
@@ -2486,6 +2608,11 @@ export default class MapScene extends Phaser.Scene {
     const p = Math.min(1, w.t / w.dur)
     this.player.x = w.x0 + (w.x1 - w.x0) * p
     this.player.y = w.y0 + (w.y1 - w.y0) * p - Math.sin(Math.PI * p) * (w.arc ?? (w.jump ? 8 : 0))
+    if (w.flat) {
+      const hop = p < 1 ? Math.sin(Math.PI * p) * (w.arc ?? 0) : 0 // saut de Surf : la vue ne saute pas
+      this.cameras.main.followOffset.y += this.camHop - hop
+      this.camHop = hop
+    }
     this.player.setDepth(spriteDepth(this.player.y, this.zPrev))
     if (w.pose && !this.spinning) w.pose((w.t * this.devRate) / GBA_FRAME_MS)
     else if (!this.spinning && !w.jump) this.stepAnim(w.t * this.devRate)
@@ -2502,6 +2629,7 @@ export default class MapScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    this.plants.update(_time)
     if (this.borderArrival) {
       this.borderArrival = false
       this.arrivalStepPending = true
@@ -2534,7 +2662,7 @@ export default class MapScene extends Phaser.Scene {
       releaseTurn(this.turn)
       if (this.wantInteract) {
         this.wantInteract = false
-        advance()
+        advance(this.pressedAt)
       }
       return
     }
@@ -2626,6 +2754,9 @@ export default class MapScene extends Phaser.Scene {
     const nx = this.tx + dx
     const ny = this.ty + dy
 
+    // Monde Distorsion : un saut part souvent du bord, vers le vide
+    if (this.distortion?.jump(this.facing)) return void audio.se('ledge')
+
     if (this.isOutside(nx, ny)) {
       // bord relié : on marche sur la carte voisine (dessinée, collisions comprises) et on y passe sans coupure
       const hit = this.neighborAt(nx, ny)
@@ -2640,11 +2771,8 @@ export default class MapScene extends Phaser.Scene {
         const free = (v === 0 || v === 3) && ledge === 0 && !hit.nb.blocked.has(hit.ly * hit.nb.width + hit.lx)
         if (surfing && v === 2 && !hit.nb.blocked.has(hit.ly * hit.nb.width + hit.lx)) this.moveTo(nx, ny, false)
         else if (free) {
-          if (surfing) {
-            surfing = false
-            this.applySurfLook()
-          }
-          this.moveTo(nx, ny, false)
+          if (surfing) this.surfDismount(nx, ny)
+          else this.moveTo(nx, ny, false)
         } else this.bumpSound()
         return
       }
@@ -2695,14 +2823,13 @@ export default class MapScene extends Phaser.Scene {
 
     // tremplin (Sinnoh) : franchi d'un bond de trois cases, à vélo lancé et dans son sens
     if (atMachTopSpeed() && this.behaviorAt(nx, ny) === (this.facing === 'right' ? DS_RAMP_EAST : this.facing === 'left' ? DS_RAMP_WEST : -1)) {
-      const lx = this.tx + 3 * FACING[this.facing][0]
+      const lx = this.tx + 4 * FACING[this.facing][0]
       if (!this.isOutside(lx, ny) && this.isFree(lx, ny)) {
         audio.se('ledge')
         return this.moveTo(lx, ny, true)
       }
     }
 
-    if (this.distortion?.jump(this.facing)) return void audio.se('ledge')
     if (this.gym?.jumps(nx, ny, this.facing)) {
       const [jx, jy] = FACING[this.facing]
       audio.se('ledge')
@@ -2725,12 +2852,16 @@ export default class MapScene extends Phaser.Scene {
 
     // Rocher poussable (FORCE active) : il avance d'une case si la suivante est libre.
     const boulder = this.objectAt(nx, ny)
+    if (boulder && this.mapData.iceBlocks?.includes(boulder.localId)) {
+      if (!this.pushIce(boulder, dx, dy)) this.bumpSound()
+      return
+    }
     if (boulder?.pushable && this.mapData.strengthOn?.()) {
       const bx = nx + dx
       const by = ny + dy
       const n = this.npcOf(boulder.localId)
       // ROM (TryPushBoulder 0x805BE12) : un trou (0x66) accepte toujours le rocher ; sinon il faut une case libre.
-      const hole = !this.isOutside(bx, by) && behaviorOfAttr(this.mapData.wildAttr?.[by * this.mapData.width + bx]) === FALL_WARP
+      const hole = !this.isOutside(bx, by) && (behaviorOfAttr(this.mapData.wildAttr?.[by * this.mapData.width + bx]) === FALL_WARP || !!this.mapData.boulderHoles?.some(([x, y]) => x === bx && y === by))
       const free = !this.isOutside(bx, by) && this.mapData.collision[by * this.mapData.width + bx] === 0 && !this.wallBetween(nx, ny, bx, by) && !(this.warpAt(bx, by) && isStepWarp(this.mapData.wildAttr?.[by * this.mapData.width + bx]))
       const pit = !!this.distortion?.isHole(bx, by)
       if (n && (hole || pit || free) && !this.objectAt(bx, by)) {
@@ -2761,20 +2892,19 @@ export default class MapScene extends Phaser.Scene {
     if (surfing) {
       if (this.objectAt(nx, ny)) return
       // cascade : on ne la monte qu'avec CASCADE (question), on la descend en glissant
-      if (!this.climbing && waterfallBlocksStep(this.behaviorAt(this.tx, this.ty), this.behaviorAt(nx, ny), this.facing)) {
+      if (!this.climbing && (waterfallBlocksStep(this.behaviorAt(this.tx, this.ty), this.behaviorAt(nx, ny), this.facing) || this.behaviorAt(nx, ny) === DS_WHIRLPOOL)) {
         this.bumpSound()
         return
       }
       // règle ROM (shared/elevation surfStep) : courant ou remous de même hauteur = encore de l'eau (Îles Écume)
-      const how = surfStep(here, elevationAt(this.mapData, nx, ny), this.elev)
+      const under = (this.mapData.wildAttr?.[ny * this.mapData.width + nx] ?? 0) & DS_SURF_UNDER // Sinnoh : sous un pont
+      const how = under ? 'swim' : surfStep(here, elevationAt(this.mapData, nx, ny), this.elev)
       if (how === 'swim') {
         this.moveTo(nx, ny, false)
         return
       }
       if (how === 'land') {
-        surfing = false
-        this.applySurfLook()
-        this.moveTo(nx, ny, false)
+        this.surfDismount(nx, ny)
         return
       }
       return
@@ -3004,6 +3134,37 @@ export default class MapScene extends Phaser.Scene {
     this.moveTo(nx, ny, false)
   }
 
+  private surfHold(x: number, y: number, bob: boolean): void {
+    const feet = y * TILE + TILE
+    this.surfBlob?.hold(x * TILE + TILE / 2, feet, this.facing, bob, spriteDepth(feet, this.zPrev))
+  }
+
+  // Comme la console : la monture paraît sur l'eau et le joueur y saute.
+  private surfMount(x: number, y: number): void {
+    surfing = true
+    setCycling(false) // SURF remplace le vélo
+    this.applySurfLook()
+    this.surfHold(x, y, false)
+    this.stepFx = { ...SURF_HOP, flat: true }
+    this.landing = () => this.surfBlob?.release()
+    this.moveTo(x, y, false)
+  }
+
+  // Et il en saute à terre, encore assis : la monture reste sur l'eau jusqu'à l'atterrissage.
+  private surfDismount(x: number, y: number): void {
+    this.poseKey = ''
+    this.setPose(this.facing, null)
+    this.surfHold(this.tx, this.ty, true)
+    surfing = false
+    this.stepFx = { ...SURF_HOP, flat: true, pose: () => {} }
+    this.landing = () => {
+      this.surfBlob?.release()
+      this.applySurfLook()
+    }
+    this.moveTo(x, y, false)
+    this.follower?.snapUnder(x, y, true) // le compagnon ne marche pas sur l'eau : il sort au pas suivant
+  }
+
   // Special 353 (Îles Écume) : le joueur se met en Surf là où il est.
   forceSurf(): void {
     this.devSurf(true)
@@ -3073,7 +3234,7 @@ export default class MapScene extends Phaser.Scene {
         sayAuto: (t) => openDialogAuto(t),
         fish: api,
         encounter: () => {
-          closeDialog()
+          closeScriptDialog()
           this.mapData.onEncounter?.({ kind: 'water', grass: false })
         }
       },
@@ -3084,7 +3245,7 @@ export default class MapScene extends Phaser.Scene {
       .catch((e) => console.error('[pêche]', e))
       .finally(() => {
         if (this.fishClock === clock) this.fishClock = null
-        if (isDialogOpen() && !getDialogState().waiting) closeDialog()
+        if (isDialogOpen() && !getDialogState().waiting) closeScriptDialog()
         this.refreshPose()
         this.locked = false
       })
@@ -3141,7 +3302,7 @@ export default class MapScene extends Phaser.Scene {
     due.forEach((w) => w.done())
     if (this.wantInteract) {
       this.wantInteract = false
-      if (isDialogOpen() && (getDialogState().waiting || !clock.aWait)) advance()
+      if (isDialogOpen() && (getDialogState().waiting || !clock.aWait)) advance(this.pressedAt)
       else clock.aWait?.() // Émeraude : A pendant les points ou pour ferrer
     }
   }
@@ -3228,9 +3389,12 @@ export default class MapScene extends Phaser.Scene {
       t: 0,
       jump,
       arc: fx?.arc,
+      flat: fx?.flat,
       pose: fx?.pose,
       done: () => {
         this.moving = false
+        this.landing?.()
+        this.landing = null
         this.poseKey = ''
         this.setPose(this.facing, null)
         if (this.isOutside(this.tx, this.ty)) {
@@ -3274,6 +3438,13 @@ export default class MapScene extends Phaser.Scene {
             void this.lavaWarp(lava, w)
             return
           }
+          // Sinnoh : escalier roulant, ses marches défilent avant le changement d'étage
+          if ((tileB === 0x6a || tileB === 0x6b) && this.doorFx?.has(this.tx, this.ty)) {
+            audio.se('exit')
+            const glide = rideEscalator(this, this.player, this.mapData.doors?.info.cells, this.tx, this.ty, this.facing) // HeartGold
+            void Promise.all([this.doorFx.play(this.tx, this.ty, true), glide]).then(() => this.go(this.warpRequest(w)))
+            return
+          }
           audio.se('exit') // passage sans porte animée (sortie de bâtiment, escalier, grotte) : bruit de sortie de la ROM
           void this.go(this.warpRequest(w))
           return
@@ -3281,7 +3452,7 @@ export default class MapScene extends Phaser.Scene {
         // Case flèche (repère Rocket) : le joueur glisse d'office dans son sens jusqu'à une case d'arrêt ou un mur
         // (la glissade continue sur le sol normal ; une autre flèche change le sens)
         const beh = behaviorOfAttr(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx])
-        const slide = forcedSlide(beh, this.facing, this.climbing, !!this.mapData.emerald)
+        const slide = whirlpoolSlide(beh, this.facing, this.climbing) ?? forcedSlide(beh, this.facing, this.climbing, !!this.mapData.emerald)
         if (!slide && this.slideKind) this.spinning = null // la case n'impose plus rien : fin de la glissade
         if (!slide && this.climbing) this.climbing = false
         this.slideKind = slide?.kind ?? null
@@ -3302,6 +3473,9 @@ export default class MapScene extends Phaser.Scene {
             this.moveTo(ax, ay, false)
             return
           }
+          // Acajou : on percute un bloc de glace en glissant, il part à son tour
+          const block = this.slideKind === 'ice' ? this.objectAt(ax, ay) : undefined
+          if (block && this.mapData.iceBlocks?.includes(block.localId)) this.pushIce(block, sx, sy)
           this.spinning = null
           this.iceDir = null
         }

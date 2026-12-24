@@ -25,6 +25,12 @@ export class DoorFx {
     return this.info.cells.findIndex((c) => c.x === x && c.y === y)
   }
 
+  /** Porte dessinée sur cette case ou juste à côté (les scripts DS désignent parfois la case voisine). */
+  near(x: number, y: number): { x: number; y: number } | undefined {
+    const far = (c: { x: number; y: number }): number => Math.abs(c.x - x) + Math.abs(c.y - y)
+    return this.info.cells.filter((c) => Math.abs(c.x - x) <= 1 && Math.abs(c.y - y) <= 1).sort((a, b) => far(a) - far(b))[0]
+  }
+
   has(x: number, y: number): boolean {
     return this.index(x, y) >= 0
   }
@@ -34,7 +40,7 @@ export class DoorFx {
     const i = this.index(x, y)
     if (i < 0) return Promise.resolve()
     // son comme GetDoorSoundEffect (0x805B424) : type 0 = porte normale (241), sinon coulissante (18) ; seule l'ouverture fait du bruit
-    if (opening) audio.se(this.info.cells[i].sound === 0 ? 'door' : 'slidingDoor')
+    if (opening && this.info.cells[i].sound !== 2) audio.se(this.info.cells[i].sound === 0 ? 'door' : 'slidingDoor')
     const steps: DoorStep[] = (opening ? this.info.cells[i].open : this.info.cells[i].close) ?? (opening ? this.info.open : this.info.close)
     const sprite = this.sprites[i]
     const n = this.info.cells.length

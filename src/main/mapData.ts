@@ -4,7 +4,7 @@ import { tr } from '@shared/lang/tr'
 import { readFile } from 'fs/promises'
 import { SURF_BLOB_ID, type BlobDir, type FieldFxMeta } from '@shared/fieldFx'
 import { join } from 'path'
-import type { Region } from '@shared/game'
+import { isDsRegion, isRegion, type DsRegion, type Region } from '@shared/game'
 import type {
   MapConnection,
   MapDataResult,
@@ -30,11 +30,14 @@ import { ROM_VAR_SPECIALS } from '@shared/daycare'
 import { activeReader, romSpecial } from './romSpecials'
 import { decorSpriteGfx } from './gbaDecor'
 import { isBaseMap } from '@shared/secretBase'
+import { loadSbOwners } from './sbBattle'
 import { roomHoldsDolls } from '@shared/decorations'
 import { warmBerries } from './berries'
 import { lilycoveRom } from './lilycoveSpecials'
 import { S as LADY } from '@shared/lilycoveLady'
 import { hillMapInject } from './trainerHillMap'
+import { towerFloorArt } from './trainerTower'
+import { pyramidMapInject } from './pyramidFloorMap'
 
 // Images d'objet des poupées et coussins (lues dans la table des décorations de la ROM) ; rien si la ROM est illisible.
 async function decorSprites(): Promise<number[]> {
@@ -46,12 +49,14 @@ async function decorSprites(): Promise<number[]> {
   }
 }
 
-// Sinnoh : la carte vient de la ROM Platine.
-async function sinnohMapData(group: number, index: number): Promise<MapDataResult> {
+// Sinnoh, Johto : la carte vient de la ROM DS (Platine, HeartGold).
+async function sinnohMapData(region: DsRegion, group: number, index: number): Promise<MapDataResult> {
   const roms = await listRoms()
-  const path = canPlayRegion(roms, 'sinnoh') ? await romPathOf('sinnoh') : null
-  if (!roms.sinnoh || !path) return { status: 'error', message: tr('Il faut la ROM Platine pour jouer à Sinnoh.', 'You need the Platinum ROM to play in Sinnoh.') }
-  return getSinnohMapData(path, roms.sinnoh.sha1, group, index, sinnohGirl())
+  const info = roms[region]
+  const path = canPlayRegion(roms, region) ? await romPathOf(region) : null
+  if (region === 'johto' && (!info || !path)) return { status: 'error', message: tr('Il faut la ROM HeartGold pour jouer à Johto.', 'You need the HeartGold ROM to play in Johto.') }
+  if (!info || !path) return { status: 'error', message: tr('Il faut la ROM Platine pour jouer à Sinnoh.', 'You need the Platinum ROM to play in Sinnoh.') }
+  return getSinnohMapData(path, info.sha1, group, index, sinnohGirl())
 }
 
 export async function getMapData(
@@ -60,10 +65,10 @@ export async function getMapData(
   index: number
 ): Promise<MapDataResult> {
   const valid = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 255
-  if ((region !== 'kanto' && region !== 'hoenn' && region !== 'sinnoh') || !valid(group) || !valid(index)) {
+  if (!isRegion(region) || !valid(group) || !valid(index)) {
     return { status: 'error', message: tr('Carte invalide.', 'Invalid map.') }
   }
-  if (region === 'sinnoh') return sinnohMapData(group, index)
+  if (isDsRegion(region)) return sinnohMapData(region, group, index)
   const rom = (await listRoms())[region]
   if (!rom) return { status: 'error', message: tr('Aucune ROM importée pour cette région.', 'No ROM imported for this region.') }
   const dir = cacheDirFor(rom.sha1)
@@ -104,6 +109,7 @@ export async function getMapData(
     }
     const objects = meta.objects ?? []
     if (region === 'hoenn') await hillMapInject(group, index, meta, objects) // Butte d'entraînement : dresseurs, blocs et script de l'étage
+    const pyramid = region === 'hoenn' ? await pyramidMapInject(group, index, meta, objects) : null // Pyramide : étage tiré et menu
     let animInfo: MapAnimInfo | null = null
     if (meta.anim) {
       try {
@@ -156,9 +162,14 @@ export async function getMapData(
     // 0 = joueur à pied, 2 = joueur sur Surf (planche aux pas identiques, repérée dans la ROM), 1 = joueur à vélo (planche 32x32)
     // 4 = joueur qui pêche (12 images), 3 = pose « attaque de terrain » (CS), 1000 = monture de Surf (effet de terrain de la ROM)
     const ids = new Set<number>([0, 1, 2, 3, 4, SURF_BLOB_ID])
+    // Tour des Dresseurs : images des dresseurs de l'étage et blocs de sa mise en page (défis Double et K.O.)
+    const towerArt = region === 'kanto' ? await towerFloorArt(group, index) : null
+    for (const g of towerArt?.gfx ?? []) ids.add(g)
+    if (towerArt?.meta && meta.script) meta.script.meta = towerArt.meta
     if (region === 'hoenn') ids.add(ACRO_BIKE_SHEET).add(ACRO_BIKE_SHEET_GIRL).add(EM_FISH_GFX[0]).add(EM_FISH_GFX[1]).add(111).add(112) // pêche : 137 / 138 ; Émeraude : héros et héroïne sur le vélo Cross
     for (const o of objects) ids.add(o.graphicsId)
     if (region === 'hoenn' && (isBaseMap(group, index) || roomHoldsDolls(meta.wildAttr))) for (const g of await decorSprites()) ids.add(g) // poupées et coussins posés dans la base
+    if (region === 'hoenn' && isBaseMap(group, index)) for (const g of (await loadSbOwners())?.gfx ?? []) ids.add(g) // personnage du propriétaire
     // objets à image variable (240 à 255 = variables 0x4010 à 0x401F) : on charge les images que les scripts de la carte leur donnent
     const contestHall = Object.values(meta.script?.scripts ?? {}).some((code) => code.some((ins) => ins[0] === 'startcontest'))
     let contestDone = false
@@ -191,8 +202,8 @@ export async function getMapData(
         try {
           const t = JSON.parse(await readFile(join(dir, 'battle-tent.json'), 'utf-8')) as { objGfx?: Record<number, number> }
           for (const g of Object.values(t.objGfx ?? {})) ids.add(g)
-          const fr = JSON.parse(await readFile(join(dir, 'battle-frontier.json'), 'utf-8').catch(() => '{}')) as { brainGfx?: number } // Anabel (Tour de Combat)
-          if (fr.brainGfx) ids.add(fr.brainGfx)
+          const fr = JSON.parse(await readFile(join(dir, 'battle-frontier.json'), 'utf-8').catch(() => '{}')) as { brainGfx?: number; brainGfxAll?: number[] } // maîtres de la Zone de Combat
+          for (const g of [fr.brainGfx, ...(fr.brainGfxAll ?? [])]) if (g) ids.add(g)
         } catch {
           // pas de données de tente dans le cache : l'adversaire reste invisible
         }
@@ -251,12 +262,13 @@ export async function getMapData(
         walls: meta.walls,
         wildAttr: meta.wildAttr,
         reflect: meta.reflect,
-        wildRates,
+        wildRates: pyramid?.floor ? { land: pyramid.floor.wildRate } : wildRates,
         counters: meta.counters,
         anim: animInfo,
         doors: doorInfo,
-        topPngBase64: topPng,
-        borderPngBase64: borderPng,
+        topPngBase64: pyramid?.floor ? pyramid.floor.top : topPng,
+        borderPngBase64: pyramid?.floor ? pyramid.floor.border : borderPng,
+        ...(pyramid && { pyramid: pyramid.info, entrance: pyramid.floor?.entrance }),
         events: meta.events ?? EMPTY_EVENTS,
         scriptIr: meta.script ?? null,
         pcs: meta.pcs ?? [],
@@ -273,7 +285,7 @@ export async function getMapData(
         blocks: meta.blocks,
         layouts: meta.layouts,
         stepFx: meta.stepFx,
-        pngBase64: png.toString('base64')
+        pngBase64: pyramid?.floor?.png ?? png.toString('base64')
       }
     }
   } catch {

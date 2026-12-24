@@ -2,6 +2,8 @@
 // Places, courbe du lancer, chute, secousses et bruitages sont ceux du jeu ; les pauses entre deux temps sont approchées.
 import { parseSpa } from '../dsEffect/spa'
 import { ParticleSystem } from '../dsEffect/particles'
+import { SealPuffs, type SealPuff } from '../sinnohSealPuffs'
+import type { PlacedSeal } from '../sinnohSeals'
 import { parabola, type Task } from './tasks'
 import type { G4Sheet, G4Sound } from './types'
 import { PIXEL, toScreen, worldPos } from './world'
@@ -24,6 +26,7 @@ export interface G4BallData {
   color: number // couleur BGR555 que prend la créature en sortant ou en rentrant
   motion: G4BallMotion
   sounds: G4BallSounds
+  puffs?: SealPuff[] // sceaux de la capsule : à la place des particules de la Ball
 }
 
 /** Créature concernée : camp, et en double sa place (1 : celle du partenaire ou du second adversaire). */
@@ -34,7 +37,7 @@ interface G4BallTarget {
 
 export type G4BallRequest = G4BallTarget &
   (
-    | { kind: 'send'; side: 0 | 1 } // 0 : le joueur ou son partenaire lance, 1 : la Ball de l'adversaire s'ouvre sur place
+    | { kind: 'send'; side: 0 | 1; seals?: PlacedSeal[] } // 0 : le joueur ou son partenaire lance, 1 : la Ball de l'adversaire s'ouvre sur place
     | { kind: 'recall'; side: 0 | 1 } // la créature rentre : teinte, rétrécissement vers ses pieds
     | { kind: 'capture'; shakes: 0 | 1 | 2 | 3; caught: boolean } // vise l'adversaire
   )
@@ -69,6 +72,7 @@ export class G4Ball {
   private systems: ParticleSystem[] = []
   private steps: (() => Task)[] = []
   private task: Task | null = null
+  private seals: SealPuffs | null = null
 
   /** `positions` : table des places de la console (loadGen4Anims(rom).positions). */
   constructor(private readonly data: G4BallData, req: G4BallRequest, positions: Int32Array) {
@@ -88,11 +92,12 @@ export class G4Ball {
     if (this.task && !this.task()) this.task = null
     for (const s of this.systems) s.update()
     this.systems = this.systems.filter((s) => s.emitters.length)
-    if ((!this.task && !this.steps.length && !this.systems.length) || this.frame >= 600) this.done = true
+    this.seals?.step()
+    if ((!this.task && !this.steps.length && !this.systems.length && (!this.seals || this.seals.done)) || this.frame >= 600) this.done = true
   }
 
   state(): G4BallState {
-    return { frame: this.frame, ball: this.ball, mon: this.mon, particles: this.systems.map((sys) => ({ sys, flip: false })), sounds: this.sounds }
+    return { frame: this.frame, ball: this.ball, mon: this.mon, particles: [...this.systems, ...(this.seals?.systems ?? [])].map((sys) => ({ sys, flip: false })), sounds: this.sounds }
   }
 
   private sound(id: number): void {
@@ -143,7 +148,7 @@ export class G4Ball {
     })
   }
 
-  private open(particles: Uint8Array, mon: (k: number) => void, at: () => { x: number; y: number }): void {
+  private open(particles: Uint8Array | null, mon: (k: number) => void, at: () => { x: number; y: number }, start?: () => void): void {
     this.span(20, (k) => {
       this.ball.cell = this.playing(1, Math.round(k * 20))
       mon(k)
@@ -151,7 +156,8 @@ export class G4Ball {
       this.ball.rot = 0
       this.sound(this.data.sounds.open)
       const p = at()
-      this.burst(particles, p.x, p.y)
+      if (particles) this.burst(particles, p.x, p.y)
+      start?.()
     })
   }
 
@@ -162,11 +168,12 @@ export class G4Ball {
     this.ball.y = side ? land.y : 100
     if (side) this.span(12, () => undefined)
     else this.fly({ x: 10, y: 100 }, land, 20, 48)
-    this.open(this.data.burst, (k) => {
+    const seals = this.data.puffs?.length ? new SealPuffs(this.data.puffs, this.spot) : null
+    this.open(seals && !seals.empty ? null : this.data.burst, (k) => {
       this.mon.hidden = false
       this.mon.scale = k
       this.mon.white = 1 - k
-    }, () => this.spot)
+    }, () => this.spot, () => (this.seals = seals && !seals.empty ? seals : null))
     this.span(1, () => {
       this.ball.visible = false
     })

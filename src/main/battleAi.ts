@@ -2,7 +2,7 @@ import type { Side } from '@pkmn/sim'
 import type { SimMon } from './simTypes'
 import type { AiData } from '@shared/battleAiData'
 import { aiScores, chooseMove, type AiBattler, type AiContext } from '@shared/battleAiVm'
-import { gameDex } from './gameData'
+import { gameDex, gbaDex } from './gameData'
 import { TYPE_ID } from './aiShowdown'
 import { withModernMoves } from './battleAiModern'
 
@@ -72,7 +72,7 @@ function effectivenessOf(ai: AiData, moveType: number, target: AiBattler): numbe
 
 let byNum: Map<number, { category: string }> | null = null
 function moveByNum(n: number): { category: string } | undefined {
-  byNum ??= new Map(gameDex.moves.all().map((m) => [m.num, m]))
+  byNum ??= new Map(gbaDex.moves.all().map((m) => [m.num, m]))
   return byNum.get(n)
 }
 

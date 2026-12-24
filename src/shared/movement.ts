@@ -14,9 +14,11 @@ export type MoveAct =
   | { k: 'jumpInPlace'; d: Dir }
   | { k: 'delay'; frames: number }
   | { k: 'facePlayer' }
+  | { k: 'bow' } // révérence (infirmière des Centres DS)
   | { k: 'faceAway' }
   | { k: 'lock'; on: boolean }
   | { k: 'visible'; on: boolean }
+  | { k: 'place'; side: Dir | null; d: Dir } // créature qui suit : posée à côté du joueur (null : sur lui)
   | { k: 'emote'; e: 'exclamation' | 'question' | 'x' | 'doubleExclamation' | 'smile' }
   | { k: 'obstacle'; kind: 'smash' | 'cut' } // animation de l'objet : rocher qui se brise, arbre qui tombe
   | { k: 'ignore'; code: number } // action sans effet visible ici (priorité, animation...)
@@ -72,10 +74,17 @@ export function decodeMovement(code: number): MoveAct | null {
   )
 }
 
+// Action propre aux scripts DS, hors des numéros des ROM GBA
+export const DS_BOW = 0x200
+
 export function decodeMovements(bytes: number[]): MoveAct[] {
   const out: MoveAct[] = []
   for (const b of bytes) {
     if (b === 0xfe) break
+    if (b === DS_BOW) {
+      out.push({ k: 'bow' })
+      continue
+    }
     if (b >= EM_MOVE_ONLY) out.push(...decodeEmeraldOnly(b - EM_MOVE_ONLY))
     else {
       const a = decodeMovement(b)

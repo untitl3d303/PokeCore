@@ -6,12 +6,14 @@ import { parseTex0, type Tex0 } from '../../../shared/ds3d/tex0'
 import type { NdsRom } from '../ndsRom'
 import { noonLight, parseLights, shadeVertex, type Light } from './gen4Light'
 import { ARCHIVES } from './gen4Maps'
+import { HGSS_ROOM_MODELS, isHgss } from '../hgss/hgssRom'
 
 const MAP_TEX = 'fielddata/areadata/area_map_tex/map_tex_set.narc'
 const PROP_LIST = 'fielddata/areadata/area_build_model/area_build.narc'
 const PROP_TEX = 'fielddata/areadata/area_build_model/areabm_texset.narc'
 const PROPS = 'fielddata/build_model/build_model.narc'
 const LIGHTS = 'data/arealight.narc'
+const HGSS_LIGHTS = [1, 0, 3] // HeartGold : octet 7 du réglage de décor -> fichier de lumière
 const PROP_SIZE = 48
 const MAX_SCALE = 16 // au-delà : fiche inutilisable (vue une fois dans la ROM)
 
@@ -34,6 +36,8 @@ export interface Area {
   tex: Tex0 | null
   propTex: Tex0 | null
   props: Set<number>
+  build: string // archive des modèles d'objets
+  ownColors: boolean // HeartGold, maisons et grottes : chaque matériau garde ses couleurs au lieu de celles du fichier de lumière
   light: Light | null
   models: Map<number, DsModel | null>
   posed: Map<string, DsModel | null>
@@ -49,6 +53,9 @@ function readTex(b: Buffer | undefined): Tex0 | null {
   return at === undefined ? null : parseTex0(b, at)
 }
 
+/** Dehors dans HeartGold : ses trous entre terrains sont à combler (voir hgssGaps). */
+export const gappyArea = (rom: NdsRom, id: number): boolean => isHgss(rom) && !areaOf(rom, id).ownColors
+
 export function areaOf(rom: NdsRom, id: number): Area {
   let m = areas.get(rom)
   if (!m) areas.set(rom, (m = new Map()))
@@ -59,13 +66,16 @@ export function areaOf(rom: NdsRom, id: number): Area {
   const [propSet, texSet, , lightId] = [0, 2, 4, 6].map((o) => d.readUInt16LE(o))
   const list = rom.narc(PROP_LIST)[propSet]
   const props = new Set(Array.from({ length: list?.readUInt16LE(0) ?? 0 }, (_, i) => list.readUInt16LE(2 + i * 2)))
-  const light = rom.narc(LIGHTS)[lightId]
+  const hgss = isHgss(rom)
+  const light = rom.narc(LIGHTS)[hgss ? (HGSS_LIGHTS[d[7]] ?? 0) : lightId]
   a = {
     id,
     tex: readTex(rom.narc(MAP_TEX)[texSet]),
     propTex: readTex(rom.narc(PROP_TEX)[propSet]),
     props,
+    build: hgss && d[6] === 0 ? HGSS_ROOM_MODELS : PROPS, // HeartGold : intérieurs à part
     light: light ? noonLight(parseLights(light.toString('latin1'))) : null,
+    ownColors: hgss && d[7] === 0,
     models: new Map(),
     posed: new Map(),
     lands: new Map(),
@@ -81,7 +91,8 @@ function elsewhere(rom: NdsRom, name: string): Tex0 | undefined {
   let all = byName.get(rom)
   if (!all) {
     byName.set(rom, (all = new Map()))
-    for (const file of rom.narc(MAP_TEX)) {
+    // décors de carte d'abord, puis ceux des objets (arènes, fermes)
+    for (const file of [...rom.narc(MAP_TEX), ...rom.narc(PROP_TEX)]) {
       const tex = readTex(file)
       for (const t of tex?.textures ?? []) if (!all.has(t.name)) all.set(t.name, tex!)
     }
@@ -95,7 +106,7 @@ function model(rom: NdsRom, a: Area, b: Uint8Array, textures: Tex0 | null, what:
     pose,
     fallback: (t) => elsewhere(rom, t),
     textures: textures ?? undefined,
-    shade: light ? (n, mask) => shadeVertex(light, n, mask) : undefined,
+    shade: light ? (n, mask, own) => shadeVertex(a.ownColors ? { ...light, ...own } : light, n, mask) : undefined,
     missing: (t) => a.missing.textures.add(`${what}:${t}`)
   })
 }
@@ -103,7 +114,7 @@ function model(rom: NdsRom, a: Area, b: Uint8Array, textures: Tex0 | null, what:
 function propModel(rom: NdsRom, a: Area, id: number): DsModel | null {
   let m = a.models.get(id)
   if (m === undefined) {
-    const b = rom.narc(PROPS)[id]
+    const b = rom.narc(a.build)[id]
     m = b ? model(rom, a, b, a.propTex, `objet ${id}`) : null
     if (!m) a.missing.models.add(`${id} illisible`)
     a.models.set(id, m)
@@ -117,7 +128,7 @@ export function posedModel(rom: NdsRom, area: number, id: number, key: string, p
   const a = areaOf(rom, area)
   let m = a.posed.get(`${id}:${key}`)
   if (m === undefined) {
-    const b = rom.narc(PROPS)[id]
+    const b = rom.narc(a.build)[id]
     a.posed.set(`${id}:${key}`, (m = b ? model(rom, a, b, a.propTex, `objet ${id}`, pose) : null))
   }
   return m

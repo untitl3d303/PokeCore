@@ -1,8 +1,8 @@
-// Monde Distorsion à l'écran : murs et plafonds dépliés à côté du sol (leurs dalles sont copiées du décor), héros
+// Monde Distorsion à l'écran : murs et plafonds dépliés à côté du sol (images de la ROM) sur le ciel du lieu, héros
 // couché ou tête en bas dessus, sauts d'une surface à l'autre, rochers qui tombent, personnages selon l'avancée.
 import Phaser from 'phaser'
-import { DW_PROGRESS_VAR, dwWhere, PANEL_ANGLE, type DwData, type DwDir } from '@shared/distortion'
-import { panelArt } from './distortionArt'
+import { DW_PROGRESS_VAR, dwRideOpen, dwWhere, PANEL_ANGLE, type DwArt, type DwCloud, type DwData, type DwDir } from '@shared/distortion'
+import { panelArt, type Placed } from './distortionArt'
 
 const TILE = 16
 const RESULT = 0x800d // variable des scripts : quel rocher est tombé
@@ -16,6 +16,7 @@ export interface DistortionHooks {
   width: number
   image: CanvasImageSource
   player: () => Phaser.GameObjects.Sprite
+  others: () => Phaser.GameObjects.Sprite[] // compagnon, amis en coop
   tile: () => { x: number; y: number }
   state: () => DistortionState | null
   idle: () => boolean
@@ -30,18 +31,25 @@ export interface DistortionHooks {
 
 export class DistortionScene {
   private readonly art: string[] = []
+  private shown: { art: DwArt; image: Phaser.GameObjects.Image }[] = []
+  private sky: Phaser.GameObjects.Image | null = null
+  private clouds: { image: Phaser.GameObjects.Image; c: DwCloud }[] = []
+  private time = 0
+  private gone = false
   private readonly seen = new Map<number, string>()
   private angle = 0
+  private readonly lying = new WeakSet<Phaser.GameObjects.Sprite>()
   private wait = 0
 
   constructor(private scene: Phaser.Scene, private h: DistortionHooks) {
-    for (const { key, x, y } of panelArt(scene, h.dw, h.image, h.collision, h.width)) {
-      this.art.push(key)
-      scene.add.image(x, y, key).setOrigin(0).setDepth(0.01)
-    }
+    void this.dress()
     const onFrame = (_time: number, delta: number): void => this.update(delta)
     scene.events.on('postupdate', onFrame)
     const end = (): void => {
+      this.gone = true
+      this.shown = []
+      this.sky = null
+      this.clouds = []
       scene.events.off('postupdate', onFrame)
       for (const key of this.art.splice(0)) if (scene.textures.exists(key)) scene.textures.remove(key)
     }
@@ -51,40 +59,99 @@ export class DistortionScene {
     this.refresh()
   }
 
+  // Le ciel derrière tout, les images de la ROM sur le décor, puis ce qu'elles laissent nu.
+  private async dress(): Promise<void> {
+    const load = async (png: string): Promise<HTMLImageElement> => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${png}`
+      await img.decode()
+      return img
+    }
+    const art = this.h.dw.art ?? []
+    const [sky, ...images] = await Promise.all([this.h.dw.sky ? load(this.h.dw.sky.png) : null, ...art.map((a) => load(a.png))])
+    const puffs = await Promise.all((this.h.dw.sky?.images ?? []).map((png) => (png ? load(png) : null)))
+    if (this.gone) return
+    const add = (key: string, image: HTMLImageElement, x: number, y: number): Phaser.GameObjects.Image => {
+      if (this.scene.textures.exists(key)) this.scene.textures.remove(key)
+      this.scene.textures.addImage(key, image)
+      this.art.push(key)
+      return this.scene.add.image(x, y, key)
+    }
+    if (sky) this.sky = add('dw-sky', sky, 0, 0).setScrollFactor(0).setDepth(-10)
+    for (const [n, c] of (this.h.dw.sky?.clouds ?? []).entries()) {
+      const key = `dw-cloud${c.image}`
+      const image = this.art.includes(key) ? this.scene.add.image(0, 0, key) : add(key, puffs[c.image]!, 0, 0)
+      this.clouds.push({ image: image.setScrollFactor(0).setDepth(-9 + n * 0.01), c })
+    }
+    const placed: Placed[] = [{ image: this.h.image, x: 0, y: 0 }]
+    art.forEach((a, n) => {
+      const image = images[n]!
+      this.shown.push({ art: a, image: add(`dw-a${n}`, image, a.x, a.y).setOrigin(0).setDepth(0.005) })
+      placed.push({ image, x: a.x, y: a.y }) // une dalle absente pour l'instant ne doit pas être remplacée par la peinte
+    })
+    for (const { key, x, y } of panelArt(this.scene, this.h.dw, placed, this.h.collision, this.h.width)) {
+      this.art.push(key)
+      this.scene.add.image(x, y, key).setOrigin(0).setDepth(0.01)
+    }
+    this.open()
+  }
+
+  /** Les dalles qui dépendent d'un drapeau. */
+  private open(): void {
+    const s = this.h.state()
+    for (const { art, image } of this.shown)
+      if (art.need) image.setVisible(dwRideOpen({ need: art.need } as Parameters<typeof dwRideOpen>[0], s?.vars[DW_PROGRESS_VAR] ?? 0, (n) => !!s?.flags.includes(n)))
+  }
+
   // Partie enregistrée avant ce découpage : une case qui n'existe plus ramène à un endroit sûr.
   private lost(): void {
     const { x, y } = this.h.tile()
-    if (this.h.collision[y * this.h.width + x] === 1) this.h.put(this.h.dw.entry.x, this.h.dw.entry.y)
+    const cell = x >= 0 && x < this.h.width ? this.h.collision[y * this.h.width + x] : undefined
+    if (cell === undefined || cell === 1) this.h.put(this.h.dw.entry.x, this.h.dw.entry.y)
   }
 
   private panelAt(x: number, y: number): number {
     return this.h.dw.panels.find((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)?.kind ?? 0
   }
 
-  /** Le héros est-il couché sur un mur ou un plafond ? */
-  tilted(): boolean {
-    return this.angle !== 0
+  // tourné autour de ses pieds, un corps sortirait de sa case : on déplace le point d'appui pour le centrer dessus
+  private lay(s: Phaser.GameObjects.Sprite, angle: number, below: number): void {
+    s.setAngle(angle)
+    if (!angle) return void s.setOrigin(0.5, 1)
+    const rad = (angle * Math.PI) / 180
+    s.setOrigin(0.5 + (below * Math.sin(rad)) / (s.width || TILE), 0.5 + (below * Math.cos(rad)) / (s.height || TILE))
   }
 
   private update(delta: number): void {
     const p = this.h.player()
     if (!p.active) return
-    const { x, y } = this.h.tile()
-    const angle = PANEL_ANGLE[this.panelAt(x, y)]
-    if (angle !== this.angle) {
-      this.angle = angle
-      p.setAngle(angle)
+    const cam = this.scene.cameras.main
+    // le ciel remplit la vue, quel que soit le zoom
+    const k = Math.max(cam.width / 256, cam.height / 192) / cam.zoom
+    this.sky?.setPosition(cam.width / 2, cam.height / 2).setScale(k)
+    this.time += delta / 1000
+    for (const { image, c } of this.clouds) {
+      const a = c.start + c.speed * this.time
+      const rad = (a * Math.PI) / 180
+      image.setPosition(cam.width / 2 + (c.x + Math.cos(rad) * c.radius - 128) * k, cam.height / 2 + (c.y + Math.sin(rad) * c.radius - 96) * k).setAngle(a + c.tilt).setScale(k * c.scale)
     }
-    // tourné autour de ses pieds, le corps sortirait de la case : on déplace le point d'appui
-    const [w, h] = [p.width || TILE, p.height || TILE]
-    if (angle === 90) p.setOrigin(0.5 + 8 / w, 0.5)
-    else if (angle === -90) p.setOrigin(0.5 - 8 / w, 0.5)
-    else if (angle === 180) p.setOrigin(0.5, 0.5 - 8 / h)
-    else p.setOrigin(0.5, 1)
+    const { x, y } = this.h.tile()
+    this.angle = PANEL_ANGLE[this.panelAt(x, y)]
+    this.lay(p, this.angle, TILE / 2)
+    // les autres : d'après la case où sont leurs pieds
+    for (const o of this.h.others()) {
+      const cell = { x: Math.floor(o.x / TILE), y: Math.floor((o.y - 12) / TILE) }
+      const angle = PANEL_ANGLE[this.panelAt(cell.x, cell.y)]
+      if (!angle && !this.lying.has(o)) continue
+      this.lay(o, angle, o.y - (cell.y * TILE + TILE / 2))
+      if (angle) this.lying.add(o)
+      else this.lying.delete(o)
+    }
     this.wait -= delta
     if (this.wait > 0 || !this.h.idle()) return
     this.wait = 150
     this.refresh()
+    this.open()
   }
 
   private where(localId: number): { x: number; y: number; value: number } | null | undefined {
@@ -142,11 +209,16 @@ export class DistortionScene {
     const t = this.h.tile()
     if (Math.abs(t.x - x) + Math.abs(t.y - y) > 14) return new Promise((done) => this.fade(() => this.h.put(x, y), done))
     const p = this.h.player()
+    // la dalle sous ses pieds part avec lui, puis reprend sa place (celle d'arrivée a sa propre image)
+    const slab = this.shown.find((s) => s.art.ride === `${t.x},${t.y}` && s.image.visible)
+    if (slab) this.scene.tweens.add({ targets: slab.image, x: slab.art.x + (x - t.x) * TILE, y: slab.art.y + (y - t.y) * TILE, duration: 700, ease: 'Sine.inOut' })
     return new Promise((done) => {
       this.scene.tweens.add({
         targets: p, x: x * TILE + TILE / 2, y: y * TILE + TILE, duration: 700, ease: 'Sine.inOut',
         onComplete: () => {
           this.h.put(x, y)
+          slab?.image.setPosition(slab.art.x, slab.art.y)
+          this.open()
           done()
         }
       })

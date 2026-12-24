@@ -49,10 +49,10 @@ export function buildScriptIr(r: Reader, table: OpInfo[], std: number[], roots: 
         const t = decode(r, r.off(v))
         if (t) texts[String(r.off(v))] = t
       }
-      if (emerald && i.op === 'braillemessage' && r.isPtr(i.args[0]) && texts[String(r.off(i.args[0]))] === undefined) {
-        // texte braille (6 octets de mise en page, puis des signes) : relu en lettres
+      if (i.op === 'braillemessage' && r.isPtr(i.args[0]) && texts[String(r.off(i.args[0]))] === undefined) {
+        // texte braille (Émeraude : 6 octets de mise en page avant les signes ; Rouge Feu : aucun) : relu en lettres
         const bytes: number[] = []
-        for (let o = r.off(i.args[0]) + BRAILLE_HEADER; bytes.length < 200 && r.u8(o) !== 0xff; o++) bytes.push(r.u8(o))
+        for (let o = r.off(i.args[0]) + (emerald ? BRAILLE_HEADER : 0); bytes.length < 200 && r.u8(o) !== 0xff; o++) bytes.push(r.u8(o))
         texts[String(r.off(i.args[0]))] = decodeBraille(bytes)
       }
       if (i.op === 'trainerbattle') {

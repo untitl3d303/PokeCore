@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { dialog, menuBox } from '@shared/dsBoxes'
 import { blit, canvas, textW, wrapDs, write } from '@shared/dsImg'
+import { useSignBoard } from './signStore'
 import { dockFit } from '@shared/dsDock'
 import { DS_DIALOG, DS_MENU } from '@shared/dsUi'
 import { nearFit, snapTo } from '@shared/pixelFit'
@@ -28,11 +29,21 @@ export function DsDialogFrame({ skin, text, waiting }: { skin: DsSkin; text: str
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   const fit = useFit(slot)
   const arrow = useArrowFrame(waiting)
+  const sign = useSignBoard()
   const img = useMemo(() => {
     const out = canvas(W, H)
-    dialog(skin, out, wrapDs(skin.fonts.message, text, DS_DIALOG.textWidth).slice(-2), 0, 0, arrow)
+    if (sign) {
+      // panneau de Sinnoh : cadre de la ROM, texte à sa place, sans flèche
+      blit(out, sign, 0, 0)
+      const ink = { ink: sign.ink, shadow: sign.shadow, paper: '' }
+      wrapDs(skin.fonts.message, text.replace(/\v/g, '\n'), sign.textWidth)
+        .slice(-2)
+        .forEach((l, i) => write(out, skin.fonts.message, l, sign.x, sign.y + i * DS_DIALOG.lineHeight, ink))
+      return out
+    }
+    dialog(skin, out, wrapDs(skin.fonts.message, text.replace(/\v/g, ' '), DS_DIALOG.textWidth).slice(-2), 0, 0, arrow)
     return out
-  }, [skin, text, arrow])
+  }, [skin, text, arrow, sign])
   return (
     <div ref={setSlot} style={{ containerType: 'inline-size' }}>
       <div style={{ height: fit ? (H * fit.k) / fit.dpr : `${(H * 100) / W}cqw` }}>

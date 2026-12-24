@@ -7,6 +7,7 @@ import type { CoopLive } from '@shared/coop/proximity'
 import { friendBadgeCounts, toPlayerPos, type Dir, type PresenceTable } from '@shared/coop/presence'
 import { getCoop, startCoop, stopCoop, type CoopSync } from '../net/coopSync'
 import { startGymSync, stopGymSync } from '../net/gymSync'
+import { startMechSync, stopMechSync } from '../net/mechSync'
 import { getTransport } from '../net/session'
 import { setRoom, setSpectator } from '../net/coopRoom'
 import { baseOwnerHere } from '../net/secretBaseService'
@@ -20,7 +21,7 @@ import type { TeamMap } from '@shared/coop/teams'
 import { getMyLook, getMyNameColor } from './avatarTexture'
 import { bikeGirl } from './bikeState'
 import { getMapRegion } from './neighbors'
-import { followerDex, onFollowerChange } from './follower'
+import { followerDex, followerForm, onFollowerChange } from './follower'
 
 // Ce que le salon transmet au jeu quand l'hôte lance.
 export interface CoopLaunch {
@@ -59,7 +60,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     () =>
       onFollowerChange(() => {
         const l = sync.current?.local
-        if (l) sync.current?.setLocal({ ...l, pet: followerDex() ?? undefined })
+        if (l) sync.current?.setLocal({ ...l, pet: followerDex() ?? undefined, petForm: followerForm() })
       }),
     []
   )
@@ -83,6 +84,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     sync.current = s
     // arènes partagées : l'hôte de la partie arbitre (à défaut, le même joueur pour tous)
     startGymSync(t, coop.me, () => getGameRoom()?.state?.host ?? [coop.me, ...s.friends].sort()[0], () => [coop.me, ...s.friends])
+    startMechSync(t, coop.me, () => getGameRoom()?.state?.host ?? [coop.me, ...s.friends].sort()[0], () => [coop.me, ...s.friends])
     let alive = true
     const push = (): void => {
       setTable(s.table)
@@ -113,6 +115,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
       clearChat()
       stopCoop()
       stopGymSync()
+      stopMechSync()
       sync.current = null
       setTable({})
       setLive(NO_LIVE)
@@ -135,7 +138,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     sync: getCoop(),
     moved: (group, map, x, y, dir, flags, surf, bike, run) => {
       const badges = (getMapRegion() as string) === 'sinnoh' ? countBadges((f) => flags.includes(f), 'sinnoh') : countBadges((f) => flags.includes(f - 0x820 + badgeBase()))
-      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(isDiving() ? { dive: true } : {}), ...(run ? { run: true } : {}), ...((getMapRegion() as string) === 'sinnoh' ? { girl: bikeGirl() } : {}), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined, ...(baseOwnerHere() ? { base: baseOwnerHere() } : {}) })
+      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(isDiving() ? { dive: true } : {}), ...(run ? { run: true } : {}), ...((getMapRegion() as string) === 'sinnoh' ? { girl: bikeGirl() } : {}), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined, petForm: followerForm(), ...(baseOwnerHere() ? { base: baseOwnerHere() } : {}) })
     }
   }
 }

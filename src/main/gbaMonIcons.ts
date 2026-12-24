@@ -2,6 +2,8 @@ import type { Reader } from './gbaMaps'
 import { encodePngRgba } from './pngRgba'
 import { findDexOrder } from './gbaDexOrder'
 import { nationalOf } from '@shared/dexOrder'
+import { UNOWN_LETTERS, UNOWN_NUM } from '@shared/unown'
+import { unownSpecies } from './gbaUnown'
 
 // Icônes des monstres (menu Équipe, PC) : servent aussi de sprite au compagnon qui suit le joueur sur la carte.
 // Dans la ROM : la table des images (un pointeur par espèce, image 4 bits non compressée 32x64 = 2 images 32x32),
@@ -85,6 +87,9 @@ export function extractMonIcons(r: Reader): { name: string; data: Buffer }[] | n
   for (let internal = 1; internal < t.count; internal++) {
     const id = nationalOf(order, internal)
     if (id > 0) files.push({ name: `mon-icon-${id}.png`, data: encodePngRgba(32, 64, decodeMonIcon(r, t, internal)) })
+  }
+  for (let letter = 1; letter < UNOWN_LETTERS && unownSpecies(letter) < t.count; letter++) {
+    files.push({ name: `mon-icon-${UNOWN_NUM}-${letter}.png`, data: encodePngRgba(32, 64, decodeMonIcon(r, t, unownSpecies(letter))) })
   }
   return files
 }

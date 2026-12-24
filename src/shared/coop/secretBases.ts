@@ -2,12 +2,14 @@
 // et voir ses décorations. Logique pure : message réseau vérifié, à qui est la base où l'on se trouve.
 import type { DynamicWarp } from '../dynamicWarp'
 import type { PlacedDeco, SecretBaseSave } from '../secretBase'
+import { cleanOwner, type SbOwner } from '../secretBaseBattle'
 
 export const MAX_BASE_DECO = 64
 
 export interface SbNetMsg {
   type: 'sbase'
   base: SecretBaseSave | null // null = pas (ou plus) de base
+  owner?: SbOwner // mon équipe, pour le combat dans ma base (absent : ancien message)
   reply?: boolean // réponds-moi avec la tienne
 }
 
@@ -16,7 +18,7 @@ const int = (v: unknown, lo: number, hi: number): v is number => typeof v === 'n
 // Message reçu d'un autre joueur (non fiable) ; null si illisible.
 export function cleanSbMsg(raw: unknown): SbNetMsg | null {
   if (!raw || typeof raw !== 'object' || (raw as { type?: unknown }).type !== 'sbase') return null
-  const r = raw as { base?: unknown; reply?: unknown }
+  const r = raw as { base?: unknown; owner?: unknown; reply?: unknown }
   const reply = r.reply === true ? { reply: true } : {}
   if (r.base === null) return { type: 'sbase', base: null, ...reply }
   const b = r.base as Partial<SecretBaseSave> | undefined
@@ -28,7 +30,8 @@ export function cleanSbMsg(raw: unknown): SbNetMsg | null {
       const p = d as Partial<PlacedDeco> | null
       return p && int(p.id, 1, 255) && int(p.x, 0, 63) && int(p.y, 0, 63) ? [{ id: p.id, x: p.x, y: p.y }] : []
     })
-  return { type: 'sbase', base: { id: b.id, group: b.group, index: b.index, x: b.x, y: b.y, deco }, ...reply }
+  const owner = cleanOwner(r.owner)
+  return { type: 'sbase', base: { id: b.id, group: b.group, index: b.index, x: b.x, y: b.y, deco }, ...(owner ? { owner } : {}), ...reply }
 }
 
 export type FriendBases = Record<string, SecretBaseSave> // nom du joueur -> sa base

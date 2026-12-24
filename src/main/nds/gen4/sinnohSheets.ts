@@ -4,6 +4,7 @@
 import type { SpriteSheet } from '../../../shared/maps'
 import { encodePngRgba } from '../../pngRgba'
 import type { NdsRom } from '../ndsRom'
+import { isHgss } from '../hgss/hgssRom'
 import { overworldImages, spriteTable, type Image } from './gen4Overworld'
 import { propSheet } from './gen4PropSheet'
 import { drawMount, surfMountModel } from './gen4SurfMount'
@@ -100,6 +101,10 @@ export function sinnohSheets(rom: NdsRom, girl: boolean): Record<number, SpriteS
   return out
 }
 
+// Créatures de HeartGold, 8 images : dos 0-1, face 2-3, gauche 4-5, droite 6-7 (deux poses par côté). La pose
+// debout est la première, les deux pas montrent la seconde ; la droite reste le miroir de la gauche.
+const CREATURE_ORDER = [2, 0, 4, 3, 3, 1, 1, 5, 5]
+
 const npcCache = new WeakMap<NdsRom, Map<number, SpriteSheet | null>>()
 
 /** Planche d'un personnage ou d'un objet (dessiné en 3D compris) ; null s'il n'a pas d'image. */
@@ -110,7 +115,8 @@ export function npcSheet(rom: NdsRom, look: number): SpriteSheet | null {
   if (sheet === undefined) {
     const images = imagesOf(rom, look)
     // moins de 16 images : objet ou créature posée, la première image sert dans toutes les directions
-    sheet = !images.length ? propSheet(rom, look) : images.length >= 16 ? toSheet(pick(images, WALK_ORDER)) : toSheet(images.slice(0, 1), true)
+    const order = images.length >= 16 ? WALK_ORDER : images.length === 8 && isHgss(rom) ? CREATURE_ORDER : null
+    sheet = !images.length ? propSheet(rom, look) : order ? toSheet(pick(images, order)) : toSheet(images.slice(0, 1), true)
     cache.set(look, sheet)
   }
   return sheet

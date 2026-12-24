@@ -47,6 +47,7 @@ export interface DoorCell {
   oy?: number
   open?: DoorStep[]
   close?: DoorStep[]
+  rise?: 1 | -1 // HeartGold : escalier mécanique qui monte ou descend
 }
 
 export interface DoorInfo {

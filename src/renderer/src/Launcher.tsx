@@ -3,6 +3,7 @@ import { APP_NAME } from '@shared/constants'
 import logoUrl from './assets/logo.jpg'
 import type { RomList } from '@shared/api'
 import { MODES, REGIONS, type Region } from '@shared/game'
+import SoonRegions from './ui/SoonRegion'
 import { canPlayRegion, defaultRegion, romNeeded } from '@shared/romKinds'
 import { genBlock, genCap } from '@shared/randomizer/gens'
 import { shinyLabel, type GameRules } from '@shared/rules'
@@ -371,12 +372,13 @@ export default function Launcher(p: Props) {
                     <div className="flex items-center gap-2 text-lg font-bold">
                       {r.name}
                       {canPlayRegion(roms, r.id) && <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">{tr('ROM prête', 'ROM ready')}</span>}
-                      {(r.id === 'hoenn' || r.id === 'sinnoh') && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
+                      {r.id !== 'kanto' && <span className="rounded bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{tr('bêta', 'beta')}</span>}
                     </div>
                     <div className="text-sm text-slate-400">{r.game}</div>
                     {!romsBusy && !canPlayRegion(roms, r.id) && <div className="text-xs text-amber-300">{romNeeded(r.id)}</div>}
                   </Choice>
                 ))}
+                <SoonRegions />
               </div>
               <div className="mt-2 flex items-center gap-3">
                 <button type="button" tabIndex={-1} disabled={busy} onClick={() => void handleImport()} className="rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold hover:bg-slate-700 disabled:opacity-50">

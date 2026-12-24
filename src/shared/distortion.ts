@@ -62,7 +62,16 @@ export interface DwJump {
   zone?: number
   script?: boolean
 }
+/** Image de la ROM posée sur le décor (pixels). `ride` : la case de la dalle que le joueur prend ; `need` : quand la montrer. */
+export interface DwArt { x: number; y: number; png: string; ride?: string; need?: [number, number][] }
+
+/** Nuée du ciel, en points de l'écran de la console (256 x 192) : tourne autour de (x, y) à `speed` degrés par seconde. */
+export interface DwCloud { image: number; x: number; y: number; radius: number; start: number; tilt: number; speed: number; scale: number }
+export interface DwSky { png: string; images: string[]; clouds: DwCloud[] }
+
 export interface DwData {
+  art?: DwArt[]
+  sky?: DwSky // derrière tout
   floor: { w: number; h: number } // taille du sol ; les murs et plafonds sont dépliés à droite
   panels: { x: number; y: number; w: number; h: number; kind: number; walk: number[]; water: number[] }[]
   jumps: DwJump[]

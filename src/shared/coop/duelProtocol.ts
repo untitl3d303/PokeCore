@@ -121,7 +121,7 @@ export type DuelRequest =
   | { op: 'localize'; view: BattleView } // invité : vue reçue traduite avec sa propre ROM -> BattleView
   // Règlement (src/shared/coop/reconcile.ts) : l'autorité décide, l'invité applique ce qu'elle a décidé.
   | { op: 'decide'; id: string; guest: string; winner: Side | null; reason: DuelResultOut['reason']; location: DuelLocation | null } // autorité -> DuelSettled
-  | { op: 'apply'; id: string; winner: Side | null; location: DuelLocation | null } // invité -> DuelSettled
+  | { op: 'apply'; id: string; winner: Side | null; draw?: boolean; location: DuelLocation | null } // invité -> DuelSettled
   | { op: 'answer'; id: string; guest: string; location: DuelLocation | null } // autorité interrogée -> DuelResultOut | null
   | { op: 'acked'; id: string; location: DuelLocation | null } // autorité : l'invité a appliqué
   | { op: 'journal' } // -> DuelJournal
@@ -136,5 +136,5 @@ export interface DuelJournal {
   outbox: DuelResultOut[] // résultats à remettre (autorité)
 }
 
-export type DuelUpdate = { kind: 'view'; side: Side; view: BattleView } | { kind: 'end'; winner: Side; reason: DuelEndReason }
+export type DuelUpdate = { kind: 'view'; side: Side; view: BattleView } | { kind: 'end'; winner: Side | null; reason: DuelEndReason }
 export type { DuelResultOut }

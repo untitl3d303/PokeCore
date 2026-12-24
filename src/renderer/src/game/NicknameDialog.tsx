@@ -4,11 +4,12 @@ import { tr } from '@shared/lang/tr'
 interface Props {
   species: string // nom de l'espèce (affiché)
   initial: string // surnom actuel
+  title?: string // autre question que le surnom (nom du rival)
   onDone: (nickname: string | null) => void // null = on garde le nom
 }
 
 // Interface à nous pour donner un surnom (le jeu d'origine affichait son propre clavier).
-export default function NicknameDialog({ species, initial, onDone }: Props) {
+export default function NicknameDialog({ species, initial, title, onDone }: Props) {
   const [value, setValue] = useState(initial)
 
   useEffect(() => {
@@ -25,7 +26,7 @@ export default function NicknameDialog({ species, initial, onDone }: Props) {
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70">
       <div className="w-80 rounded-2xl border-4 border-slate-600 bg-slate-100 p-4 text-slate-900 shadow-2xl">
-        <p className="mb-2 font-semibold">{tr(`Surnom de ${species}`, `Nickname for ${species}`)}</p>
+        <p className="mb-2 font-semibold">{title ?? tr(`Surnom de ${species}`, `Nickname for ${species}`)}</p>
         <input
           autoFocus
           value={value}

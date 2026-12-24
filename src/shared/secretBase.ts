@@ -71,5 +71,5 @@ export const EM_SB = {
   moveOutside: em(332) // MoveOutOfSecretBaseFromOutside
 }
 export const SB_HOST_SPECIALS = [EM_SB.setPlayer, EM_SB.has, EM_SB.enter, EM_SB.clearLeave, EM_SB.moveOut, EM_SB.otherOwner, EM_SB.decoMenu, EM_SB.initDeco, EM_SB.typeInFront, EM_SB.newlyCreated, EM_SB.nearbyName, EM_SB.moveOutside]
-// Sans effet chez nous : registre, dresseur de la base, combats de bases, enregistrement, apparence du propriétaire.
-export const SB_NO_EFFECT = [12, 13, 15, 16, 17, 22, 26, 27, 30, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363].map(em)
+// Sans effet chez nous : registre, drapeaux de combat, compteurs de télé, enregistrement (le combat : secretBaseBattle.ts).
+export const SB_NO_EFFECT = [12, 13, 15, 16, 26, 27, 30, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363].map(em)

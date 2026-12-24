@@ -5,6 +5,8 @@ import type { TentState } from './battleTent'
 import { setActive, towerOf } from './frontier'
 import { hallByKind, hallOf, setHallActive } from './frontierHalls'
 import { PIKE_MAPS } from './frontierPike'
+import { PYRAMID_MAPS } from './frontierPyramid'
+import { DOME_MAPS } from './frontierDome'
 import type { HillMaps, HillState } from './trainerHill'
 
 type Here = { group: number; index: number }
@@ -12,11 +14,14 @@ const STATUS_RUNNING = [1, 99] // 1 : combat suivant préparé (couloir) ; 99 : 
 
 const PIKE_RUN: number[] = Object.values(PIKE_MAPS) // bâtiments où l'équipe de défi (copies) existe, groupe de l'accueil
 
+const PYRAMID_RUN: number[] = Object.values(PYRAMID_MAPS)
+const DOME_RUN: number[] = Object.values(DOME_MAPS) // le Dôme n'a pas de copies à soigner, mais un tableau en cours
+
 // Vrai si le défi vient d'être abandonné (état à sauvegarder).
 export function dropTentChallenge(s: TentState | undefined, here: Here): boolean {
   if (!s || (!s.run && !STATUS_RUNNING.includes(s.status))) return false
   if (!s.lobby && !s.run) return false // pas de bâtiment connu : on ne touche à rien
-  const inside = (!s.lobby || s.lobby.group === here.group) && (!s.run || PIKE_RUN.includes(here.index))
+  const inside = (!s.lobby || s.lobby.group === here.group) && (!s.run || (s.facility === 'fpyramid' ? PYRAMID_RUN : PIKE_RUN).includes(here.index)) && (s.facility !== 'fdome' || DOME_RUN.includes(here.index))
   if (inside) return false
   const lvl = s.lvlMode === 1 ? 1 : 0
   const h = hallByKind(s.facility)

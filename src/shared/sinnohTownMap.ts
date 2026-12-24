@@ -30,6 +30,7 @@ export interface SinnohTownData {
   names: Record<number, string> // numéro de lieu -> nom
   fly: SinnohTownFly[] // villes déjà visitées
   spots: SinnohTownSpot[]
+  geo?: { w: number; h: number } // Johto : taille de sa carte (shared/johtoTownMap)
 }
 
 export const mapPixel = (x: number, z: number): { x: number; y: number } => ({ x: MAP_ORIGIN.x + MAP_STEP * x, y: MAP_ORIGIN.y + MAP_STEP * z })

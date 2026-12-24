@@ -3,7 +3,7 @@ import { dockFit } from '@shared/dsDock'
 import type { Img } from '@shared/dsImg'
 import type { DsUi } from '@shared/dsUi'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
-import { getMapRegion, onRomRegionChange } from './neighbors'
+import { getPlayRegion, onRomRegionChange } from './neighbors'
 import { loadImage } from './gameText'
 import type { Region } from '@shared/game'
 
@@ -53,14 +53,14 @@ function read(): void {
 }
 
 function reset(): void {
-  region = getMapRegion()
+  region = getPlayRegion()
   skin = undefined // autre région : jamais l'ancien habillage en attendant
   emit()
 }
 
 function subscribe(l: () => void): () => void {
   listeners.add(l)
-  if (region !== getMapRegion()) reset()
+  if (region !== getPlayRegion()) reset()
   read()
   return () => listeners.delete(l)
 }
@@ -76,6 +76,11 @@ export function useDsSkin(): DsSkin | null | undefined {
   const read = useSyncExternalStore(subscribe, () => skin)
   return modern ? null : read
 }
+
+/** Habillage DS même en HUD moderne : scènes entièrement dessinées avec la ROM (discours d'ouverture). */
+export const useDsSkinAlways = (): DsSkin | null | undefined => useSyncExternalStore(subscribe, () => skin)
+
+export { decode as decodeDsImages }
 
 /** Points d'écran par pixel de la console DS pour une scène de combat large de `width` (pixels CSS) : celui de la bande. */
 export const battleScale = (width: number, dpr: number): number => dockFit(width, width / 5, dpr).k

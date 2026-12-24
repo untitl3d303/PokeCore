@@ -1,8 +1,9 @@
-import { isSinnoh } from './sinnohPlay'
+import { isJohto, isSinnoh } from './sinnohPlay'
 import { tr } from '@shared/lang/tr'
 import { DS_ITEM_BASE, itemToDs } from '@shared/sinnohItems'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { POKEBLOCK_CASE_ITEM, WAILMER_PAIL_ITEM } from '@shared/pokeblockCase'
+import { POFFIN_CASE_ITEM } from '@shared/sinnohPoffinBox'
 import { logEvent } from '@shared/trust'
 import { msg } from './gameLang'
 import type { SaveData } from '@shared/mon'
@@ -107,7 +108,7 @@ export function buildBag(save: SaveData, names: GameNames | null): BagEntry[] {
       if (pocket === 1 && n !== null && (n in ITEM_EFFECTS || n === RARE_CANDY)) pocket = 6 // poche « Soins » (ajoutée par nous)
       if (pocket === 1 && n !== null && (n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX)) pocket = 6
       const desc = names?.itemDescs?.[num] || undefined
-      const tool = hoenn && isHoennTool(n)
+      const tool = (hoenn && isHoennTool(n)) || (isSinnoh() && !isJohto() && num === POFFIN_CASE_ITEM) // Platine : Boîte à Poffins
       return { id, num, name: itemLabel(id, names), count, usable: tool || isUsable(n), pocket, field: tool || (n !== null && NO_TARGET(n)), desc }
     })
 }
@@ -172,7 +173,7 @@ function usePpItem(save: SaveData, key: string, n: number, slot: number, names: 
   if (!mon) return { ok: false, message: msg().impossible }
   const base = (i: number): number => gameDex.moves.get(mon.moves[i]).pp
   const ups = (i: number): number => mon.ppUps?.[i] ?? 0
-  const cur = (i: number): number => mon.pp?.[i] ?? maxPpOf(base(i), ups(i))
+  const cur = (i: number): number => Math.min(mon.pp?.[i] ?? Infinity, maxPpOf(base(i), ups(i)))
   const label = (id: string): string => names?.moves[gameDex.moves.get(id).num] || gameDex.moves.get(id).name
   const setPp = (i: number, v: number): void => {
     mon.pp = mon.moves.map((_, k) => (k === i ? v : cur(k)))

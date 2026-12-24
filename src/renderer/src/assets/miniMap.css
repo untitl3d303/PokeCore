@@ -1,0 +1,11 @@
+/* Minimap (game/MiniMap) sous le panneau coop, et sa case à cocher dans l'onglet Carte (game/MiniMapToggle).
+   Les valeurs de repli servent au style Classique (variables --hud-* absentes). */
+.mm { position: relative; }
+.mm > svg { display: block; overflow: visible; }
+.mm-x { position: absolute; right: -4px; top: -6px; display: block; padding: 0; background: none; border: 0; opacity: 0; cursor: pointer; }
+.mm:hover .mm-x { opacity: 0.85; }
+.mm-x svg { display: block; fill: none; }
+.mm-ck { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 12px; padding: 0; background: none; border: 0; font-size: 14px; color: #e8dcdc; cursor: pointer; }
+.mm-ck rect { fill: color-mix(in srgb, var(--hud-line, var(--accent)) 30%, transparent); stroke: var(--hud-line, var(--accent)); stroke-width: 1.4; }
+.mm-ck path { stroke: #fff; stroke-width: 1.9; }
+.cp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }

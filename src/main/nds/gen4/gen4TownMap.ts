@@ -15,11 +15,19 @@ export interface TownMapImages {
   player: string | null
 }
 
-export function townMapImages(rom: NdsRom, girl = false): TownMapImages {
-  const arc = archive(rom, ['tmap_gra.narc'], COUNT, { [AT.pal]: 'RLCN', [AT.tiles]: 'RGCN', [AT.back]: 'RCSN', [AT.front]: 'RCSN' })
+const open = (rom: NdsRom) => archive(rom, ['tmap_gra.narc'], COUNT, { [AT.pal]: 'RLCN', [AT.tiles]: 'RGCN', [AT.back]: 'RCSN', [AT.front]: 'RCSN' })
+
+/** Image de la carte, en pixels. */
+export function townMapCanvas(rom: NdsRom, arc = open(rom)): Img {
   const paint = { chars: chars(arc[AT.tiles]), pal: palette(arc[AT.pal]) }
   const out: Img = canvas(MAP_SIZE.w, MAP_SIZE.h)
   for (const at of [AT.back, AT.front]) drawScreen(out, readScreen(arc[at]), paint)
+  return out
+}
+
+export function townMapImages(rom: NdsRom, girl = false): TownMapImages {
+  const arc = open(rom)
+  const out = townMapCanvas(rom, arc)
   const sprite = (cell: number, data: number, pose: number, bank: number): string | null => {
     try {
       return pngUrl(cellImage(arc[cell], arc[data], palette(arc[AT.spritePal]), pose, bank))

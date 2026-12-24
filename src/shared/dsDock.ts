@@ -29,15 +29,21 @@ export const dockOrigin = (dst: { width: number; height: number }): { x: number;
 
 const move = (b: Box, o: { x: number; y: number }): Box => ({ ...b, x: b.x + o.x, y: b.y + o.y })
 
-/** Fond de l'écran du bas : vert pâle uni, et ses rayures vertes du bas (sur toute la largeur de l'image). */
-export function drawBand(ui: DsUi<Img>, dst: Img, top = 0, height = dst.height): void {
-  const screen = ui.moves.screen
-  const pale = (20 * screen.width + 2) * 4
-  fill(dst, 0, top, dst.width, height, screen.rgba.subarray(pale, pale + 3))
-  for (let y = 0; y < 8; y++) {
-    const o = ((172 + y) * screen.width + 2) * 4
-    fill(dst, 0, top + height - 8 + y, dst.width, 1, screen.rgba.subarray(o, o + 3))
+/** Couleur de l'intérieur du cadre de PV : la plus présente de son image. */
+function frameFill(box: Img): number[] {
+  const count = new Map<number, number>()
+  for (let i = 0; i < box.rgba.length; i += 4) {
+    if (!box.rgba[i + 3]) continue
+    const c = (box.rgba[i] << 16) | (box.rgba[i + 1] << 8) | box.rgba[i + 2]
+    count.set(c, (count.get(c) ?? 0) + 1)
   }
+  const best = [...count].sort((p, q) => q[1] - p[1])[0]?.[0] ?? 0x6b735a
+  return [best >> 16, (best >> 8) & 255, best & 255]
+}
+
+/** Fond de la bande : uni, la couleur de l'intérieur du cadre de PV (choix du joueur). */
+export function drawBand(ui: DsUi<Img>, dst: Img, top = 0, height = dst.height): void {
+  fill(dst, 0, top, dst.width, height, frameFill(ui.health.boxes.player))
 }
 
 /** Encre estompée : à mi-chemin du fond du bouton (choix refusé par le jeu). */
@@ -85,6 +91,15 @@ export interface DockMove {
   disabled?: boolean
 }
 
+/** PP sur le fond de la bande : encre de la ROM sur un fond clair (HeartGold) ; sur un fond foncé (Platine), blanc ou teinte claire. */
+export function ppInk(ui: DsUi<Img>, pp: number, max: number): DsText {
+  const tone = ppTone(pp, max)
+  const t = ui.moves.pp[tone]
+  const [r, g, b] = frameFill(ui.health.boxes.player)
+  if (r * 0.3 + g * 0.6 + b * 0.1 > 150) return t
+  return tone === 'full' ? { ...ui.health.name, shadow: '#000000' } : { ...t, ink: t.shadow, shadow: '#000000' }
+}
+
 export function drawMoves(ui: DsUi<Img>, dst: Img, moves: (DockMove | null)[], selected: number, back: string, o = dockOrigin(dst), ink: DsText = ui.moves.pp.full, font: FontData = ui.fonts.system): Img {
   for (let i = 0; i < 4; i++) {
     const b = move(moveBox(i), o)
@@ -100,7 +115,7 @@ export function drawMoves(ui: DsUi<Img>, dst: Img, moves: (DockMove | null)[], s
     const icon = ui.types[m.type]
     const at = inkBox(icon)
     blit(dst, icon, o.x + PANEL.x + Math.floor((PANEL.w - at.w) / 2) - at.x, o.y + PANEL.icon)
-    label(dst, ui.fonts.system, `PP ${m.pp}/${m.max}`, ui.moves.pp[ppTone(m.pp, m.max)], o.x + PANEL.x, PANEL.w, o.y + PANEL.pp)
+    label(dst, ui.fonts.system, `PP ${m.pp}/${m.max}`, ppInk(ui, m.pp, m.max), o.x + PANEL.x, PANEL.w, o.y + PANEL.pp)
   }
   const at = move(PANEL.back, o)
   blit(dst, backButton(ui, at.w), at.x, at.y)

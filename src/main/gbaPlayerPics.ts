@@ -79,8 +79,12 @@ export function extractPlayerBack(r: Reader): { name: string; data: Buffer }[] {
     ]
   }
   const fr = (who: number): Buffer => strip(r, frames, pals, who, [0, 1, 2, 3, 4].map((k) => who * BACK_FRAMES + k))
+  // le vieil homme de Jadielle (leçon de capture) : dans le tableau des cadres, après Red, Leaf (5 cadres) et le personnage
+  // des leçons télé (4 cadres) ; palette 5. 4 cadres, rangés [debout, lancer 1, 2, 3, debout] comme son animation
+  const oldMan = strip(r, frames, pals, 5, [0, 1, 2, 3, 0].map((k) => 2 * BACK_FRAMES + 4 + k))
   return [
     { name: 'player-back-0.png', data: fr(0) },
-    { name: 'player-back-1.png', data: fr(1) }
+    { name: 'player-back-1.png', data: fr(1) },
+    { name: 'wally-back.png', data: oldMan }
   ]
 }

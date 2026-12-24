@@ -11,6 +11,7 @@ interface Drop {
   y: number
   phase: number
   speed: number
+  life: number // images restantes d'un éclat (twinkle)
 }
 
 const wrap = (v: number, size: number): number => ((v % size) + size) % size
@@ -44,7 +45,7 @@ export class DsSkyFx {
     this.drops = Array.from({ length: d.count }, (_, i) => {
       const s = this.scene.add.image(0, 0, `${this.key}-${i % d.images.length}`).setDepth(DEPTH)
       s.setData('weather', true)
-      return { s, x: Math.random() * (v.width + MARGIN * 2), y: Math.random() * (v.height + MARGIN * 2), phase: Math.random() * 6.28, speed: 0.75 + Math.random() * 0.5 }
+      return { s, x: Math.random() * (v.width + MARGIN * 2), y: Math.random() * (v.height + MARGIN * 2), phase: Math.random() * 6.28, speed: 0.75 + Math.random() * 0.5, life: d.twinkle ? Math.random() * d.twinkle[1] : 0 }
     })
   }
 
@@ -56,8 +57,18 @@ export class DsSkyFx {
       for (const p of this.drops) {
         p.x += d.vx * p.speed
         p.y += d.vy * p.speed
+        if (d.twinkle && --p.life <= 0) this.relight(p, d)
       }
     if (this.sky.flash && Math.random() < 1 / 420) this.scene.cameras.main.flash(180, 255, 255, 255)
+  }
+
+  // éclat éteint : il se rallume ailleurs, avec une autre image
+  private relight(p: Drop, d: NonNullable<DsSky['drops']>): void {
+    const [min, max] = d.twinkle!
+    p.life = min + Math.random() * (max - min)
+    p.x = Math.random() * 4096
+    p.y = Math.random() * 4096
+    p.s.setTexture(`${this.key}-${Math.floor(Math.random() * d.images.length)}`)
   }
 
   place(): void {

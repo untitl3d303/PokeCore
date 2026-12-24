@@ -5,9 +5,11 @@ import { g3dBlocks, g3dDict, u32 } from '../../../shared/ds3d/g3d'
 import type { DsTextureImage } from '../../../shared/ds3d/mdl0'
 import { parseTex0, type Tex0 } from '../../../shared/ds3d/tex0'
 import type { NdsRom } from '../ndsRom'
+import { HGSS_ROOM_ANIMS, HGSS_ROOM_MODELS, isHgss } from '../hgss/hgssRom'
 
 const GROUND = 'data/fldtanime.narc'
 const LIST = 'arc/bm_anime_list.narc'
+const BUILD = 'fielddata/build_model/build_model.narc'
 const ANIMS = 'arc/bm_anime.narc'
 const STATES = 16 // au plus, pour un mouvement continu (défilement, rotation)
 
@@ -65,20 +67,27 @@ export function groundAnims(rom: NdsRom): Map<string, GroundAnim> {
   return out
 }
 
-const loops = new WeakMap<NdsRom, Map<number, ModelAnim[]>>()
+/** Archive de modèles -> ses fiches d'animation : HeartGold range à part les objets d'intérieur. */
+const listOf = (build: string): string => (build === HGSS_ROOM_MODELS ? HGSS_ROOM_ANIMS : LIST)
+/** Les 4 numéros d'animation sont toujours à la fin de la fiche (20 octets dans Platine, 24 dans HeartGold). */
+const animId = (rec: Buffer, k: number): number => rec.readInt32LE(rec.length - 16 + k * 4)
+const BY_HOUR = 8 // HeartGold : une animation par moment de la journée ; on garde l'état de repos, celui du jour
+
+const loops = new WeakMap<NdsRom, Map<string, ModelAnim[]>>()
 
 /** Animations en boucle d'un objet posé (les portes et ce qui attend le joueur n'en sont pas). */
-export function propLoops(rom: NdsRom, model: number): ModelAnim[] {
+export function propLoops(rom: NdsRom, model: number, build = BUILD): ModelAnim[] {
   let cache = loops.get(rom)
   if (!cache) loops.set(rom, (cache = new Map()))
-  let out = cache.get(model)
+  const key = `${build}:${model}`
+  let out = cache.get(key)
   if (out) return out
-  cache.set(model, (out = []))
-  const rec = rom.files.has(LIST) ? rom.narc(LIST)[model] : undefined
+  cache.set(key, (out = []))
+  const rec = rom.files.has(LIST) ? rom.narc(listOf(build))[model] : undefined
   // fiche : a-t-il des animations, réglages (bits 0-1 : lancée par le jeu seulement), pente à vélo, 4 numéros
-  if (!rec || rec.length < 20 || rec[1] & 3 || rec[2]) return out
+  if (!rec || rec.length < 20 || rec[1] & (3 | BY_HOUR) || rec[2]) return out
   for (let k = 0; k < 4; k++) {
-    const id = rec.readInt32LE(4 + k * 4)
+    const id = animId(rec, k)
     const file = id >= 0 ? rom.narc(ANIMS)[id] : undefined
     const anim = file ? parseAnim(file) : null
     if (anim) out.push(anim)
@@ -100,13 +109,22 @@ function namedTexture(tex: Tex0 | null, name: string, pal: string): DsTextureIma
   return rgba ? { w: tex.textures[t].w, h: tex.textures[t].h, rgba } : null
 }
 
-/** Animation d'ouverture d'une porte (la première de sa fiche) ; null pour tout autre objet. */
-export function doorAnimOf(rom: NdsRom, model: number): ModelAnim | null {
-  const rec = rom.files.has(LIST) ? rom.narc(LIST)[model] : undefined
+/** Animation d'ouverture d'une porte, ou de marche d'un escalier roulant (la première de sa fiche) ; null sinon. */
+export function doorAnimOf(rom: NdsRom, model: number, build = BUILD): ModelAnim | null {
+  const rec = rom.files.has(LIST) ? rom.narc(listOf(build))[model] : undefined
   if (!rec || rec.length < 20 || !(rec[1] & 1) || rec[2]) return null
-  const data = rom.narc('fielddata/build_model/build_model.narc')[model]
-  if (!data || !/door/i.test(modelName(data))) return null
-  const id = rec.readInt32LE(4)
+  const data = rom.narc(build)[model]
+  // HeartGold abrège souvent le nom de ses portes (_dr1, _dor1, tpdr)
+  if (!data || !(isHgss(rom) ? /door|stair_pc|_dr\d|_dor\d|tpdr/i : /door|stair_pc/i).test(modelName(data))) return null
+  const id = animId(rec, 0)
+  const file = id >= 0 ? rom.narc(ANIMS)[id] : undefined
+  return file ? parseAnim(file) : null
+}
+
+/** Animation n° k de la fiche d'un objet (celles que le jeu lance lui-même) ; null sinon. */
+export function propAnim(rom: NdsRom, model: number, build: string, k: number): ModelAnim | null {
+  const rec = rom.files.has(LIST) ? rom.narc(listOf(build))[model] : undefined
+  const id = rec && rec.length >= 20 ? animId(rec, k) : -1
   const file = id >= 0 ? rom.narc(ANIMS)[id] : undefined
   return file ? parseAnim(file) : null
 }

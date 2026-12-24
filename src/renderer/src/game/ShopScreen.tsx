@@ -14,7 +14,7 @@ interface Props {
 // Boutique : onglets Acheter / Vendre, quantité avec gauche/droite, Entrée pour valider.
 export default function ShopScreen({ items, onClose }: Props) {
   const [view, setView] = useState<ShopView | null>(null)
-  const [tab, setTab] = useState<'buy' | 'sell'>('buy')
+  const [tab, setTab] = useState<'buy' | 'sell'>(items.length ? 'buy' : 'sell') // sans article : vente seule (Johto)
   const [sel, setSel] = useState(0)
   const [qty, setQty] = useState(1)
 
@@ -49,6 +49,7 @@ export default function ShopScreen({ items, onClose }: Props) {
         }
       } else if (e.key === 'Tab') {
         e.preventDefault()
+        if (!items.length || view?.unit) return
         setTab((t) => (t === 'buy' ? 'sell' : 'buy'))
         setSel(0)
         setQty(1)
@@ -59,8 +60,9 @@ export default function ShopScreen({ items, onClose }: Props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, list.length, validate])
+  }, [onClose, list.length, validate, items.length, view?.unit])
 
+  const coin = view?.unit ?? '₽' // PCo au Service d'Échange de Sinnoh
   const unit = cur ? (tab === 'buy' ? cur.price : Math.floor(cur.price / 2)) : 0
   const tabBtn = (t: 'buy' | 'sell', label: string): ReactElement => (
     <button
@@ -82,11 +84,11 @@ export default function ShopScreen({ items, onClose }: Props) {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-semibold">{tr('Boutique', 'Shop')}</h2>
-          {tabBtn('buy', tr('Acheter', 'Buy'))}
-          {tabBtn('sell', tr('Vendre', 'Sell'))}
+          {items.length > 0 && tabBtn('buy', tr('Acheter', 'Buy'))}
+          {!view?.unit && tabBtn('sell', tr('Vendre', 'Sell'))}
         </div>
         <div className="flex items-center gap-3">
-          <span className="rounded-xl bg-slate-800 px-3 py-1 text-sm">💰 {view?.money ?? 0} ₽</span>
+          <span className="rounded-xl bg-slate-800 px-3 py-1 text-sm">💰 {view?.money ?? 0} {coin}</span>
           <button type="button" tabIndex={-1} onClick={onClose} className="rounded-xl bg-slate-700 px-3 py-1 text-sm hover:bg-slate-600">
             {tr('Fermer (B) · Tab : acheter/vendre · ←→ : quantité · Entrée : valider', 'Close (B) · Tab: buy/sell · ←→: quantity · Enter: confirm')}
           </button>
@@ -111,14 +113,14 @@ export default function ShopScreen({ items, onClose }: Props) {
             <ItemIcon n={l.num} />
             <span className="flex-1">{l.name}</span>
             <span className="text-slate-400">
-              {tab === 'buy' ? `${l.price} ₽` : `${Math.floor(l.price / 2)} ₽`} · {tr('en sac', 'in bag')}: {l.owned}
+              {tab === 'buy' ? `${l.price} ${coin}` : `${Math.floor(l.price / 2)} ₽`} · {tr('en sac', 'in bag')}: {l.owned}
             </span>
           </button>
         ))}
       </div>
       {cur && (
         <p className="text-sm text-slate-300">
-          {cur.name} × {qty} = {unit * qty} ₽
+          {cur.name} × {qty} = {unit * qty} {coin}
         </p>
       )}
       {cur?.tm && (

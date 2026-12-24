@@ -6,6 +6,8 @@ import type { NdsRom } from '../ndsRom'
 import { swavWave } from '../dsSe'
 import { parseSbnk, type Bank } from '../sbnk'
 import { openSdat } from '../sdat'
+import { isHgss } from '../hgss/hgssRom'
+import { hgssGen4Tables } from '../hgss/hgssSound'
 import { sndTables } from '../sndTables'
 import { SongJob, type SongPcm, type SongSource } from '../sseqSong'
 import { renderSseq, type RenderedSe } from '../sseq'
@@ -39,7 +41,7 @@ export function openGen4Sound(rom: NdsRom): Gen4Sound | null {
   if (!t || !rom.files.has(SOUND_PATH)) return null
   const sd = openSdat(rom, SOUND_PATH)
   const names = sd.names.seq
-  const tables = readGen4MusicTables(rom, names)
+  const tables = isHgss(rom) ? hgssGen4Tables(rom, names) : readGen4MusicTables(rom, names)
   const ids = new Map<string, number>()
   names.forEach((n, i) => sd.seqs[i] && ids.set(n, i))
   const id = (name: string): number => ids.get(name) ?? -1

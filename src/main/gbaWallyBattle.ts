@@ -16,7 +16,22 @@ const EM_WALLY_TUTORIAL = EM_SPECIAL_ONLY + 160
 const EM_LOAD_WALLY_MON = EM_SPECIAL_ONLY + 303
 const MON_DATA_MOVE1 = 13 // champs MOVE1..MOVE4 = 13..16 (même numérotation dans toute la 3e génération)
 
+// Rouge Feu / Vert Feuille, special 157 StartOldManTutorialBattle : CreateMaleMon(gEnemyParty, espèce, niveau). Le vieil
+// homme n'envoie aucun monstre : `ally` est un bouche-trou pour le simulateur, jamais affiché (Rattata, Charge).
+const FR_OLD_MAN = 157
+const DUMMY_ALLY = { species: 19, level: 5, moves: [33] }
+function extractOldMan(r: Reader): WallyBattle | null {
+  const start = specialFunc(r, FR_OLD_MAN)
+  if (start === null) return null
+  const call = thumbCalls(r.rom, start + BASE, 40).calls[0]
+  const [mon, species, level] = call?.args ?? []
+  if (mon == null || mon >>> 24 !== 2 || species == null || level == null || level < 1 || level > 100) return null
+  const foe = nationalOf(findDexOrder(r), species)
+  return foe > 0 ? { oldMan: true, foe: { species: foe, level }, ally: DUMMY_ALLY } : null
+}
+
 export function extractWallyBattle(r: Reader): WallyBattle | null {
+  if (engineOf(r) === 'firered') return extractOldMan(r)
   if (engineOf(r) !== 'emerald') return null
   const start = specialFunc(r, EM_WALLY_TUTORIAL)
   const load = specialFunc(r, EM_LOAD_WALLY_MON)

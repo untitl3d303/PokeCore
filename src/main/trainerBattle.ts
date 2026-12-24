@@ -4,6 +4,7 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { Dex } from '@pkmn/dex'
 import type { StoredMon } from '@shared/mon'
+import { trainerStart } from './battleSnapshot'
 import { prizeMoney, type MoneyTable, type TrainerData } from './gbaTrainers'
 import { gameDex } from './gameData'
 import { createMon, createWithMoves } from './dex'
@@ -57,6 +58,7 @@ export async function loadTrainer(sha1: string, id: number, rivalName: string, r
     const rom = await platinumRom()
     return rom ? sinnohTrainerSetup(rom, ds, { diff, badges: ctx.badges, rate, rivalName }) : null
   }
+  await trainerStart.run?.().catch(() => undefined)
   let table: TrainerData[]
   try {
     table = JSON.parse(await readFile(join(cacheDirFor(sha1), 'trainers.json'), 'utf-8')) as TrainerData[]

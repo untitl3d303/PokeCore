@@ -19,6 +19,7 @@ export interface TranslateCtx {
   external: (scriptId: number) => number | null // script commun par son numéro
   origin: (zone: number) => { x: number; z: number } // coin haut-gauche de la zone dans sa matrice (cases)
   items: () => (Gen4Items & { placeOf: (zone: number) => number | null }) | undefined
+  stdMsg?: () => number[] // HeartGold : banques de texte communes, par rang
   movement: () => number | null // liste de mouvements de cette commande (applymovement), ou null
 }
 

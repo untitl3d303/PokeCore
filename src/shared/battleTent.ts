@@ -2,6 +2,7 @@
 // 3 combats de suite contre des dresseurs de la tente (niveau 30), échange possible avec un monstre du dresseur battu,
 // objet en récompense. Données lues dans la ROM (src/main/gbaBattleTent.ts -> battle-tent.json) ; logique pure ici,
 // specials traités par le processus principal (src/main/battleTent.ts) et l'hôte (GameView : écrans, combat).
+import { DOME, EM_BATTLE_DOME } from './frontierDome'
 import { EM_SPECIAL_ONLY } from './specialMap'
 import type { StoredMon } from './mon'
 import type { PalaceData } from './palace'
@@ -36,19 +37,21 @@ export const VAR_TEMP_CHALLENGE_STATUS = 0x4000 // VAR_TEMP_0
 export const TENT_STAGES = 3 // TENT_STAGES_PER_CHALLENGE
 export const TENT_LEVEL = 30 // TENT_MIN_LEVEL : niveau des monstres loués et adverses
 export const PARTY = 3 // FRONTIER_PARTY_SIZE
+export const TENT_TRAINER_B = 0x10001 // combat multi de la Tour : second adversaire (image)
+export const TENT_PARTNER = 0x10002 // et partenaire (image de face, comme le jeu)
 export const TENT_TRAINER = 0x10000 // numéro de dresseur réservé au combat de la tente (trainerStart, image, musique)
 
 // Sous-fonctions atteintes par les scripts de la tente : gérées ; les autres viendront avec la Zone de Combat (B10)
 // ou les autres tentes (B5). La sonde (romEmerald.test.ts) lit VAR_0x8004 posé juste avant chaque appel.
 const ZONE = 'Zone de Combat (B10)'
 export const TENT_SUBFUNCS: Record<number, { ok: number[]; later: string }> = {
-  [EM_FRONTIER_UTIL]: { ok: [0, 1, 2, 3, FRONTIER_SOFT_RESET, 5, 7, 8, 9, 10, 11, 12, 13, FRONTIER_CHECK_INELIGIBLE, 17, 18, 19, 21, 22], later: ZONE }, // 6, 14, 16, 20 : autres installations (5 : settrainers du Palais et de l'Arène, sans effet : une seule table de dresseurs)
+  [EM_FRONTIER_UTIL]: { ok: [0, 1, 2, 3, FRONTIER_SOFT_RESET, 5, 7, 8, 9, 10, 11, 12, 13, FRONTIER_CHECK_INELIGIBLE, 17, 18, 19, 20, 21, 22], later: ZONE }, // 6, 14, 16, 20 : autres installations (5 : settrainers du Palais et de l'Arène, sans effet : une seule table de dresseurs)
   [EM_SLATEPORT_TENT]: { ok: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], later: ZONE },
   [EM_BATTLE_FACTORY]: { ok: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, FACTORY_OPPONENT_GFX, 12, 13, 14, 15, 16], later: 'Usine de combat' },
   [EM_VERDANTURF_TENT]: { ok: [0, 1, 2, 4, 5, 6, 7], later: 'Tente de combat de Vergazon (fonction jamais appelée)' },
   [EM_FALLARBOR_TENT]: { ok: [0, 1, 2, 3, 4, 5, 6], later: 'Tente de combat d\'Autéquia (fonction jamais appelée)' },
   [EM_BATTLE_TOWER]: { ok: [0, 1, 2, TOWER_SET_OPPONENT, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], later: 'Tour de combat' },
-  [EM_SPECIAL_TRAINER_BATTLE]: { ok: [SPECIAL_BATTLE_FACTORY, SPECIAL_BATTLE_PALACE, SPECIAL_BATTLE_ARENA, 7, 9], later: ZONE } // 7, 9 : combats de la Fosse (simple, double)
+  [EM_SPECIAL_TRAINER_BATTLE]: { ok: [1, SPECIAL_BATTLE_FACTORY, SPECIAL_BATTLE_PALACE, SPECIAL_BATTLE_ARENA, 3, 7, 9], later: ZONE } // 3 : Dôme ; 7, 9 : combats de la Fosse (simple, double)
 }
 
 // 'ok' / 'later' pour un special de la tente selon VAR_0x8004 ; null si ce n'en est pas un.
@@ -64,7 +67,7 @@ export function setsOpponentGfx(code: [string, ...number[]][]): boolean {
   let v4 = -1
   for (const [op, a, b] of code) {
     if (op === 'setvar' && a === 0x8004) v4 = b
-    else if (op === 'special' && ((a === EM_BATTLE_FACTORY && v4 === FACTORY_OPPONENT_GFX) || (a === EM_BATTLE_TOWER && v4 === TOWER_SET_OPPONENT) || (a === EM_FRONTIER_UTIL && v4 === 22))) return true // 22 : image d'Anabel
+    else if (op === 'special' && ((a === EM_BATTLE_FACTORY && v4 === FACTORY_OPPONENT_GFX) || (a === EM_BATTLE_TOWER && v4 === TOWER_SET_OPPONENT) || (a === EM_BATTLE_TOWER && (v4 === 10 || v4 === 14)) || (a === EM_FRONTIER_UTIL && v4 === 22) || (a === EM_BATTLE_DOME && v4 === DOME.OPPONENT_GFX))) return true // 22 : image d'Anabel
   }
   return false
 }
@@ -144,7 +147,8 @@ export interface TentState {
   opponent: number // dresseur adverse (indice de la table)
   trainerIds: number[] // dresseurs déjà rencontrés dans ce défi
   prize: number // récompense en attente (0 = aucune)
-  facility?: 'factory' | 'palace' | 'arena' | 'tower' | 'fpalace' | 'farena' | 'ffactory' | 'fpike' // fpalace, farena : Palais et Arène de la Zone de Combat ; tente en cours (Poivressel : monstres loués ; Vergazon, Autéquia : monstres du joueur)
+  facility?: 'factory' | 'palace' | 'arena' | 'tower' | 'fpalace' | 'farena' | 'ffactory' | 'fpike' | 'fpyramid' | 'fdome' // fpalace, farena : Palais et Arène de la Zone de Combat ; tente en cours (Poivressel : monstres loués ; Vergazon, Autéquia : monstres du joueur)
+  pickFacility?: number // installation dont on choisit l'équipe (Pyramide : seuls les monstres sans objet tenu)
   palacePrize?: number // récompense en attente à Vergazon
   arenaPrize?: number // récompense en attente à Autéquia
   tower?: TowerState // Tour de Combat de la Zone de Combat : séries, Points de Combat, Anabel (src/main/frontierTower.ts)
@@ -167,6 +171,7 @@ export interface TentView {
   offer: TentMonView[] // location : les 6 proposés ; échange : mon équipe
   foes: TentMonView[] // échange : l'équipe du dresseur battu
   lose: string // phrase du prochain dresseur quand il perd (dite en fin de combat)
+  multi?: boolean // Tour, combat multi : second adversaire (TENT_TRAINER_B)
   texts?: TentTexts
 }
 

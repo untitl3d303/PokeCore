@@ -197,6 +197,7 @@ export interface PcMonView {
   level: number
   shiny: boolean
   dex: number
+  form?: number // Zarbi : lettre
   egg?: boolean // oeuf : image d'oeuf, nom caché
   hp: number
   status?: string

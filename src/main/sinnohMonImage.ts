@@ -64,10 +64,10 @@ export async function sinnohBattleSprites(num: number, shiny: boolean, look: Mon
   }
 }
 
-export async function sinnohMonImageIcon(num: number): Promise<string | null> {
+export async function sinnohMonImageIcon(num: number, form = 0): Promise<string | null> {
   const rom = await romFor(num)
   if (!rom) return null
-  if (num !== EGG_DEX) return dsMonIcon(rom, num)
+  if (num !== EGG_DEX) return dsMonIcon(rom, num, form)
   const frames = [eggIcon(rom), eggIcon(rom, false, 1)]
   return dsPng({ width: 32, height: 64, rgba: Buffer.concat(frames.map((f) => Buffer.from(f.rgba.buffer, f.rgba.byteOffset, f.rgba.byteLength))) })
 }

@@ -4,6 +4,8 @@
 import type { NdsRom } from '../ndsRom'
 import { readArm9 } from '../ndsIcons'
 import { overlayCount, readOverlay } from '../ndsOverlay'
+import { hgssEggMoves, hgssTmMoves, hgssTutorCompat } from '../hgss/hgssMoves'
+import { isHgss } from '../hgss/hgssRom'
 import { readTutorMoves } from '../../sinnohTutors'
 import { gen4Species } from './gen4GameData'
 import { readGen4Items } from './gen4Items'
@@ -63,7 +65,7 @@ export function gen4Evolutions(rom: NdsRom): Gen4Evolution[][] {
 
 /** Attaques des CT/CS que chaque espèce peut apprendre. */
 export function gen4TmCompat(rom: NdsRom): number[][] {
-  const tms = readGen4Items(rom).tmMoves
+  const tms = isHgss(rom) ? hgssTmMoves(rom) : readGen4Items(rom).tmMoves
   return gen4Species(rom).map((s) => tms.filter((_, i) => s.tmBits[i]))
 }
 
@@ -91,7 +93,7 @@ function findEggTable(rom: NdsRom): number[][] {
   throw new Error("table des attaques d'oeuf introuvable")
 }
 
-export const gen4EggMoves = (rom: NdsRom): number[][] => findEggTable(rom)
+export const gen4EggMoves = (rom: NdsRom): number[][] => (isHgss(rom) ? hgssEggMoves(rom) : findEggTable(rom))
 
 // Espèces qu'aucun maître n'entraîne : sert à reconnaître la table des aptitudes.
 const NEVER = [13, 132, 201, 202, 235, 360]
@@ -121,6 +123,7 @@ function tutorTable(rom: NdsRom): (line: number) => number[] {
 
 /** Attaques que les maîtres peuvent apprendre à chaque espèce. */
 export function gen4TutorCompat(rom: NdsRom): number[][] {
+  if (isHgss(rom)) return hgssTutorCompat(rom)
   const line = tutorTable(rom)
   return Array.from({ length: LAST + 1 }, (_, n) => line(n))
 }
@@ -142,6 +145,7 @@ const PLACE_METHODS: Gen4EvoMethod[] = ['magneticField', 'mossRock', 'iceRock']
 
 /** Zones qui font évoluer : table du code (paires zone, méthode) qui cite les trois méthodes de lieu. */
 export function gen4EvoPlaces(rom: NdsRom): Map<number, Gen4EvoMethod> {
+  if (isHgss(rom)) return new Map() // aucun de ces lieux n'existe à Johto ni à Kanto
   const a = readArm9(rom)
   const codes = PLACE_METHODS.map((m) => EVO_METHODS.indexOf(m))
   for (let o = 0; o + 4 <= a.length; o += 2) {

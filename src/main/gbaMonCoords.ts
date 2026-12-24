@@ -2,6 +2,8 @@ import type { MonCoords } from '@shared/battleUi'
 import type { Reader } from './gbaMaps'
 import { findDexOrder } from './gbaDexOrder'
 import { byNational } from '@shared/dexOrder'
+import { UNOWN_LETTERS, UNOWN_NUM } from '@shared/unown'
+import { unownSpecies } from './gbaUnown'
 
 const ENTRY = 4 // taille (largeur/8 et hauteur/8 en demi-octets), décalage vertical, 0, 0
 const MIN_RUN = 400
@@ -40,5 +42,8 @@ export function extractMonCoords(r: Reader): MonCoords | null {
     return out
   }
   const order = findDexOrder(r) // rangés par numéro national
-  return { front: byNational(order, read(runs[0])), back: byNational(order, read(runs[1])) }
+  const [front, back] = [read(runs[0]), read(runs[1])]
+  // Zarbi : une place par lettre (A = l'espèce)
+  const letters = (all: number[]): number[] => Array.from({ length: UNOWN_LETTERS }, (_, l) => all[l ? unownSpecies(l) : UNOWN_NUM])
+  return { front: byNational(order, front), back: byNational(order, back), unown: { front: letters(front), back: letters(back) } }
 }

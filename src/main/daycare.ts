@@ -45,6 +45,7 @@ import { randomTrade } from './randomizer'
 import { genderString } from './gbaGenderStrings'
 import { GENDER_STRING_SPECIALS } from '@shared/specialCoverage'
 import { kantoPartySpecial } from './kantoParty'
+import { seviiSideSpecial } from './seviiSide'
 
 // Specials de la pension (Route 5 : 374 à 378 ; Île Quatre : 181 à 192) et quelques specials d'équipe/argent qu'ils utilisent.
 // Numéros identifiés dans les scripts de la ROM (cartes 17-0, 35-0, 3-15) et la table gSpecials.
@@ -175,6 +176,8 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
     const vars = await romSpecial(id)
     return vars ? { result: 0, vars } : null
   }
+  const side = await seviiSideSpecial(id, v8004) // Sevii : Cap Falaise, Résidence Superbe, poupées d'Olga
+  if (side) return side
   const kanto = await kantoPartySpecial(id, v8004) // Kanto : équipe, dex, fossiles du musée
   if (kanto) return kanto
   const hoenn = await hoennSpecial(id, v8004, v8005) // Hoenn : starter dans l'équipe...

@@ -1,5 +1,6 @@
 import { BattleStreams, Teams, type ID } from '@pkmn/sim'
 import { battleWeatherOf } from '@shared/weather'
+import { dsBattleWeather } from '@shared/johtoWeather'
 import type {
   BattleAction,
   BattleEvent,
@@ -33,12 +34,15 @@ import { giveExp, mergeRewards, type RewardIo } from './battleExp'
 import { baseExp, ExpLedger } from './battleReward'
 import { levelUpSim, syncSimMoves } from './battleLevelUp'
 import { translateLine } from './battleText'
+import { dsLine } from './battleDsLines'
+import { itemFromDs } from '@shared/sinnohItems'
 import { refusal } from './battleRefusal'
 import { AbilityTrail } from './battleAbility'
 import { msg } from './gameLang'
 import { DS_FX, dsFxFor, statAnimArg, statusAnimFor } from '@shared/battleAnims'
 import { collectSide, orderParty, restoreSide, toSet } from './battleSetup'
-import { battleFormat, doublesFormat, gameDex } from './gameData'
+import { gameDex, regionFormat, rulesGen } from './gameData'
+import { closeFailedEvents, ds4Fixes } from './battleGen4'
 import type { SimMon } from './simTypes'
 import { tr } from '@shared/lang/tr'
 import { ownerOfUid, type Owner } from '@shared/twoTrainers'
@@ -49,7 +53,6 @@ import { sinnohChoice } from './sinnohAi'
 import { isSinnoh } from './sinnohPlay'
 import { MoveExtras } from './sinnohMoveExtras'
 import { monSheet } from './sinnohSheet'
-import { itemNumberOf } from './bagUse'
 import { natureRank } from './battlePalace'
 import { X_ITEMS } from '@shared/trainerAi'
 import { ChoiceQueue, defaultLoc, foeDoublesCommand, needsTarget, orderPartyDoubles, targetOptions, type Slot, type TargetOption } from './battleDoubles'
@@ -123,6 +126,7 @@ interface Meta {
   gender?: 'M' | 'F'
   look?: MonLook // forme ou taches
   ball?: string // Ball d'envoi
+  seals?: BattleMon['seals']
   expPct: number
   rate: number // courbe de croissance
   ally?: boolean
@@ -155,6 +159,7 @@ function parseMember(m: RequestMon, label: (uid: string) => string, meta?: Map<s
 }
 
 const MULTI_EXP = 'item:182' // « Multi Exp » dans la ROM FR (vérifié dans names.json)
+const LUCKY_EGG = ['item:197', 'luckyegg'] // Oeuf Chance, compté à Sinnoh et Johto
 
 // Attente du contrôleur de Timmy entre deux actions (B_WAIT_TIME_LONG = 64 images à 60 par seconde).
 const WALLY_WAIT_MS = Math.round((64 * 1000) / 60)
@@ -211,6 +216,8 @@ export class BattleSession {
   rule: ((kind: 'ball' | 'item', key: string) => string | null) | null = null
   noExpShare = false // Nuzlocke : Multi Exp sans effet
   noExp = false // monstres loués (Tente de combat) : pas d'expérience
+  tied = false // fini sur un double K.O. (Dôme de Combat : la tête de série départage)
+  lastMoves: { mine?: string; theirs?: string } = {} // dernières attaques (tableau du Dôme)
   setMode = false // Nuzlocke mode Set : pas de « changer de monstre ? » quand le dresseur envoie le suivant
   trainer = ''
   aiSkill = 0 // IA de secours (sans données de la ROM) : chance que l'adversaire joue sa meilleure attaque
@@ -219,7 +226,7 @@ export class BattleSession {
   two: { owners: Map<string, Owner>; labels: [string, string]; aiB: AiSetup | null } | null = null
   // Combat multi avec un partenaire (Pierre, Centre spatial d'Algatia) : ses monstres sont dans l'équipe du simulateur à la 2e place
   // du terrain, choisis par l'IA ; jamais d'expérience ni de sauvegarde pour eux.
-  partner: { mons: StoredMon[]; name: string; intro?: string } | null = null
+  partner: { mons: StoredMon[]; name: string; intro?: string; pic?: number } | null = null // pic : partenaire montré de face (Tour, multi)
   texts: BattleTexts | null = null // phrases de combat de dresseur lues dans la ROM
   aiSetup: AiSetup | null = null // IA d'origine du jeu (scripts de la ROM) : null = IA de secours
   rng: () => number = Math.random
@@ -426,6 +433,7 @@ export class BattleSession {
       look: m?.look,
       natureRank: side === 0 ? natureRank(a.set?.nature) : undefined,
       ball: m?.ball,
+      seals: m?.seals,
       sub: a.volatiles.substitute ? true : undefined,
       expPct: side === 0 ? m?.expPct : undefined,
       ...form
@@ -440,8 +448,14 @@ export class BattleSession {
       const mon = sim.find((p) => p.name === uid)
       const member = this.view.party[i]
       if (mon && member)
-        member.sheet = monSheet(m, member, mon.getTypes(), mon.baseMoveSlots, this.meta.get(uid), (id) => this.itemNames[itemNumberOf(id)] || gameDex.items.get(id).name)
+        member.sheet = monSheet(m, member, mon.getTypes(), mon.baseMoveSlots, this.meta.get(uid), (id) => this.dsItemName(id))
     })
+  }
+
+  // Sinnoh : nom d'un objet du simulateur (numéroté comme la console DS) dans la langue de la ROM
+  private dsItemName(id: string): string {
+    const it = gameDex.items.get(id)
+    return this.itemNames[itemFromDs(it.num)] || it.name || id
   }
 
   private emit(): void {
@@ -514,6 +528,7 @@ export class BattleSession {
       this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 1, text })
       return
     }
+    if (parts[1] === 'move' && parts[3]) this.lastMoves[parts[2]?.startsWith('p1') ? 'mine' : 'theirs'] = parts[3].toLowerCase().replace(/[^a-z0-9]/g, '')
     if (parts[1] === 'turn') {
       this.suppressRecharge = false
       this.beforeFoeAction = null
@@ -523,6 +538,7 @@ export class BattleSession {
       else void this.defeat()
       return
     } else if (parts[1] === 'tie') {
+      this.tied = true
       void this.defeat() // derniers monstres des deux côtés K.O. ensemble : plus personne pour se battre, c'est perdu (comme le jeu)
       return
     }
@@ -540,6 +556,8 @@ export class BattleSession {
   private translate(parts: string[]): string | null {
     // deux dresseurs : « X envoie... » nomme le dresseur du monstre concerné
     const who = this.two && parts[2]?.startsWith('p2') ? this.two.labels[ownerOfUid(this.two.owners, parts[2].slice(parts[2].indexOf(':') + 2))] : this.trainerLabel || this.trainerName || undefined
+    const ds = dsLine(parts, this.texts, { who: (tag) => this.labelOfTag(tag), item: (name) => this.dsItemName(name), lastMove: this.trail.lastMove, msg: msg() })
+    if (ds !== undefined) return ds
     return translateLine(parts, (tag) => this.labelOfTag(tag), who, this.texts?.sendsOut, msg(), this.texts, this.trail)
   }
 
@@ -564,7 +582,7 @@ export class BattleSession {
       const f = this.foes.find((x) => x.uid === uid)
       if (f) {
         const holders = this.noExpShare ? [] : this.party.filter((p) => p.heldItem === MULTI_EXP).map((p) => p.uid)
-        const gains = this.ledger.foeFainted(uid, baseExp(this.growth?.expYield[gameDex.species.get(f.species).num] ?? 64, f.level), holders, this.trainerName !== '')
+        const gains = this.ledger.foeFainted(uid, baseExp(this.growth?.expYield[gameDex.species.get(f.species).num] ?? 64, f.level), holders, this.trainerName !== '', rulesGen() === 4 ? this.party.filter((p) => LUCKY_EGG.includes(p.heldItem ?? '')).map((p) => p.uid) : [])
         // donnée tout de suite après le K.O., comme le jeu ; le combat attend la fin des messages (settleExp)
         if (gains.size > 0 && !this.noExp) this.expQueue = this.expQueue.then(() => this.grantExp(gains)).catch((e) => console.warn('[combat] expérience :', e))
       }
@@ -605,6 +623,7 @@ export class BattleSession {
         gender: m?.gender,
         look: m?.look,
         ball: m?.ball,
+        seals: m?.seals,
         expPct: side === 0 ? m?.expPct : undefined
       }
       ev = { fx: 'enter', side, text: text ?? undefined, mon }
@@ -667,7 +686,8 @@ export class BattleSession {
       const of = /^p([12])([ab])/.exec(parts.find((p) => p.startsWith('[of] '))?.slice(5) ?? '')
       if (ds === DS_FX.leechSeed && of) (ev.targetSide = of[1] === '1' ? 0 : 1), (ev.targetSlot = of[2] === 'b' ? 1 : 0)
     }
-    if (isSinnoh()) ev = this.extras.apply(parts, ev, this.view.events, this.meta)
+    // Morphing change l'image dans toutes les régions (l'entrée en jeu la rétablit) ; le reste est propre à Sinnoh
+    if (isSinnoh() || kind === '-transform' || kind === 'switch' || kind === 'drag') ev = this.extras.apply(parts, ev, this.view.events, this.meta)
     if (!ev) return
     if ((kind === '-start' || kind === '-end') && parts[3] === 'Substitute') ev.sub = kind === '-start'
     if (slot === 1 && /^p[12]b/.test(tag)) ev.slot = 1
@@ -707,6 +727,8 @@ export class BattleSession {
       this.autoSent = false
       this.view.party = (req.side?.pokemon ?? []).map((m) => parseMember(m, (u) => this.label(u), this.meta))
       if (isSinnoh()) this.sheets(req.side?.pokemon ?? [])
+      // écran DS : un K.O. garde ses PV max (le simulateur ne les redit pas)
+      if (isSinnoh()) for (const p of this.view.party) if (p.fainted) p.maxHp = this.core.battle?.sides[0].pokemon.find((m) => this.label(m.name) === p.name)?.maxhp ?? p.maxHp
       if (this.view.doubles) {
         this.doublesRequest(req)
         continue
@@ -1036,6 +1058,8 @@ export class BattleSession {
     return best?.mon ?? null
   }
 
+  seals?: Record<string, NonNullable<BattleMon['seals']>> // Sinnoh : capsule de chaque monstre du joueur
+
   async start(party: StoredMon[], foeOrTeam: StoredMon | StoredMon[], growth: GrowthData | null = null): Promise<void> {
     const foes = Array.isArray(foeOrTeam) ? foeOrTeam : [foeOrTeam]
     // double seulement si chaque côté a 2 monstres en état de se battre (sinon combat simple, comme avant)
@@ -1044,6 +1068,7 @@ export class BattleSession {
     if (partner) {
       this.view.doubles = true
       this.view.partner = true // dresseur partenaire : son image de dos entre avec celle du joueur
+      this.view.partnerPic = partner.pic
     }
     else this.partner = null
     const ordered = partner ? orderParty(party) : this.view.doubles ? orderPartyDoubles(party) : orderParty(party)
@@ -1061,8 +1086,9 @@ export class BattleSession {
         dexNum: sp.num,
         shiny: p.shiny,
         gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined,
-        look: monLook(sp.id, sp.num, p.uid),
+        look: monLook(sp.id, sp.num, p.uid, p.letter),
         ball: p.ball,
+        seals: (p as { seals?: BattleMon['seals'] }).seals ?? this.seals?.[p.uid], // adversaire : la sienne ; joueur : sa capsule
         expPct: expProgress(rate, p.level, p.exp),
         rate,
         ...(partner?.mons.includes(p) ? { ally: true } : {})
@@ -1092,10 +1118,12 @@ export class BattleSession {
     const t1 = Teams.pack(side0.map(toSet))
     const t2 = Teams.pack(foes.map(toSet))
     await this.streams.omniscient.write(
-      `>start ${JSON.stringify({ formatid: this.view.doubles ? doublesFormat : battleFormat })}\n` +
+      `>start ${JSON.stringify({ formatid: regionFormat(this.view.doubles === true) })}\n` +
         `>player p1 ${JSON.stringify({ name: PLAYER_NAME, team: t1 })}`
     )
     if (this.core.battle) restoreSide(this.core.battle, 0, side0)
+    if (this.core.battle) closeFailedEvents(this.core.battle)
+    if (this.core.battle && rulesGen() === 4) ds4Fixes(this.core.battle)
     if (this.core.battle && partner) installTwoTrainers(this.core.battle, (uid) => (partner.mons.some((m) => m.uid === uid) ? 1 : 0), 0)
     if (this.core.battle && this.two && this.view.doubles) installTwoTrainers(this.core.battle, (uid) => ownerOfUid(this.two!.owners, uid))
     else this.two = null // simple (moins de 2 monstres en forme) : un seul dresseur
@@ -1110,13 +1138,16 @@ export class BattleSession {
   // Météo du terrain (pluie, tempête de sable, sécheresse) : posée pour tout le combat (durée 0 = permanente, comme
   // B_WEATHER_*_PERMANENT du jeu) avec le texte de la ROM, comme ABILITYEFFECT_SWITCH_IN_WEATHER au début du combat.
   private startFieldWeather(): void {
-    const id = battleWeatherOf(this.fieldWeather)
+    // 4e génération : la neige et le blizzard donnent la grêle ; le brouillard n'existe pas dans le simulateur
+    const ds = isSinnoh() ? dsBattleWeather(this.fieldWeather) : null
+    const id = isSinnoh() ? (ds === 'fog' ? null : ds) : battleWeatherOf(this.fieldWeather)
     const battle = this.core.battle
     if (!id || !battle) return
     battle.field.weather = id as ID
     battle.field.weatherState = battle.initEffectState({ id, duration: 0 })
     const t = this.texts?.weatherStarts
-    const text = t ? (id === 'raindance' ? t.rain : id === 'sandstorm' ? t.sandstorm : t.sun).replace(/\s*\n\s*/g, ' ') : null
+    const line = t && { raindance: t.rain, sandstorm: t.sandstorm, sunnyday: t.sun, hail: t.hail ?? '' }[id]
+    const text = line ? line.replace(/\s*\n\s*/g, ' ') : null
     if (!text) return
     this.pushLog(text)
     this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 1, text })
@@ -1171,9 +1202,11 @@ export class BattleSession {
       this.work.set(p.uid, p)
       const meta = this.meta.get(p.uid)
       const io: RewardIo = {
-        say: (text) => {
+        say: (text, stats) => {
           levelUpSim(battle, mon, p.level)
-          this.expEvent(mon, text)
+          // tableau des stats (écran DS) ; un équipier hors du combat est aussi nommé
+          const bench = battle.sides[0].active.includes(mon) ? undefined : { name: meta?.label ?? p.species, gender: meta?.gender, level: p.level, dexNum: meta?.dexNum, form: meta?.look?.form }
+          this.expEvent(mon, text, stats && isSinnoh() ? { levelStats: { ...stats, bench } } : undefined)
         },
         show: (q, pct) => {
           if (meta) meta.expPct = pct
@@ -1190,13 +1223,13 @@ export class BattleSession {
   }
 
   // Message d'expérience (ou seule mise à jour de la barre si `text` est absent) : le monstre affiché suit son niveau.
-  private expEvent(mon: SimMon, text?: string): void {
+  private expEvent(mon: SimMon, text?: string, extra?: Partial<BattleEvent>): void {
     if (text) this.pushLog(text)
     const i = this.core.battle?.sides[0].active.indexOf(mon) ?? -1
     if (text || i >= 0) {
       const slot = (i > 0 ? 1 : 0) as Slot
       const shown = i >= 0 ? (this.activeMon(0, slot) ?? undefined) : undefined
-      this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 0, ...(i > 0 ? { slot } : {}), ...(text ? { text } : {}), ...(shown ? { mon: shown } : {}) })
+      this.view.events.push({ seq: ++this.eventSeq, fx: 'text', side: 0, ...(i > 0 ? { slot } : {}), ...(text ? { text } : {}), ...(shown ? { mon: shown } : {}), ...extra })
       if (this.view.events.length > 80) this.view.events.shift()
     }
     this.emit()
@@ -1209,6 +1242,13 @@ export class BattleSession {
       mon: this.meta.get(p.uid)?.label ?? p.species,
       move: gameDex.moves.get(move).name,
       known: p.moves.map((m) => gameDex.moves.get(m).name)
+    }
+    if (isSinnoh()) {
+      // écran DS : les quatre attaques et la nouvelle, avec leurs PP
+      const meta = this.meta.get(p.uid)
+      const slots = [...p.moves, move].map((id, i) => ({ id, pp: Math.min((i < 4 ? p.pp?.[i] : undefined) ?? Infinity, gameDex.moves.get(id).pp), maxpp: gameDex.moves.get(id).pp }))
+      const sheet = monSheet({ ident: '' }, { level: p.level } as PartyMember, gameDex.species.get(p.species).types, slots, undefined, () => '')
+      this.view.learnPrompt.ds = { name: meta?.label ?? p.species, gender: meta?.gender, level: p.level, dexNum: meta?.dexNum ?? 0, form: meta?.look?.form, sheet }
     }
     // en plein combat : le menu s'ouvre pour la question, puis l'écran revient à son état d'avant
     this.learnBefore = { waiting: this.view.waiting, mustSwitch: this.view.mustSwitch }
@@ -1319,8 +1359,9 @@ export class BattleSession {
     // double : l'attaque vise un seul monstre -> on demande lequel s'il y a le choix
     const rm = this.lastReq?.active?.[this.curSlot]?.moves[index]
     const sides = this.core.battle?.sides
-    const target = rm?.target ?? gameDex.moves.get(rm?.id ?? m.name).target
-    if (!sides || !needsTarget(target)) return this.commit(`move ${index + 1}`)
+    // pas de « target » dans la demande (attaque en cours ou verrouillée) : le simulateur refuse toute cible
+    const target = rm ? rm.target : gameDex.moves.get(m.name).target
+    if (!sides || !target || !needsTarget(target)) return this.commit(`move ${index + 1}`)
     const options = targetOptions(target, this.curSlot, sides[0], sides[1], (p) => this.label(p.name))
     if (options.length <= 1) return this.commit(`move ${index + 1} ${options[0]?.loc ?? defaultLoc(target, this.curSlot)}`)
     this.pendingMove = { index, options }

@@ -70,7 +70,7 @@ let link: { t: Transport; me: string; host: string } | null = null
 
 // Fin d'un match, pour le tournoi : équipe gagnante, ou combattant en faute (équipe refusée, absent, déconnecté) ;
 // null = annulé sans coupable.
-export type MatchOutcome = { team: 0 | 1 } | { loser: number } | null
+export type MatchOutcome = { team: 0 | 1 } | { loser: number } | { draw: true } | null
 
 // ---------- Hôte de l'arène ----------
 interface Run {
@@ -220,7 +220,11 @@ export function startMatch(fighters: string[], rules: ArenaRules, opts: { watch:
   const off = window.api.onArenaUpdate((u) => {
     const cur = runs.get(id)
     if (!cur || u.id !== id) return
-    if (u.kind === 'end') return finish(cur, { winner: teamNames(cur.fighters, u.winner), reason: u.reason }, { team: u.winner })
+    if (u.kind === 'end') {
+      // match nul (double K.O.) : personne ne gagne ; en tournoi le match se rejoue
+      if (u.winner === null) return finish(cur, { winner: null, reason: u.reason, text: cur.room ? tr('Match nul !', "It's a draw!") : tr('Match nul ! Le match sera rejoué.', "It's a draw! The match will be replayed.") }, { draw: true })
+      return finish(cur, { winner: teamNames(cur.fighters, u.winner), reason: u.reason }, { team: u.winner })
+    }
     const to = cur.fighters[u.side]
     if (to === me) showView(u.view, () => snap.id === id) // la dernière vue (victoire) peut arriver après la fin
     else sendB(to, { k: 'view', id, view: u.view })

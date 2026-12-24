@@ -6,6 +6,7 @@ export const DS_CLIMB_EW = 0x1e1 // mur rocheux gravi d'est en ouest
 export const DS_RAMP_EAST = 0x1e3 // tremplins à vélo
 export const DS_RAMP_WEST = 0x1e4
 export const DS_BIKE_BRIDGE = 0x1e2 // pont étroit : à vélo seulement
+export const DS_SURF_UNDER = 1 << 16 // pont au-dessus de l'eau : en Surf, on passe dessous (hors des 9 bits du comportement)
 export const DS_SNOW = 0x1e5 // neige : on y laisse des traces
 
 export const isClimb = (beh: number): boolean => beh === DS_CLIMB_NS || beh === DS_CLIMB_EW
@@ -26,5 +27,5 @@ export const SCRIPT = { rockclimb: 10003, surf: 10004, waterfall: 10006, strengt
 /** Météo de la zone DS (octet de l'en-tête). */
 export const DS_FOG = [14, 15]
 // numéro DS -> météo du moteur (pluie, averse, orage, neige, grosse neige, blizzard, cendres, sable)
-export const DS_SKY: Record<number, number> = { 2: 3, 3: 13, 4: 5, 5: 4, 6: 4, 7: 15, 9: 7, 10: 8 }
+export const DS_SKY: Record<number, number> = { 2: 3, 3: 13, 4: 5, 5: 4, 6: 4, 7: 16, 9: 7, 10: 8 }
 export const DS_DARK = 16

@@ -2,7 +2,7 @@ import { tr } from './lang/tr'
 import { trRecord } from './trLazy'
 import type { Region } from './game'
 
-export type RomGameId = 'firered' | 'emerald' | 'platinum'
+export type RomGameId = 'firered' | 'emerald' | 'platinum' | 'heartgold'
 
 export interface RomSupport {
   game: RomGameId
@@ -68,7 +68,8 @@ const GAME_NAME_EN: Record<string, string> = {
   BPGF: 'LeafGreen (FR)',
   BPEE: 'Emerald (USA)',
   BPEF: 'Emerald (FR)',
-  CPUF: 'Platinum (FR)'
+  CPUF: 'Platinum (FR)',
+  IPKF: 'HeartGold (FR)'
 }
 export function romTitle(info: { gameCode: string; gameName: string }): string {
   return tr(info.gameName, GAME_NAME_EN[info.gameCode] ?? info.gameName)
@@ -78,6 +79,13 @@ export function romTitle(info: { gameCode: string; gameName: string }): string {
 export const PLATINUM_PREFIX = 'CPU'
 export const isPlatinumCode = (code: string): boolean => code.length === 4 && code.startsWith(PLATINUM_PREFIX)
 export const platinumSupport = (code: string): RomSupport => ({ game: 'platinum', gameName: code === 'CPUF' ? 'Platine (FR)' : 'Platine', region: 'sinnoh' })
+
+/** ROM DS qui donne une région (Sinnoh ou Johto) : les autres ROM DS sont facultatives. */
+export const isGen4Code = (code: string): boolean => isPlatinumCode(code) || isHeartGoldCode(code)
+
+// ROM DS de Johto : code de jeu IPK + langue.
+export const isHeartGoldCode = (code: string): boolean => code.length === 4 && code.startsWith('IPK')
+export const heartGoldSupport = (code: string): RomSupport => ({ game: 'heartgold', gameName: code === 'IPKF' ? 'HeartGold (FR)' : 'HeartGold', region: 'johto' })
 
 export type HeaderParse =
   | { ok: true; title: string; gameCode: string; version: number; support: RomSupport }

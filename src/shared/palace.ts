@@ -88,12 +88,12 @@ export interface PartyEntry {
 }
 
 // AppendIfValid : places admises, dans l'ordre de l'équipe (ni oeuf, ni monstre interdit, ni espèce ni objet tenu déjà pris).
-export function eligibleSlots(party: PartyEntry[], banned: (species: string) => boolean): number[] {
+export function eligibleSlots(party: PartyEntry[], banned: (species: string) => boolean, noItems = false): number[] { // noItems : Pyramide, aucun objet tenu
   const species = new Set<string>()
   const items = new Set<string>()
   const out: number[] = []
   party.forEach((m, i) => {
-    if (m.egg !== undefined || banned(m.species) || species.has(m.species) || (m.heldItem && items.has(m.heldItem))) return
+    if (m.egg !== undefined || banned(m.species) || (noItems && m.heldItem) || species.has(m.species) || (m.heldItem && items.has(m.heldItem))) return
     species.add(m.species)
     if (m.heldItem) items.add(m.heldItem)
     out.push(i)
@@ -102,10 +102,10 @@ export function eligibleSlots(party: PartyEntry[], banned: (species: string) => 
 }
 
 // Choix du joueur : `size` places différentes de l'équipe, parmi celles qui restent admises ensemble.
-export function validPicks(party: PartyEntry[], picks: number[], size: number, banned: (species: string) => boolean): boolean {
+export function validPicks(party: PartyEntry[], picks: number[], size: number, banned: (species: string) => boolean, noItems = false): boolean {
   if (picks.length !== size || new Set(picks).size !== size || !picks.every((i) => Number.isInteger(i) && i >= 0 && i < party.length)) return false
   const chosen = picks.map((i) => party[i])
-  return eligibleSlots(chosen, banned).length === size
+  return eligibleSlots(chosen, banned, noItems).length === size
 }
 
 // SetNextBattleTentOpponent + FillTentTrainerParty_ : dresseur pas encore rencontré dans ce défi, 3 monstres d'espèces différentes

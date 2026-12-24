@@ -3,6 +3,7 @@ import type { TradeOffer } from '@shared/coop/tradeProtocol'
 import type { TradeState } from '@shared/coop/tradeState'
 import { ableDuringTrade } from '@shared/coop/reconcile'
 import { tr } from '@shared/lang/tr'
+import { formOf } from '@shared/unown'
 import { EGG_DEX } from '@shared/team'
 
 interface Props {
@@ -20,7 +21,7 @@ function MonCard({ title, offer, ok }: { title: string; offer: TradeOffer | null
     setSrc(null)
     if (!offer) return
     let alive = true
-    void window.api.getBattleSprites(offer.egg ? EGG_DEX : offer.dex, offer.egg ? false : offer.shiny).then((s) => alive && setSrc(s.front)).catch(() => undefined)
+    void window.api.getBattleSprites(offer.egg ? EGG_DEX : offer.dex, offer.egg ? false : offer.shiny, { form: offer.egg ? 0 : formOf(offer.dex, offer.mon) }).then((s) => alive && setSrc(s.front)).catch(() => undefined)
     return () => {
       alive = false
     }

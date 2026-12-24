@@ -37,7 +37,7 @@ export function sinnohDoors(shots: DoorShot[] | undefined, warps: { x: number; y
     return opening ? list : [...list, { ticks: d.ticks, view: -1 }]
   }
   return {
-    cells: found.map(({ d, x, y }) => ({ x, y, size: 1, sound: d.sliding ? 1 : 0, ox: d.x - x * TILE, oy: d.y - y * TILE, open: steps(d, true), close: steps(d, false) })),
+    cells: found.map(({ d, x, y }) => ({ x, y, size: 1, sound: d.stairs ? 2 : d.sliding ? 1 : 0, ox: d.x - x * TILE, oy: d.y - y * TILE, open: steps(d, true), close: steps(d, false), ...(d.rise ? { rise: d.rise } : {}) })),
     open: [],
     close: [],
     frame: { w, h },

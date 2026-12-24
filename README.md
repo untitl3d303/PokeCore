@@ -161,7 +161,8 @@ Like the GBA ROM, it is read on your computer and nothing from it is ever saved 
 
 ## Everything else
 
-- The **whole adventure**: story, gyms, League, Sevii Islands, full battle system with items, held items, abilities, evolutions, TMs and move tutors.
+- **Minimap** of the region's routes in the corner of the screen, with a dot for you and each friend.
+- The **whole adventure**: story, gyms, League, Sevii Islands, Trainer Tower, slot machines, Hoenn's Battle Frontier (the Battle Tower can be played by two friends), full battle system with items, held items, abilities, evolutions, TMs and move tutors.
 - **PC storage** (in game and a shared PC in the launcher, with sorting), shops, **day care** and eggs, **Safari Zone**, Surf, bike, weather on the routes.
 - **Your own character**: mix bodies, hairstyles and hats taken from the characters of the game.
 - **Widescreen 16:9**: maps and battles fill the screen, with crisp pixel-perfect scaling from 1080p to 4K.
@@ -176,12 +177,12 @@ Like the GBA ROM, it is read on your computer and nothing from it is ever saved 
 | FireRed | `BPRF` (French), `BPRE` (English) | ✅ Playable (beta) |
 | LeafGreen | `BPGF` (French), `BPGE` (English) | ✅ Playable (beta) |
 | Black 2 / White 2 | `.nds` | ✅ Used for generations 4-5 monsters and visuals |
-| Emerald | `BPEF` (French), `BPEE` (English) | ✅ Playable (beta): Hoenn up to the League and beyond; most of the Battle Frontier is still closed |
-| Platinum | | 🔜 Planned |
-| HeartGold / SoulSilver | | 🔜 Planned |
-| Black / White | | 🔜 Planned |
+| Emerald | `BPEF` (French), `BPEE` (English) | ✅ Playable (beta): Hoenn up to the League and beyond, Battle Frontier included |
+| Platinum | `.nds` | 🚧 Coming soon: Sinnoh already runs in development, shown as "Coming soon" in the launcher |
+| HeartGold | `.nds` | 🚧 Coming soon: Johto already runs in development, shown as "Coming soon" in the launcher |
+| Black 2 (Unova region) | `.nds` | 🛠️ Started |
 
-Kanto was just the first region, Hoenn is the second. PokeCore finds the data it needs by recognizing its structure in the ROM, not by jumping to hard-coded addresses. A new language or version of a supported game usually works without any change, and adding a new game mostly means teaching the readers the few structures that differ. That is how LeafGreen came almost for free after FireRed, how Black 2 brought generations 4 and 5, how Emerald opened Hoenn, and it is the path for Platinum, HeartGold / SoulSilver, Black / White and more. See the [roadmap](ROADMAP.md).
+Kanto was just the first region, Hoenn is the second. PokeCore finds the data it needs by recognizing its structure in the ROM, not by jumping to hard-coded addresses. A new language or version of a supported game usually works without any change, and adding a new game mostly means teaching the readers the few structures that differ. That is how LeafGreen came almost for free after FireRed, how Black 2 brought generations 4 and 5, how Emerald opened Hoenn, and how Sinnoh (Platinum) and Johto (HeartGold) are being built right now, with Unova after them. See the [roadmap](ROADMAP.md).
 
 ## Not an emulator
 

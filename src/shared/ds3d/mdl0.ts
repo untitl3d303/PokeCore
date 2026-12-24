@@ -30,9 +30,18 @@ export interface DsModel {
   textures: DsTextureImage[]
 }
 
+/** Couleurs (0-31) qu'un matériau oppose à la lumière. */
+export interface MaterialColors {
+  diffuse: [number, number, number]
+  ambient: [number, number, number]
+  specular: [number, number, number]
+  emission: [number, number, number]
+}
+
 interface Material {
   name: string
   color: [number, number, number]
+  lit: MaterialColors
   polyAttr: number
   texParam: number
   tex: string // nom de la texture (TEX0), '' sans texture
@@ -42,6 +51,7 @@ interface Material {
 }
 
 const fx = (v: number): number => v / 4096
+const rgb5 = (v: number): [number, number, number] => [v & 31, (v >> 5) & 31, (v >> 10) & 31]
 
 // Position, rotation et échelle d'un nœud, en matrice.
 function nodeMatrix(b: Uint8Array, o: number, pose?: NodePose): Mtx {
@@ -92,6 +102,7 @@ function materials(b: Uint8Array, o: number): Material[] {
   const list = g3dDict(b, o + 4).map(({ name, at }): Material => {
     const d = o + u32(b, at)
     const diff = u32(b, d + 4)
+    const spec = u32(b, d + 8)
     const flag = u16(b, d + 0x1e)
     let p = d + 0x2c
     let scale: [number, number] = [1, 1]
@@ -105,7 +116,8 @@ function materials(b: Uint8Array, o: number): Material[] {
     return {
       name,
       // la couleur diffuse sert de couleur des sommets quand le bit 15 est mis
-      color: diff & 0x8000 ? [diff & 31, (diff >> 5) & 31, (diff >> 10) & 31] : [31, 31, 31],
+      color: diff & 0x8000 ? rgb5(diff) : [31, 31, 31],
+      lit: { diffuse: rgb5(diff), ambient: rgb5(diff >> 16), specular: rgb5(spec), emission: rgb5(spec >> 16) },
       polyAttr: u32(b, d + 0x0c),
       texParam: u32(b, d + 0x14),
       tex: '',
@@ -141,7 +153,7 @@ export interface BmdOptions {
   /** Dernier recours pour une texture que ni l'un ni l'autre ne contient. */
   fallback?: (texture: string) => Tex0 | undefined
   /** Éclairage : couleur 0-31 d'un sommet selon sa normale et les lumières allumées pour le matériau (bits 0-3). */
-  shade?: (normal: [number, number, number], lights: number) => [number, number, number]
+  shade?: (normal: [number, number, number], lights: number, own: MaterialColors) => [number, number, number]
   missing?: (texture: string) => void // texture nommée par un matériau mais introuvable
 }
 
@@ -223,7 +235,7 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
       out.color.push(v.c[0] / 31, v.c[1] / 31, v.c[2] / 31)
     }
     const shade = opts.shade
-    const light = shade && ((n: [number, number, number]) => shade(n, ma.polyAttr & 15))
+    const light = shade && ((n: [number, number, number]) => shade(n, ma.polyAttr & 15, ma.lit))
     runDisplayList(b, shp.dl, shp.size, { mtx: cur, stack, color: ma.color, posScale, shade: light }, (a, b2, c) => {
       put(a)
       put(b2)

@@ -3,7 +3,7 @@ import { canvas as blank, type Img } from '@shared/dsImg'
 import { g4BallItem, g4Common, g4Weather, G4_FX } from '@shared/gen4Common'
 import { ballBattler, type G4BallRequest } from '@shared/gen4Effect/ball'
 import type { G4Stage } from '@shared/gen4Effect/compose'
-import { G4_SHADOW_DROP, type G4SceneData } from '@shared/gen4Scene'
+import { G4_SCENE, G4_SHADOW_DROP, type G4SceneData } from '@shared/gen4Scene'
 import type { BattleEvent } from '@shared/battle'
 import { audio } from '../audio'
 import Gen4Anim from './Gen4Anim'
@@ -175,7 +175,9 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
     (item: string, request: G4BallRequest, onStart?: () => void): Promise<void> =>
       run(async () => {
         const data = await window.api.getPlatineBall(g4BallItem(item))
-        return data && { ball: data, request }
+        const seals = request.kind === 'send' ? request.seals : undefined
+        const puffs = seals?.length ? await window.api.sinnohSeals({ kind: 'effect', seals }).catch(() => null) : null // illisible : envoi ordinaire
+        return data && { ball: puffs ? { ...data, puffs } : data, request }
       }, ballBattler(request), onStart),
     [run]
   )
@@ -189,9 +191,9 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
     [liveRef]
   )
 
-  // la toile de 256 x 192 déborde sous la scène (144 lignes) : la bande de texte la recouvre
+  // la toile de 256 x 192 déborde sous la scène (152 lignes) : la bande de texte la recouvre
   const layer = running.map((r) => (
-    <Gen4Anim key={r.key} fill sides anim={r.anim} stage={r.stage} se={se} cry={cry} onDone={r.done} className="pointer-events-none absolute left-0 top-0 w-full" style={{ height: `${(192 / 144) * 100}%` }} />
+    <Gen4Anim key={r.key} fill sides anim={r.anim} stage={r.stage} se={se} cry={cry} onDone={r.done} className="pointer-events-none absolute left-0 top-0 w-full" style={{ height: `${(192 / G4_SCENE.h) * 100}%` }} />
   ))
   return { play, effect, ball, layer }
 }

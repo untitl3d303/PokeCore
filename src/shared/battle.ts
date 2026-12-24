@@ -16,6 +16,7 @@ export interface BattleMon {
   look?: import('./monLook').MonLook // forme ou taches propres à cet individu
   natureRank?: number // rang de la nature (0-24, ordre du jeu) : mouvement d'entrée de dos (monstres du joueur)
   ball?: string // Ball d'envoi (Ball de capture)
+  seals?: import('./sinnohSeals').PlacedSeal[] // Sinnoh et Johto : sceaux qui sortent de la Ball
   landed?: number // Sinnoh : change quand une attaque en deux tours est empêchée
   sub?: boolean // un leurre (Clonage) est à sa place
   expPct?: number // 0 à 1 : progression vers le niveau suivant (monstre du joueur)
@@ -100,6 +101,7 @@ export interface BattleEvent {
   animArg?: number // stat : argument de l'animation « changement de stats » de la ROM (battleAnims.ts) ; absent = stat bloquée
   statusAnim?: StatusAnimKey // animation de statut de la ROM à jouer sur ce monstre
   sub?: boolean // le leurre apparaît (true) ou disparaît (false) sur ce monstre
+  levelStats?: import('./levelStats').LevelStats // montée de niveau à Sinnoh : tableau des stats à montrer
   magnitude?: number // Ampleur : puissance tirée (4 à 10)
   becomes?: { dexNum: number; shiny: boolean; gender?: 'M' | 'F'; look?: import('./monLook').MonLook } // Morphing
   charge?: boolean // premier temps d'une attaque en deux tours (Vol, Tunnel...)
@@ -110,7 +112,7 @@ export interface BattleEvent {
   hold?: boolean // text : message à lire plus longtemps (refus d'une balle ou d'un objet)
 }
 
-export type BattleResult ='win' | 'lose' | 'flee' | 'caught'
+export type BattleResult ='win' | 'lose' | 'flee' | 'caught' | 'draw' // draw : entre joueurs seulement
 
 export interface BattleView {
   turn: number
@@ -136,6 +138,7 @@ export interface BattleView {
   // Combat double : deux monstres de chaque côté (player/foe = place 0, player2/foe2 = place 1).
   doubles?: boolean
   partner?: boolean // combat multi : un dresseur partenaire (Pierre) se bat avec le joueur
+  partnerPic?: number // pseudo-numéro de dresseur : partenaire sans image de dos, montré de face (Tour de Combat)
   player2?: BattleMon | null
   foe2?: BattleMon | null
   choosing?: 0 | 1 // place du monstre du joueur qui choisit son action
@@ -162,6 +165,8 @@ export interface CaptureAnim {
 
 // Demande « oublier une attaque pour en apprendre une nouvelle ? ».
 export interface LearnPrompt {
+  /** Écran DS : la créature et sa fiche, les quatre attaques puis la nouvelle. */
+  ds?: { name: string; gender?: 'M' | 'F'; level: number; dexNum: number; form?: number; sheet: import('./dsSheet').MonSheet }
   mon: string // nom affiché du monstre
   move: string // attaque à apprendre
   known: string[] // les 4 attaques actuelles

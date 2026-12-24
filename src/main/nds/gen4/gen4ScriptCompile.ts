@@ -5,18 +5,20 @@ import { SINNOH_BADGE, SINNOH_PARTNER, sinnohFlag, sinnohVar } from '../../../sh
 import { movementBytes } from './gen4ScriptMoves'
 import { jumpTarget, readCommand, readMovements, scriptEntries, CMD_MOVE, type Command } from './gen4Scripts'
 import type { ScriptRange } from './gen4ScriptRanges'
-import { engineText } from './gen4ScriptText'
+import { engineText, signText } from './gen4ScriptText'
 import { translateExtra } from './ops'
 import type { Gen4Items } from './gen4Items'
 
 const TEXT_BASE = 0x10000000
-const NAMES_BASE = 0x0fff0000
+export const NAMES_BASE = 0x0fff0000
 const TRAINER_BEATEN = 0x40000 // drapeaux « dresseur battu » de Sinnoh
 
 export const scriptPtr = (file: number, at: number): number => ROM_BASE + file * 0x10000 + at
 export const textPtr = (bank: number, i: number): number => ROM_BASE + TEXT_BASE + bank * 0x10000 + i
 
 export interface Sources {
+  read?: (buf: Buffer, at: number) => Command | null // lecteur d'une commande (HeartGold : le sien)
+  stdMsg?: () => number[] // HeartGold : banques de texte communes, par rang
   file: (n: number) => Buffer
   texts: (bank: number) => string[]
   ranges: ScriptRange[]
@@ -34,10 +36,15 @@ interface Block {
   common: boolean // script commun : sa fin rend la main à celui qui l'a appelé
 }
 
+// Un même endroit se compile à part, sous un fichier virtuel distinct, quand il est appelé (sa fin rend la main au lieu
+// de tout arrêter).
+const CALLED_FILES = 6000
+const blockKey = (b: Block): number => (b.file + (b.common ? CALLED_FILES : 0)) * 0x10000 + b.at
+
 // Commandes sans effet utile ici : sons, caméra, écrans de fondu, portes, argent affiché, journal, réglages d'objets...
 const IGNORED = new Set<number>([
   0x15, 0x33, 0x38, 0x39, 0x3c, 0x62, 0x63, 0x66, 0x67, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77,
-  0xa1, 0xbc, 0xbd, 0xc5, 0xc8, 0xcb, 0xcc, 0x118, 0x14c, 0x169, 0x16a, 0x16b, 0x16c, 0x186, 0x188, 0x1cd, 0x13a, 0x13b, 0x1f9, 0x23b, 0x33a, 0x260, 0x30a, 0xea
+  0xa1, 0xbc, 0xbd, 0xc5, 0xc8, 0xcb, 0xcc, 0x118, 0x14c, 0x186, 0x188, 0x1cd, 0x13a, 0x13b, 0x1f9, 0x33a, 0x260, 0x30a, 0xea
 ])
 for (let c = 0x49; c <= 0x5d; c++) IGNORED.add(c)
 
@@ -57,11 +64,11 @@ export class Compiler {
   add(b: Block): number {
     this.queue(b)
     while (this.todo.length) this.block(this.todo.pop()!)
-    return scriptPtr(b.file, b.at)
+    return ROM_BASE + blockKey(b)
   }
 
   private queue(b: Block): number {
-    const key = b.file * 0x10000 + b.at
+    const key = blockKey(b)
     if (!this.done.has(key)) {
       this.done.add(key)
       this.todo.push(b)
@@ -89,18 +96,21 @@ export class Compiler {
   private block(b: Block): void {
     const out: IrInstr[] = []
     const buf = this.src.file(b.file)
+    const start = blockKey(b)
     for (let at = b.at; ; ) {
-      const c = readCommand(buf, at)
+      const c = (this.src.read ?? readCommand)(buf, at)
       const flow = c ? this.translate(c, b, buf, out) : 'stop'
       if (flow === 'stop') {
         const cmd = c?.cmd ?? -1
         this.unsupported.set(cmd, (this.unsupported.get(cmd) ?? 0) + 1)
+        // le texte déjà dit se lit avant l'arrêt (sinon il se fermait tout seul)
+        if (out[out.length - 1]?.[0] === 'message') out.push(['waitbuttonpress'])
         out.push([`ds_${cmd.toString(16)}`], ['closemessage'], ['releaseall'], ['end'])
       }
       if (flow !== undefined || !c) break
       at = c.next
     }
-    this.ir.scripts[String(b.file * 0x10000 + b.at)] = out
+    this.ir.scripts[String(start)] = out
   }
 
   // Rend undefined (on continue), 'end' (le flux s'arrête là) ou 'stop' (commande pas faisable).
@@ -120,6 +130,7 @@ export class Compiler {
       origin: (zone) => this.src.origin?.(zone) ?? { x: 0, z: 0 },
       movement: () => this.movement(b, c, buf),
       items: () => this.src.items?.(),
+      stdMsg: this.src.stdMsg,
     })
     if (extra !== null) return extra
     switch (c.cmd) {
@@ -153,8 +164,14 @@ export class Compiler {
       case 0x2d: return push(['dsmsg', v(0), this.text(b.bank, 0)])
       case 0x30: case 0x31: case 0x32: return push(['waitbuttonpress'])
       case 0x34: case 0x35: return push(['closemessage'])
-      case 0x36: return push(msg(a[0]), ['waitbuttonpress']) // panneau
-      case 0x37: case 0x38: case 0x39: return undefined
+      case 0x36: { // panneau
+        const said = msg(a[0])
+        const raw = this.src.texts(b.bank)[a[0]]
+        if (raw) this.ir.texts[String(textPtr(b.bank, a[0]) - ROM_BASE)] = signText(raw)
+        return push(['dssign', a[1], a[2]], said, ['waitbuttonpress'])
+      }
+      case 0x37: return push(['dssign', a[0], a[1]]) // cadre du panneau qui défile
+      case 0x38: case 0x39: return undefined
       case 0x3a: return push(msg(a[0]), ['waitbuttonpress'], ['setvar', v(1), 0]) // panneau qui défile
       case 0x3b: return set(0, 0) // sortie du panneau : fermé
       case 0x3d: return undefined
@@ -184,7 +201,7 @@ export class Compiler {
       case 0x201: return set(0, this.zone) // carte actuelle
       case 0x1cf: case 0x1d0: case 0x1d1: // Force, Flash, Anti-Brume : jamais actifs ; les activer n’est pas encore faisable
         return a[0] === 2 ? set(1, 0) : a[0] === 0 ? undefined : 'stop'
-      case 0x132: case 0x134: return set(0, 0) // Montre / application : jamais reçues
+      case 0x132: case 0x134: return set(0, 0) // Montre / application : jamais reçues (HeartGold ; Platine passe par ops/story)
       case 0x14d: return push(['dsgender', v(0)])
       case 0x14e: return push(['special', 0]) // soin de toute l'équipe (HealPlayerParty du moteur)
       case 0x157: case 0x159: case 0x15e: return set(0, 0) // dex, chaussures de course, sac : jamais donnés

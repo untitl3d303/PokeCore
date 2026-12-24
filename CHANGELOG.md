@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.8.9
+- Minimap des routes
+- Zone de Combat complète
+- Îles et casino ouverts
+- Croque-Baies à plusieurs
+- Combats figés corrigés
+- Platine et HeartGold annoncés
+
 ## 0.8.8
 - Planque Magma enfin ouverte
 

@@ -2,9 +2,11 @@
 // Mode Équipes : une équipe n'entre au Panthéon que quand tous ses membres ont battu la Ligue (petit message avant).
 import { normalizeUsername } from './netProtocol'
 import { teamOf, type TeamMap } from './teams'
+import { cleanForm } from '../unown'
 
 export interface HofMon {
   dex: number
+  form?: number // lettre de Zarbi
   shiny: boolean
   name: string // surnom (ou nom de l'espèce)
   level: number
@@ -46,7 +48,7 @@ export function cleanHofEntry(raw: unknown): HofEntry | null {
     const dex = int(o.dex, 0, 2000)
     const level = int(o.level, 1, 100)
     if (dex === null || level === null) continue
-    team.push({ dex, level, shiny: o.shiny === true, name: str(o.name, 16) })
+    team.push({ dex, form: cleanForm(o.form), level, shiny: o.shiny === true, name: str(o.name, 16) })
   }
   return { player, playSeconds, at, team }
 }

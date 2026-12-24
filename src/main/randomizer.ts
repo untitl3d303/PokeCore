@@ -4,7 +4,7 @@ import { readdir, readFile } from 'fs/promises'
 import { join } from 'path'
 import { cacheDirFor } from './mapCache'
 import { activeRom, getActiveRegion } from './romStore'
-import { isSinnoh } from './sinnohPlay'
+import { isJohto, isSinnoh } from './sinnohPlay'
 import { STD_FIND_ITEM } from '@shared/scriptVm'
 import { balancedPrice, isRegularShop, mapFieldItems, mapPickup, mapShops, shopKey, type PickupEntry } from '@shared/randomizer/itemsRandom'
 import { gameDex } from './gameData'
@@ -65,8 +65,9 @@ export function randomWild(zone: string, slot: number, original: number, area: n
 }
 
 // Starters d'origine de la région jouée.
-const originals = (): typeof ORIGINAL_STARTERS => (isSinnoh() ? SINNOH_STARTERS : getActiveRegion() === 'hoenn' ? HOENN_STARTERS : ORIGINAL_STARTERS)
+const originals = (): typeof ORIGINAL_STARTERS => (isJohto() ? JOHTO_STARTERS : isSinnoh() ? SINNOH_STARTERS : getActiveRegion() === 'hoenn' ? HOENN_STARTERS : ORIGINAL_STARTERS)
 const SINNOH_STARTERS: typeof ORIGINAL_STARTERS = [387, 390, 393] // mêmes que ceux lus dans la ROM DS (gen4Wild.test)
+const JOHTO_STARTERS: typeof ORIGINAL_STARTERS = [152, 155, 158] // idem (johtoWild.test)
 
 // Liste du special 354 (ordre ROM) avec les starters tirés.
 export function randomStarters(romList: number[]): number[] {

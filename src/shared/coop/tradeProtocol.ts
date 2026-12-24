@@ -1,6 +1,7 @@
 // Messages réseau de l'échange de monstre entre deux joueurs coop (voir tradeState.ts pour le déroulé).
 // Seul cas où des données de sauvegarde sortent de l'ordinateur : le monstre proposé, et seulement à l'autre joueur.
 import type { StoredMon } from '../mon'
+import { dropBadLetter } from '../unown'
 import type { EvoInfo } from '../evolution'
 
 // Ce qu'un joueur propose : de quoi l'afficher chez l'autre (nom, niveau, sprite de SA ROM) + le monstre complet.
@@ -50,6 +51,7 @@ export function cleanOffer(raw: unknown): TradeOffer | null {
   const level = Number(o.level)
   if (!Number.isInteger(dex) || dex < 1 || dex > 1025 || !Number.isInteger(level) || level < 1 || level > 100) return null
   const gender = o.gender === 'M' || o.gender === 'F' ? o.gender : 'N'
+  dropBadLetter(mon)
   return { uid: o.uid, name: o.name.slice(0, 20), dex, level, shiny: !!o.shiny, gender, egg: !!o.egg, able: !!o.able, mon: mon as unknown as StoredMon }
 }
 

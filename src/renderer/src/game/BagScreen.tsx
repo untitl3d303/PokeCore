@@ -13,6 +13,7 @@ import { bikeOfKey } from '@shared/bike'
 import { rodOfItem, type Rod } from '@shared/fishing'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { POKEBLOCK_CASE_ITEM, WAILMER_PAIL_ITEM } from '@shared/pokeblockCase'
+import { POFFIN_CASE_ITEM } from '@shared/sinnohPoffinBox'
 import BlockCaseScreen from './BlockCaseScreen'
 import MonIcon from './MonIcon'
 import './bag.css'
@@ -25,6 +26,8 @@ interface Props {
   onFish?: (rod: Rod) => void // Cannes : le Sac se ferme et le joueur pêche (ou le refus s'affiche sur la carte)
   onVsSeeker?: () => void // Cherche VS : le Sac se ferme et l'objet s'utilise sur la carte
   onPail?: () => void // Arrosoir (Émeraude) : le Sac se ferme et l'objet s'utilise devant l'arbre à baies
+  onRuins?: (key: string) => boolean // vrai : le geste est pris par la carte
+  onPoffins?: () => void // Boîte à Poffins (Platine) : le Sac se ferme et la boîte s'ouvre
   initialKey?: string // objet assigné : ouvre le sac directement sur lui, prêt à choisir le monstre
   // mode choix (script) : Sac bloqué sur une poche ; onPick(numéro d'objet) = choisi, onPick(null) = annulé
   choose?: { pocket: number; onPick: (num: number | null) => void }
@@ -61,7 +64,7 @@ const POCKETS: { id: number; readonly label: string }[] = [
 // Sac du joueur : on choisit un objet de soin, puis le monstre à soigner.
 const TOWN_MAP_ITEM = 361 // Carte : ouvre la carte de la région (Sinnoh)
 
-export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFish, onVsSeeker, onPail, initialKey, choose }: Props) {
+export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFish, onVsSeeker, onPail, onRuins, onPoffins, initialKey, choose }: Props) {
   const [all, setAll] = useState<BagItem[] | null>(null)
   const [pocket, setPocket] = useState(() => (choose ? Math.max(0, POCKETS.findIndex((x) => x.id === choose.pocket)) : 0)) // indice dans POCKETS
   const [team, setTeam] = useState<TeamMonView[]>([])
@@ -134,6 +137,7 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
     async (slot: number) => {
       const it = items?.[sel]
       if (!it) return
+      if (!giving && onRuins?.(it.id)) return // Johto : objet utilisé devant le mur des Ruines d'Alpha
       if (giving) {
         const r = await window.api.giveItem(slot, it.id)
         setMsg(r.message)
@@ -154,6 +158,10 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
       }
       if (it.num === POKEBLOCK_CASE_ITEM && it.usable) {
         setCaseOpen(true)
+        return
+      }
+      if (it.num === POFFIN_CASE_ITEM && it.usable && onPoffins) {
+        onPoffins()
         return
       }
       if (it.num === WAILMER_PAIL_ITEM && it.usable && onPail) {
@@ -190,7 +198,7 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
         } else await afterUse(it.id)
       }
     },
-    [items, sel, refresh, afterUse, onTeleport, onBike, onFish, onVsSeeker, onPail, onTownMap, giving]
+    [items, sel, refresh, afterUse, onTeleport, onBike, onFish, onVsSeeker, onPail, onTownMap, onPoffins, giving]
   )
 
   const forgetPick = useCallback(
@@ -361,7 +369,7 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
                     }}
                     className={`bag2-row py-2 ${i === target ? 'on' : ''}`}
                   >
-                    {m.egg ? <span className="h-8 w-8 shrink-0" /> : <MonIcon n={m.dex} />}
+                    {m.egg ? <span className="h-8 w-8 shrink-0" /> : <MonIcon n={m.dex} form={m.form} />}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1">
                         <span className="min-w-0 flex-1 truncate">

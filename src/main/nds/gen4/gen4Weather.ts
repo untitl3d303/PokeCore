@@ -6,7 +6,7 @@ import { unpacked, type NdsRom } from '../ndsRom'
 import { archive, canvas, cellImage, chars, drawScreen, palette, pngUrl, readScreen, type Img } from './gen4UiGfx'
 import { readNcer } from './gen4Gfx'
 
-const arc = (rom: NdsRom): Buffer[] => archive(rom, ['weather_sys.narc'], 65, { 6: 'RGCN', 7: 'RLCN', 38: 'RCSN' }).map((b) => unpacked(b))
+export const weatherArc = (rom: NdsRom): Buffer[] => archive(rom, ['weather_sys.narc'], 65, { 6: 'RGCN', 7: 'RLCN', 38: 'RCSN' }).map((b) => unpacked(b))
 
 // Ensembles de sprites : [découpage, pixels, palette] ; voiles : [palette, tuiles, carte].
 const RAIN = [5, 6, 7]
@@ -20,7 +20,7 @@ const GRAIN = [37, 36, 38]
 const CINDERS = [42, 44, 43]
 
 // images [pose] d'un ensemble ; `drop` poses finales laissées de côté (éclaboussure de la pluie)
-function poses(a: Buffer[], [cell, chr, pal]: number[], drop = 0): string[] {
+export function weatherPoses(a: Buffer[], [cell, chr, pal]: number[], drop = 0): string[] {
   const n = readNcer(a[cell]).cells.length - drop
   return Array.from({ length: n }, (_, i) => pngUrl(cellImage(a[cell], a[chr], palette(a[pal]), i)))
 }
@@ -30,11 +30,11 @@ export function veil(a: Buffer[], [pal, chr, scr]: number[]): Img {
 }
 
 export function readGen4Weather(rom: NdsRom): WeatherData {
-  const a = arc(rom)
+  const a = weatherArc(rom)
   const layer = (set: number[], vx: number, vy: number, alpha: number): DsSky['layer'] => ({ png: pngUrl(veil(a, set)), vx, vy, alpha })
   const sky = (s: DsSky): WeatherData['effects'][number] => ({ gammaTarget: 0, stepDelay: 20, sky: s })
-  const rain = { images: poses(a, RAIN, 1), count: 40, vx: -2, vy: 11, sway: 0 }
-  const down = { images: poses(a, DOWNPOUR), count: 36, vx: -9, vy: 9, sway: 0 }
+  const rain = { images: weatherPoses(a, RAIN, 1), count: 40, vx: -2, vy: 11, sway: 0 }
+  const down = { images: weatherPoses(a, DOWNPOUR), count: 36, vx: -9, vy: 9, sway: 0 }
   return {
     palTypes: [],
     gamma: [],
@@ -44,10 +44,10 @@ export function readGen4Weather(rom: NdsRom): WeatherData {
       [WEATHER.rain]: sky({ drops: rain }),
       [WEATHER.downpour]: sky({ drops: down }),
       [WEATHER.thunderstorm]: sky({ drops: down, flash: true }),
-      [WEATHER.snow]: sky({ drops: { images: [...poses(a, SNOW), ...poses(a, FLAKES)], count: 60, vx: -0.3, vy: 0.9, sway: 8 } }),
-      [WEATHER.blizzard]: sky({ drops: { images: poses(a, FLAKES), count: 90, vx: -4, vy: 2.5, sway: 3 }, layer: layer(BLIZZARD, -5, 3, 0.55) }),
-      [WEATHER.volcanicAsh]: sky({ drops: { images: poses(a, ASH), count: 50, vx: -0.2, vy: 0.7, sway: 6 }, layer: layer(CINDERS, -0.3, 0.6, 0.8) }),
-      [WEATHER.sandstorm]: sky({ drops: { images: poses(a, SAND, 1), count: 40, vx: -6, vy: 1, sway: 2 }, layer: layer(GRAIN, -7, 1, 0.75) }),
+      [WEATHER.snow]: sky({ drops: { images: [...weatherPoses(a, SNOW), ...weatherPoses(a, FLAKES)], count: 60, vx: -0.3, vy: 0.9, sway: 8 } }),
+      [WEATHER.blizzard]: sky({ drops: { images: weatherPoses(a, FLAKES), count: 90, vx: -4, vy: 2.5, sway: 3 }, layer: layer(BLIZZARD, -5, 3, 0.55) }),
+      [WEATHER.volcanicAsh]: sky({ drops: { images: weatherPoses(a, ASH), count: 50, vx: -0.2, vy: 0.7, sway: 6 }, layer: layer(CINDERS, -0.3, 0.6, 0.8) }),
+      [WEATHER.sandstorm]: sky({ drops: { images: weatherPoses(a, SAND, 1), count: 40, vx: -6, vy: 1, sway: 2 }, layer: layer(GRAIN, -7, 1, 0.75) }),
       // brouillard : voile blanc de la ROM, posé comme celui du moteur (transparence sur 16)
       [WEATHER.fogHorizontal]: { gammaTarget: 0, stepDelay: 20, fog: { png: '', w: 256, h: 192, sprites: 1, eva: 5, evb: 11, step: 3, tint: 0x7fff, tintCoef: 3 } }
     }
@@ -56,5 +56,5 @@ export function readGen4Weather(rom: NdsRom): WeatherData {
 
 /** Voile du brouillard (PNG base64), tel que le rangent les données météo. */
 export function gen4Fog(rom: NdsRom): string {
-  return pngUrl(veil(arc(rom), [51, 45, 47]))
+  return pngUrl(veil(weatherArc(rom), [51, 45, 47]))
 }

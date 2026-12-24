@@ -91,7 +91,7 @@ export interface ContestSession {
   rank: number
   opponents: number[] // 3 adversaires ; le joueur est toujours le 4e (indice 3)
   round1: number[] // 4 valeurs : adversaires puis joueur
-  names: { nickname: string; trainer: string; species: number; gfx: number; shiny: boolean }[] // 4 concurrents, dans l'ordre de passage de la salle
+  names: { nickname: string; trainer: string; species: number; form?: number; gfx: number; shiny: boolean }[] // 4 concurrents, dans l'ordre de passage de la salle
   outcome: ContestOutcome | null
 }
 export const PLAYER_INDEX = CONTESTANT_COUNT - 1
@@ -139,6 +139,7 @@ export const museumSlot = (category: number): number => MUSEUM_FIRST + Math.max(
 // Un gagnant gardé dans la sauvegarde
 export interface ContestWinnerSave {
   species: number // numéro national
+  form?: number // lettre de Zarbi
   nickname: string
   trainer: string
   category: number // Hall : catégorie 0-4 ; Musée / artiste : légende = catégorie x 3 + variante (0-14)

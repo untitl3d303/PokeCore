@@ -1,5 +1,9 @@
 import { EGG_DEX } from '@shared/team'
+import { contestSafeLocation } from './sinnohContestSafe'
+import { noteWatchHistory } from './sinnohWatchHistory'
+import { pruneSeals } from '@shared/sinnohSeals'
 import { tr } from '@shared/lang/tr'
+import { formOf } from '@shared/unown'
 import { localDay } from '@shared/gameClock'
 import { app } from 'electron'
 import { mkdir, readFile, writeFile } from 'fs/promises'
@@ -8,6 +12,7 @@ import { readdir, rename, unlink } from 'fs/promises'
 import { join } from 'path'
 import { newSave, STARTER_ITEMS, type SaveData, type SaveLocation, type SaveStatus, type SlotSummary, type StoredMon } from '@shared/mon'
 import { normalizePc } from '@shared/pcStorage'
+import { dsFrontierLoad } from '@shared/sinnohFrontier'
 import { saveKey } from '@shared/saveKey'
 import { emptyScriptState } from '@shared/scriptVm'
 import { START_MONEY } from '@shared/shop'
@@ -25,7 +30,8 @@ import { sinnohInitialState, sinnohNewGame } from './sinnohData'
 import { restartAtBedroom, SINNOH_HOME_SEEN } from './sinnohRestart'
 import { SINNOH_ASK_GENDER } from '@shared/sinnohLooks'
 import { setSinnohGirl } from './sinnohPlay'
-import type { Region } from '@shared/game'
+import { isDsRegion, type Region } from '@shared/game'
+import { sysIds } from '@shared/gameProfile'
 import { cacheDirFor } from './mapCache'
 import type { NewGameState } from './gbaNewGame'
 import { getRun } from './runStore'
@@ -39,6 +45,7 @@ import { countBadges } from '@shared/coop/levelCap'
 
 // Ajoute les champs absents des anciennes sauvegardes (sac et dex).
 function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
+  dsFrontierLoad(data) // Sinnoh et Johto : jeu fermé en plein combat de la Zone = série perdue
   // Anciennes sauvegardes : la liste plate `box` est rangée dans le PC.
   data.pc = normalizePc(data.pc, data.box)
   delete data.box
@@ -58,6 +65,7 @@ function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
 // Appliqué une fois ; une ancienne sauvegarde qui a déjà un monstre est laissée telle quelle (son histoire a avancé sans).
 async function initNewGame(d: SaveData): Promise<SaveData> {
   if (d.region === 'sinnoh') return initSinnoh(d)
+  if (d.region === 'johto') return initJohto(d)
   if (d.newGameInit) return d
   if (d.party.length > 0) {
     d.newGameInit = true
@@ -107,6 +115,22 @@ async function initSinnoh(d: SaveData): Promise<SaveData> {
   d.story.flags.push(SINNOH_HOME_SEEN)
   if (!d.intro) d.story.flags.push(SINNOH_ASK_GENDER) // demandé en jeu avant la première scène
   d.intro = { gender: d.intro?.gender ?? 0, rivalName: start.rivalName ?? 'Blue' }
+  d.location = start.location
+  d.newGameInit = true
+  return d
+}
+
+// Johto : départ dans la chambre. Les personnages cachés au début le restent. L'histoire n'est pas encore lue :
+// SINNOH_HOME_SEEN n'est pas posé, pour qu'elle puisse reprendre ces parties au vrai début.
+async function initJohto(d: SaveData): Promise<SaveData> {
+  setSinnohGirl(d.intro?.gender === 1)
+  await applySinnohStart(d) // aussi sur les parties commencées avant sa lecture
+  if (d.newGameInit) return d
+  const start = await sinnohNewGame()
+  if (!start) return d // sans ROM HeartGold, on réessaiera au prochain chargement
+  await lockRules(d)
+  if (!d.intro) d.story.flags.push(SINNOH_ASK_GENDER)
+  d.intro = { gender: d.intro?.gender ?? 0, rivalName: start.rivalName ?? 'Silver' }
   d.location = start.location
   d.newGameInit = true
   return d
@@ -262,6 +286,8 @@ export async function loadSave(trainerName = getProfile().trainerName): Promise<
 // Met à jour la partie EN MÉMOIRE seulement.
 export async function writeSave(data: SaveData): Promise<void> {
   blank = false
+  noteWatchHistory(data) // Sinnoh : historique de la montre
+  pruneSeals(data) // Sinnoh : sortie de l'équipe = capsule retirée
   mem = structuredClone(data)
   dirty = true
 }
@@ -270,7 +296,7 @@ export async function writeSave(data: SaveData): Promise<void> {
 export async function commitSave(location: SaveLocation | null): Promise<SaveStatus> {
   const m = await ensureLoaded()
   blank = false
-  if (location) m.location = location
+  if (location) m.location = contestSafeLocation(location, m.story) // Platine : jamais enregistré sur la scène d'un concours
   flushPlayTime()
   m.playSeconds = Math.round((m.playSeconds ?? 0) + pending)
   pending = 0
@@ -320,7 +346,7 @@ export async function selectSlot(id: string): Promise<SaveStatus> {
 
 // Recopie les monstres (équipe + PC) d'une sauvegarde dans le PC général du lanceur.
 async function syncVault(id: string, d: SaveData): Promise<void> {
-  const mons = [...d.party, ...d.pc.boxes.flat().filter((m): m is StoredMon => m !== null)]
+  const mons = [...d.party, ...(d.johtoBug?.run?.held ?? []), ...d.pc.boxes.flat().filter((m): m is StoredMon => m !== null)]
   await vaultSyncSlot(id, d.trainerName, mons)
 }
 
@@ -395,7 +421,7 @@ export async function listSlots(names: GameNames | null): Promise<SlotSummary[]>
       const sp = gameDex.species.get(p.species)
       if (!sp.exists) continue
       if (p.egg !== undefined) party.push({ dex: EGG_DEX, shiny: false, level: p.level, name: tr('OEUF', 'EGG') }) // espèce cachée
-      else party.push({ dex: sp.num, shiny: p.shiny, level: p.level, name: p.nickname ?? (names?.species[sp.num] || sp.name) })
+      else party.push({ dex: sp.num, form: formOf(sp.num, p), shiny: p.shiny, level: p.level, name: p.nickname ?? (names?.species[sp.num] || sp.name) })
     }
     const flags = d.story?.flags ?? []
     const badges = countBadges((f) => flags.includes(f), d.region)
@@ -413,6 +439,7 @@ export async function saveStatus(): Promise<SaveStatus> {
     location: m.location ?? null,
     party: m.party.length,
     introDone: m.intro !== undefined,
+    rivalName: m.intro?.rivalName,
     girl: m.intro?.gender === 1,
     trainerName: m.trainerName,
     dexCaught: m.dex.caught.length,
@@ -488,10 +515,10 @@ export async function setClockStart(): Promise<void> {
   dirty = true
 }
 
-/** Sinnoh : réponse à « garçon ou fille » d'une nouvelle partie (planches et partenaire suivent). */
+/** Sinnoh et Johto : réponse à « garçon ou fille » d'une nouvelle partie (planches et partenaire suivent). */
 export async function setSinnohGender(gender: 0 | 1): Promise<void> {
   const mem = await ensureLoaded()
-  if (mem.region !== 'sinnoh' || !mem.intro) return
+  if (!isDsRegion(mem.region) || !mem.intro) return
   mem.intro = { ...mem.intro, gender }
   mem.story.flags = mem.story.flags.filter((f) => f !== SINNOH_ASK_GENDER)
   setSinnohGirl(gender === 1)
@@ -502,8 +529,14 @@ export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?:
   const mem = await ensureLoaded()
   if (playerName !== undefined) mem.trainerName = cleanName(playerName) || 'Red'
   mem.intro = { gender, rivalName: rivalName.trim().slice(0, 10) || 'Blue' }
-  await lockRules(mem)
-  mem.location = (await startLocation()) ?? START_LOCATION
+  if (isDsRegion(mem.region)) {
+    // la partie est déjà placée dans la chambre et ses règles figées : seuls le héros et les noms changent
+    mem.story.flags = mem.story.flags.filter((f) => f !== SINNOH_ASK_GENDER)
+    setSinnohGirl(gender === 1)
+  } else {
+    await lockRules(mem)
+    mem.location = (await startLocation()) ?? START_LOCATION
+  }
   dirty = true
   return saveStatus()
 }

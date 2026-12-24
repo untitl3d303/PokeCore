@@ -54,8 +54,8 @@ export default function ContestResultsScreen({ onDone }: { onDone: () => void })
       const s = r.session
       const g = hall.hall.results
       const winner = Math.max(0, o.placing.indexOf(0))
-      const icons = await Promise.all(s.names.map((n) => window.api.getMonIcon(n.species).then(loadImg).catch(() => null)))
-      const sprites = await window.api.getBattleSprites(s.names[winner].species, s.names[winner].shiny).catch(() => null)
+      const icons = await Promise.all(s.names.map((n) => window.api.getMonIcon(n.species, n.form).then(loadImg).catch(() => null)))
+      const sprites = await window.api.getBattleSprites(s.names[winner].species, s.names[winner].shiny, { form: s.names[winner].form }).catch(() => null)
       const winImg = await loadImg(sprites?.front).catch(() => null)
       if (cancelled) return
       void audio.playSong(g.sounds.music, { loop: true, fadeMs: 150 })

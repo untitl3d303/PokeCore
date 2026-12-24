@@ -3,6 +3,7 @@ import { APP_NAME } from '@shared/constants'
 import type { RomEntry } from '@shared/rom'
 import { canPlayRegion, romNeeded } from '@shared/romKinds'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
+import { JOHTO_PLAYABLE } from '@shared/johtoGate'
 import { NoticeLine, RomRow, pickRom, type Notice } from './LauncherRoms'
 import { tr } from '@shared/lang/tr'
 import HudFrame from './ui/HudFrame'
@@ -56,6 +57,7 @@ export default function RomWelcome({ broken, onDone }: { broken: RomEntry[]; onD
             'Accepted: FireRed FR/USA (BPRF, BPRE) or LeafGreen FR/USA (BPGF, BPGE) for Kanto, Emerald FR/USA (BPEF, BPEE) for Hoenn.'
           )}
           {SINNOH_PLAYABLE && tr(' Platine FR (CPUF) pour Sinnoh.', ' Platinum FR (CPUF) for Sinnoh.')}
+          {JOHTO_PLAYABLE && tr(' HeartGold FR (IPKF) pour Johto.', ' HeartGold FR (IPKF) for Johto.')}
         </p>
         <div className="flex items-center gap-3">
           <button

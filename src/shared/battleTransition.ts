@@ -86,7 +86,7 @@ export const effectMs = (kind: TransitionKind): number => EFFECT_MS[kind]
 
 // Sortie de combat (reconstitution) : l'écran de combat s'éteint en fondu noir, puis la carte réapparaît.
 // Après une défaite le noir est plus long (le joueur « s'évanouit »).
-export type ExitKind = 'win' | 'lose' | 'flee' | 'caught'
+export type ExitKind = 'win' | 'lose' | 'flee' | 'caught' | 'draw'
 
 export function exitMs(kind: ExitKind): number {
   return kind === 'lose' ? 1100 : 380

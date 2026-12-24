@@ -38,13 +38,26 @@ export function crackedIceCells(vars: Record<number, number>, width: number, hei
 export interface IceStep {
   block: number
   mark: boolean // case notée comme fendue
+  flag?: number // Grotte de Glace : drapeau temporaire de la case fendue
 }
+
+// Grotte de Glace (Rouge Feu) : une case par drapeau temporaire 1, 2... ; cases à redessiner fendues.
+export const icefallCells = (coords: [number, number][], has: (flag: number) => boolean): { x: number; y: number }[] =>
+  coords.flatMap(([x, y], i) => (has(i + 1) ? [{ x, y }] : []))
 
 // Pas sur une case : glace fine -> compteur +1 puis bloc fendu ; glace fendue -> compteur à 0 (la table « à chaque image » lance la chute) puis bloc cassé.
 // `counter` = variable VAR_ICE_STEP_COUNT de la ROM (iceVar).
-export function iceStep(fx: StepCallbacks | undefined, callback: number, behavior: number, vars: Record<number, number>): IceStep | null {
+export function iceStep(fx: StepCallbacks | undefined, callback: number, behavior: number, vars: Record<number, number>, x = 0, y = 0): IceStep | null {
   const ice = fx?.ice
   if (!ice || callback !== ICE_CALLBACK) return null
+  if (ice.coords) {
+    // Grotte de Glace : case fine notée par son drapeau, case fendue -> variable à 1, le script de la carte fait tomber
+    const i = ice.coords.findIndex(([cx, cy]) => cx === x && cy === y)
+    if (behavior === EM_THIN_ICE) return { block: ice.cracked, mark: false, ...(i >= 0 ? { flag: i + 1 } : {}) }
+    if (behavior !== EM_CRACKED_ICE) return null
+    vars[ice.var] = 1
+    return { block: ice.broken, mark: false }
+  }
   if (behavior === EM_THIN_ICE) {
     vars[ice.var] = (vars[ice.var] ?? 0) + 1
     return { block: ice.cracked, mark: true }

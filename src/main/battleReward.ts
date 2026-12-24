@@ -2,6 +2,7 @@
 // - elle va aux monstres du joueur qui ont affronté CE monstre adverse et sont encore debout à son K.O. ;
 // - Multi Exp tenu : moitié aux porteurs debout, moitié aux participants ;
 // - combat de dresseur : × 1,5 pour chaque monstre.
+// - Sinnoh et Johto : Oeuf Chance tenu, × 1,5 avant le bonus du dresseur (la console DS).
 // Elle reste acquise même si le monstre tombe K.O. plus tard ou si le combat est perdu ensuite.
 // Elle est donnée tout de suite (messages, niveaux, attaques), avant la suite du combat (battle.ts grantExp).
 
@@ -41,7 +42,7 @@ export class ExpLedger {
   }
 
   // K.O. d'un adversaire : partage de son expérience (rend ce que chacun gagne sur CE K.O.). `holders` = porteurs de Multi Exp de l'équipe (debout ou non).
-  foeFainted(foe: string, base: number, holders: string[], trainer: boolean): Map<string, number> {
+  foeFainted(foe: string, base: number, holders: string[], trainer: boolean, lucky: string[] = []): Map<string, number> {
     const sentIn = [...(this.facing.get(foe) ?? [])].filter((p) => !this.down.has(p))
     const share = holders.filter((p) => !this.down.has(p))
     const now = new Map<string, number>()
@@ -50,6 +51,7 @@ export class ExpLedger {
     const shareExp = share.length > 0 ? Math.max(1, Math.floor(base / 2 / share.length)) : 0
     for (const uid of new Set([...sentIn, ...share])) {
       let gain = (share.includes(uid) ? shareExp : 0) + (sentIn.includes(uid) ? part : 0)
+      if (lucky.includes(uid)) gain = Math.floor((gain * 150) / 100)
       if (trainer) gain = Math.floor((gain * 150) / 100)
       this.earned.set(uid, (this.earned.get(uid) ?? 0) + gain)
       now.set(uid, gain)

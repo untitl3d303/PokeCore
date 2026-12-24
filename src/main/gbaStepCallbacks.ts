@@ -8,7 +8,8 @@
 import { Cpu, Memory } from '@shared/thumb'
 import { blTargets, romLiterals, thumbCalls } from '@shared/romScan'
 import type { StepCallbacks } from '@shared/stepFx'
-import { findSpecialTable } from './romSpecialScan'
+import { findSpecialTable, specialFunc } from './romSpecialScan'
+import { DRAW_ICEFALL_CRACKS } from '@shared/seviiSide'
 import type { Reader } from './gbaMaps'
 
 const SETSTEPCALLBACK = 0xa6
@@ -96,6 +97,27 @@ function readIce(r: Reader, f: number): Omit<NonNullable<StepCallbacks['ice']>, 
   const v = calls.find((c) => c.args[0] !== null && c.args[0]! >= 0x4000 && c.args[0]! < 0x4100)
   if (blocks.length < 2 || !v || blocks[0] === blocks[1]) return null
   return { cracked: blocks[0], broken: blocks[1], var: v.args[0]! }
+}
+
+// Grotte de Glace (Rouge Feu) : cases (octets x, y) lues dans la table que parcourt le special qui redessine la glace ;
+// leur nombre vient de la comparaison de fin de boucle.
+export function readIcefallCoords(r: Reader): [number, number][] | null {
+  const fn = specialFunc(r, DRAW_ICEFALL_CRACKS)
+  if (fn === null) return null
+  const lit = romLiterals(r.rom, fn, 30).find((v) => !(v & 1) && r.isPtr(v))
+  let last = 0
+  for (let pc = fn; pc < fn + 60; pc += 2) if ((r.u16(pc) & 0xf8ff) !== 0 && (r.u16(pc) & 0xf800) === 0x2800) last = r.u16(pc) & 0xff
+  if (lit === undefined || last < 2 || last > 30) return null
+  const cells = Array.from({ length: last + 1 }, (_, i): [number, number] => [r.u8(r.off(lit) + i * 2), r.u8(r.off(lit) + i * 2 + 1)])
+  return cells.every(([x, y]) => x > 0 && x < 64 && y > 0 && y < 64) ? cells : null
+}
+
+// Rouge Feu / Vert Feuille : seule la glace sert (les autres fonctions de pas sont du code mort).
+export function extractIcefall(r: Reader): StepCallbacks | null {
+  const t = findStepCallbackTable(r)
+  const ice = t ? readIce(r, t[4]) : null
+  const coords = readIcefallCoords(r)
+  return ice && coords ? { ice: { ...ice, id: 4, coords } } : null
 }
 
 export function extractStepCallbacks(r: Reader): StepCallbacks | null {

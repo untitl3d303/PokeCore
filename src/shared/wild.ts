@@ -5,8 +5,11 @@ export interface WildSlot {
 }
 
 export interface WildArea {
+  weights?: number[] // chances propres à la table (HeartGold) ; pêche : les mêmes pour chaque canne
   rate: number
   slots: WildSlot[]
+  letters?: number[] // Zarbi : lettre de chaque emplacement (salle des Ruines)
+  letterPool?: number[] // Zarbi (Platine) : lettres de la salle, à chances égales
 }
 
 // Tables sauvages d'une carte (en-tête du jeu : terre, eau, Éclate-Roc, pêche).

@@ -11,7 +11,7 @@ import { isSinnoh } from './sinnohPlay'
 import { loadSinnohDemo, type WallyTexts } from './sinnohPartner'
 import { speciesId } from './trainerBattle'
 
-export async function loadWallyBattle(): Promise<{ ally: StoredMon; foe: { species: string; level: number }; attackTurns?: number; texts?: WallyTexts } | null> {
+export async function loadWallyBattle(): Promise<{ ally: StoredMon; foe: { species: string; level: number }; attackTurns?: number; texts?: WallyTexts; oldMan?: boolean } | null> {
   if (isSinnoh()) return loadSinnohDemo()
   const rom = await activeRom()
   if (!rom) return null
@@ -22,7 +22,7 @@ export async function loadWallyBattle(): Promise<{ ally: StoredMon; foe: { speci
     const moves = wb.ally.moves.map((n) => gameDex.moves.all().find((m) => m.num === n)?.id as string | undefined).filter((m): m is string => !!m)
     if (!allyId || !foeId || moves.length === 0) return null
     const ally = createMon(allyId, wb.ally.level, { moves })
-    return ally ? { ally, foe: { species: foeId, level: wb.foe.level } } : null
+    return ally ? { ally, foe: { species: foeId, level: wb.foe.level }, ...(wb.oldMan ? { oldMan: true, attackTurns: 0 } : {}) } : null
   } catch {
     return null
   }

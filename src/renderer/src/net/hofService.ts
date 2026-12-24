@@ -72,7 +72,7 @@ export async function recordLeagueWin(): Promise<void> {
   const mons = team
     .filter((m) => !m.egg)
     .slice(0, 6)
-    .map((m) => ({ dex: m.dex <= MAX_SPECIES ? m.dex : 0, shiny: m.shiny, name: m.name, level: m.level }))
+    .map((m) => ({ dex: m.dex <= MAX_SPECIES ? m.dex : 0, form: m.form, shiny: m.shiny, name: m.name, level: m.level }))
   const r = await window.api.hofRecord({ player, playSeconds: 0, at: 0, team: mons }).catch(() => null)
   if (!r?.first || !room) return
   mine = r.entry

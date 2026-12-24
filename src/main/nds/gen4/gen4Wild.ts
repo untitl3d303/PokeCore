@@ -2,7 +2,10 @@
 import { TERRAIN } from '@shared/battleBg'
 import type { WildArea, WildSlot, WildTables } from '@shared/wild'
 import type { NdsRom } from '../ndsRom'
+import { isHgss } from '../hgss/hgssRom'
+import { hgssStarters, parseHgssWild } from '../hgss/hgssWild'
 import { ARCHIVES, NO_WILD, readZoneHeaders, type ZoneHeader } from './gen4Maps'
+import { addUnownPool } from './gen4Unown'
 
 export const WILD_SIZE = 424
 const EVOLUTIONS = 'poketool/personal/evo.narc' // 7 fois (méthode, valeur, cible) sur 2 octets chacun
@@ -54,14 +57,33 @@ function headerOf(rom: NdsRom, zone: number): ZoneHeader | undefined {
   return h[zone]
 }
 
+// HeartGold : mêmes heures que Platine (matin 4-9 h, jour 10-19 h, nuit 20-3 h), autres chances à la pêche et sous les rochers.
+const HGSS_ROD_WEIGHTS = [40, 30, 15, 10, 5]
+const HGSS_ROCK_WEIGHTS = [80, 20]
+// La nuit, un poisson propre à la zone prend ces emplacements (Super Canne puis Méga Canne, rangées à la suite).
+const HGSS_NIGHT_FISH = [5 + 3, 10 + 1]
+
+function hgssTables(b: Buffer, part: DayPart): WildTables {
+  const { tables, swarm } = parseHgssWild(b, part)
+  if (tables.rock) tables.rock.weights = HGSS_ROCK_WEIGHTS
+  if (tables.fish) {
+    const { fish } = tables
+    fish.weights = HGSS_ROD_WEIGHTS
+    if (part === 'nuit' && swarm.night) for (const i of HGSS_NIGHT_FISH) if (fish.slots[i].species) fish.slots[i].species = swarm.night
+  }
+  return tables
+}
+
 /** Tables de la zone à cette heure ; undefined : pas de rencontres ici. */
 export function sinnohWild(rom: NdsRom, zone: number, hour: number): WildTables | undefined {
   const file = headerOf(rom, zone)?.wild
   if (file === undefined || file === NO_WILD) return undefined
-  return parseWild(rom.narc(ARCHIVES.wild)[file], dayPart(hour))
+  const data = rom.narc(ARCHIVES.wild)[file]
+  return isHgss(rom) ? hgssTables(data, dayPart(hour)) : addUnownPool(rom, data, parseWild(data, dayPart(hour)))
 }
 
 // Le jeu de la DS laisse passer 40 % des pas puis teste le taux ; la scène de carte teste le taux seul.
+// HeartGold : 40 % en courant, à vélo ou sur l'eau (20 % en marchant, non distingué ici).
 const scaled = (a: WildArea | undefined): number | undefined => (a ? Math.max(1, Math.round(a.rate * 0.4)) : undefined)
 
 /** Taux à donner à la scène de carte (comme ceux d'une carte GBA). */
@@ -93,6 +115,7 @@ export function sinnohTerrain(rom: NdsRom, zone: number, grass: boolean, onWater
 
 /** Les trois monstres de départ : les trois premières lignées à trois stades après la 3e génération. */
 export function sinnohStarters(rom: NdsRom): number[] {
+  if (isHgss(rom)) return hgssStarters(rom)
   const evo = rom.narc(EVOLUTIONS)
   const next = (n: number): number[] => Array.from({ length: 7 }, (_, i) => evo[n]?.readUInt16LE(i * 6 + 4) ?? 0).filter(Boolean)
   const out: number[] = []

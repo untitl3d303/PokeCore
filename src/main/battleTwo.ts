@@ -4,7 +4,13 @@ import type { Battle } from '@pkmn/sim'
 import type { Owner } from '@shared/twoTrainers'
 
 export function installTwoTrainers(battle: Battle, ownerOf: (uid: string) => Owner, sideIndex = 1): void {
-  const hasOwnBench = (slot: number): boolean => battle.sides[sideIndex].pokemon.some((p) => !p.isActive && !p.fainted && ownerOf(p.name) === slot)
+  // Remplacements déjà choisis mais pas encore faits : en 3e génération, le simulateur revérifie les K.O. après CHAQUE entrée. Sans en
+  // tenir compte, il redemandait un remplaçant déjà en route et le combat se figeait (un K.O. dans chaque camp au même moment).
+  const coming = () => battle.queue.getSwitches(battle.sides[sideIndex])
+  const hasOwnBench = (slot: number): boolean => {
+    const queued = coming().map((a) => a.target)
+    return battle.sides[sideIndex].pokemon.some((p) => !p.isActive && !p.fainted && !queued.includes(p) && ownerOf(p.name) === slot)
+  }
   const b = battle as unknown as { checkFainted: () => void }
   const original = b.checkFainted.bind(battle)
   b.checkFainted = (): void => {
@@ -14,7 +20,7 @@ export function installTwoTrainers(battle: Battle, ownerOf: (uid: string) => Own
     battle.sides[sideIndex]?.active.forEach((p, slot) => {
       if (!p || !p.fainted) return
       p.status = 'fnt' as typeof p.status
-      p.switchFlag = hasOwnBench(slot)
+      p.switchFlag = !coming().some((a) => a.pokemon === p) && hasOwnBench(slot)
     })
   }
 }

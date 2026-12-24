@@ -1,5 +1,7 @@
 // Début d'une nouvelle partie de Platine : la case de la chambre (code principal) et le nom proposé pour le rival (textes).
 import type { NdsRom } from '../ndsRom'
+import { isHgss } from '../hgss/hgssRom'
+import { hgssGenderLine } from '../hgss/hgssStart'
 import { SINNOH_HOME_ZONE } from '../../../shared/sinnoh'
 import { ARCHIVES, readZoneHeaders } from './gen4Maps'
 import { readGen4Text } from './gen4Text'
@@ -39,11 +41,18 @@ function introLines(rom: NdsRom): string[] | null {
   return found.length === 1 ? found[0] : null
 }
 
+/** Toutes les répliques du discours d'ouverture de Platine (pour la scène). */
+export const sinnohIntroLines = (rom: NdsRom): string[] | null => (isHgss(rom) ? null : introLines(rom))
+
 /** Nom proposé en premier pour le rival ; null si le discours d'ouverture n'est pas reconnu. */
 export const sinnohRivalName = (rom: NdsRom): string | null => introLines(rom)?.[RIVAL_LINE] ?? null
 
 /** La question « garçon ou fille » du professeur, au format du moteur. */
 export function sinnohGenderQuestion(rom: NdsRom): string | null {
+  if (isHgss(rom)) {
+    const line = hgssGenderLine(rom)
+    return line ? engineText(line) : null
+  }
   const line = introLines(rom)?.[GENDER_LINE]
   return line ? engineText(line) : null
 }

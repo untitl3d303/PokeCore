@@ -5,6 +5,7 @@ import { ipcMain, type WebContents } from 'electron'
 import { IPC } from '@shared/api'
 import type { BattleAction } from '@shared/battle'
 import type { StoredMon } from '@shared/mon'
+import { formOf } from '@shared/unown'
 import { cleanArenaRules, battleKind } from '@shared/arena/rules'
 import { arenaBattleTeam, arenaFormat, cleanWire, isArenaSide, prepareArenaMon, type ArenaPreviewMon, type ArenaPreviewResult, type ArenaSide, type ArenaStartResult, type ArenaUpdate, type ArenaWireMon } from '@shared/arena/battle'
 import { monToken, untoken } from '@shared/coop/duel'
@@ -51,7 +52,7 @@ export async function arenaPreview(req: { rules?: unknown; teams?: unknown }): P
   const show = (m: StoredMon): ArenaPreviewMon => {
     const p = prepareArenaMon(m, rules)
     const num = gameDex.species.get(p.species).num
-    return { name: p.nickname || monToken(num), dexNum: num, level: p.level, shiny: p.shiny, ...(p.gender === 'M' || p.gender === 'F' ? { gender: p.gender } : {}) }
+    return { name: p.nickname || monToken(num), dexNum: num, form: formOf(num, p), level: p.level, shiny: p.shiny, ...(p.gender === 'M' || p.gender === 'F' ? { gender: p.gender } : {}) }
   }
   return { ok: true, teams: c.teams.map((t) => t.map(show)) }
 }

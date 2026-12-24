@@ -4,18 +4,20 @@
 import { EM_SPECIAL_ONLY } from './specialMap'
 import type { TentState } from './battleTent'
 import { MAX_STREAK } from './frontier'
+import { EM_BATTLE_DOME, FACILITY_DOME, type DomeState } from './frontierDome'
 import { EM_BATTLE_FACTORY } from './battleTent'
 import { EM_BATTLE_PIKE, FACILITY_PIKE, NUM_PIKE_ROOMS, type PikeState } from './frontierPike'
+import { EM_BATTLE_PYRAMID, EM_PYRAMID_HINT, FACILITY_PYRAMID, PYRAMID_SPECIALS, type PyramidState } from './frontierPyramid'
 
 export const FACILITY_PALACE = 2 // FRONTIER_FACILITY_PALACE
 export const FACILITY_ARENA = 3 // FRONTIER_FACILITY_ARENA
 
 export const FACILITY_FACTORY = 4 // FRONTIER_FACILITY_FACTORY
-export type HallKey = 'palace' | 'arena' | 'factory' | 'pike'
+export type HallKey = 'palace' | 'arena' | 'factory' | 'pike' | 'pyramid' | 'dome'
 export interface HallDef {
   key: HallKey
   facility: number // numéro d'installation (VAR_FRONTIER_FACILITY)
-  kind: 'fpalace' | 'farena' | 'ffactory' | 'fpike' // valeur de TentState.facility pendant un défi
+  kind: 'fpalace' | 'farena' | 'ffactory' | 'fpike' | 'fpyramid' | 'fdome' // valeur de TentState.facility pendant un défi
   rooms?: number // salles par défi quand ce n'est pas 7 combats (Fosse : 14)
   modes: number // modes de combat qui ont chacun leur série (Palais : simple, double ; Arène : un seul)
 }
@@ -24,6 +26,8 @@ export const HALLS: Record<HallKey, HallDef> = {
   arena: { key: 'arena', facility: FACILITY_ARENA, kind: 'farena', modes: 1 },
   factory: { key: 'factory', facility: FACILITY_FACTORY, kind: 'ffactory', modes: 2 }, // l'Usine : la Tente de Poivressel est à part (facility 'factory')
   pike: { key: 'pike', facility: FACILITY_PIKE, kind: 'fpike', modes: 1, rooms: NUM_PIKE_ROOMS }, // la Fosse : 14 salles, copies des monstres gardées (save.tent.run)
+  dome: { key: 'dome', facility: FACILITY_DOME, kind: 'fdome', modes: 2, rooms: 1 }, // le Dôme : tournoi à 16, série comptée en tournois (halls.dome.dome)
+  pyramid: { key: 'pyramid', facility: FACILITY_PYRAMID, kind: 'fpyramid', modes: 1 }, // la Pyramide : 7 étages puis le sommet, copies et Sac de combat (halls.pyramid)
 }
 export const hallByFacility = (facility: number): HallDef | null => Object.values(HALLS).find((h) => h.facility === facility) ?? null
 export const hallByKind = (kind: TentState['facility']): HallDef | null => Object.values(HALLS).find((h) => h.kind === kind) ?? null
@@ -39,6 +43,8 @@ export interface HallState {
   mode: number // 0 simple, 1 double
   rents?: number[] // Usine : [mode * 2 + niveau] nombre de locations et d'échanges (améliore les monstres proposés) ; absent des anciennes parties
   pike?: PikeState // Fosse : records, indice de la dame, salle en cours (absent des anciennes parties)
+  pyramid?: PyramidState // Pyramide : graines de l'étage, dresseurs battus, objets ramassés, lumière, Sac de combat
+  dome?: DomeState // Dôme : tableau du tournoi, victoires, monstres choisis (absent des anciennes parties)
   swapped?: boolean // Usine : un échange a eu lieu depuis le dernier compte (sPerformedRentalSwap)
 }
 export const newHall = (): HallState => ({ streaks: [0, 0, 0, 0], active: 0, prize: 0, heardBrain: 0, mode: 0 })
@@ -70,7 +76,7 @@ export function setHallRents(st: HallState, h: HallDef, mode: number, lvl: numbe
 const emn = (n: number): number => EM_SPECIAL_ONLY + n
 export const EM_BATTLE_PALACE = emn(237) // CallBattlePalaceFunction (VAR_0x8004 = sous-fonction)
 export const EM_BATTLE_ARENA = emn(240) // CallBattleArenaFunction
-export const HALL_SPECIALS = [EM_BATTLE_PALACE, EM_BATTLE_ARENA, EM_BATTLE_FACTORY, EM_BATTLE_PIKE] // l'Usine : CallBattleFactoryFunction, aussi appelée par la Tente de Poivressel (qui reste à elle)
+export const HALL_SPECIALS = [EM_BATTLE_PALACE, EM_BATTLE_ARENA, EM_BATTLE_FACTORY, EM_BATTLE_PIKE, EM_BATTLE_PYRAMID, EM_BATTLE_DOME, ...PYRAMID_SPECIALS, EM_PYRAMID_HINT] // l'Usine : CallBattleFactoryFunction, aussi appelée par la Tente de Poivressel (qui reste à elle)
 export const HALL_FACILITY_OF: Record<number, HallDef> = { [EM_BATTLE_PALACE]: HALLS.palace, [EM_BATTLE_ARENA]: HALLS.arena }
 
 // Sous-fonctions (VAR_0x8004) atteintes par les scripts des deux installations

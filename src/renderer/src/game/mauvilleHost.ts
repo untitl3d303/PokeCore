@@ -3,8 +3,8 @@
 // vieil homme du Centre (barde), salle de jeux (chance des machines à sous, roulette).
 import { avatarBikeValue } from '@shared/bike'
 import {
-  CYCLING_SPECIALS, EM_BARD_SONG_CHANGED, EM_CURRENT_MAUVILLE_MAN, EM_CYCLING_BEGIN, EM_CYCLING_FINISH, EM_CYCLING_RECORD,
-  EM_CYCLING_STATE, EM_PLAY_BARD_SONG, EM_PLAY_ROULETTE, EM_SLOT_MACHINE_ID, EM_SWAP_REGISTERED_BIKE, GET_PLAYER_AVATAR_BIKE, GRID_SPECIALS
+  CYCLING_SPECIALS, EM_CURRENT_MAUVILLE_MAN, EM_CYCLING_BEGIN, EM_CYCLING_FINISH, EM_CYCLING_RECORD,
+  EM_CYCLING_STATE, EM_PLAY_ROULETTE, EM_SLOT_MACHINE_ID, EM_SWAP_REGISTERED_BIKE, GET_PLAYER_AVATAR_BIKE, GRID_SPECIALS
 } from '@shared/mauville'
 import { bikeKind, endCyclingChallenge, startCyclingChallenge } from './bikeState'
 
@@ -22,7 +22,7 @@ export interface MauvilleHost {
   roulette: (vars: number) => Promise<boolean> // écran de la roulette (VAR_0x8004 = table et tarif) ; vrai : moins que la mise minimale à la sortie
 }
 
-const HANDLED = [...CYCLING_SPECIALS, ...GRID_SPECIALS, EM_CURRENT_MAUVILLE_MAN, EM_BARD_SONG_CHANGED, EM_PLAY_BARD_SONG, EM_SLOT_MACHINE_ID, EM_PLAY_ROULETTE]
+const HANDLED = [...CYCLING_SPECIALS, ...GRID_SPECIALS, EM_CURRENT_MAUVILLE_MAN, EM_SLOT_MACHINE_ID, EM_PLAY_ROULETTE]
 export const isMauvilleSpecial = (id: number): boolean => HANDLED.includes(id)
 
 // Record de la Piste Cyclable : {STR_VAR_1} chocs, {STR_VAR_2} temps, note dans VAR_RESULT (textes de la ROM).
@@ -93,7 +93,6 @@ export async function mauvilleHostSpecial(id: number, ctx: Ctx | undefined, host
     return 0
   }
   if (id === EM_CURRENT_MAUVILLE_MAN) return result(0) // le barde
-  if (id === EM_BARD_SONG_CHANGED) return result(0)
   // GetSlotMachineId : chance de la machine VAR_0x8004 (tables de la ROM + tendance de Myokara), lue par playslotmachine
   if (id === EM_SLOT_MACHINE_ID) return result(await window.api.slotLuck(vars[0x8004] ?? 0))
   // PlayRoulette : entrée (mise minimale, OUI / NON), jeu, sortie ; la console laisse VAR_0x8004 = 1 si les jetons ne suffisent plus
@@ -102,5 +101,5 @@ export async function mauvilleHostSpecial(id: number, ctx: Ctx | undefined, host
     if (ctx) ctx.vars[0x8004] = broke ? 1 : 0
     return 0
   }
-  return 0 // PlayBardSong : plus tard, le script continue
+  return 0
 }

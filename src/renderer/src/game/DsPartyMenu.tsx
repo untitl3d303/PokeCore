@@ -7,6 +7,7 @@ import { moveOn, partyList, partyMoves, partySelect, withMessage, type DsMenuSki
 import { tr } from '@shared/lang/tr'
 import { moveScene, movesScene, summaryScene } from '@shared/dsSheet'
 import { audio } from '../audio'
+import { dsMonIconUrl } from './dsMonIconUrl'
 import DsScreen, { useDsKeys, useImages } from './DsScreen'
 import { useDsSkin } from './dsSkin'
 
@@ -24,18 +25,16 @@ interface Props {
 }
 
 type View = 'list' | 'select' | 'moves' | 'summary' | 'check' | 'move'
-type DsApi = { getDsMonIcon?: (dex: number) => Promise<string | null> }
 
 // Icônes de la créature (2 images de 32x32 l'une sous l'autre) : celles de Platine si le canal existe.
-const icons = new Map<number, Promise<string | null>>()
-function iconOf(dex: number): Promise<string | null> {
-  let p = icons.get(dex)
+const icons = new Map<string, Promise<string | null>>()
+const iconKey = (m?: { dexNum?: number; look?: { form?: number } }): string => `${m?.dexNum ?? 0}-${m?.look?.form ?? 0}`
+function iconOf(key: string): Promise<string | null> {
+  let p = icons.get(key)
   if (!p) {
-    const ds = (window.api as unknown as DsApi).getDsMonIcon
-    p = Promise.resolve(ds ? ds(dex) : null)
-      .then((u) => u ?? window.api.getMonIcon(dex))
-      .catch(() => null)
-    icons.set(dex, p)
+    const [dex, form] = key.split('-').map(Number)
+    p = dsMonIconUrl(dex, form).catch(() => null)
+    icons.set(key, p)
   }
   return p
 }
@@ -52,14 +51,14 @@ function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & {
   const [cursor, setCursor] = useState(0)
   const [slot, setSlot] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
-  const [urls, setUrls] = useState<Record<number, string>>({})
+  const [urls, setUrls] = useState<Record<string, string>>({})
   const [pose, setPose] = useState(0)
 
-  const dexKey = mons.map((m) => m.dexNum ?? 0).join()
+  const dexKey = mons.map(iconKey).join()
   useEffect(() => {
     let alive = true
-    for (const n of new Set(mons.map((m) => m.dexNum ?? 0)))
-      if (n > 0) void iconOf(n).then((u) => alive && u && setUrls((o) => ({ ...o, [n]: u })))
+    for (const key of new Set(dexKey.split(',')))
+      if (!key.startsWith('0-')) void iconOf(key).then((u) => alive && u && setUrls((o) => ({ ...o, [key]: u })))
     const t = setInterval(() => setPose((p) => p ^ 1), 133)
     return () => {
       alive = false
@@ -67,7 +66,7 @@ function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dexKey])
-  const sheets = useImages(mons.map((m) => urls[m.dexNum ?? 0]))
+  const sheets = useImages(mons.map((m) => urls[iconKey(m)]))
   const frames = useMemo(() => sheets.map((s) => (s ? [cut(s, 0, 0, 32, 32), cut(s, 0, s.height >= 64 ? 32 : 0, 32, 32)] : null)), [...sheets])
   const list: DsMon[] = mons.map((m, i) => ({ ...m, icon: frames[i]?.[m.fainted ? 0 : pose] as Img | undefined }))
 

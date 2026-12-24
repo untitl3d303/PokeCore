@@ -8,6 +8,8 @@ import { readTiles, type MapMatrix } from './gen4Maps'
 import { makeCanvas, type Canvas } from './gen4Raster'
 import { tileKind } from './gen4Tiles'
 import type { NdsRom } from '../ndsRom'
+import { fillGaps } from '../hgss/hgssGaps'
+import { gappyArea } from './gen4Area'
 
 export const TILE = 16
 export const BLOCK_PX = 512
@@ -39,36 +41,38 @@ const OVER = 16 // sous un pont, tout ce qui est nettement plus haut que les pie
  * (plus au sud et au-dessus du sol). Tablier : un pixel d'une case à deux niveaux, au-dessus de quelqu'un qui
  * passe dessous, va toujours dans la couche haute (ceux du tablier sont dessinés par-dessus elle).
  */
-export function topMask(c: Canvas, stands: Stand[]): Uint8Array {
+export function topMask(c: Canvas, stands: Stand[], k = 1): Uint8Array {
+  // k : image dessinée à k pixels par pixel du jeu (décor net), hauteurs comprises
+  const tile = TILE * k
   const out = new Uint8Array(c.w * c.h)
-  const cols = Math.ceil(c.w / TILE)
-  const col0 = c.x0 / TILE
+  const cols = Math.ceil(c.w / tile)
+  const col0 = c.x0 / tile
   const rows: (Stand[] | undefined)[] = new Array(cols * c.h)
   const bridges = new Set(stands.filter((s) => s.deck !== null).map((s) => `${s.tx},${s.tz}`))
   for (const s of stands) {
     const x = s.tx - col0
     if (x < 0 || x >= cols) continue
-    const feet = Math.round((s.tz + 1) * TILE - LIFT * s.h) - c.y0
-    for (let y = Math.max(0, feet - PANEL); y < Math.min(c.h, feet); y++) (rows[y * cols + x] ??= []).push(s)
+    const feet = Math.round(((s.tz + 1) * TILE - LIFT * s.h) * k) - c.y0
+    for (let y = Math.max(0, feet - PANEL * k); y < Math.min(c.h, feet); y++) (rows[y * cols + x] ??= []).push(s)
   }
   for (let y = 0; y < c.h; y++)
     for (let x = 0; x < c.w; x++) {
       const i = y * c.w + x
       const h = c.height[i]
-      const list = rows[y * cols + Math.floor(x / TILE)]
+      const list = rows[y * cols + Math.floor(x / tile)]
       if (!list || h === -Infinity) continue
       const z = c.y0 + y + 0.5 + LIFT * h
       let near = list[0]
       let best = Infinity
       for (const s of list) {
-        const d = Math.abs(z - (s.tz * TILE + DEPTH))
+        const d = Math.abs(z - (s.tz * TILE + DEPTH) * k)
         if (d < best) {
           best = d
           near = s
         }
       }
-      const front = z > near.tz * TILE + DEPTH && h > near.h + ABOVE
-      const deck = bridges.has(`${Math.floor((c.x0 + x) / TILE)},${Math.floor(z / TILE)}`) && list.some((s) => s.deck !== null && h >= s.h + OVER)
+      const front = z > (near.tz * TILE + DEPTH) * k && h > (near.h + ABOVE) * k
+      const deck = bridges.has(`${Math.floor((c.x0 + x) / tile)},${Math.floor(z / tile)}`) && list.some((s) => s.deck !== null && h >= (s.h + OVER) * k)
       if (front || deck) out[i] = 1
     }
   return out
@@ -111,6 +115,7 @@ export function renderBlock(rom: NdsRom, m: MapMatrix, bx: number, bz: number, a
     }
   // d'abord tout l'opaque, ensuite les surfaces transparentes (ombres, eau...)
   drawScene(rom, c, list)
+  if (gappyArea(rom, areaAt(bz * m.width + bx))) fillGaps(c.color, BLOCK_PX, BLOCK_PX)
   for (const b of near) stands.push(...blockStands(rom, b.land, b.x, b.z, m.altitudes?.[b.i]))
   const top = topMask(c, stands)
   const set = new CellSet()

@@ -10,7 +10,7 @@ export interface ContestHostDeps {
   play: (slot: number, category: number, rank: number) => Promise<ContestOutcome | null> // écran du concours
   results: () => Promise<void> // écran des résultats
   painting: (n: number) => Promise<void> // tableau n (0 = artiste, 1-8 Hall, 9-13 Musée)
-  monPic: (species: number) => void // image du monstre qui entre en salle (0 = la cacher)
+  monPic: (species: number, form?: number) => void // image du monstre qui entre en salle (0 = la cacher)
 }
 
 export const isContestHostSpecial = (id: number): boolean => SESSION_SPECIALS.includes(id) || id === CH.showPic || id === CH.hidePic
@@ -24,8 +24,8 @@ export async function contestHostSpecial(id: number, ctx: SpecialCtx | undefined
   }
   if (id === CH.showPic) {
     const s = await window.api.contestSession()
-    const species = s?.names[Math.max(0, Math.min(3, vars[0x8006] ?? 0))]?.species ?? 0
-    if (species) deps.monPic(species)
+    const who = s?.names[Math.max(0, Math.min(3, vars[0x8006] ?? 0))]
+    if (who?.species) deps.monPic(who.species, who.form)
     return 0
   }
   const r = await window.api.contestSpecial(id, { v8004: vars[0x8004] ?? 0, v8005: vars[0x8005] ?? 0, v8006: vars[0x8006] ?? 0, rank: vars[VAR_CONTEST_RANK] ?? 0, category: vars[VAR_CONTEST_CATEGORY] ?? 0 })

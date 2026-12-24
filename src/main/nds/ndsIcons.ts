@@ -127,7 +127,7 @@ function calibrate(rom: NdsRom, run: Buffer): number {
 }
 
 // Tuiles 4 bits du fichier d'icône (mâle ou femelle), 1024 octets.
-function iconChars(arc: Buffer[], num: number, female: boolean): Buffer {
+function iconChars(arc: Buffer[], num: number, female: boolean): Buffer { // num = groupe d'images
   const raw = unpacked(arc[FIRST_ICON + num * 2 + (female ? 1 : 0)])
   if (raw.toString('latin1', 0, 4) !== 'RGCN') throw new Error('icône invalide')
   const size = raw.readUInt32LE(40)
@@ -136,13 +136,14 @@ function iconChars(arc: Buffer[], num: number, female: boolean): Buffer {
 }
 
 // Icône 32x64 : deux images 32x32 superposées (l'animation de menu alterne les deux).
-export function readMonIcon(rom: NdsRom, num: number, female = false): NdsImage {
+export function readMonIcon(rom: NdsRom, num: number, female = false, group = num): NdsImage {
   if (!Number.isInteger(num) || num < 1 || num > 649) throw new RangeError(`numéro de monstre hors plage : ${num}`)
   const arc = rom.narc('a/0/0/7')
-  const useFemale = female && !!arc[FIRST_ICON + num * 2 + 1]?.length
-  const px = tilesToIndexed(iconChars(arc, num, useFemale), 32, 64)
+  const useFemale = female && !!arc[FIRST_ICON + group * 2 + 1]?.length
+  const px = tilesToIndexed(iconChars(arc, group, useFemale), 32, 64)
   const pal = readPalette(arc[0])
-  const entry = bankTable(rom)[num]
+  // la table des banques range les formes deux places plus loin que leurs images (après les deux oeufs)
+  const entry = bankTable(rom)[group === num ? num : group + 2]
   const bank = (useFemale ? entry >> 4 : entry & 15) % Math.max(1, pal.length / 64)
   const rgba = new Uint8Array(px.length * 4)
   for (let i = 0; i < px.length; i++) {

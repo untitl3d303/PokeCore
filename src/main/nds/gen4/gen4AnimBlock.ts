@@ -28,7 +28,7 @@ function partAnim(rom: NdsRom, i: Instance, model: DsModel, part: DsMeshPart): P
   }
   let cache = parts.get(model)
   if (!cache) parts.set(model, (cache = new Map()))
-  if (!cache.has(part)) cache.set(part, propPartAnim(propLoops(rom, i.p.prop!), part.material, areaOf(rom, i.area).propTex))
+  if (!cache.has(part)) cache.set(part, propPartAnim(propLoops(rom, i.p.prop!, areaOf(rom, i.area).build), part.material, areaOf(rom, i.area).propTex))
   return cache.get(part)
 }
 
@@ -38,7 +38,7 @@ export function instances(rom: NdsRom, land: number, area: number, cx: number, c
     p,
     pos: [cx + p.pos[0], p.pos[1] + (p.terrain ? altitude : 0), cz + p.pos[2]],
     area,
-    motion: p.prop === undefined ? null : propMotion(propLoops(rom, p.prop))
+    motion: p.prop === undefined ? null : propMotion(propLoops(rom, p.prop, areaOf(rom, area).build))
   }))
 }
 
@@ -56,7 +56,7 @@ export function drawScene(rom: NdsRom, c: Canvas, list: Instance[], moving?: Set
 }
 
 // rectangle (pixels d'écran, calé sur 16) balayé par un objet pendant tout son mouvement
-function swept(rom: NdsRom, i: Instance, c: Canvas): { x: number; y: number; w: number; h: number } | null {
+export function swept(rom: NdsRom, i: Instance, c: Pick<Canvas, 'x0' | 'y0' | 'w' | 'h'>): { x: number; y: number; w: number; h: number } | null {
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
   for (const [s] of i.motion!.steps)
     for (const part of posed(rom, i, s).parts)

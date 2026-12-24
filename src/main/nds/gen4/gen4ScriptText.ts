@@ -83,8 +83,19 @@ function paragraphs(text: string): string[][] {
   return out
 }
 
+/** Texte d'un panneau : les lignes de la ROM telles quelles (nom du lieu, puis sa phrase), deux par page. */
+export const KEPT_BREAK = '\v' // la boîte de dialogue recolle les lignes, pas celle-ci (DsDialog)
+export function signText(raw: string): string {
+  const lines = cleanCodes(raw).split(/[\n\r\f]/).map((l) => l.trim()).filter(Boolean)
+  const pages: string[] = []
+  for (let i = 0; i < lines.length; i += 2) pages.push(lines.slice(i, i + 2).join(KEPT_BREAK))
+  return pages.join('\n\n')
+}
+
+// Une attente de touche écrite à la fin du texte (\r, \f) est gardée : « \n\n » final, le message attend le joueur.
 export function engineText(raw: string): string {
-  return paragraphs(cleanCodes(raw))
+  const clean = cleanCodes(raw)
+  const pages = paragraphs(clean)
     .flatMap((words) => {
       const lines = wrap(words)
       const out: string[] = []
@@ -92,4 +103,5 @@ export function engineText(raw: string): string {
       return out
     })
     .join('\n\n')
+  return pages && /[\r\f]\s*$/.test(clean) ? pages + '\n\n' : pages
 }

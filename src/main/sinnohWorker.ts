@@ -4,11 +4,15 @@
 import { parentPort } from 'worker_threads'
 import { composeMoving, composeZone, type SinnohMoving } from './nds/gen4/gen4Compose'
 import type { SinnohReply, SinnohRequest } from './nds/gen4/sinnohImages'
-import { openNds, type NdsRom } from './nds/ndsRom'
+import type { NdsRom } from './nds/ndsRom'
+import { openGen4 } from './nds/hgss/hgssRom'
+import { SEABREAK_DIR, seabreakRom } from './nds/gen4/sinnohSeabreak'
 
 let open: { path: string; rom: NdsRom } | null = null
 const jobs: { id: number; steps: Generator<undefined, SinnohMoving> }[] = []
 
+// route 224 ouverte : le dossier demandé le dit, la ROM servie change avec lui
+const romFor = (rom: NdsRom, cacheDir: string): NdsRom => (cacheDir.endsWith(SEABREAK_DIR) ? seabreakRom(rom) : rom)
 const reply = (r: SinnohReply): void => parentPort?.postMessage(r)
 const failed = (id: number, e: unknown): void => reply({ id, error: e instanceof Error ? e.message : String(e) })
 
@@ -34,10 +38,10 @@ parentPort?.on('message', (m: SinnohRequest) => {
       for (const j of jobs.splice(0)) failed(j.id, 'ROM changée')
       open?.rom.close()
       open = null
-      open = { path: m.romPath, rom: openNds(m.romPath) }
+      open = { path: m.romPath, rom: openGen4(m.romPath) }
     }
-    if (!m.moving) return reply({ id: m.id, images: composeZone(open.rom, m.cacheDir, m.zone) })
-    jobs.push({ id: m.id, steps: composeMoving(open.rom, m.cacheDir, m.zone) })
+    if (!m.moving) return reply({ id: m.id, images: composeZone(romFor(open.rom, m.cacheDir), m.cacheDir, m.zone) })
+    jobs.push({ id: m.id, steps: composeMoving(romFor(open.rom, m.cacheDir), m.cacheDir, m.zone) })
     if (jobs.length === 1) setImmediate(step)
   } catch (e) {
     failed(m.id, e)

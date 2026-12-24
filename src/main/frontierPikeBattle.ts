@@ -98,7 +98,7 @@ export async function pikeKeep(results: { uid: string; hp: number; status?: stri
 // Défaite totale pendant le défi de la Fosse : retour à l'accueil, rien ne change pour la vraie équipe (ni argent, ni soin)
 export async function pikeBlackout(save: SaveData): Promise<{ group: number; index: number; x: number; y: number } | null> {
   const s = save.tent
-  if (!s?.run || s.facility !== 'fpike' || !s.lobby) return null
+  if (!s?.run || (s.facility !== 'fpike' && s.facility !== 'fpyramid') || !s.lobby) return null
   s.status = 4
   await writeSave(save)
   return { group: s.lobby.group, index: s.lobby.index, x: s.lobby.x, y: s.lobby.y }
