@@ -79,10 +79,10 @@ That's it. Players connect directly to each other (peer-to-peer). Next time, any
 ## Screenshots
 
 <p align="center">
-  <a href=".github/screenshots/lobby-settings.png"><img src=".github/screenshots/lobby-settings.png" alt="Co-op lobby: mode, difficulty, shiny rate and level cap" width="49%" /></a>
+  <a href=".github/screenshots/lobby-settings.png"><img src=".github/screenshots/lobby-settings.png" alt="Co-op lobby: region, mode, difficulty, shiny rate and co-op options" width="49%" /></a>
   <a href=".github/screenshots/lobby-nuzlocke.png"><img src=".github/screenshots/lobby-nuzlocke.png" alt="Co-op lobby: Nuzlocke and Soul Link rules" width="49%" /></a>
   <a href=".github/screenshots/lobby-randomizer.png"><img src=".github/screenshots/lobby-randomizer.png" alt="Co-op lobby: randomizer options" width="49%" /></a>
-  <a href=".github/screenshots/lobby-players.png"><img src=".github/screenshots/lobby-players.png" alt="Co-op lobby: players and friend invites" width="49%" /></a>
+  <a href=".github/screenshots/lobby-players.png"><img src=".github/screenshots/lobby-players.png" alt="Co-op lobby: teams, level cap, players and friend invites" width="49%" /></a>
 </p>
 
 <p align="center"><sub>Only the launcher is shown here. Everything you see in game (maps, monsters, battles, music) is read from your own ROM, and I don't have the rights to publish those images.</sub></p>
