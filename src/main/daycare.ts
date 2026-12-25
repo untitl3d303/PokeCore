@@ -43,7 +43,8 @@ import { noteShinyGift } from './shinyHunt'
 import { getRun, shinyOddsFor } from './runStore'
 import { randomTrade } from './randomizer'
 import { genderString } from './gbaGenderStrings'
-import { GENDER_STRING_SPECIALS } from '@shared/specialCoverage'
+import { EM_RIVAL_SON_DAUGHTER, GENDER_STRING_SPECIALS } from '@shared/specialCoverage'
+import { worldGender } from '@shared/pronoun'
 import { kantoPartySpecial } from './kantoParty'
 import { seviiSideSpecial } from './seviiSide'
 
@@ -77,6 +78,10 @@ function speciesIdOf(num: number): string | null {
   if (num < 1 || num > MAX_SPECIES) return null
   return Dex.species.all().find((x) => x.num === num && !x.forme)?.id ?? null
 }
+
+// Texte choisi selon le joueur : son pronom ; « fils / fille » parle de l'ami (Hoenn) : le héros qui décide du monde.
+const specialGender = (id: number, intro: { gender: 0 | 1; pronoun?: 0 | 1 } | undefined): 0 | 1 =>
+  id === EM_RIVAL_SON_DAUGHTER ? worldGender(intro?.gender === 1, 'hoenn', intro?.pronoun) : (intro?.pronoun ?? intro?.gender ?? 0)
 
 // Natures dans l'ordre de la ROM (personnalité % 25).
 export const GEN3_NATURES = ['hardy', 'lonely', 'brave', 'adamant', 'naughty', 'bold', 'docile', 'relaxed', 'impish', 'lax', 'timid', 'hasty', 'serious', 'jolly', 'naive', 'modest', 'mild', 'quiet', 'bashful', 'rash', 'calm', 'gentle', 'sassy', 'careful', 'quirky']
@@ -188,7 +193,7 @@ export async function daycareSpecial(id: number, v8004: number, v8005: number): 
   if (safari) return safari
   const save = await loadSave()
   // textes choisis selon le sexe du joueur (Émeraude : « grand garçon », « fils »...) -> {STR_VAR_1}
-  if (GENDER_STRING_SPECIALS.includes(id)) return { result: 0, str: { 0: await genderString(id, save.intro?.gender ?? 0) } }
+  if (GENDER_STRING_SPECIALS.includes(id)) return { result: 0, str: { 0: await genderString(id, specialGender(id, save.intro)) } }
   const d = save.daycare ?? emptyDaycare()
   const c = await context()
   const done = async (r: SpecialResult): Promise<SpecialResult> => {

@@ -2,7 +2,7 @@
 // Règles : src/shared/rotatingGate.ts ; tables, feuille de tuiles, durées et bruitage : cache rotgate.json.
 import Phaser from 'phaser'
 import { GBA_FRAME_MS } from '@shared/gait'
-import { gateStep, puzzleOf, startOrientations, type GateDir, type RotGateData, type RotGatePuzzle } from '@shared/rotatingGate'
+import { gateStep, puzzleOf, type GateDir, type RotGateData, type RotGatePuzzle } from '@shared/rotatingGate'
 import { audio } from '../audio'
 
 export interface RotGatePayload {
@@ -33,11 +33,9 @@ export function rotGateOf(p: RotGatePayload | null | undefined, group: number, m
 const KEY = 'rotgate'
 
 export class RotGateFx {
-  private orient: number[]
   private sprites: Phaser.GameObjects.Sprite[] = []
 
-  constructor(private scene: Phaser.Scene, private pay: RotGatePayload, private puzzle: RotGatePuzzle, private tile: number) {
-    this.orient = startOrientations(puzzle)
+  constructor(private scene: Phaser.Scene, private pay: RotGatePayload, private puzzle: RotGatePuzzle, private tile: number, private orient: number[], private onTurn: (orient: number[]) => void) {
     if (!scene.textures.exists(KEY)) {
       const tex = scene.textures.addImage(KEY, pay.image)
       pay.data.shapes.forEach((s, i) => tex?.add(`s${i}`, 0, 0, s.y, s.size, s.size))
@@ -56,6 +54,7 @@ export class RotGateFx {
       const s = this.sprites[r.turn.gate]
       void audio.playSe(this.pay.data.se)
       this.scene.tweens.add({ targets: s, angle: s.angle + (r.turn.clockwise ? 90 : -90), duration: frames * GBA_FRAME_MS, ease: 'Linear' })
+      this.onTurn([...this.orient])
     }
     return r.stop
   }

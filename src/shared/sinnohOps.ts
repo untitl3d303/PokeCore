@@ -71,7 +71,6 @@ export async function runDsOp(op: string, a: number[], c: DsContext): Promise<bo
     case 'dsresult': vars[a[0]] = state.result ?? 1; return true
     case 'dsbadge': vars[a[1]] = c.flags.has(SINNOH_BADGE + value(a[0])) ? 1 : 0; return true
     case 'dsbadges': vars[a[0]] = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => c.flags.has(SINNOH_BADGE + n)).length; return true
-    case 'dsgender': vars[a[0]] = host.gender?.() ?? 0; return true
     case 'dstime': vars[a[0]] = dsTimeOfDay(new Date().getHours()); return true
     case 'dsrandom': vars[a[0]] = Math.floor(Math.random() * Math.max(1, value(a[1]))); return true
     case 'dsfacing': vars[a[0]] = DS_DIR[host.facing?.() ?? 1] ?? 1; return true

@@ -76,7 +76,7 @@ import { buildScriptIr } from './scriptIr'
 import { eventScriptRoots, readMapEvents } from './gbaEvents'
 import { SECRET_BASE_OPEN_BLOCKS } from './gbaSecretBase'
 import { trickDoorEvents } from './gbaTrickHouse'
-import { arrowCells } from '@shared/rotatingTiles'
+import { arrowCells, arrowStart } from '@shared/rotatingTiles'
 import { isBaseMap, isSbBehavior } from '@shared/secretBase'
 import { hasStepFx } from '@shared/stepFxRules'
 import { decorTileBlocks } from './gbaDecor'
@@ -169,7 +169,8 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
             return { ...o, text }
           })
           const script = buildScriptIr(reader, opTable, std, [...objects.map((o) => o.script), ...eventScriptRoots(events)], multiTable, stdStrings, listMenus)
-          if (Object.values(script.scripts).some((c) => c.some((ins) => ins[0] === 'initrotatingtilepuzzle' && ins[1] === 1))) script.rotArrows = arrowCells(layoutBlocks(reader, table.groups[g][i]).blocks, m.width) // flèches de la Maison Piège 7
+          const rotStart = arrowStart(script.scripts)
+          if (rotStart !== null) script.rotArrows = arrowCells(layoutBlocks(reader, table.groups[g][i]).blocks, m.width, rotStart) // flèches de la Maison Piège 7 et de l'arène d'Algatia
           // blocs posés par les scripts (setmetatile) : on les dessine à part pour que la scène puisse les mettre en place
           const metaIds = new Set<number>()
           for (const code of Object.values(script.scripts)) for (const ins of code) if (ins[0] === 'setmetatile') metaIds.add(ins[3] & 0x3ff)
@@ -240,7 +241,7 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
               walls: m.walls.some((v) => v > 0) ? m.walls : undefined,
               wildAttr: m.wildAttr.some((v) => v >> 9 !== 0 || spinDir(v & 0x1ff) || (v & 0x1ff) === SPIN_STOP || ARROW_WARP[v & 0x1ff] || isSbBehavior(v & 0x1ff) || hasStepFx(v & 0x1ff)) ? m.wildAttr : undefined, // rencontres, cases flèche, tapis de sortie, effets sous les pieds
               reflect: m.reflect,
-              script: m.meta ? { ...script, meta: { ids: m.meta.ids, coll: m.meta.coll, ...(baseMap ? { beh: m.meta.beh } : {}) } } : script,
+              script: m.meta ? { ...script, meta: { ids: m.meta.ids, coll: m.meta.coll, beh: m.meta.beh } } : script,
               events,
               doors: m.doors ? { cells: m.doors.cells, open: m.doors.open, close: m.doors.close } : undefined,
               anim: m.anim ? { cells: m.anim.cells, phases: m.anim.phases, cols: m.anim.cols, tickMs: m.anim.tickMs, slot: m.anim.slot } : null,

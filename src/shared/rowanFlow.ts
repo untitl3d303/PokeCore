@@ -1,6 +1,7 @@
 // Déroulé du discours d'ouverture de Sinnoh, dans l'ordre de la console (avec ses retours en arrière).
 // Code pur : l'écran fournit l'affichage, les touches et le son ; les tests fournissent les leurs.
 import type { Pronoun } from './pronoun'
+import { heroChoice } from './heroChoice'
 import { introTools } from './introTools'
 import { creatureHops } from './rowanCreature'
 import { ROWAN, ROWAN_LINES } from './rowanIntro'
@@ -31,7 +32,7 @@ export interface RowanResult {
   gender: 0 | 1
   playerName: string
   rivalName: string
-  /** Johto : choisi à part de l'apparence. */
+  /** Choisi à part de l'apparence. */
   pronoun?: Pronoun
 }
 
@@ -43,6 +44,9 @@ export async function runRowan(io: RowanIo, texts: string[], pseudo: string): Pr
   let player = pseudo
   let rival = texts[ROWAN.rivalChoices[1]]
   let gender: 0 | 1 = 0
+  let pronoun: Pronoun = 0
+  const ours = heroChoice()
+  let told = false // la note du pronom ne se répète pas
   io.names(player, rival)
 
   const { tween, layer, clear, fadeOut, fadeIn, fade, slide } = introTools(io)
@@ -132,14 +136,14 @@ export async function runRowan(io: RowanIo, texts: string[], pseudo: string): Pr
   await io.say(ROWAN.aboutYou)
   await fade('prof', 0)
 
-  // ---- garçon ou fille, puis le nom
+  // ---- l'apparence, le pronom, puis le nom (à la place de « garçon ou fille » de la console)
   const side = { boy: CENTRE_SHIFT, girl: -CENTRE_SHIFT }
   for (;;) {
     clear()
     io.set({ boy: { a: 0, x: side.boy, frame: 0 }, girl: { a: 0, x: side.girl, frame: 0 } })
     await fade('boy', 1)
     await fade('girl', 1)
-    await io.say(ROWAN.gender)
+    await io.say(ours.look)
     gender = 0
     let answered = false
     let tick = 0
@@ -165,19 +169,25 @@ export async function runRowan(io: RowanIo, texts: string[], pseudo: string): Pr
     const chosen = gender ? 'girl' : 'boy'
     await fade(gender ? 'boy' : 'girl', 0, 6)
     await slide(chosen, 0)
-    await io.say(gender ? ROWAN.confirmGirl : ROWAN.confirmBoy)
+    await io.say(ours.confirm)
     if (!(await yesNo())) {
       clear()
       await fade(chosen, 0)
       continue
     }
+    clear()
+    if (!told) await io.say(ours.note)
+    told = true
+    await io.say(ours.ask)
+    pronoun = (await io.menu('yesno', [...ours.pronouns], false)) === 1 ? 1 : 0
+    clear()
     await io.say(ROWAN.giveName)
     await fadeOut()
     player = await io.askName('player', pseudo)
     io.names(player, rival)
     clear()
     await fadeIn()
-    await io.say(gender ? ROWAN.nameGirl : ROWAN.nameBoy)
+    await io.say(pronoun ? ROWAN.nameGirl : ROWAN.nameBoy)
     const ok = await yesNo()
     clear()
     await fade(chosen, 0)
@@ -235,5 +245,5 @@ export async function runRowan(io: RowanIo, texts: string[], pseudo: string): Pr
   }
   await io.wait(9)
   await fadeOut()
-  return { gender, playerName: player, rivalName: rival }
+  return { gender, playerName: player, rivalName: rival, pronoun }
 }

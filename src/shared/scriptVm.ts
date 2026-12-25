@@ -2,8 +2,11 @@ import type { Redirect } from './sinnohTurnback'
 import { decodeMovements, type Dir, type MoveAct } from './movement'
 import { ROM_BASE, type IrInstr, type ScriptIR } from './scriptIr'
 import { fillDs, newDsState, runDsOp } from './sinnohOps'
+import { agreePlayer, pronounOf } from './pronoun'
+import { genderSite } from './pronounBranch'
 import { isSinnohLocalFlag, SINNOH_HIGH_LOCAL_VARS } from './sinnohFlags'
-import type { RotArrows } from './rotatingTiles'
+import type { RotArrows, RotSpots } from './rotatingTiles'
+import type { RotGateSpots } from './rotatingGate'
 import { EM_CABLE_CAR } from './hoennScenes'
 import { CREATE_EVENT_MON } from './eventIslands'
 import { ticketGift } from './eventTickets'
@@ -37,6 +40,8 @@ export interface ScriptState {
   beaten?: Record<number, number> // heure (ms) de la dernière victoire par dresseur : réglage « Dresseurs reset »
   lilycove?: import('./lilycoveLady').LilycoveState // Émeraude : dame du Centre de Nénucrique du jour et son état ; absent dans les anciennes parties
   rematch?: RematchState // Émeraude : revanches en attente, pas comptés, appels (shared/emRematch) ; absent dans les anciennes parties
+  rotSpots?: RotSpots // Émeraude : statues déplacées par les flèches tournantes de la carte du moment (shared/rotatingTiles)
+  rotGates?: RotGateSpots // Émeraude : portes tournantes de la carte du moment (shared/rotatingGate)
 }
 
 // Comme ClearTempFieldEventData du jeu à chaque changement de carte : drapeaux 0x00-0x1F et variables 0x4000-0x400F remis à zéro
@@ -278,6 +283,18 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
   const known = (id: number): boolean => host.knowsSpecial?.(id) ?? true
   let cur: Frame = { script: String(entry), index: 0 }
   const stack: Frame[] = []
+  // Apparence et pronom différents : la question va à l'un ou à l'autre selon ses branches (shared/pronounBranch) ;
+  // quand c'est un autre personnage qui change (l'ami du héros dessiné), ses phrases sont accordées au pronom.
+  let agreeTalk = false
+  const askGender = (code: IrInstr[], asked: number, mayBePlayer = true): number => {
+    const look = host.gender?.() === 1 ? 1 : 0
+    const pronoun = pronounOf(host)
+    if (pronoun === look) return look
+    const { site, differ } = genderSite(ir, code, cur.index, asked)
+    if (site === 'player' && mayBePlayer) return pronoun
+    agreeTalk ||= differ
+    return look
+  }
 
   const getVar = (id: number): number => (id >= VAR_BASE ? vars[id] ?? 0 : id)
   const textAt = (ptr: number): string => ir.texts[String(ptr - ROM_BASE)] ?? ''
@@ -354,7 +371,8 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           }
           break
         }
-        case 'checkplayergender': vars[VAR_RESULT] = host.gender?.() ?? 0; break
+        case 'checkplayergender': vars[VAR_RESULT] = askGender(code, VAR_RESULT); break
+        case 'dsgender': vars[a[0]] = askGender(code, a[0], a[1] === 1); break // a[1] : la question peut parler du joueur
         case 'op_c7': host.textColor?.(a[0]); break
         case 'playse': host.sound?.('se', a[0]); break
         case 'playfanfare': host.sound?.('fanfare', a[0]); break
@@ -616,8 +634,9 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           }
           // texte en RAM (msgbox gStringVar4, Tente de combat) : celui que le special précédent a préparé
           const text = withWords(fillDs(ptr >>> 24 === 2 ? buffers[3] : textAt(ptr), ds).replace(/\{STR([1-3])\}/g, (_m, n: string) => buffers[Number(n) - 1]))
-          if (host.showText) await host.showText(text)
-          else await host.message(text)
+          const said = agreeTalk ? agreePlayer(text, pronounOf(host)) : text
+          if (host.showText) await host.showText(said)
+          else await host.message(said)
           break
         }
         case 'yesnobox': loop.decision(); vars[VAR_RESULT] = (await host.yesNo()) ? 1 : 0; break
@@ -757,7 +776,10 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           { const key = emRoomKey(a[1], vars, flags); if (key !== undefined) { vars[a[0]] = key; break } }
           if (known(a[1])) loop.decision(); vars[a[0]] = (await host.special(a[1], vars[0x8004] ?? 0, { vars, buffers, flags, trainer: lastTrainer })) & 0xffff; break
         default: {
-          const show = async (t: string): Promise<void> => (host.showText ?? host.message)(withWords(fillDs(t, ds)))
+          const show = async (t: string): Promise<void> => {
+            const text = withWords(fillDs(t, ds))
+            await (host.showText ?? host.message)(agreeTalk ? agreePlayer(text, pronounOf(host)) : text)
+          }
           const done = await runDsOp(op, a, { vars, host, state: ds, flags, textAt, show, decision: () => loop.decision() })
           if (done === 'end') return
           if (!done) host.unsupported?.(op)

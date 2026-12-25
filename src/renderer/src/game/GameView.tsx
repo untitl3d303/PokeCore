@@ -43,6 +43,8 @@ import { setSightCheck } from '../net/pvpAuto'
 import type { IntroPayload } from '@shared/api'
 import type { SaveStatus } from '@shared/mon'
 import type { StageOp } from '@shared/scriptVm'
+import { addRotSpots, rotSpotOps } from '@shared/rotatingTiles'
+import { arrivalOrientations } from '@shared/rotatingGate'
 import { audio } from '../audio'
 import { BERRY_SPECIALS, berryItemText, isBerryItem, EM_BERRY_PICK, EM_BERRY_PLANT, EM_BERRY_REMOVE, EM_BERRY_WATER, VAR_ITEM_ID } from '@shared/berryTree'
 import { loadBerryField, markBerryObjects, type BerryField } from './berryField'
@@ -172,7 +174,9 @@ import { PAD_EVENT } from '../input/gamepad'
 import { bikeOfKey, keepRidingOnMap } from '@shared/bike'
 import { rodOfItem, type Rod } from '@shared/fishing'
 import { heroPronoun, setHeroPronoun } from './heroPronoun'
-import { atMachTopSpeed, isCycling, resetCyclingChallenge, setBikeGirl, setBikeMap, setBikeMusic, setCycling } from './bikeState'
+import { worldGender } from '@shared/pronoun'
+import { heroChoice } from '@shared/heroChoice'
+import { atMachTopSpeed, isCycling, resetCyclingChallenge, bikeGirl, setBikeGirl, setBikeMap, setBikeMusic, setCycling } from './bikeState'
 import { isMauvilleSpecial, mauvilleHostSpecial } from './mauvilleHost'
 import { isPowderSpecial, powderHostSpecial } from './berryPowderHost'
 import BerryCrushScreen from './BerryCrushScreen'
@@ -563,14 +567,19 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   // Positions/apparitions décidées par les scripts de chargement : rejouées quand la scène de la carte est créée.
   const askSinnohGender = async (state: ScriptState): Promise<void> => {
     sceneRef.current?.turnObject(255, 'up')
-    const question = await window.api.sinnohGender()
-    if (question) await new Promise<void>((done) => openDialog(question, done))
-    const pick = await new Promise<number>((resolve) => setMenu({ options: [tr('Garçon', 'Boy'), tr('Fille', 'Girl')], cancelable: false, resolve }))
-    const girl = pick === 1
+    const ours = heroChoice()
+    const names = (await window.api.sinnohGender()) ?? [tr('Apparence 1', 'Look 1'), tr('Apparence 2', 'Look 2')]
+    const ask = async (text: string, options: string[]): Promise<number> => {
+      await new Promise<void>((done) => openDialog(text, done))
+      return new Promise<number>((resolve) => setMenu({ options, cancelable: false, resolve }))
+    }
+    const girl = (await ask(ours.look, names)) === 1
+    const pronoun = (await ask(ours.note + ours.ask, [...ours.pronouns])) === 1 ? 1 : 0
     state.flags = state.flags.filter((f) => f !== SINNOH_ASK_GENDER)
     await window.api.setStory(state)
-    await window.api.sinnohGender(girl ? 1 : 0)
+    await window.api.sinnohGender(girl ? 1 : 0, pronoun)
     setBikeGirl(girl)
+    setHeroPronoun(pronoun)
     const at = sceneRef.current?.getTile()
     clearMapCache()
     faceUp.current = true
@@ -810,14 +819,16 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         if (silent) stageOps.current.push({ k: 'warp', index, x, y })
         else sceneRef.current?.setWarpPos(index, x, y)
       },
-      gender: getMapRegion() === 'sinnoh' ? () => (res0.current?.heroGirl ? 1 : 0) : undefined,
-      pronoun: getMapRegion() === 'sinnoh' ? () => heroPronoun() ?? (res0.current?.heroGirl ? 1 : 0) : undefined,
+      gender: () => (getMapRegion() === 'sinnoh' ? (res0.current?.heroGirl ? 1 : 0) : worldGender(bikeGirl(), getMapRegion(), heroPronoun())),
+      pronoun: () => heroPronoun() ?? ((getMapRegion() === 'sinnoh' ? res0.current?.heroGirl : bikeGirl()) ? 1 : 0),
       setObjectPos: (id, x, y) => {
         if (silent) stageOps.current.push({ k: 'pos', id, x, y })
         else sceneRef.current?.setObjectPos(id, x, y)
       },
       rotatingTiles: async (op, color, arrows) => {
-        if (!silent) await sceneRef.current?.rotatingTiles(op, color, arrows)
+        const placed = silent ? undefined : await sceneRef.current?.rotatingTiles(op, color, arrows)
+        const at = destRef.current
+        if (placed?.length && at) state.rotSpots = addRotSpots(state.rotSpots, at.group, at.index, placed) // rangé avec l'histoire à la fin du script
       },
       turnObject: (t, d) => {
         if (silent) stageOps.current.push({ k: 'turn', target: t, dir: d })
@@ -2283,6 +2294,15 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           }
         }
         arrivalTile.current = null
+        // arène d'Algatia : statues gardées entre téléporteurs et après un rechargement, remises au départ quand on sort
+        const rotStory = await loadStory()
+        const rotOps = rotSpotOps(rotStory.rotSpots, here.group, here.index, ir?.rotArrows)
+        if (rotOps.length) stageOps.current.push(...rotOps)
+        else delete rotStory.rotSpots
+        // portes tournantes : gardées dans la partie (une partie rechargée les retrouve), remises au départ quand on sort
+        const gateTurns = rotPay && rotPuzzle ? arrivalOrientations(rotPay.data, rotPuzzle, rotStory.rotGates, here.spawn, { width: res.map.width, height: res.map.height, collision: res.map.collision, entries: res.map.warps }) : null
+        if (gateTurns) rotStory.rotGates = { group: here.group, map: here.index, orient: [...gateTurns] }
+        else delete rotStory.rotGates
         // Tour des Dresseurs : défi quitté abandonné, mise en page des étages Double et K.O.
         if (getMapRegion() === 'kanto') await towerApplyFloor(destRef.current ? { group: destRef.current.group, index: destRef.current.index } : null, (c) => putMetatile(true, c.x, c.y, c.id, c.coll !== 0, c.attr, c.coll))
         if (sys.current === sysIds('emerald')) {
@@ -2322,7 +2342,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           collision: res.map.collision.slice(), // copie : setmetatile (portes, barrières) ne doit pas rester dans la carte en cache
           anim: animData,
           doors: doorData,
-          gates: rotPay && rotPuzzle ? { pay: rotPay, puzzle: rotPuzzle } : null,
+          gates: rotPay && rotPuzzle && gateTurns ? {
+            pay: rotPay, puzzle: rotPuzzle, orient: gateTurns,
+            onTurn: (orient) => {
+              if (!story.current) return
+              story.current.rotGates = { group: here.group, map: here.index, orient }
+              void window.api.setStory(story.current)
+            }
+          } : null,
           meta: metaData,
           blocks: res.map.blocks,
           neighbors,
@@ -2570,7 +2597,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           ledges: res.map.ledges,
           elevations: res.map.elevations,
           walls: res.map.walls,
-          wildAttr: res.map.wildAttr,
+          wildAttr: res.map.wildAttr?.slice(), // copie, comme la collision : la nature d'une case change avec setmetatile
           dsGym: res.map.dsGym,
           iceBlocks: res.map.iceBlocks,
           dsFollow: res.map.dsFollow,

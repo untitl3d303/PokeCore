@@ -73,3 +73,49 @@ export function gateStep(data: RotGateData, p: RotGatePuzzle, orient: number[], 
   }
   return { stop: false }
 }
+
+// Orientations rangées dans la partie : comme le jeu, une partie rechargée les garde ; sortir de la carte les remet au départ.
+export interface RotGateSpots { group: number; map: number; orient: number[] }
+
+const validOrient = (o: unknown): o is number[] => Array.isArray(o) && o.length > 0 && o.length <= 32 && o.every((v) => Number.isInteger(v) && v >= 0 && v <= 3)
+
+export function cleanRotGates(v: RotGateSpots | undefined): RotGateSpots | undefined {
+  return v && typeof v === 'object' && Number.isInteger(v.group) && Number.isInteger(v.map) && validOrient(v.orient) ? v : undefined
+}
+
+// Orientations à l'arrivée sur la carte. Partie enregistrée au milieu de l'arène sans ses portes (avant la 0.8.11) : on prend
+// celles d'un trajet possible de l'entrée jusqu'au joueur, sinon il peut rester enfermé derrière une porte revenue au départ.
+export function arrivalOrientations(data: RotGateData, p: RotGatePuzzle, saved: RotGateSpots | undefined, at: { x: number; y: number } | undefined, grid: { width: number; height: number; collision: number[]; entries: { x: number; y: number }[] }): number[] {
+  const kept = cleanRotGates(saved)
+  if (kept && kept.group === p.group && kept.map === p.map && kept.orient.length === p.gates.length) return [...kept.orient]
+  const start = startOrientations(p)
+  if (!at || grid.entries.some((e) => e.x === at.x && e.y === at.y)) return start
+  return walkTo(data, p, start, at, grid) ?? start
+}
+
+const STEPS: [GateDir, number, number][] = [['up', 0, -1], ['down', 0, 1], ['left', -1, 0], ['right', 1, 0]]
+const MAX_STATES = 400000
+
+function walkTo(data: RotGateData, p: RotGatePuzzle, start: number[], at: { x: number; y: number }, grid: { width: number; height: number; collision: number[]; entries: { x: number; y: number }[] }): number[] | null {
+  const coll = (x: number, y: number): number => (x < 0 || y < 0 || x >= grid.width || y >= grid.height ? 1 : grid.collision[y * grid.width + x])
+  const key = (x: number, y: number, o: number[]): string => `${x},${y},${o.join('')}`
+  const queue = grid.entries.map((e) => ({ x: e.x, y: e.y, o: start }))
+  const seen = new Set(queue.map((q) => key(q.x, q.y, q.o)))
+  for (let i = 0; i < queue.length && i < MAX_STATES; i++) {
+    const q = queue[i]
+    if (q.x === at.x && q.y === at.y) return q.o
+    for (const [dir, dx, dy] of STEPS) {
+      const x = q.x + dx
+      const y = q.y + dy
+      if (coll(x, y) !== 0) continue
+      const o = [...q.o]
+      if (gateStep(data, p, o, dir, x, y, (a, b) => coll(a, b) === 1).stop) continue
+      const k = key(x, y, o)
+      if (!seen.has(k)) {
+        seen.add(k)
+        queue.push({ x, y, o })
+      }
+    }
+  }
+  return null
+}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import BirchBg, { EXT, STAGE_W } from './BirchBg'
 import { tr } from '@shared/lang/tr'
 import type { BirchIntroPayload } from '@shared/api'
+import { heroChoice } from '@shared/heroChoice'
 import { audio, SE } from '../audio'
 import DialogBox from './DialogBox'
 import { closeDialog, openDialogAuto, setNameVars, waitDialogButton } from './dialogBus'
@@ -9,11 +10,12 @@ import { useIntroPrompts } from './IntroPrompts'
 
 interface Props {
   data: BirchIntroPayload
-  onDone: (result: { gender: 0 | 1; rivalName: string; playerName: string }) => void
+  onDone: (result: { gender: 0 | 1; rivalName: string; playerName: string; pronoun: 0 | 1 }) => void
 }
 
 // Numéros des textes (ordre du discours, voir gbaBirchIntro.ts).
-const T = { welcome: 0, monIntro: 1, main: 2, andYou: 3, boyOrGirl: 4, name: 5, soItsYou: 6, youAre: 7, ready: 8 }
+const T = { welcome: 0, monIntro: 1, main: 2, andYou: 3, name: 5, // 4 : « garçon ou fille ? », remplacée par l'apparence et le pronom
+  soItsYou: 6, youAre: 7, ready: 8 }
 const FRAME = 1000 / 60
 const ROUTE_122 = 374 // musique du discours si la ROM ne l'a pas donnée
 
@@ -115,7 +117,10 @@ export default function BirchIntro({ data, onDone }: Props) {
     }
 
     void (async () => {
-      const g = data.meta.genderOptions
+      const ours = heroChoice()
+      const looks = [data.meta.rivalNames[0] || 'BRENDAN', data.meta.rivalNames[1] || 'MAY']
+      let told = false // la note du pronom ne se répète pas
+      let pronoun: 0 | 1 = 0
       void audio.playSong(data.meta.song ?? ROUTE_122, { loop: true, fadeMs: 0 })
       await veil(0)
       await wait(216)
@@ -159,8 +164,8 @@ export default function BirchIntro({ data, onDone }: Props) {
       spr('player', { on: true, alpha: 0, x: 180 })
       await Promise.all([fade(['player'], 16, 2), light(true, 1)])
       for (;;) {
-        await openDialogAuto(data.texts[T.boyOrGirl])
-        const pick = (await choose(g)) as 0 | 1
+        await openDialogAuto(ours.look)
+        const pick = (await choose(looks)) as 0 | 1
         if (pick !== stRef.current.gender) {
           // l'ancienne image sort à droite (4 px par image) en s'effaçant, la nouvelle entre depuis le bord
           for (let a = 16; a > 0; a--) {
@@ -175,6 +180,10 @@ export default function BirchIntro({ data, onDone }: Props) {
           }
         }
         gender = pick
+        if (!told) await say(ours.note.trim())
+        told = true
+        await openDialogAuto(ours.ask)
+        pronoun = (await choose([...ours.pronouns])) as 0 | 1
         await say(data.texts[T.name])
         // écran de saisie du nom : noir, puis retour ; nom proposé tiré dans la liste du jeu
         closeDialog()
@@ -186,7 +195,7 @@ export default function BirchIntro({ data, onDone }: Props) {
         await veil(0)
         await openDialogAuto(data.texts[T.soItsYou])
         if ((await choose([tr('OUI', 'YES'), tr('NON', 'NO')])) === 0) break
-        // NON : retour à « garçon ou fille ? »
+        // NON : retour au choix de l'apparence
       }
       closeDialog()
       // le joueur s'efface, l'estrade revient au centre, Seko et le monstre reviennent
@@ -229,7 +238,7 @@ export default function BirchIntro({ data, onDone }: Props) {
         set({ white: k / 16 })
       }
       await wait(20)
-      onDone({ gender, rivalName: data.meta.rivalNames[gender === 0 ? 1 : 0] ?? '', playerName: player })
+      onDone({ gender, rivalName: data.meta.rivalNames[gender === 0 ? 1 : 0] ?? '', playerName: player, pronoun })
     })()
   }, [data, onDone, species, choose, askName])
 

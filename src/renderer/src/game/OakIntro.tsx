@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { tr } from '@shared/lang/tr'
 import type { OakIntroPayload } from '@shared/api'
+import { heroChoice } from '@shared/heroChoice'
 import { audio, SCENE_BGM, SE } from '../audio'
 import DialogBox from './DialogBox'
 import { closeDialog, openDialogAuto, setNameVars, waitDialogButton } from './dialogBus'
@@ -9,7 +10,7 @@ import OakIntroStage, { STAGE0, STAGE_W, type PicKey, type StageState } from './
 
 interface Props {
   data: OakIntroPayload
-  onDone: (result: { gender: 0 | 1; rivalName: string; playerName: string }) => void
+  onDone: (result: { gender: 0 | 1; rivalName: string; playerName: string; pronoun: 0 | 1 }) => void
 }
 
 // Numéros des textes du discours, dans l'ordre où la ROM les range.
@@ -83,7 +84,6 @@ export default function OakIntro({ data, onDone }: Props) {
     }
 
     void (async () => {
-      const g = data.meta.gender
       // noir 80 images, décor + Prof. + estrade, musique du discours, fondu depuis le noir (délai 5), 80 images
       await wait(80)
       set({ pic: 'oak', eva: 16, platform: true })
@@ -132,15 +132,30 @@ export default function OakIntro({ data, onDone }: Props) {
       set({ ball: null })
       await wait(48)
       await say(data.texts[T.aboutYou])
-      // le Prof. s'efface (fondu, délai 2), 48 images, question sans image puis GARÇON / FILLE
+      // le Prof. s'efface (fondu, délai 2), 48 images, question sans image puis les deux apparences
       await picOut()
       await wait(48)
-      if (g) await openDialogAuto(g.question)
-      const gender = (await choose(g?.options ?? [tr('GARÇON', 'BOY'), tr('FILLE', 'GIRL')])) as 0 | 1
-      closeDialog()
-      const me: PicKey = gender === 0 ? 'red' : 'leaf'
-      await picIn(me)
-      await wait(32)
+      const ours = heroChoice()
+      let gender: 0 | 1 = 0
+      let me: PicKey = 'red'
+      for (;;) {
+        await openDialogAuto(ours.look)
+        gender = (await choose(['RED', 'LEAF'])) as 0 | 1
+        closeDialog()
+        me = gender === 0 ? 'red' : 'leaf'
+        await picIn(me)
+        await wait(32)
+        await openDialogAuto(ours.confirm)
+        if ((await choose([tr('OUI', 'YES'), tr('NON', 'NO')])) === 0) break
+        // NON : l'image s'efface, retour au choix
+        closeDialog()
+        await picOut()
+        await wait(16)
+      }
+      // le pronom, à part de l'apparence
+      await say(ours.note.trim())
+      await openDialogAuto(ours.ask)
+      const pronoun = (await choose([...ours.pronouns])) as 0 | 1
       await say(data.texts[T.asksName])
       let player = ''
       for (;;) {
@@ -216,7 +231,7 @@ export default function OakIntro({ data, onDone }: Props) {
       }
       set({ veil: 1 })
       await wait(20)
-      onDone({ gender, rivalName: rival, playerName: player })
+      onDone({ gender, rivalName: rival, playerName: player, pronoun })
     })()
   }, [data, onDone, species, choose, askName])
 

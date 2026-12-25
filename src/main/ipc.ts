@@ -1362,7 +1362,7 @@ export function registerIpc(): void {
     const list = Array.isArray(who) ? (who as TownMapWho[]) : []
     return sinnohTownMap(list.filter((w) => typeof w?.id === 'string' && [w.group, w.index, w.x, w.y].every(Number.isInteger)).slice(0, 8))
   })
-  ipcMain.handle(IPC.sinnohGender, (_e, pick?: number) => sinnohGender(pick === 0 || pick === 1 ? pick : undefined))
+  ipcMain.handle(IPC.sinnohGender, (_e, pick?: number, pronoun?: number) => sinnohGender(pick === 0 || pick === 1 ? pick : undefined, pronoun === 0 || pronoun === 1 ? pronoun : undefined))
   ipcMain.handle(IPC.sinnohStarterCase, () => starterCaseData())
   ipcMain.handle(IPC.johtoStarterCase, () => johtoStarterCaseData())
   ipcMain.handle(IPC.johtoLabBalls, (_e, group: unknown, index: unknown) => (Number.isInteger(group) && Number.isInteger(index) ? johtoLabBalls(group as number, index as number) : null))

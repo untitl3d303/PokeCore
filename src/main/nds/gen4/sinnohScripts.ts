@@ -104,10 +104,14 @@ function open(rom: NdsRom): Game {
   return game
 }
 
+// Platine : la question « garçon ou fille ? » choisit presque toujours ce que dit l'ami (l'autre héros) : l'apparence
+// répond. Exception nommée : la zone dont les deux phrases parlent du joueur, où le pronom répond.
+const PLAYER_TALK = new Set(['T07R0101'])
+
 export function sinnohScripts(rom: NdsRom, zone: number, ids: number[]): ZoneScripts {
   const game = open(rom)
   const header = game.zones[zone]
-  const compiler = new Compiler(game, zone)
+  const compiler = new Compiler(game, zone, !isHgss(rom) && PLAYER_TALK.has(header.name))
   const entries = new Map<number, number>()
 
   const script = (file: number, index: number, bank: number, common: boolean): number => {

@@ -18,6 +18,6 @@ export interface ScriptIR {
   elevator?: import('./kantoScenes').ElevatorData // ascenseurs de Kanto (specials 216, 440, 273, 306, 352)
   anne?: import('./kantoScenes').AnneData // départ du Paquebot (special 401)
   fanNames?: string[] // Fan Club de Safrania : les deux champions cités (special 165)
-  rotArrows?: RotArrows // Maison Piège 7 : cases fléchées de la carte (shared/rotatingTiles)
+  rotArrows?: RotArrows // arène d'Algatia et Maison Piège 7 : cases fléchées de la carte (shared/rotatingTiles)
   moves?: Record<string, number[]> // décalage d'une suite de mouvements (applymovement) -> octets, sans le 0xFE final
 }

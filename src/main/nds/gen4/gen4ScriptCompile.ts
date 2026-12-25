@@ -56,7 +56,7 @@ export class Compiler {
   private done = new Set<number>()
   private banks = new Set<number>()
 
-  constructor(private src: Sources, private zone = 0) {
+  constructor(private src: Sources, private zone = 0, private playerTalk = false) {
     this.ir.texts[String(NAMES_BASE)] = '{PLAYER}'
     this.ir.texts[String(NAMES_BASE + 1)] = '{RIVAL}'
   }
@@ -204,7 +204,7 @@ export class Compiler {
       case 0x1cf: case 0x1d0: case 0x1d1: // Force, Flash, Anti-Brume : jamais actifs ; les activer n’est pas encore faisable
         return a[0] === 2 ? set(1, 0) : a[0] === 0 ? undefined : 'stop'
       case 0x132: case 0x134: return set(0, 0) // Montre / application : jamais reçues (HeartGold ; Platine passe par ops/story)
-      case 0x14d: return push(['dsgender', v(0)])
+      case 0x14d: return push(['dsgender', v(0), ...(this.playerTalk ? [1] : [])])
       case 0x14e: return push(['special', 0]) // soin de toute l'équipe (HealPlayerParty du moteur)
       case 0x157: case 0x159: case 0x15e: return set(0, 0) // dex, chaussures de course, sac : jamais donnés
       case 0xe5: { // combat de dresseur lancé par le script, puis sa phrase de défaite

@@ -1,5 +1,11 @@
 # Notes de version
 
+## 0.8.11
+- Arènes d'Émeraude débloquées
+- Pilier Céleste accessible
+- Grottes fermées corrigées
+- Pronom au choix
+
 ## 0.8.10
 - Combats sans fin corrigés
 - Cadres au choix

@@ -641,7 +641,7 @@ export interface PreloadApi {
   johtoPhoneCaller: (who: number) => Promise<import('./johtoPhone').PhoneCaller | null>
   johtoStarterCase: () => Promise<import('./johtoStarterCase').JohtoCaseData<string> | null>
   johtoLabBalls: (group: number, index: number) => Promise<import('./johtoLabBalls').JohtoLabBalls | null>
-  sinnohGender: (pick?: 0 | 1) => Promise<string | null> // sans choix : la question de la ROM ; avec : retenu
+  sinnohGender: (pick?: 0 | 1, pronoun?: 0 | 1) => Promise<[string, string] | null> // sans choix : noms des deux héros (ROM) ; avec : retenu
   sinnohFly: () => Promise<{ name: string; group: number; index: number; x: number; y: number }[]> // villes déjà visitées
   sinnohMoving: (group: number, index: number) => Promise<{ doors: import('./doorAnim').DoorInfo | null; anim: import('./sinnohAnim').SinnohAnim | null; heal?: import('./dsHeal').DsHealArt } | null> // décor animé, après le fixe
   sinnohSharp: (group: number, index: number, at: import('./sharpDecor').PieceSpot, options: import('./sharpDecor').SharpOptions) => Promise<import('./sharpDecor').SharpImages | null> // une pièce du décor net

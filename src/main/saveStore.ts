@@ -516,11 +516,11 @@ export async function setClockStart(): Promise<void> {
   dirty = true
 }
 
-/** Sinnoh et Johto : réponse à « garçon ou fille » d'une nouvelle partie (planches et partenaire suivent). */
-export async function setSinnohGender(gender: 0 | 1): Promise<void> {
+/** Sinnoh et Johto : apparence et pronom d'une nouvelle partie (planches et partenaire suivent). */
+export async function setSinnohGender(gender: 0 | 1, pronoun?: 0 | 1): Promise<void> {
   const mem = await ensureLoaded()
   if (!isDsRegion(mem.region) || !mem.intro) return
-  mem.intro = { ...mem.intro, gender }
+  mem.intro = { ...mem.intro, gender, ...(pronoun === 0 || pronoun === 1 ? { pronoun } : {}) }
   mem.story.flags = mem.story.flags.filter((f) => f !== SINNOH_ASK_GENDER)
   setSinnohGirl(gender === 1)
   dirty = true

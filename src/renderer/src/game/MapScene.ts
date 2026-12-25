@@ -35,7 +35,7 @@ import { advance, closeDialog, closeScriptDialog, getDialogState, isDialogOpen, 
 import { runFishing } from './fishingRun'
 import { ARROW_WARP, SPIN_STOP, spinDir } from '@shared/spinTiles'
 import { diveKind, forcedSlide, ICE, isWaterfall, waterfallBlocksStep, type SlideKind } from '@shared/dive'
-import { rotatedFacing, rotatingMoves, type RotArrows } from '@shared/rotatingTiles'
+import { rotatedFacing, rotatingMoves, type Dir as RotDir, type RotArrows } from '@shared/rotatingTiles'
 import { FALL_WARP, STRENGTH_BUTTON, doorEnterable, isStepWarp } from '@shared/warpTiles'
 import { moveIntent, newTurnState, releaseTurn, TURN_HOLD_MS } from '@shared/turnInPlace'
 import { latestDirection, pushKey, removeKey } from '@shared/heldDirection'
@@ -66,6 +66,7 @@ import { GhostLayer } from './ghosts'
 import { attachStepFx, type StepFx } from './stepFxHost'
 import { WeatherFx, flashRadii } from './weatherFx'
 import { RotGateFx, type RotGatePayload } from './rotGateFx'
+import { swapTile } from '@shared/tileSwap'
 import type { RotGatePuzzle } from '@shared/rotatingGate'
 import { FALLBACK_RADII, clampLevel, defaultFlashLevel, flashSpeed, flashUsedLevel, radiusOf, stepRadius } from '@shared/flash'
 import { Follower } from './follower'
@@ -337,7 +338,7 @@ export interface MapSceneData {
   stepWeather?: (x: number, y: number) => void // case météo (Émeraude) : change la météo sans arrêter le joueur
   stepBehavior?: (behavior: number, x: number, y: number) => void // comportement de la case atteinte (sols fendus d'Émeraude)
   hasFrameScript?: () => boolean
-  gates?: { pay: RotGatePayload; puzzle: RotGatePuzzle } | null // portes tournantes (arène de Cimetronelle, Émeraude)
+  gates?: { pay: RotGatePayload; puzzle: RotGatePuzzle; orient: number[]; onTurn: (orient: number[]) => void } | null // portes tournantes (arène de Cimetronelle, Émeraude)
   canSpot?: (o: ObjectEvent) => Promise<boolean> // un dresseur qui te voit : vrai s'il n'a pas encore été battu
   canPair?: (a: ObjectEvent, b: ObjectEvent) => Promise<boolean> // Émeraude : deux dresseurs simples qui te voient ensemble = un seul combat double
   onTalk?: (o: ObjectEvent, facePlayer: () => void, pair?: ObjectEvent) => Promise<boolean> // lance le vrai script du PNJ (pair : 2e dresseur du combat à deux adversaires) ; faux = rien à jouer
@@ -783,7 +784,7 @@ export default class MapScene extends Phaser.Scene {
 
     // météo du terrain (ombre, brouillard) ; les sprites des joueurs ne sont pas assombris (palette « alt » du jeu)
     this.weatherFx = new WeatherFx(this, (o) => o === this.player || o.getData?.('player') === true)
-    if (this.mapData.gates) this.gateFx = new RotGateFx(this, this.mapData.gates.pay, this.mapData.gates.puzzle, TILE)
+    if (this.mapData.gates) this.gateFx = new RotGateFx(this, this.mapData.gates.pay, this.mapData.gates.puzzle, TILE, this.mapData.gates.orient, this.mapData.gates.onTurn)
     trackKeys()
     window.addEventListener('keydown', this.onKeyDown)
     const cleanup = (): void => {
@@ -1629,13 +1630,7 @@ export default class MapScene extends Phaser.Scene {
     this.topCv.context.drawImage(meta.image, k * 16, 16, 16, 16, px, py, 16, 16)
     this.mapCv.refresh()
     this.topCv.refresh()
-    this.mapData.collision[y * this.mapData.width + x] = coll ?? (impassable ? 1 : meta.coll[k])
-    if (attr !== undefined && this.mapData.wildAttr) this.mapData.wildAttr[y * this.mapData.width + x] = attr
-    else if (meta.beh && this.mapData.wildAttr) {
-      // cartes de bases : la case prend le comportement du nouveau bloc (tapis, bureau, ballon...)
-      const i = y * this.mapData.width + x
-      this.mapData.wildAttr[i] = (this.mapData.wildAttr[i] & ~0x1ff) | meta.beh[k]
-    }
+    swapTile(this.mapData, meta, y * this.mapData.width + x, id, impassable, attr, coll)
     const a = this.animSprites.get(y * this.mapData.width + x)
     if (a) a.setVisible(false) // l'ancien bloc animé laisse la place au nouveau
   }
@@ -1737,11 +1732,11 @@ export default class MapScene extends Phaser.Scene {
     n.sprite.setDepth(spriteDepth(n.sprite.y, n.z))
   }
 
-  // Flèches tournantes de la Maison Piège 7 (shared/rotatingTiles) : move = chaque personnage posé sur une flèche de la couleur avance d'une case,
-  // turn = il pivote comme la flèche d'arrivée (son regard de dresseur change donc aussi).
+  // Flèches tournantes de l'arène d'Algatia et de la Maison Piège 7 (shared/rotatingTiles) : move = chaque personnage posé sur une flèche de la couleur avance d'une case,
+  // turn = il pivote comme la flèche d'arrivée (son regard de dresseur change donc aussi) ; rend les nouvelles places, à garder dans la partie.
   private rotMoved: { id: number; from: number }[] = []
-  async rotatingTiles(op: 'move' | 'turn', color: number, arrows: RotArrows | undefined): Promise<void> {
-    if (!arrows) return
+  async rotatingTiles(op: 'move' | 'turn', color: number, arrows: RotArrows | undefined): Promise<{ id: number; x: number; y: number; dir: RotDir }[]> {
+    if (!arrows) return []
     if (op === 'move') {
       const objs = this.npcs.filter((n) => !this.hiddenIds.has(n.o.localId)).map((n) => ({ id: n.o.localId, x: n.o.x, y: n.o.y }))
       const moves = rotatingMoves(arrows, objs, color)
@@ -1752,15 +1747,18 @@ export default class MapScene extends Phaser.Scene {
         const n = this.npcOf(m.id)
         if (n) Object.assign(n.o, m.to), (n.home = { ...m.to })
       }
-      return
+      return []
     }
+    const placed: { id: number; x: number; y: number; dir: RotDir }[] = []
     for (const r of this.rotMoved) {
       const n = this.npcOf(r.id)
       if (!n) continue
       n.facing = rotatedFacing(n.facing, r.from, arrows.cells[n.o.y * arrows.w + n.o.x])
       this.poseNpc(n, null)
+      placed.push({ id: r.id, x: n.o.x, y: n.o.y, dir: n.facing })
     }
     this.rotMoved = []
+    return placed
   }
 
   // Sinnoh, comme la DS : un personnage enlevé puis remis réapparaît d'après sa fiche (case, sens, mouvement)
