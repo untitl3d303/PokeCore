@@ -1,5 +1,6 @@
 // Déroulé du discours d'ouverture de Sinnoh, dans l'ordre de la console (avec ses retours en arrière).
 // Code pur : l'écran fournit l'affichage, les touches et le son ; les tests fournissent les leurs.
+import type { Pronoun } from './pronoun'
 import { introTools } from './introTools'
 import { creatureHops } from './rowanCreature'
 import { ROWAN, ROWAN_LINES } from './rowanIntro'
@@ -11,12 +12,12 @@ export interface RowanIo {
   stage: () => Stage
   set: (patch: Partial<Stage>) => void
   wait: (frames: number) => Promise<void>
-  /** Réplique dans la boîte de dialogue ; reste affichée jusqu'à `clear` ou la suivante. */
-  say: (text: number) => Promise<void>
+  /** Réplique (numéro dans la ROM, ou texte à nous) dans la boîte de dialogue ; reste affichée jusqu'à `clear` ou la suivante. */
+  say: (text: number | string) => Promise<void>
   /** Texte d'aide posé sur le fond (lignes `top` à partir de la tuile), jusqu'à ce qu'on appuie. */
   block: (text: number, x: number, top: (lines: number) => number, ink: 'light' | 'dark') => Promise<void>
   /** Menu : numéro choisi ; -1 = retour (seulement si `back`). */
-  menu: (kind: RowanMenu, options: number[], back: boolean) => Promise<number>
+  menu: (kind: RowanMenu, options: (number | string)[], back: boolean) => Promise<number>
   /** Une action du joueur : gauche / droite, garçon / fille touché, ou valider. */
   input: () => Promise<'ok' | 'left' | 'right' | 'boy' | 'girl'>
   /** Aide au-dessus de la Ball, si le joueur ne fait rien. */
@@ -30,6 +31,8 @@ export interface RowanResult {
   gender: 0 | 1
   playerName: string
   rivalName: string
+  /** Johto : choisi à part de l'apparence. */
+  pronoun?: Pronoun
 }
 
 /** Images sans rien faire devant la Ball avant l'aide (4 secondes). */

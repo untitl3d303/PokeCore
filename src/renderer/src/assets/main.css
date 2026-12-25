@@ -32,12 +32,6 @@ img:not([draggable='true']) {
   -webkit-user-drag: none;
 }
 
-/* Réglage « image lissée » : prend le pas sur les images en gros pixels (voir settings/displayStore.ts). */
-html[data-smooth='true'] img,
-html[data-smooth='true'] canvas {
-  image-rendering: auto !important;
-}
-
 /* Barres de défilement modernes (suivent le thème) : fines, arrondies, un peu plus larges qu'avant */
 * {
   scrollbar-width: auto;

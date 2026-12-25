@@ -29,13 +29,13 @@ const SIMPLE: Record<number, [string, ...number[]]> = {
   0x98: ['dssetmove', 0, 1, 2]
 }
 
-export const translatePeople: Translate = ({ c, a, v, isVar, push, text, items, bank, origin, zone }) => {
+export const translatePeople: Translate = ({ c, a, v, isVar, push, text, items, bank, origin, zone, friendPair }) => {
   const op = (name: string, ...args: number[]): undefined => push([name, ...args] as IrInstr)
   if (VISUAL.has(c.cmd)) return undefined
   const simple = SIMPLE[c.cmd]
   if (simple) return op(simple[0], ...simple.slice(1).map((i) => v(i as number)))
   switch (c.cmd) {
-    case HGSS_OWN + 0x84: return op('jogender', text(bank, a[0]), text(bank, a[1])) // phrase héros, phrase héroïne
+    case HGSS_OWN + 0x84: return op('jogender', text(bank, a[0]), text(bank, a[1]), ...(friendPair?.(bank, a[0], a[1]) ? [1] : [])) // phrase héros, phrase héroïne
     case HGSS_OWN + 0x308: // œuf de Togepi (le script vérifie la place avant)
       op('dsegg', TOGEPI)
       return op('jotogepi')

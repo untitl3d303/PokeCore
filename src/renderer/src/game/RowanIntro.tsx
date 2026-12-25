@@ -8,6 +8,8 @@ import { compose, initialStage, menuHit, SCREEN, sceneX, type Stage } from '@sha
 import type { DsUi } from '@shared/dsUi'
 import { audio } from '../audio'
 import { isBackKey } from './controls'
+import ChoiceBox from './ChoiceBox'
+import { DialogFrame, useBoxLook } from './DialogBox'
 import DsCanvas, { useArrowFrame } from './DsCanvas'
 import { decodeDsImages, useDsSkinAlways } from './dsSkin'
 import { isConfirmKey, menuDirection } from './menuNav'
@@ -49,6 +51,8 @@ export function useFit(): Fit {
   }, [])
   return s
 }
+/** Lignes de la page, coupées aux lettres déjà écrites. */
+const typed = (p: NonNullable<Stage['page']>): string => [...p.lines.join('\n')].slice(0, p.shown + p.lines.length - 1).join('')
 const css = (img: Img, y: number): string => `rgb(${[...img.rgba.subarray(y * img.width * 4, y * img.width * 4 + 3)].join()})`
 
 export default function RowanIntro({ data, onDone, onFail }: Props) {
@@ -162,13 +166,16 @@ function Scene({ data, ui, onDone }: { data: RowanData; ui: DsUi<Img>; onDone: (
     return () => window.removeEventListener('keydown', key, true)
   }, [name, watching])
 
-  const image = useMemo(() => compose(data.art, ui, stage, arrow ?? 0, width), [data, ui, stage, arrow, width])
+  // affichage moderne (Paramètres > Style) : à Johto, boîte et menus au style de l'interface, posés par-dessus l'image
+  const modern = useBoxLook() === 'hud' && !!data.johto
+  const image = useMemo(() => compose(data.art, ui, modern ? { ...stage, page: null, menu: null } : stage, arrow ?? 0, width), [data, ui, stage, arrow, width, modern])
 
   const click = (e: ReactMouseEvent<HTMLDivElement>): void => {
     if (name) return
     const s = ref.current
     const x = ((e.clientX - left) * dpr) / k - sceneX(width)
     if (s.menu) {
+      if (modern) return // les boutons du menu répondent eux-mêmes
       const i = menuHit(s.menu, x, ((e.clientY - top) * dpr) / k)
       if (i >= 0) handler.current?.({ menu: i })
       return
@@ -186,6 +193,18 @@ function Scene({ data, ui, onDone }: { data: RowanData; ui: DsUi<Img>; onDone: (
     // au-dessus et au-dessous de l'image : la couleur de sa première et de sa dernière ligne
     <div data-menu-lock data-rowan className="absolute inset-0 z-40 cursor-pointer overflow-hidden" style={{ background: `linear-gradient(${css(image, 0)} 50%, ${css(image, SCREEN.h - 1)} 50%)` }} onClick={click}>
       <DsCanvas img={image} k={k} dpr={dpr} style={{ position: 'absolute', left, top }} />
+      {modern && stage.menu && (
+        <div className="absolute left-[6%] top-[8%] z-20" onClick={(e) => e.stopPropagation()}>
+          <ChoiceBox options={stage.menu.options} cursor={stage.menu.cursor} onHover={() => {}} onPick={(i) => handler.current?.({ menu: i })} />
+        </div>
+      )}
+      {modern && stage.page && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-10 z-10 flex justify-center px-4">
+          <div className="w-full max-w-3xl">
+            <DialogFrame text={typed(stage.page)} waiting={stage.page.waiting} />
+          </div>
+        </div>
+      )}
       {name && (
         <div className="absolute inset-x-[25%] cursor-default top-[30%] z-50 rounded-lg border-4 border-slate-700 bg-white p-3 text-slate-900 shadow-xl">
           <p className="mb-2 text-sm font-semibold">{name.who === 'player' ? tr('Ton nom', 'Your name') : tr('Le nom de ton rival', 'Your rival’s name')}</p>

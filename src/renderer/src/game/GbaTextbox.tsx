@@ -3,6 +3,7 @@ import type { BattleUi } from '@shared/battleUi'
 import { hudInk, ppState, romHud, type Ink, type MenuGrid } from '@shared/romHud'
 import { fillFit, snapTo } from '@shared/pixelFit'
 import { drawGameText, loadImage } from './gameText'
+import { useUserTextbox } from './userFrames'
 import { usePixelBox } from './usePixelBox'
 import { textWidth } from '@shared/battleUi'
 
@@ -29,10 +30,20 @@ const CUT_X = [120, 60, 120]
 const CUT_Y = 24
 
 // Image de w x h rallongée à cols x rows : la colonne cx et la rangée du milieu sont répétées, rien n'est étiré.
-function drawLonger(g: CanvasRenderingContext2D, img: HTMLImageElement, sy: number, w: number, h: number, cx: number, cols: number, rows: number, s: number): void {
-  const xs = [[0, 0, cx, cx], [cx, cx, 1, cols - w], [cx, cx + cols - w, w - cx, w - cx]]
-  const ys = [[0, 0, CUT_Y, CUT_Y], [CUT_Y, CUT_Y, 1, rows - h], [CUT_Y, CUT_Y + rows - h, h - CUT_Y, h - CUT_Y]]
-  for (const [y, dy, sh, dh] of ys) for (const [x, dx, sw, dw] of xs) if (dw > 0 && dh > 0) g.drawImage(img, x, sy + y, sw, sh, dx * s, dy * s, dw * s, dh * s)
+// step : largeur du morceau répété (8 avec un cadre choisi, pour garder le motif de ses bords).
+function drawLonger(g: CanvasRenderingContext2D, img: HTMLImageElement, sy: number, w: number, h: number, cx: number, cols: number, rows: number, s: number, step: number): void {
+  const spans = (cut: number, size: number, total: number): number[][] => {
+    const out = [[0, 0, cut, cut], [cut, cut + total - size, size - cut, size - cut]] // début source, début écran, tailles
+    if (step === 1) out.push([cut, cut, 1, total - size])
+    else
+      for (let at = 0; at < total - size; at += step) {
+        const n = Math.min(step, total - size - at)
+        out.push([cut, cut + at, n, n])
+      }
+    return out
+  }
+  for (const [y, dy, sh, dh] of spans(CUT_Y, h, rows))
+    for (const [x, dx, sw, dw] of spans(cx, w, cols)) if (dw > 0 && dh > 0) g.drawImage(img, x, sy + y, sw, sh, dx * s, dy * s, dw * s, dh * s)
 }
 
 export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHover, info }: Props) {
@@ -41,6 +52,7 @@ export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHov
   const key = JSON.stringify([layout, lines, items?.map((i) => [i.label, i.disabled]), cursor, info])
   const hud = romHud(ui.game).textbox
   const { width: W, height: H } = hud
+  const textbox = useUserTextbox(ui.textbox, ui.menu)
   const narrow = hud.narrow ? (ui.fontNarrow ?? null) : null
   // pixels tous égaux : agrandissement entier, et cadre rallongé dans ses parties unies pour remplir la bande
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
@@ -61,13 +73,13 @@ export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHov
 
   useEffect(() => {
     let alive = true
-    if (!ui.textbox || !S) return
-    void loadImage(ui.textbox).then((img) => {
+    if (!textbox || !S) return
+    void loadImage(textbox).then((img) => {
       const ctx = ref.current?.getContext('2d')
       const font = ui.fontNormal
       if (!alive || !ctx) return
       ctx.imageSmoothingEnabled = false
-      drawLonger(ctx, img, layout * H, W, H, CUT_X[layout], cols, rows, S)
+      drawLonger(ctx, img, layout * H, W, H, CUT_X[layout], cols, rows, S, textbox !== ui.textbox && layout ? 8 : 1)
       if (!font) return
       const dark = hudInk(hud.ink, pal)
       if (layout !== 2) {
@@ -116,7 +128,7 @@ export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHov
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, ui, S, cols, rows])
+  }, [key, ui, S, cols, rows, textbox])
 
   const g = grid
   return (

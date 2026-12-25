@@ -36,6 +36,7 @@ import { BattleSession } from './battle'
 import { frenchView, loadGameNames, speciesName } from './frNames'
 import { getRomWords } from '@shared/lang/words'
 import { buildMapCache, cacheDirFor } from './mapCache'
+import { gbaMonIcon } from './gbaMonIcon'
 import { loadRegionalDex } from './regionalDex'
 import { pcItemsAct, pcItemStoryOp, pcItemsView } from './pcItems'
 import type { PcItemsAction } from '@shared/pcItems'
@@ -73,6 +74,7 @@ import { sinnohFly, sinnohStart } from './sinnohData'
 import { sinnohTownMap, type TownMapWho } from './sinnohTownMapData'
 import { sinnohMoving } from './sinnohMovingData'
 import { sinnohSharp } from './sinnohSharpData'
+import { decorPreview } from './decorPreview'
 import { activeRom, activeRomPath, getActiveRegion, getPlayRegion, listRomEntries, listRoms, removeRom, romPathOf, saveRom } from './romStore'
 import { loadGrowth } from './growthStore'
 import { addCaptured, markSeen, takeBall } from './captureSave'
@@ -139,6 +141,7 @@ import { sinnohBadge, sinnohEggGfx, sinnohEnding, sinnohFieldFx, sinnohStepImage
 import { platineAnim, platineBall } from './platineAnim'
 import type { G4Request } from '@shared/gen4Effect/types'
 import { dsBagItem, dsPartyIcon } from './sinnohBattleIcons'
+import { userFrames } from './userFrames'
 import { readDsSkin } from './dsSkin'
 import { loadTrainer,speciesId as romSpeciesId, type TrainerSetup } from './trainerBattle'
 import { loadWallyBattle } from './wallyStart'
@@ -1354,6 +1357,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.sinnohFly, () => sinnohFly())
   ipcMain.handle(IPC.sinnohMoving, (_e, group: unknown, index: unknown) => (Number.isInteger(group) && Number.isInteger(index) ? sinnohMoving(group as number, index as number) : null))
   ipcMain.handle(IPC.sinnohSharp, (_e, group: unknown, index: unknown, at: unknown, options: unknown) => sinnohSharp(group, index, at, options))
+  ipcMain.handle(IPC.decorPreview, (_e, options: unknown) => decorPreview(options))
   ipcMain.handle(IPC.sinnohTownMap, (_e, who: unknown) => {
     const list = Array.isArray(who) ? (who as TownMapWho[]) : []
     return sinnohTownMap(list.filter((w) => typeof w?.id === 'string' && [w.group, w.index, w.x, w.y].every(Number.isInteger)).slice(0, 8))
@@ -1553,7 +1557,7 @@ export function registerIpc(): void {
       return null
     }
   })
-  ipcMain.handle(IPC.introDone, (_e, r: { gender: 0 | 1; rivalName: string; playerName?: string }) => finishIntro(r.gender, r.rivalName, r.playerName))
+  ipcMain.handle(IPC.introDone, (_e, r: { gender: 0 | 1; rivalName: string; playerName?: string; pronoun?: 0 | 1 }) => finishIntro(r.gender, r.rivalName, r.playerName, r.pronoun))
   // Horloge murale d'Émeraude : cadran (réglage ou lecture, couleur du joueur) et aiguilles lus dans le cache
   ipcMain.handle(IPC.wallClock, async (_e, mode: unknown, gender: unknown): Promise<WallClockPayload | null> => {
     const rom = await activeRom()
@@ -1701,7 +1705,9 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.johtoFollower, (_e, who: unknown) => johtoFollower((who ?? {}) as Parameters<typeof johtoFollower>[0]))
   ipcMain.handle(IPC.johtoFollowerTalk, (_e, uid: unknown) => johtoFollowerTalk(String(uid)))
 
-  ipcMain.handle(IPC.monIcon, async (_e, id: number, form?: number): Promise<string | null> => {
+  ipcMain.handle(IPC.monIcon, async (_e, id: number, form?: number, gba?: boolean): Promise<string | null> => {
+    const fromGba = gba === true ? await gbaMonIcon(id, form) : null // créature qui suit : icônes GBA partout
+    if (fromGba) return fromGba
     const own = await sinnohMonImageIcon(id, formSuffix(id, form) ? form : 0)
     if (own) return own
     const rom = await activeRom()
@@ -1745,6 +1751,7 @@ export function registerIpc(): void {
   })
 
   ipcMain.handle(IPC.dsUi, () => readDsSkin())
+  ipcMain.handle(IPC.userFrames, (_e, region: unknown) => userFrames(region))
   ipcMain.handle(IPC.g4Scene, (_e, q: G4SceneQuery) => sinnohScene(q))
   const platinumPath = async (): Promise<string | null> => (isSinnoh() ? await romPathOf(dsRegion()) : null)
   ipcMain.handle(IPC.platineAnim, async (_e, r: G4Request) => {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEven
 import type { Img } from '@shared/dsImg'
 import type { DsUi } from '@shared/dsUi'
 import { tr } from '@shared/lang/tr'
-import { rowanPages } from '@shared/rowanIntro'
+import { rowanPages, type RowanPage } from '@shared/rowanIntro'
 import { CASE_H } from '@shared/starterCase'
 import { caseMenuHit } from '@shared/starterCaseStage'
 import { composeMachine, initialMachine, slotOf, spotHit, type JohtoCaseArt, type JohtoCaseData, type MachineStage } from '@shared/johtoStarterCase'
@@ -83,11 +83,11 @@ function Scene({ data, art, ui, onDone }: { data: JohtoCaseData<string>; art: Jo
         }
       })
     const se = (id: number): void => void (id >= 0 && audio.playSe(id))
-    // lettre à lettre ; un appui finit la page d'un coup
-    const type = (lines: string[]): Promise<void> =>
+    // lettre à lettre, après ce qui est déjà à l'écran (kept) ; un appui finit la page d'un coup
+    const type = ({ lines, kept }: RowanPage): Promise<void> =>
       new Promise((resolve) => {
         const total = [...lines.join('')].length
-        let shown = 0
+        let shown = kept
         const show = (): void => set({ page: { lines, shown, waiting: false } })
         const end = (): void => {
           window.clearInterval(timer)
@@ -107,7 +107,7 @@ function Scene({ data, art, ui, onDone }: { data: JohtoCaseData<string>; art: Jo
     const say = async (text: string): Promise<void> => {
       const pages = rowanPages(text)
       for (let i = 0; i < pages.length; i++) {
-        await type(pages[i].lines)
+        await type(pages[i])
         if (i === pages.length - 1) return
         set({ page: { ...ref.current.page!, waiting: true } })
         for (let p = await next(); p !== 'ok' && p !== 'back' && typeof p !== 'object'; p = await next());

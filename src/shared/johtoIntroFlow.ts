@@ -1,6 +1,8 @@
 // Déroulé du discours d'ouverture de Johto, dans l'ordre de la console. Code pur : mêmes commandes d'écran que
 // le discours de Sinnoh. Laissé : les explications du stylet et des boutons de la console.
 import { introTools } from './introTools'
+import { heroChoice } from './heroChoice'
+import type { Pronoun } from './pronoun'
 import { JOHTO, JOHTO_BG, JOHTO_LINES, JOHTO_POSE, johtoGreeting, type JohtoScene } from './johtoIntro'
 import type { RowanIo, RowanResult } from './rowanFlow'
 
@@ -14,7 +16,10 @@ export async function runJohto(io: RowanIo, texts: string[], scene: JohtoScene, 
   if (texts.length !== JOHTO_LINES) throw new Error('discours incomplet')
   const { tween, layer, clear, fadeOut, fadeIn, fade, slide } = introTools(io)
   let player = pseudo
-  let gender: 0 | 1 = 0
+  let gender: 0 | 1 = 0 // l'apparence
+  let pronoun: Pronoun = 0
+  const ours = heroChoice()
+  let told = false // la note du pronom ne se répète pas
   io.names(player, scene.rival)
   const yesNo = async (): Promise<boolean> => (await io.menu('yesno', [JOHTO.yes, JOHTO.no], true)) === 0
   const creature = (pose: number, tint: number, a = 1): void => io.set({ creature: { ...scene.at[pose], frame: pose, tint, a, to: WHITE } })
@@ -73,9 +78,9 @@ export async function runJohto(io: RowanIo, texts: string[], scene: JohtoScene, 
   await slide('prof', 0, 2)
   await io.say(JOHTO.aboutYou)
 
-  // ---- garçon ou fille, puis le nom
+  // ---- l'apparence, le pronom, puis le nom (à la place de « garçon ou fille » de la console)
   for (;;) {
-    await io.say(JOHTO.gender)
+    await io.say(ours.look)
     clear()
     await fade('prof', 0)
     io.set({ boy: { a: 0, x: -SIDE }, girl: { a: 0, x: SIDE } })
@@ -93,10 +98,15 @@ export async function runJohto(io: RowanIo, texts: string[], scene: JohtoScene, 
     const chosen = gender ? 'girl' : 'boy'
     await fade(gender ? 'boy' : 'girl', 0, 6)
     await slide(chosen, 0)
-    await io.say(gender ? JOHTO.confirmGirl : JOHTO.confirmBoy)
+    await io.say(ours.confirm)
     const sure = await yesNo()
     clear()
     if (sure) {
+      if (!told) await io.say(ours.note)
+      told = true
+      await io.say(ours.ask)
+      pronoun = (await io.menu('yesno', [...ours.pronouns], false)) === 1 ? 1 : 0
+      clear()
       await io.say(JOHTO.giveName)
       await io.wait(40)
       await fadeOut()
@@ -104,7 +114,7 @@ export async function runJohto(io: RowanIo, texts: string[], scene: JohtoScene, 
       io.names(player, scene.rival)
       clear()
       await fadeIn()
-      await io.say(gender ? JOHTO.nameGirl : JOHTO.nameBoy)
+      await io.say(pronoun ? JOHTO.nameGirl : JOHTO.nameBoy)
       const ok = await yesNo()
       clear()
       if (ok) break
@@ -132,5 +142,5 @@ export async function runJohto(io: RowanIo, texts: string[], scene: JohtoScene, 
   }
   await io.wait(9)
   await fadeOut()
-  return { gender, playerName: player, rivalName: scene.rival }
+  return { gender, playerName: player, rivalName: scene.rival, pronoun }
 }

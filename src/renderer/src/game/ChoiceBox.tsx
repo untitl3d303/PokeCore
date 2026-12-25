@@ -5,6 +5,7 @@ import { snapTo } from '@shared/pixelFit'
 import { drawGameText, loadImage } from './gameText'
 import { usePixelBox } from './usePixelBox'
 import { useBoxLook, useRomGame, useRomMenu } from './DialogBox'
+import { useUserFrame } from './userFrames'
 import { useDsSkin } from './dsSkin'
 import { DsChoice } from './DsDialog'
 
@@ -28,10 +29,11 @@ export default function ChoiceBox(p: Props) {
   const loaded = useRomMenu()
   const hud = romHud(useRomGame()).choice
   const rom = p.romUi ?? loaded
+  const frame = useUserFrame(rom?.frame)
   const unit = p.unit ?? DEFAULT_UNIT
   const ds = useDsSkin()
   if (ds) return <DsChoice {...p} skin={ds} unit={unit} inBattle={Boolean(p.unit)} />
-  if (look === 'rom' && rom) return <RomChoice {...p} unit={`calc(${unit} * ${ROM_SCALE})`} frame={rom.frame} font={rom.font} hud={hud} ink={p.romUi ? hud.battleInk : hud.ink} />
+  if (look === 'rom' && rom) return <RomChoice {...p} unit={`calc(${unit} * ${ROM_SCALE})`} frame={frame ?? rom.frame} font={rom.font} hud={hud} ink={p.romUi ? hud.battleInk : hud.ink} />
   return <HudChoice {...p} unit={unit} />
 }
 

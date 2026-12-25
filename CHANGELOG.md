@@ -1,5 +1,11 @@
 # Notes de version
 
+## 0.8.10
+- Combats sans fin corrigés
+- Cadres au choix
+- Nouvel onglet Graphismes
+- Dialogue de Marco corrigé
+
 ## 0.8.9
 - Minimap des routes
 - Zone de Combat complète

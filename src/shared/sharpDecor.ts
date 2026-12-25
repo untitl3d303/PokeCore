@@ -7,16 +7,50 @@ export interface SharpOptions {
   ground: 0 | 1 | 2 // textures du sol : telles quelles, diagonales adoucies, adoucies fort
 }
 
+/** Objet à pièces mobiles dessiné net, découpé à sa pièce : une image par état, rangées en grille. */
+export interface SharpMotion<Image = Uint8Array> {
+  x: number // coin en pixels du jeu depuis le coin de la pièce
+  y: number
+  w: number // taille d'une vue, en pixels du jeu
+  h: number
+  cols: number // vues par ligne de la planche
+  steps: [state: number, ticks: number][]
+  png: Image
+  top: Image | null // ce qui passe devant les personnages
+}
+
+export interface SharpImages<Image = Uint8Array> {
+  png: Image
+  top: Image | null
+  motion: SharpMotion<Image>[]
+  ms: number // durée du dessin ; 0 : relue du disque
+}
+
+// Aperçu des réglages : un morceau de village, image habituelle et pièces nettes par-dessus.
+export const PREVIEW_W = 160 // pixels du jeu
+export const PREVIEW_H = 120
+export interface DecorPreview<Image = Uint8Array> {
+  under: Image
+  scale: number // des pièces ; 1 : aucune
+  pieces: (SharpImages<Image> & { x: number; y: number })[] // coin en pixels du jeu depuis celui de l'aperçu
+}
+
 export const SHARP_PIECE = 128 // côté d'une pièce, en pixels du jeu
 export const SHARP_TILES = SHARP_PIECE / 16 // et en cases
-export const DEFAULT_SHARP: Pick<SharpOptions, 'aa' | 'ground'> = { aa: true, ground: 0 }
+
+/** Au-delà de 8, le plus grand diviseur du zoom (pixels de même largeur) ; sinon 8. */
+export function sharpScale(zoom: number): number {
+  if (zoom <= 8) return zoom
+  for (let k = 8; k >= 2; k--) if (zoom % k === 0) return k
+  return 8
+}
 
 /** Réglages venus d'ailleurs remis dans les bornes ; null : rien à dessiner (échelle 1 ou illisible). */
 export function sharpOptions(raw: unknown): SharpOptions | null {
   const o = (raw ?? {}) as Partial<Record<keyof SharpOptions, unknown>>
   const scale = typeof o.scale === 'number' ? Math.round(o.scale) : NaN
   if (!(scale >= 2)) return null
-  return { scale: Math.min(8, scale), aa: o.aa === true, ground: o.ground === 1 || o.ground === 2 ? o.ground : 0 }
+  return { scale: sharpScale(scale), aa: o.aa === true, ground: o.ground === 1 || o.ground === 2 ? o.ground : 0 }
 }
 
 export const sharpName = (o: SharpOptions): string => `k${o.scale}-aa${o.aa ? 1 : 0}-s${o.ground}`

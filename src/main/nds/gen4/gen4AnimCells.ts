@@ -190,6 +190,23 @@ export class Recorder {
     out[at + 3] = a0
   }
 
+  /** 1 : la couleur finale du pixel change d'un état à l'autre (surface animée). */
+  moving(): Uint8Array {
+    const out = new Uint8Array(this.w * this.h)
+    const first = new Uint8Array(4)
+    const next = new Uint8Array(4)
+    for (let i = 0; i < out.length; i++) {
+      const steps = this.group[i]
+      if (!steps) continue
+      this.compose(i, steps, 0, first, 0)
+      for (let s = 1, n = stateCount(steps); s < n && !out[i]; s++) {
+        this.compose(i, steps, s, next, 0)
+        if (next[0] !== first[0] || next[1] !== first[1] || next[2] !== first[2] || next[3] !== first[3]) out[i] = 1
+      }
+    }
+    return out
+  }
+
   // ce qui décide des couleurs d'un pixel : deux pixels de même signature ont les mêmes images
   private sign(i: number, hash: number): number {
     const u4 = i * 4

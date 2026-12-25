@@ -1,4 +1,5 @@
 // Personnages et créatures de Johto : instructions « jo... » jouées par runScript (écrites par nds/hgss/ops/people).
+import { agreePlayer, pronounOf } from '../pronoun'
 import { sinnohFlag } from '../sinnohFlags'
 import type { SinnohOp } from './types'
 
@@ -53,7 +54,8 @@ export const johtoPeopleOp: SinnohOp = async (op, a, c) => {
       return true
     }
     case 'jokept': vars[a[0]] = state.result === 1 || state.result === 4 ? 0 : 1; return true
-    case 'jogender': await c.show(c.textAt(a[host.gender?.() === 1 ? 1 : 0])); return true
+    // a[2] : phrase de l'ami ou de sa famille, choisie d'après le héros dessiné puis accordée au joueur ; sinon, le pronom choisit
+    case 'jogender': await c.show(a[2] ? agreePlayer(c.textAt(a[host.gender?.() === 1 ? 1 : 0]), pronounOf(host)) : c.textAt(a[pronounOf(host)])); return true
   }
   return null
 }

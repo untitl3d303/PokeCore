@@ -5,10 +5,14 @@ import { gameDex } from './gameData'
 import { computeStats } from './dex'
 import { loadGameNames } from './frNames'
 import { loadSave } from './saveStore'
+import { listRoms, romPathOf } from './romStore'
 import { platinumRom } from './sinnohData'
 import { isJohto } from './sinnohPlay'
+import { JOHTO_PLAYABLE } from '../shared/johtoGate'
 import { ARCHIVES } from './nds/gen4/gen4Maps'
 import { readGen4Text } from './nds/gen4/gen4Text'
+import { hgssArt } from './nds/hgss/hgssArt'
+import { isHgss, openGen4 } from './nds/hgss/hgssRom'
 import type { NdsRom } from './nds/ndsRom'
 import { followerSheet, type FollowerWho } from './nds/hgss/hgssFollower'
 import { FORM_IDS } from '../shared/monLook'
@@ -34,13 +38,33 @@ export function petLook(m: Pick<StoredMon, 'species' | 'gender' | 'shiny'> & Par
   return { dex: sp.num, female: m.gender === 'F', shiny: m.shiny, form: Math.max(0, form) }
 }
 
+// Hors Johto, HeartGold est ouverte à part et gardée : la ROM de la partie (Platine) n'est pas refermée.
+let beside: { path: string; rom: NdsRom } | null = null
+
+async function heartGold(): Promise<NdsRom | null> {
+  if (isJohto()) return platinumRom() // la ROM de la partie
+  if (!JOHTO_PLAYABLE) return null
+  try {
+    const path = await romPathOf('johto')
+    if (path && beside?.path === path) return beside.rom
+    if (!path || !(await listRoms()).johto) return null
+    const rom = openGen4(path)
+    beside?.rom.close()
+    beside = { path, rom: isHgss(rom) ? hgssArt(rom) : rom }
+    return beside.rom
+  } catch (e) {
+    console.error('Créature qui suit, ROM HeartGold illisible :', e)
+    return null
+  }
+}
+
+/** Dessin de terrain ; à Johto pour la partie, ailleurs quand le réglage « Suivi » le demande. */
 export async function johtoFollower(who: PetWho): Promise<PetView | null> {
-  if (!isJohto()) return null
-  const rom = await platinumRom()
+  const rom = await heartGold()
   if (!rom) return null
   const mon = who.uid ? (await loadSave()).party.find((m) => m.uid === who.uid) : undefined
   if (mon?.egg !== undefined) return null
-  const look = mon ? petLook(mon) : who.dex ? { dex: who.dex } : null
+  const look = mon ? petLook(mon) : who.dex ? { dex: who.dex, form: who.form } : null
   if (!look || look.dex < 1 || look.dex > 493) return null
   try {
     const sheet = followerSheet(rom, look)

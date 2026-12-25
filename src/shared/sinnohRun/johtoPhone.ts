@@ -1,5 +1,6 @@
 // Téléphone de Johto : les appels demandés par l'histoire (« jophone », écrit par nds/hgss/ops/phone).
 import { PHONE } from '../johtoPhone'
+import { pronounOf } from '../pronoun'
 import type { DsContext } from '../sinnohOps'
 import { momAnswers } from './johtoSavings'
 import type { SinnohOp } from './types'
@@ -26,7 +27,7 @@ export const johtoPhoneOp: SinnohOp = async (op, a, c) => {
   const [name, mom, elm, oak, baoba] = a
   const who = c.vars[0x8004] ?? -1
   const call = c.vars[0x8006] ?? 0
-  const girl = c.host.gender?.() === 1 ? 1 : 0
+  const girl = pronounOf(c.host) // répliques par paire : il, elle
   const say = async (ptr: number): Promise<void> => {
     const text = c.textAt(ptr)
     if (text) await c.show(text)

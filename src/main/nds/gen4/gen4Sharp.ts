@@ -2,7 +2,9 @@
 // Elle se pose par-dessus l'image habituelle (x1), qui reste dessous.
 import { SHARP_PIECE, type SharpOptions } from '../../../shared/sharpDecor'
 import { LIFT, blockAltitude } from './gen4Heights'
-import { drawScene, instances, swept, type Instance } from './gen4AnimBlock'
+import { drawScene, hasAnim, instances, swept, type Instance } from './gen4AnimBlock'
+import { Recorder } from './gen4AnimCells'
+import { renderMotion, touches, type MotionPixels } from './gen4SharpMove'
 import { makeCanvas } from './gen4Raster'
 import { refinedModel } from './gen4SharpTex'
 import { BLOCK_PX, blockStands, topMask, type BlockImage, type Stand } from './gen4Render'
@@ -15,35 +17,8 @@ export interface PiecePixels {
   size: number // côté en pixels dessinés
   base: Uint8Array // RGBA
   top: Uint8Array | null // RGBA : ce qui passe devant les personnages ; null : rien
-}
-
-// étendue d'un modèle : x, y (hauteur), z — minimum puis maximum
-const boxes = new WeakMap<DsModel, number[]>()
-function boxOf(m: DsModel): number[] {
-  let b = boxes.get(m)
-  if (b) return b
-  b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
-  for (const part of m.parts)
-    for (let k = 0; k < part.pos.length; k++) {
-      b[k % 3] = Math.min(b[k % 3], part.pos[k])
-      b[3 + (k % 3)] = Math.max(b[3 + (k % 3)], part.pos[k])
-    }
-  boxes.set(m, b)
-  return b
-}
-
-/** Vrai si l'objet peut toucher la pièce de coin x, y (pixels du jeu) : écarte d'avance les triangles hors cadre. */
-function touches(i: Instance, x: number, y: number): boolean {
-  if (i.motion) return true // sa forme change : gardé
-  const [x0, y0, z0, x1, y1, z1] = boxOf(i.p.model)
-  const [sx, sy, sz] = i.p.scale
-  const [px, py, pz] = i.pos
-  return (
-    px + x1 * sx >= x - 1 &&
-    px + x0 * sx <= x + SHARP_PIECE + 1 &&
-    pz + z1 * sz - LIFT * (py + y0 * sy) >= y - 1 &&
-    pz + z0 * sz - LIFT * (py + y1 * sy) <= y + SHARP_PIECE + 1
-  )
+  motion: MotionPixels[] // objets à pièces mobiles, leurs états
+  heavy: number // objets trop gros laissés à l'échelle 1
 }
 
 const scaled = (i: Instance, s: number, ground: 0 | 1 | 2): Instance => ({
@@ -73,26 +48,40 @@ export function renderPiece(rom: NdsRom, m: MapMatrix, bx: number, bz: number, a
       list.push(...instances(rom, m.lands[i], areaAt(i), x * BLOCK_PX + BLOCK_PX / 2, z * BLOCK_PX + BLOCK_PX / 2, blockAltitude(m.altitudes?.[i])))
       stands.push(...blockStands(rom, m.lands[i], x, z, m.altitudes?.[i]))
     }
-  const near = list.filter((i) => touches(i, gx, gy))
+  const near = list.filter((i) => touches(i, gx, gy, SHARP_PIECE, SHARP_PIECE))
   const size = SHARP_PIECE * k
   const c = makeCanvas(gx * s, gy * s, SHARP_PIECE * s, SHARP_PIECE * s)
-  drawScene(rom, c, near.map((i) => scaled(i, s, o.ground)))
+  const big = near.map((i) => scaled(i, s, o.ground))
+  if (near.some((i) => hasAnim(rom, i))) c.rec = new Recorder(c.w, c.h, c.color)
+  drawScene(rom, c, big)
+  const water = c.rec?.moving() // surfaces animées : laissées transparentes, l'eau x1 bouge dessous
+  c.rec = undefined
   const hide = topMask(c, stands, s)
   // pixels qu'un objet à pièces mobiles balaie : ses vignettes animées doivent rester visibles
   const moving = near.filter((i) => i.motion).map((i) => swept(rom, i, { x0: gx, y0: gy, w: SHARP_PIECE, h: SHARP_PIECE })).filter((r) => r !== null)
+  const gaps = gappyArea(rom, areaAt(bz * m.width + bx))
+  const motion = renderMotion(rom, near, big, stands, { x: gx, y: gy, size: SHARP_PIECE }, o, x1, gaps)
   const base = new Uint8Array(size * size * 4)
   const top = new Uint8Array(size * size * 4)
-  const gaps = gappyArea(rom, areaAt(bz * m.width + bx))
   let drawn = false
   let high = false
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
       const at = (y * size + x) * 4
       const under = (py + Math.floor(y / k)) * BLOCK_PX + px + Math.floor(x / k) // le pixel x1 dessous
-      let a = 0, r = 0, g = 0, b = 0, ha = 0, hr = 0, hg = 0, hb = 0
+      const lx = Math.floor(x / k), ly = Math.floor(y / k)
+      // un objet trop gros pour être redessiné : ses vignettes x1 restent à découvert
+      const bare = motion.bare[ly * SHARP_PIECE + lx] === 1
+      const shows = x1.base[under * 4 + 3] > 0 // jamais de trou : transparent seulement sur un décor x1 dessiné
+      let a = 0, r = 0, g = 0, b = 0, ha = 0, hr = 0, hg = 0, hb = 0, left = bare
       for (let j = 0; j < f; j++)
         for (let i = 0; i < f; i++) {
           const p = (y * f + j) * c.w + x * f + i
+          if (bare) continue
+          if (shows && water?.[p]) {
+            left = true
+            continue
+          }
           const al = c.color[p * 4 + 3]
           if (!al) continue
           const [cr, cg, cb] = [c.color[p * 4] * al, c.color[p * 4 + 1] * al, c.color[p * 4 + 2] * al]
@@ -112,14 +101,14 @@ export function renderPiece(rom: NdsRom, m: MapMatrix, bx: number, bz: number, a
         base[at + 1] = Math.round(g / a)
         base[at + 2] = Math.round(b / a)
         base[at + 3] = Math.round(a / (f * f))
-      } else if (gaps && x1.base[under * 4 + 3]) base.set(x1.base.subarray(under * 4, under * 4 + 4), at) // trou comblé, agrandi
-      if (base[at + 3]) drawn = true
+      } else if (!left && gaps && shows) base.set(x1.base.subarray(under * 4, under * 4 + 4), at) // trou comblé, agrandi
+      if (base[at + 3] || left) drawn = true
       // Couche haute. Là où l'image x1 en a une (elle reste dessous, devant les personnages), on la recouvre
       // entièrement avec le dessin net ; autour, les sous-pixels cachants ajoutent leur part.
       if (x1.top[under]) {
         top.set(base.subarray(at, at + 4), at)
         if (base[at + 3]) high = true
-      } else if (ha && !moving.some((q) => inside(q, gx + Math.floor(x / k), gy + Math.floor(y / k)))) {
+      } else if (ha && !moving.some((q) => inside(q, gx + lx, gy + ly))) {
         top[at] = Math.round(hr / ha)
         top[at + 1] = Math.round(hg / ha)
         top[at + 2] = Math.round(hb / ha)
@@ -127,7 +116,7 @@ export function renderPiece(rom: NdsRom, m: MapMatrix, bx: number, bz: number, a
         high = true
       }
     }
-  return drawn ? { size, base, top: high ? top : null } : null
+  return drawn ? { size, base, top: high ? top : null, motion: motion.items, heavy: motion.heavy } : null
 }
 
 const inside = (r: { x: number; y: number; w: number; h: number }, x: number, y: number): boolean => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h

@@ -15,5 +15,19 @@ export function hgssFriendName(rom: NdsRom, heroGirl: boolean): string {
   return ''
 }
 
+// L'ami vu par sa famille, ou l'appel de sa créature : ces phrases ne disent pas son nom.
+const KIN = /petite-fille|petit-fils|grand-?daughter|grandson|MARILL/i
+
+/** Ces deux phrases (héros, héroïne) parlent-elles de l'ami ? Son nom y change avec le héros dessiné. */
+export function friendPairs(rom: NdsRom, texts: (bank: number) => string[]): (bank: number, boy: number, girl: number) => boolean {
+  let names: [string, string] | null = null
+  return (bank, boy, girl) => {
+    names ??= [hgssFriendName(rom, false), hgssFriendName(rom, true)]
+    const [a, b] = [texts(bank)[boy] ?? '', texts(bank)[girl] ?? '']
+    if (names[0] && a.includes(names[0]) && b.includes(names[1])) return true
+    return KIN.test(a) && KIN.test(b)
+  }
+}
+
 /** Les deux monstres de la démonstration du jeu : celui de l'ami et le sauvage. */
 export const HGSS_DEMO = { ally: { num: 183, level: 5, move: 'tackle' }, foe: { species: 'rattata', level: 2 } }

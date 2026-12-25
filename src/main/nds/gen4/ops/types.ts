@@ -20,6 +20,7 @@ export interface TranslateCtx {
   origin: (zone: number) => { x: number; z: number } // coin haut-gauche de la zone dans sa matrice (cases)
   items: () => (Gen4Items & { placeOf: (zone: number) => number | null }) | undefined
   stdMsg?: () => number[] // HeartGold : banques de texte communes, par rang
+  friendPair?: (bank: number, boy: number, girl: number) => boolean // HeartGold : phrases qui changent avec l'ami
   movement: () => number | null // liste de mouvements de cette commande (applymovement), ou null
 }
 

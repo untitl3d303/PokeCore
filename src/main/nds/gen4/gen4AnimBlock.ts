@@ -32,6 +32,9 @@ function partAnim(rom: NdsRom, i: Instance, model: DsModel, part: DsMeshPart): P
   return cache.get(part)
 }
 
+/** Vrai si une surface de l'objet change d'image ou défile. */
+export const hasAnim = (rom: NdsRom, i: Instance): boolean => i.p.model.parts.some((part) => partAnim(rom, i, i.p.model, part) !== undefined)
+
 /** Tout ce que les terrains voisins posent, avec sa place dans le monde. */
 export function instances(rom: NdsRom, land: number, area: number, cx: number, cz: number, altitude: number): Instance[] {
   return landScene(rom, land, area).map((p) => ({

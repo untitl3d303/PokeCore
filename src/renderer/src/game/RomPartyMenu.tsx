@@ -8,6 +8,7 @@ import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
 import { gbaUpper } from './gameText'
 import { CANCEL, movePartyCursor, partySlots, partySpread, WIDE_W } from './romPartyLayout'
+import { useUserFrame } from './userFrames'
 import RomScreen, { blit, partyBackdrop, img, S, text, windowFrame, WIN_INK, type Ctx, type Hit, type View } from './RomScreen'
 
 // Écran Équipe de la ROM pendant un combat : changer de monstre, ou choisir qui reçoit un objet.
@@ -38,6 +39,7 @@ export default function RomPartyMenu({ ui, menus, party, doubles, use, sendOut, 
   const [notice, setNotice] = useState<string | null>(null)
   const [icons, setIcons] = useState<Record<string, string>>({})
   const { images, info } = menus
+  const menuFrame = useUserFrame(ui.menu)
   const small = ui.font!
   const normal = ui.fontNormal!
   const ink: [string, string] = [info.party.ink, info.party.shade]
@@ -198,7 +200,7 @@ export default function RomPartyMenu({ ui, menus, party, doubles, use, sendOut, 
 
   // fenêtres : accrochées en bas ; le message part de la gauche, les choix sont à droite
   const top = (g: Ctx, v: View): void => {
-    const frame = img(ui.menu)
+    const frame = img(menuFrame)
     const { extra, left, right } = partySpread(v.left, v.right)
     const b = v.bottom
     const box = (x: number, y: number, w: number, h: number, lines: string[]): void => {
@@ -261,5 +263,5 @@ export default function RomPartyMenu({ ui, menus, party, doubles, use, sendOut, 
         ]
   }
 
-  return <RomScreen drawKey={JSON.stringify([mons, cursor, action, move, notice, doubles, use, sendOut])} base={base} sprites={sprites} top={top} hits={hits} />
+  return <RomScreen drawKey={JSON.stringify([mons, cursor, action, move, notice, doubles, use, sendOut, menuFrame])} base={base} sprites={sprites} top={top} hits={hits} />
 }

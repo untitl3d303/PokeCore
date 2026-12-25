@@ -1,22 +1,45 @@
 // Pièces nettes gardées sur le disque : <cache>/v<décor>/net/<réglage>-r<version>/<bloc>-<pièce>.png et .top.png
-// (fichier vide : rien). Seuls les dossiers rangés DANS net/ sont effacés.
+// (fichier vide : rien), plus .mov pour les objets à pièces mobiles. Seuls les dossiers rangés DANS net/ sont effacés.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { threadId } from 'worker_threads'
 import { encodePngRgba } from '../../png'
-import { SHARP_PIECE, SHARP_TILES, sharpName, type PieceSpot, type SharpOptions } from '../../../shared/sharpDecor'
+import { SHARP_PIECE, SHARP_TILES, sharpName, type PieceSpot, type SharpImages, type SharpMotion, type SharpOptions } from '../../../shared/sharpDecor'
 import type { NdsRom } from '../ndsRom'
 import { blockKey, planOf, readFixed, type Ctx } from './gen4Compose'
 import { BLOCK_PX, renderBlock, type BlockImage } from './gen4Render'
 import { renderPiece } from './gen4Sharp'
 
 /** À augmenter quand le dessin net change : les anciens dossiers ne sont plus relus. */
-export const SHARP_VERSION = 1
-const KEPT = 2 // réglages gardés par dossier de cache
+export const SHARP_VERSION = 2
+const KEPT = 4 // réglages gardés par dossier de cache
 
-export interface SharpPiece {
-  png: Buffer
-  top: Buffer | null
+export interface SharpPiece extends SharpImages<Buffer> {
+  heavy: number // objets à pièces mobiles laissés à l'échelle 1
+}
+
+// objets mobiles d'une pièce (<...>.mov) : longueur de l'en-tête, en-tête JSON, puis les images
+function packMotion(heavy: number, motion: SharpMotion<Buffer>[]): Buffer {
+  const head = Buffer.from(JSON.stringify({ heavy, items: motion.map(({ png, top, ...m }) => ({ ...m, png: png.length, top: top?.length ?? 0 })) }))
+  const size = Buffer.alloc(4)
+  size.writeUInt32LE(head.length)
+  return Buffer.concat([size, head, ...motion.flatMap((m) => (m.top ? [m.png, m.top] : [m.png]))])
+}
+
+function readMotion(path: string): Pick<SharpPiece, 'heavy' | 'motion'> | undefined {
+  try {
+    const b = readFileSync(path)
+    let at = 4 + b.readUInt32LE(0)
+    const head = JSON.parse(b.subarray(4, at).toString()) as { heavy: number; items: (Omit<SharpMotion, 'png' | 'top'> & { png: number; top: number })[] }
+    const take = (len: number): Buffer => {
+      const out = b.subarray(at, (at += len))
+      if (!whole(out)) throw new Error('image abîmée')
+      return out
+    }
+    return { heavy: head.heavy, motion: head.items.map((m) => ({ ...m, png: take(m.png), top: m.top ? take(m.top) : null })) }
+  } catch {
+    return undefined // manquant ou abîmé : redessiné
+  }
 }
 
 const PNG_HEAD = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
@@ -41,7 +64,7 @@ function save(path: string, data: Buffer): void {
 }
 
 const opened = new Set<string>()
-/** Dossier du réglage, créé ; les anciens réglages au-delà de deux sont effacés. */
+/** Dossier du réglage, créé ; les plus anciens, au-delà de KEPT, sont effacés. */
 export function sharpDir(versionDir: string, o: SharpOptions): string {
   const net = join(versionDir, 'net')
   const name = `${sharpName(o)}-r${SHARP_VERSION}`
@@ -75,7 +98,7 @@ export function sharpDir(versionDir: string, o: SharpOptions): string {
 
 // derniers blocs x1 relus (les 16 pièces d'un bloc s'en servent)
 const recent = new Map<string, Pick<BlockImage, 'base' | 'top'>>()
-function x1Block(c: Ctx, bx: number, bz: number, key: string): Pick<BlockImage, 'base' | 'top'> {
+export function x1Block(c: Ctx, bx: number, bz: number, key: string): Pick<BlockImage, 'base' | 'top'> {
   const name = `${c.dir}|${key}`
   let img = recent.get(name)
   if (img) recent.delete(name)
@@ -107,11 +130,22 @@ export function composeSharp(rom: NdsRom, cacheDir: string, zone: number, at: Pi
   if (png === null) return null
   if (png) {
     const top = read(file + '.top.png')
-    if (top !== undefined) return { png, top }
+    const moving = readMotion(file + '.mov')
+    if (top !== undefined && moving) return { png, top, ...moving, ms: 0 }
   }
-  const img = renderPiece(p.c.rom, p.c.m, bx, bz, p.c.areaAt, n, o, x1Block(p.c, bx, bz, key))
-  const out = img && { png: encodePngRgba(img.size, img.size, Buffer.from(img.base.buffer)), top: img.top && encodePngRgba(img.size, img.size, Buffer.from(img.top.buffer)) }
-  // la couche haute d'abord : une image présente suppose les deux fichiers écrits
+  const x1 = x1Block(p.c, bx, bz, key)
+  const start = performance.now() // le dessin de la pièce seul : l'automatique le mesure
+  const img = renderPiece(p.c.rom, p.c.m, bx, bz, p.c.areaAt, n, o, x1)
+  const out: SharpPiece | null = img && {
+    png: encodePngRgba(img.size, img.size, Buffer.from(img.base.buffer)),
+    top: img.top && encodePngRgba(img.size, img.size, Buffer.from(img.top.buffer)),
+    heavy: img.heavy,
+    motion: img.motion.map(({ width, height, base, top, ...m }) => ({ ...m, png: encodePngRgba(width, height, Buffer.from(base.buffer)), top: top && encodePngRgba(width, height, Buffer.from(top.buffer)) })),
+    ms: 0
+  }
+  if (out) out.ms = Math.max(1, Math.round(performance.now() - start))
+  if (out) save(file + '.mov', packMotion(out.heavy, out.motion))
+  // la couche haute d'abord : une image présente suppose les autres fichiers écrits
   save(file + '.top.png', out?.top ?? Buffer.alloc(0))
   save(file + '.png', out?.png ?? Buffer.alloc(0))
   return out

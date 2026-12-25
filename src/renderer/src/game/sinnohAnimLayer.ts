@@ -4,13 +4,13 @@
 import Phaser from 'phaser'
 import { ANIM_CELL, ANIM_FIELDS, animState, type SinnohAnim } from '@shared/sinnohAnim'
 import { addPaddedSheet } from './paddedSheet'
+import { animClock } from './animClock'
 
 const KEY = 'sinnoh-anim'
 const BELOW = 0.000005 // juste au-dessus de la carte, sous les portes et les personnages
 const ABOVE = 100.001 // juste au-dessus des toits
 const CHUNK = 64 // les vignettes sont rangées par pavés de 4 x 4 cases
 const MARGIN = 48
-const CLOCK_START = performance.now()
 
 export function startSinnohAnim(scene: Phaser.Scene, anim: SinnohAnim): void {
   const image = new Image()
@@ -40,7 +40,7 @@ function build(scene: Phaser.Scene, anim: SinnohAnim, image: HTMLImageElement): 
     if (list) list.push(i)
     else chunks.set(k, [i])
   }
-  const state = anim.groups.map((steps) => animState(steps, performance.now() - CLOCK_START))
+  const state = anim.groups.map((steps) => animState(steps, animClock()))
   const shown: { bob: Phaser.GameObjects.Bob; first: number }[][] = anim.groups.map(() => [])
   const seen = [1, 1, 0, 0] // pavés affichés : de (x0, y0) à (x1, y1)
 
@@ -58,7 +58,7 @@ function build(scene: Phaser.Scene, anim: SinnohAnim, image: HTMLImageElement): 
     const view = scene.cameras.main.worldView
     if (view.width === 0) return
     const next = [Math.floor((view.x - MARGIN) / CHUNK), Math.floor((view.y - MARGIN) / CHUNK), Math.floor((view.right + MARGIN) / CHUNK), Math.floor((view.bottom + MARGIN) / CHUNK)]
-    const ms = performance.now() - CLOCK_START // horloge commune : même image d'une carte à l'autre
+    const ms = animClock()
     const moved = next.some((v, i) => v !== seen[i])
     for (let g = 0; g < anim.groups.length; g++) {
       const s = animState(anim.groups[g], ms)

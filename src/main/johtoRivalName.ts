@@ -5,7 +5,7 @@ export async function johtoRivalName(codes: number[]): Promise<number> {
   const name = String.fromCharCode(...codes).replace(/[\u0000-\u001f{}]/g, '').trim().slice(0, 10)
   if (!name) return 0
   const save = await loadSave()
-  save.intro = { gender: save.intro?.gender ?? 0, rivalName: name }
+  save.intro = { ...save.intro, gender: save.intro?.gender ?? 0, rivalName: name }
   await writeSave(save)
   return 1
 }

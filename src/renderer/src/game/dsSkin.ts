@@ -11,12 +11,35 @@ import type { Region } from '@shared/game'
 // undefined = lecture en cours ; null = pas d'habillage DS (autre région, ROM Platine absente).
 export type DsSkin = DsUi<Img>
 
-let skin: DsSkin | null | undefined
+let raw: DsSkin | null | undefined // tel que lu : la boîte 0 est celle par défaut
+let skin: DsSkin | null | undefined // avec la boîte choisie en position 0
+let frame = 0
 let skinKey: string | null = null
 let region: Region | null = null
 let turn = 0
 const listeners = new Set<() => void>()
 const emit = (): void => listeners.forEach((l) => l())
+
+const chosenFrame = (): number => {
+  const r = getPlayRegion()
+  return r === 'sinnoh' || r === 'johto' ? getDisplay().frames[r] : 0
+}
+
+// Tous les écrans dessinent la boîte 0 : la boîte choisie (et sa flèche) prend cette place, sans relire les images.
+function dress(next: DsSkin | null | undefined): void {
+  raw = next
+  frame = chosenFrame()
+  const box = next?.frames.messages[frame]
+  skin = next && frame && box
+    ? { ...next, frames: { ...next.frames, messages: [box, ...next.frames.messages.slice(1)], arrows: [next.frames.arrows[frame], ...next.frames.arrows.slice(1)] } }
+    : next
+}
+
+subscribeDisplay(() => {
+  if (!raw || frame === chosenFrame()) return
+  dress(raw)
+  emit()
+})
 
 async function pixels(url: string): Promise<Img> {
   const img = await loadImage(url)
@@ -35,12 +58,12 @@ async function decode(v: unknown): Promise<unknown> {
   return Object.fromEntries(await Promise.all(Object.entries(v).map(async ([k, x]) => [k, k === 'fonts' ? x : await decode(x)])))
 }
 
-function read(): void {
+function load(): void {
   const mine = ++turn
   const set = (key: string | null, next: DsSkin | null): void => {
     if (mine !== turn || (skin !== undefined && key === skinKey)) return
     skinKey = key
-    skin = next
+    dress(next)
     emit()
   }
   void Promise.resolve(window.api.getDsUi?.() ?? null)
@@ -54,20 +77,20 @@ function read(): void {
 
 function reset(): void {
   region = getPlayRegion()
-  skin = undefined // autre région : jamais l'ancien habillage en attendant
+  dress(undefined) // autre région : jamais l'ancien habillage en attendant
   emit()
 }
 
 function subscribe(l: () => void): () => void {
   listeners.add(l)
   if (region !== getPlayRegion()) reset()
-  read()
+  load()
   return () => listeners.delete(l)
 }
 
 onRomRegionChange(() => {
   reset()
-  if (listeners.size) read()
+  if (listeners.size) load()
 })
 
 /** Habillage DS à utiliser ici : null en HUD moderne, ou hors Sinnoh ; undefined pendant la lecture. */

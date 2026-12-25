@@ -109,7 +109,7 @@ export interface SaveData {
   steps?: number // nombre de pas faits sur la carte (carte Dresseur)
   wildBattles?: number // combats contre un monstre sauvage, Safari compris (carte Dresseur, step 568)
   wildKos?: number // monstres sauvages mis K.O. (pas les captures ; carte Dresseur, step 568)
-  intro?: { gender: 0 | 1; rivalName: string } // présent = le discours d'ouverture du Prof. a été fait
+  intro?: { gender: 0 | 1; rivalName: string; pronoun?: import('./pronoun').Pronoun } // présent = le discours d'ouverture du Prof. a été fait
   roamer?: import('./postLeague').RoamerState // Latios / Latias errant (Émeraude, après la Ligue)
   honey?: import('./honey').HoneyState // Sinnoh : arbres à Miel enduits
   sinnohRoam?: import('./sinnohRoam').SinnohRoam // créatures errantes de Sinnoh
@@ -155,6 +155,7 @@ export interface SaveStatus {
   party: number // taille de l'équipe
   introDone: boolean
   girl?: boolean // héroïne choisie au discours d'ouverture (images du vélo Cross)
+  pronoun?: import('./pronoun').Pronoun // choisi à part de l'apparence (Johto) ; absent = comme l'apparence
   rivalName?: string // nom du rival (discours d'ouverture ; à Johto : donné au policier)
   trainerName: string // nom choisi dans le jeu (discours du Prof.)
   dexCaught: number

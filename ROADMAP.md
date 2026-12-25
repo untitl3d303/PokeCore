@@ -16,6 +16,7 @@ Legend: 🛠️ in progress · 🔜 next · 💭 later · ✅ done
 
 - Opening **Sinnoh**, then **Johto**, to everyone.
 - Sharper 3D scenery for the DS regions, drawn at your screen's size, with a Graphics tab in the settings.
+- **Gender-neutral dialogue**: a neutral option next to "he" and "she", in every game.
 - Black 2 visuals: animated battle backgrounds and lighting.
 
 ## 💭 Later

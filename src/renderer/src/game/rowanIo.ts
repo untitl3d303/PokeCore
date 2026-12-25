@@ -2,7 +2,7 @@
 // Un appui qui n'est attendu par rien est perdu : aucun texte ne peut être sauté d'avance.
 import type { Img } from '@shared/dsImg'
 import type { RowanIo } from '@shared/rowanFlow'
-import { rowanFill, rowanPages, type RowanData } from '@shared/rowanIntro'
+import { rowanFill, rowanPages, type RowanData, type RowanPage } from '@shared/rowanIntro'
 import { menuHeight, menuWidth, SCREEN, type Menu, type Stage } from '@shared/rowanStage'
 import { DS_DIALOG, DS_MENU, type DsUi } from '@shared/dsUi'
 import { tr } from '@shared/lang/tr'
@@ -41,13 +41,13 @@ export function createRowanIo(h: RowanHost): RowanIo {
     while (!accept(await next()));
   }
   const se = (id: number): void => void (id >= 0 && audio.playSe(id))
-  const fill = (t: number): string => rowanFill(data.texts[t], player, rival)
+  const fill = (t: number | string): string => (typeof t === 'string' ? t : rowanFill(data.texts[t], player, rival))
 
-  // une page s'écrit lettre à lettre ; un appui la finit d'un coup
-  const type = (lines: string[]): Promise<void> =>
+  // une page s'écrit lettre à lettre, après ce qui est déjà à l'écran (kept) ; un appui la finit d'un coup
+  const type = ({ lines, kept }: RowanPage): Promise<void> =>
     new Promise((resolve) => {
       const total = [...lines.join('')].length
-      let shown = 0
+      let shown = kept
       const show = (): void => h.set({ page: { lines, shown, waiting: false } })
       show()
       const end = (): void => {
@@ -73,7 +73,7 @@ export function createRowanIo(h: RowanHost): RowanIo {
     wait,
     say: async (t) => {
       for (const page of rowanPages(fill(t))) {
-        await type(page.lines)
+        await type(page)
         if (!page.wait) continue
         h.set({ page: { ...h.stage().page!, waiting: true } })
         await confirm((p) => p === 'ok' || p === 'back')

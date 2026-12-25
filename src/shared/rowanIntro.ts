@@ -53,6 +53,7 @@ export type RowanData = RowanPayload<Img>
 export interface RowanPage {
   lines: string[]
   wait: boolean
+  kept: number // lettres déjà à l'écran (ligne remontée par le défilement) : elles ne se réécrivent pas
 }
 
 const PLAYER_OR_RIVAL = /\{103:(\d+)[^}]*\}/g
@@ -67,18 +68,24 @@ export function rowanPages(text: string): RowanPage[] {
   const out: RowanPage[] = []
   let lines = ['']
   let fresh = false // du texte depuis la dernière coupure : une ligne seulement reportée ne se relit pas
+  let carried = '' // ligne remontée par le dernier défilement
   const view = (): string[] => lines.filter((l) => l !== '').slice(-2)
+  const push = (wait: boolean): void => {
+    const seen = carried !== '' && lines.filter((l) => l !== '').length <= 2 // sinon elle est déjà sortie de la boîte
+    out.push({ lines: view(), wait, kept: seen ? [...carried].length : 0 })
+  }
   text.split(/([\n\r\f])/).forEach((p, i) => {
     if (i % 2 === 0) {
       lines[lines.length - 1] += p
       fresh ||= p !== ''
     } else if (p === '\n') lines.push('')
     else {
-      if (fresh) out.push({ lines: view(), wait: true })
-      lines = p === '\r' ? [...view().slice(-1), ''] : ['']
+      if (fresh) push(true)
+      carried = p === '\r' ? (view().at(-1) ?? '') : ''
+      lines = carried ? [carried, ''] : ['']
       fresh = false
     }
   })
-  if (fresh) out.push({ lines: view(), wait: false })
+  if (fresh) push(false)
   return out
 }

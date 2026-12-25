@@ -18,6 +18,7 @@ export const textPtr = (bank: number, i: number): number => ROM_BASE + TEXT_BASE
 
 export interface Sources {
   read?: (buf: Buffer, at: number) => Command | null // lecteur d'une commande (HeartGold : le sien)
+  friendPair?: (bank: number, boy: number, girl: number) => boolean // HeartGold : ces deux phrases changent avec l'ami
   stdMsg?: () => number[] // HeartGold : banques de texte communes, par rang
   file: (n: number) => Buffer
   texts: (bank: number) => string[]
@@ -131,6 +132,7 @@ export class Compiler {
       movement: () => this.movement(b, c, buf),
       items: () => this.src.items?.(),
       stdMsg: this.src.stdMsg,
+      friendPair: this.src.friendPair,
     })
     if (extra !== null) return extra
     switch (c.cmd) {

@@ -1,18 +1,20 @@
-import { addPaddedSheet } from './paddedSheet'
 import Phaser from 'phaser'
-import { getPlayRegion, onRomRegionChange } from './neighbors'
+import { getPlayRegion } from './neighbors'
 import type { Direction } from '@shared/maps'
 import type { MoveAct } from '@shared/movement'
-import { petAllowed, petFrame } from '@shared/johtoFollower'
+import { petAllowed } from '@shared/johtoFollower'
+import { effectiveFollow, followPose, followSkin, followWantsSheet, type FollowChoice, type FollowKind } from '@shared/followSkin'
+import { JOHTO_PLAYABLE } from '@shared/johtoGate'
+import { getDisplay, subscribeDisplay } from '../settings/displayStore'
+import { iconKey, loadIcon } from './followerIcon'
 import { faceBack, loadPet, petReact, playPetActs, PET_POSE_MS, type PetSkin, type ShowEmote } from './johtoFollower'
 import { TOP_LAYER_DEPTH } from '@shared/elevation'
-import { behind, bottomGap, followerIndex, followStep, stepDir } from '@shared/follower'
+import { behind, followerIndex, followStep, stepDir } from '@shared/follower'
 import { isPaused } from './controls'
 import { isDialogOpen } from './dialogBus'
 import { raise } from './liftSprite'
 
 const TILE = 16
-const ICON = 32
 const KEY = 'pokecoop.follower.off'
 const FRAME_IDLE_MS = 400 // les 2 images de l'icône alternent (petit balancement)
 const FRAME_WALK_MS = 140
@@ -28,10 +30,11 @@ let off = ((): boolean => {
 let dex: number | null = null
 let index = -1
 let form = 0 // lettre de Zarbi
-let uid: string | null = null // Johto : quel monstre (sexe, forme et chromatique comptent)
+let uid: string | null = null // quel monstre (dessin de terrain : sexe, forme et chromatique comptent)
 const johto = (): boolean => getPlayRegion() === 'johto'
 const subs = new Set<() => void>()
 const notify = (): void => subs.forEach((f) => f())
+const followChoice = (): FollowChoice => effectiveFollow(getDisplay().follow, JOHTO_PLAYABLE)
 
 export const followerOff = (): boolean => off
 export const followerSlot = (): number => index // place dans l'équipe du monstre qui suit (ou suivrait), -1 = aucun
@@ -62,7 +65,7 @@ export async function refreshFollower(): Promise<void> {
     const team = await window.api.getTeam()
     index = followerIndex(team, false)
     const d = index >= 0 ? team[index].dex : null
-    const id = d !== null && johto() ? team[index].uid : null
+    const id = d !== null ? team[index].uid : null
     const f = index >= 0 ? (team[index].form ?? 0) : 0
     if (d === dex && id === uid && f === form) return
     dex = d
@@ -72,60 +75,6 @@ export async function refreshFollower(): Promise<void> {
     return
   }
   notify()
-}
-
-// ---- texture : icône de la ROM (2 images 32x32), pieds calés sur la case ----
-// Image décodée gardée ici ; la texture Phaser est (re)créée dans le jeu courant si elle y manque
-// (un nouveau jeu Phaser à chaque partie lancée : l'ancien cache donnait une texture absente = carré noir).
-interface Icon {
-  img: HTMLImageElement
-  gap: number
-}
-const loading = new Map<string, Promise<Icon | null>>()
-onRomRegionChange(() => loading.clear())
-
-function decodeIcon(id: number): Promise<Icon | null> {
-  return window.api.getMonIcon(id % 1000, Math.floor(id / 1000)).then(
-    (url) =>
-      new Promise<Icon | null>((resolve) => {
-        if (!url) return resolve(null)
-        const img = new Image()
-        img.onload = () => {
-          if (img.width !== ICON || img.height !== ICON * 2) return resolve(null)
-          const c = document.createElement('canvas')
-          c.width = img.width
-          c.height = img.height
-          const ctx = c.getContext('2d')
-          if (!ctx) return resolve(null)
-          ctx.drawImage(img, 0, 0)
-          const px = ctx.getImageData(0, 0, c.width, c.height).data
-          resolve({ img, gap: bottomGap((x, y) => px[(y * c.width + x) * 4 + 3], ICON, ICON, 2) })
-        }
-        img.onerror = () => resolve(null)
-        img.src = url
-      })
-  )
-}
-
-// Texture `monicon-<id>` prête dans le jeu de cette scène (2 images 32x32) ; renvoie le décalage des pieds, ou null.
-async function loadIcon(scene: Phaser.Scene, id: number): Promise<number | null> {
-  const key = `monicon-${id}`
-  let p = loading.get(key)
-  if (!p) {
-    p = decodeIcon(id).catch(() => null)
-    loading.set(key, p)
-  }
-  const icon = await p
-  if (!icon) {
-    loading.delete(key) // nouvel essai plus tard (cache pas encore prêt...)
-    return null
-  }
-  if (!scene.sys?.isActive()) return null
-  if (!scene.textures.exists(key)) {
-    const tex = addPaddedSheet(scene.textures, key, icon.img, ICON, ICON)
-    if (!tex) return null
-  }
-  return icon.gap
 }
 
 interface Walk {
@@ -151,7 +100,11 @@ export class Follower {
   private busy = false
   private dead = false
   private off: () => void
-  // Johto : dessins de terrain (null ailleurs), lieu, sens, et arrêt demandé par un script
+  private offDisplay: () => void
+  private choice: FollowChoice = 'game'
+  private kind: FollowKind = 'icon' // dessin affiché
+  private request = 0 // seul le dernier dessin demandé est posé
+  // Dessin de terrain (toujours à Johto, ailleurs au choix), lieu, sens, et arrêt demandé par un script
   private pet: PetSkin | null = null
   private loading: Promise<void> = Promise.resolve()
   area?: number
@@ -176,6 +129,10 @@ export class Follower {
     if (facing === 'right') this.flip = true
     this.dir = facing
     this.off = local ? onFollowerChange(() => this.applyDex()) : () => {}
+    // réglage « Suivi » changé : redessiné aussitôt, le mien comme ceux des amis
+    this.offDisplay = subscribeDisplay(() => {
+      if (followChoice() !== this.choice) this.applyDex()
+    })
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy())
     scene.events.once(Phaser.Scenes.Events.DESTROY, () => this.destroy())
     this.applyDex()
@@ -186,8 +143,10 @@ export class Follower {
     return this.sprite
   }
 
-  // Espèce qui suit changée (ou rangée) : nouvelle icône.
+  // Espèce qui suit (ou réglage) changée : nouveau dessin, l'ancien reste affiché jusqu'à ce qu'il soit prêt.
   applyDex(): void {
+    const request = ++this.request
+    this.choice = followChoice()
     const d = this.dexOf()
     if (d === null) {
       this.sprite?.destroy()
@@ -195,27 +154,52 @@ export class Follower {
       this.pet = null
       return
     }
-    if (johto()) {
-      const who = this.local && uid ? { uid } : { dex: d % 1000 }
-      this.loading = loadPet(this.scene, who).then((pet) => {
-        if (!pet || !this.scene.sys?.isActive() || this.dexOf() !== d || this.dead) return
-        this.pet = pet
-        this.gap = 0 // planche coupée sous les pieds
-        if (!this.sprite) this.sprite = this.scene.add.sprite(0, 0, pet.key, petFrame(this.dir, 0, PET_POSE_MS)).setOrigin(0.5, 1)
-        else this.sprite.setTexture(pet.key)
-        this.place()
-      })
-      return
+    this.loading = this.dress(d, request)
+  }
+
+  private async dress(d: number, request: number): Promise<void> {
+    const stale = (): boolean => request !== this.request || this.dead || !this.scene.sys?.isActive() || this.dexOf() !== d
+    const choice = this.choice
+    let pet: PetSkin | null = null
+    if (followWantsSheet(choice, johto())) {
+      // ami en coop : espèce seule (et sa lettre quand le dessin vient d'un autre jeu)
+      const form = choice === 'hgss' && d >= 1000 ? { form: Math.floor(d / 1000) } : {}
+      pet = await loadPet(this.scene, this.local && uid ? { uid } : { dex: d % 1000, ...form })
+      if (stale()) return
+      // gardé dans le journal : le joueur voit l'icône alors qu'il a choisi HeartGold
+      if (!pet && choice === 'hgss') console.warn(`Suivi : pas de dessin HeartGold pour ${d} (${getPlayRegion()}), icône à la place`)
     }
-    void loadIcon(this.scene, d).then((gap) => {
-      if (gap === null || !this.scene.sys?.isActive() || this.dexOf() !== d || this.dead) return
-      const key = `monicon-${d}`
-      if (!this.scene.textures.exists(key)) return
-      this.gap = gap
-      if (!this.sprite) this.sprite = this.scene.add.sprite(0, 0, key, 0).setOrigin(0.5, 1)
-      else this.sprite.setTexture(key, 0)
-      this.place()
-    })
+    const kind = followSkin(choice, johto(), !!pet)
+    let key = pet?.key
+    let gap = 0 // planche de terrain coupée sous les pieds
+    if (kind === 'icon') {
+      const gba = choice === 'icon' // icônes de la ROM GBA dans tous les jeux
+      const found = await loadIcon(this.scene, d, gba)
+      if (found === null || stale()) return
+      key = iconKey(d, gba)
+      gap = found
+    }
+    if (!key || !this.scene.textures.exists(key)) return
+    this.pet = pet
+    this.kind = kind
+    if (this.walk) {
+      this.walk.y0 += gap - this.gap
+      this.walk.y1 += gap - this.gap
+    }
+    this.gap = gap
+    if (!this.sprite) this.sprite = this.scene.add.sprite(0, 0, key, 0).setOrigin(0.5, 1)
+    else this.sprite.setTexture(key, 0)
+    this.pose(this.sprite, 0, 1)
+    this.place()
+  }
+
+  // Image du moment. Hors Johto l'icône garde son côté (seuls les pas le changent) ; à Johto les scripts la tournent.
+  private pose(s: Phaser.GameObjects.Sprite, ms: number, poseMs: number): void {
+    const dir = this.kind === 'pet' || johto() ? this.dir : this.flip ? 'right' : 'left'
+    const p = followPose(this.kind, dir, ms, poseMs, this.flip)
+    if (this.kind === 'icon') this.flip = p.flip
+    s.setFrame(p.frame)
+    s.setFlipX(p.flip)
   }
 
   // Le joueur commence un pas de (px, py) vers (nx, ny), en `dur` ms (saut de corniche : 2 cases, en arc).
@@ -272,20 +256,18 @@ export class Follower {
       if (p >= 1) this.walk = null
     }
     this.animMs += delta
-    if (this.pet) s.setFrame(petFrame(this.dir, this.animMs, w ? w.dur / 2 : PET_POSE_MS)) // piétine aussi à l'arrêt
-    else {
-      s.setFrame(Math.floor(this.animMs / (w ? FRAME_WALK_MS : FRAME_IDLE_MS)) % 2)
-      s.setFlipX(this.flip)
-    }
+    // le dessin de terrain piétine aussi à l'arrêt
+    const poseMs = this.kind === 'pet' ? (w ? w.dur / 2 : PET_POSE_MS) : w ? FRAME_WALK_MS : FRAME_IDLE_MS
+    this.pose(s, this.animMs, poseMs)
     // derrière le joueur s'il est sur la même ligne (juste sous lui à l'apparition), du même côté de la couche haute (pont)
     s.setDepth(s.y / 1000 - 0.0001 + (this.player.depth > TOP_LAYER_DEPTH ? TOP_LAYER_DEPTH + 1 : 0))
     // jamais le carré « texture absente » de Phaser
     s.setVisible(!this.hidden && this.player.visible && this.canShow() && s.texture.key !== '__MISSING' && (!this.pet || petAllowed(this.area, this.pet)))
   }
 
-  /** Johto : les scripts peuvent la déplacer (dessin de terrain présent). */
+  /** Johto : les scripts peuvent la déplacer (dessin de terrain lu dans la ROM). */
   get native(): boolean {
-    return !!this.pet && !!this.sprite
+    return johto() && !!this.pet && !!this.sprite
   }
 
   /** Johto : les gestes des scripts sont pour elle. */
@@ -327,10 +309,10 @@ export class Follower {
   talk(x: number, y: number, facing: Direction): ((emote: ShowEmote) => Promise<void>) | null {
     const s = this.sprite
     const pet = this.pet
-    if (!this.local || !uid || !pet || !s?.visible || this.walk || this.x !== x || this.y !== y) return null
+    if (!johto() || !this.local || !uid || !pet || !s?.visible || this.walk || this.x !== x || this.y !== y) return null
     const id = uid
     this.dir = faceBack(facing)
-    s.setFrame(petFrame(this.dir, 0, PET_POSE_MS))
+    this.pose(s, 0, PET_POSE_MS)
     return (emote) => petReact(id, pet.dex, s, emote)
   }
 
@@ -363,6 +345,7 @@ export class Follower {
   destroy(): void {
     this.dead = true
     this.off()
+    this.offDisplay()
     this.sprite?.destroy()
     this.sprite = null
   }

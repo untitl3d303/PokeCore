@@ -84,26 +84,53 @@ const EM_ROWS: [number, boolean][][] = [
   row([1, 3, 4, 5, 6], true)
 ]
 
-// Cadre des menus (OUI/NON, choix) : 1er des cadres au choix du joueur (réglage par défaut), 9 tuiles de 8x8
+// Entrée `i` de la table : mêmes signes que les 10 premières (palettes à la suite, tuiles plus loin dans la ROM).
+function follows(r: Reader, table: number, i: number): boolean {
+  const at = table + i * 8
+  if (at + 8 > r.rom.length) return false
+  const g = r.u32(at)
+  const q = r.u32(at + 4)
+  return r.isPtr(g) && r.isPtr(q) && q - r.u32(at - 4) === 0x20 && g > r.u32(at - 8)
+}
+
+/** Nombre de cadres au choix du joueur dans cette ROM (0 : table introuvable). */
+export function countUserFrames(r: Reader): number {
+  const table = findUserFrames(r)
+  if (table < 0) return 0
+  let n = 10
+  while (follows(r, table, n)) n++
+  return n
+}
+
+/** Tous les cadres au choix, dans l'ordre du menu du jeu. */
+export function extractMenuFrames(r: Reader): Buffer[] {
+  const table = findUserFrames(r)
+  const count = countUserFrames(r)
+  return [...Array(count)].map((_, n) => menuFrameAt(r, table, n)).filter((png): png is Buffer => png !== null)
+}
+
+// Cadre des menus (OUI/NON, choix) : un des cadres au choix du joueur (le 1er = réglage par défaut), 9 tuiles de 8x8
 // (0x120 octets) posées en 3x3 comme WindowFunc_DrawStdFrameWithCustomTileAndPalette : coins, bords, milieu.
 // Sortie 24x24, à étirer en « 9 morceaux ». Rouge Feu, Vert Feuille et Émeraude ont la même table (paires tuiles, palette).
 export function extractMenuFrame(r: Reader): Buffer | null {
   const users = findUserFrames(r)
-  if (users < 0) return null
-  const tiles = r.off(r.u32(users))
-  const palAt = r.off(r.u32(users + 4))
+  return users < 0 ? null : menuFrameAt(r, users, 0)
+}
+
+function menuFrameAt(r: Reader, table: number, n: number): Buffer | null {
+  const tiles = r.off(r.u32(table + n * 8))
+  const palAt = r.off(r.u32(table + n * 8 + 4))
   if (tiles < 0 || palAt < 0 || tiles + 0x120 > r.rom.length) return null
   const pal = [...Array(16)].map((_, i) => r.rom.readUInt16LE(palAt + i * 2))
   const rgba = Buffer.alloc(24 * 24 * 4)
-  // milieu = fond de la fenêtre : la couleur du bas de la tuile du bord haut (l'intérieur y commence déjà)
-  const inner = r.rom[tiles + 32 + 7 * 4 + 2] & 15
   for (let t = 0; t < 9; t++) {
     for (let y = 0; y < 8; y++) {
       for (let x = 0; x < 8; x++) {
         const b = r.rom[tiles + t * 32 + y * 4 + (x >> 1)]
-        const ci = t === 4 ? inner : x & 1 ? b >> 4 : b & 15
-        if (ci === 0) continue
-        const c = pal[ci]
+        // La tuile du milieu n'est jamais posée par le jeu : c'est la fenêtre, remplie de blanc (palette des textes).
+        const ci = x & 1 ? b >> 4 : b & 15
+        if (ci === 0 && t !== 4) continue
+        const c = t === 4 ? 0x7fff : pal[ci]
         const o = (((t / 3) | 0) * 8 + y) * 24 * 4 + ((t % 3) * 8 + x) * 4
         rgba[o] = Math.round(((c & 31) * 255) / 31)
         rgba[o + 1] = Math.round((((c >> 5) & 31) * 255) / 31)

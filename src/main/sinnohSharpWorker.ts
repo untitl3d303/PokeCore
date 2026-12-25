@@ -1,5 +1,6 @@
 // Fil de dessin du décor net (plusieurs à la fois, lancés par nds/gen4/sinnohSharp.ts), à part de celui des cartes.
 import { parentPort } from 'worker_threads'
+import { composePreview } from './nds/gen4/gen4Preview'
 import { composeSharp } from './nds/gen4/gen4SharpCache'
 import type { SharpReply, SharpRequest } from './nds/gen4/sinnohSharp'
 import type { NdsRom } from './nds/ndsRom'
@@ -17,7 +18,7 @@ parentPort?.on('message', (m: SharpRequest) => {
       open = { path: m.romPath, rom: openGen4(m.romPath) }
     }
     const rom = m.cacheDir.endsWith(SEABREAK_DIR) ? seabreakRom(open.rom) : open.rom
-    reply({ id: m.id, piece: composeSharp(rom, m.cacheDir, m.zone, m.at, m.options) })
+    reply({ id: m.id, piece: m.preview ? composePreview(rom, m.cacheDir, m.options) : composeSharp(rom, m.cacheDir, m.zone, m.at, m.options) })
   } catch (e) {
     reply({ id: m.id, error: e instanceof Error ? e.message : String(e) })
   }

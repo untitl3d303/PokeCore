@@ -1,5 +1,6 @@
 // Parc Safari de Johto : instructions « josafari... » (écrites par nds/hgss/ops/safari).
 import { PHONE } from '../johtoPhone'
+import { pronounOf } from '../pronoun'
 import { onPhone } from './johtoPhone'
 import { sinnohFlag } from '../sinnohFlags'
 import type { SinnohOp } from './types'
@@ -15,7 +16,7 @@ export const johtoSafariOp: SinnohOp = async (op, a, c) => {
     case 'josafarichallenge': vars[a[1]] = await story('johtosafarichallenge', [a[0]]); return true
     case 'josafariigt': await story('johtosafarimark'); return true
     case 'josafaricall': // Baoba au bout du fil : numéro 24, appel demandé par l'histoire
-      if (vars[0x8004] === 24 && vars[0x8005] === 2) await onPhone(c, PHONE.baoba, () => c.show(c.textAt(a[0] + (host.gender?.() === 1 ? 1 : 0)))) // répliques par paire
+      if (vars[0x8004] === 24 && vars[0x8005] === 2) await onPhone(c, PHONE.baoba, () => c.show(c.textAt(a[0] + pronounOf(host)))) // répliques par paire
       return true
     case 'josafaricustom': { // a = [remplacer ?, où ?, « échanger », « ordre », « retour », premier nom de zone]
       if (!host.choose) return true

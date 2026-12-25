@@ -8,7 +8,8 @@ export const PET_HERE = 16 // « put » : sur la case du joueur (sinon côté * 
 
 export interface PetWho {
   uid?: string // le mien : monstre de l'équipe
-  dex?: number // ami en coop : espèce seule
+  dex?: number // ami en coop (et aperçu des Paramètres) : espèce seule
+  form?: number // lettre, avec l'espèce
 }
 
 export interface PetView {

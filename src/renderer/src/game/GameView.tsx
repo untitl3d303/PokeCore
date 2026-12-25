@@ -171,6 +171,7 @@ import { getBindings, isBackKey, isPaused, menuActionOf, setControlsPaused } fro
 import { PAD_EVENT } from '../input/gamepad'
 import { bikeOfKey, keepRidingOnMap } from '@shared/bike'
 import { rodOfItem, type Rod } from '@shared/fishing'
+import { heroPronoun, setHeroPronoun } from './heroPronoun'
 import { atMachTopSpeed, isCycling, resetCyclingChallenge, setBikeGirl, setBikeMap, setBikeMusic, setCycling } from './bikeState'
 import { isMauvilleSpecial, mauvilleHostSpecial } from './mauvilleHost'
 import { isPowderSpecial, powderHostSpecial } from './berryPowderHost'
@@ -810,6 +811,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         else sceneRef.current?.setWarpPos(index, x, y)
       },
       gender: getMapRegion() === 'sinnoh' ? () => (res0.current?.heroGirl ? 1 : 0) : undefined,
+      pronoun: getMapRegion() === 'sinnoh' ? () => heroPronoun() ?? (res0.current?.heroGirl ? 1 : 0) : undefined,
       setObjectPos: (id, x, y) => {
         if (silent) stageOps.current.push({ k: 'pos', id, x, y })
         else sceneRef.current?.setObjectPos(id, x, y)
@@ -1527,6 +1529,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       sys.current = sysIds(status.region)
       setBikeMusic(sys.current.bike.song, sys.current.bike.quiet)
       setBikeGirl(status.girl === true)
+      setHeroPronoun(status.pronoun)
       setHasDex(st.flags.includes(sys.current.dexGet))
       setMapCard(hasJohtoMapCard(status.region, st.vars))
     })
@@ -2088,6 +2091,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       sys.current = sysIds(st.region)
       setBikeMusic(sys.current.bike.song, sys.current.bike.quiet)
       setBikeGirl(st.girl === true)
+      setHeroPronoun(st.pronoun)
       if (isDsRegion(st.region) && !st.location) {
         setError(st.region === 'johto' ? tr('Johto : il faut la ROM HeartGold (bouton ROM du lanceur).', 'Johto: you need the HeartGold ROM (ROM button in the launcher).') : tr('Sinnoh : il faut la ROM Platine (bouton ROM du lanceur).', 'Sinnoh: you need the Platinum ROM (ROM button in the launcher).'))
         return
@@ -2776,10 +2780,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
 
   const bareScreen = !!intro || !!wallClock || !!starterPick // écrans plein cadre : l'ATH (boutons, lieu, aide, chat) est caché
 
-  const finishIntro = async (r: { gender: 0 | 1; rivalName: string; playerName: string }): Promise<void> => {
+  const finishIntro = async (r: { gender: 0 | 1; rivalName: string; playerName: string; pronoun?: 0 | 1 }): Promise<void> => {
     setNameVars({ RIVAL: r.rivalName, PLAYER: r.playerName })
     const st = await window.api.completeIntro(r)
     setBikeGirl(r.gender === 1)
+    setHeroPronoun(st.pronoun)
     story.current = null // Sinnoh : la question « garçon ou fille » a sa réponse
     faceUp.current = isDsRegion(st.region)
     await loadStarterSwaps() // Random figé : image et nom des starters tirés au labo

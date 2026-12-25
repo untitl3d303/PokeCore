@@ -29,6 +29,20 @@ export function orderParty(party: StoredMon[]): StoredMon[] {
   return [party[i], ...party.slice(0, i), ...party.slice(i + 1)]
 }
 
+// Combien de monstres peuvent encore se battre, lu sur l'équipe elle-même. Le simulateur remet son compte à la taille de
+// l'équipe au départ, K.O. compris, et un Rappel ne le remonte pas : une défaite ne finissait alors qu'au tour 1000.
+// Un compte mis à 0 (abandon, dernier K.O.) reste à 0.
+function countLeft(battle: Battle, sideIndex: number): void {
+  const side = battle.sides[sideIndex]
+  let lost = false
+  Object.defineProperty(side, 'pokemonLeft', {
+    get: () => (lost ? 0 : side.pokemon.filter((m) => !m.fainted).length),
+    set: (n: number) => void (lost ||= n === 0),
+    enumerable: true,
+    configurable: true
+  })
+}
+
 // Applique PV, statut et PP sauvegardés aux monstres du simulateur, avant le début du combat.
 export function restoreSide(battle: Battle, sideIndex: number, party: StoredMon[], dex: typeof gameDex = gameDex): void {
   const side = battle.sides[sideIndex]
@@ -36,10 +50,7 @@ export function restoreSide(battle: Battle, sideIndex: number, party: StoredMon[
     const mon = side.pokemon[i]
     if (!mon) return
     mon.hp = Math.max(0, Math.min(p.currentHp, mon.maxhp))
-    if (mon.hp === 0) {
-      mon.fainted = true
-      side.pokemonLeft--
-    }
+    if (mon.hp === 0) mon.fainted = true
     if (p.status && mon.hp > 0) {
       const extra =
         p.status === 'slp' ? { time: 2, startTime: 2 } : p.status === 'tox' ? { stage: 1 } : {}
@@ -52,6 +63,7 @@ export function restoreSide(battle: Battle, sideIndex: number, party: StoredMon[
       slot.pp = Math.max(0, Math.min(p.pp?.[j] ?? slot.maxpp, slot.maxpp))
     })
   })
+  countLeft(battle, sideIndex)
 }
 
 // État final des monstres du joueur, à écrire dans la sauvegarde.

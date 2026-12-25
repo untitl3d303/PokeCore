@@ -6,6 +6,7 @@ import { audio } from '../audio'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
 import { gbaUpper, wrapGameText } from './gameText'
+import { useUserFrame } from './userFrames'
 import RomScreen, { backdrop, blit, img, S, text, windowFrame, WIN_INK, type Ctx, type Hit, type View } from './RomScreen'
 
 // Écran Sac de la ROM pendant un combat : poches Objets et Balls (seulement ce qui sert en combat).
@@ -37,6 +38,7 @@ export default function RomBagMenu({ ui, menus, balls, items, onUse, onBack }: P
   const [asking, setAsking] = useState<0 | 1 | null>(null) // fenêtre UTILISER / RETOUR
   const [details, setDetails] = useState<Record<string, { num: number; desc?: string }>>({})
   const [icon, setIcon] = useState<string | null>(null)
+  const menuFrame = useUserFrame(ui.menu)
   const small = ui.font!
   const normal = ui.fontNormal!
   const rows = pocket === 0 ? items : balls
@@ -165,7 +167,7 @@ export default function RomBagMenu({ ui, menus, balls, items, onUse, onBack }: P
 
   const top = (g: Ctx): void => {
     if (asking === null || !row) return
-    const frame = img(ui.menu)
+    const frame = img(menuFrame)
     windowFrame(g, frame, 48, 120, 112, 32)
     const name = gbaUpper(row.name)
     text(g, normal, name, 48, 121, WIN_INK, Math.min(1, 112 / textWidth(normal, name)))
@@ -203,7 +205,7 @@ export default function RomBagMenu({ ui, menus, balls, items, onUse, onBack }: P
 
   return (
     <div className="contents" onWheel={(e) => asking === null && move(cur + (e.deltaY > 0 ? 1 : -1))}>
-      <RomScreen drawKey={JSON.stringify([pocket, cur, scroll, asking, rows, detail, icon])} base={base} sprites={sprites} top={top} hits={() => hits} />
+      <RomScreen drawKey={JSON.stringify([pocket, cur, scroll, asking, rows, detail, icon, menuFrame])} base={base} sprites={sprites} top={top} hits={() => hits} />
     </div>
   )
 }

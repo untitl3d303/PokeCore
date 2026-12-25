@@ -1,8 +1,8 @@
 import type { SpriteSource } from '@shared/dsRom'
 import { clearRomCaches } from '../game/neighbors'
 import { AddDsButton, useDsRom } from './DsWarning'
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { HUD_SCALE_MAX, HUD_SCALE_MIN, RESOLUTIONS, VIEW_ZOOMS, type WindowSettings } from '@shared/settings'
+import { useRef, useState, useSyncExternalStore } from 'react'
+import { HUD_SCALE_MAX, HUD_SCALE_MIN } from '@shared/settings'
 import MenuFrame from '../game/MenuFrame'
 import logoUrl from '../assets/logo.jpg'
 import ModernHealthBox from '../game/ModernHealthBox'
@@ -14,12 +14,14 @@ import SoundTab from './SoundTab'
 import RunTab from './RunTab'
 import LauncherFriends from '../LauncherFriends'
 import type { RestartFn } from './RestartPanel'
-import PerfSection from './PerfSection'
+import GraphicsTab from './GraphicsTab'
+import FrameSection from './FrameSection'
+import FollowSection from './FollowSection'
+import { Section, chip } from './Section'
 import { UI_THEMES } from './themes'
 import { HUD_COLORS, getDisplay, getHud, saveDisplay, saveHud, subscribeDisplay } from './displayStore'
 import { useMenuNav } from '../ui/useMenuNav'
 import { tr } from '@shared/lang/tr'
-import type { ReactNode } from 'react'
 
 type Tab = 'keys' | 'display' | 'text' | 'theme' | 'save' | 'run' | 'net' | 'sound' | 'friends'
 
@@ -32,8 +34,8 @@ const groups = (): { name: string; tabs: { id: Tab; label: string; help: string 
   {
     name: tr('Apparence', 'Appearance'),
     tabs: [
-      { id: 'theme', label: tr('Style et couleurs', 'Style and colors'), help: tr('Couleur du HUD, cadres de combat, images des {#Mon}', 'HUD color, battle boxes, {#Mon} pictures') },
-      { id: 'display', label: tr('Écran', 'Screen'), help: tr('Fenêtre, image du jeu, zoom, performances', 'Window, game image, zoom, performance') },
+      { id: 'theme', label: tr('Style et couleurs', 'Style and colors'), help: tr('Couleur du HUD, cadres, images des {#Mon}', 'HUD color, frames, {#Mon} pictures') },
+      { id: 'display', label: tr('Graphismes', 'Graphics'), help: tr('Qualité de l’image, fenêtre, performances', 'Image quality, window, performance') },
       { id: 'text', label: tr('Texte et langue', 'Text and language'), help: tr('Dialogues et langue', 'Dialogues and language') }
     ]
   },
@@ -53,21 +55,6 @@ const groups = (): { name: string; tabs: { id: Tab; label: string; help: string 
     ]
   }
 ]
-
-const chip = (on: boolean): string =>
-  `hud-btn rounded-xl px-3 py-1 text-sm ${on ? 'bg-[var(--accent)] text-slate-900' : 'bg-slate-700 text-slate-100 hover:bg-slate-600'}`
-
-// Une carte de réglages : titre, petite explication, contenu.
-function Section({ title, help, children }: { title: string; help?: string; children: ReactNode }) {
-  return (
-    <section className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4">
-      <h3 className="set-h mb-1 text-sm font-semibold">{title}</h3>
-      {help && <p className="mb-3 text-xs text-slate-400">{help}</p>}
-      {!help && <div className="mb-2" />}
-      {children}
-    </section>
-  )
-}
 
 // Images des monstres : GBA quand elles existent, ou tout en DS.
 function SpriteSection() {
@@ -109,113 +96,6 @@ function SpriteSection() {
   )
 }
 
-function DisplayTab() {
-  const display = useSyncExternalStore(subscribeDisplay, getDisplay)
-  const [win, setWin] = useState<WindowSettings | null>(null)
-
-  useEffect(() => {
-    void window.api.getWindow().then(setWin)
-  }, [])
-
-  const applyWindow = (next: WindowSettings): void => {
-    setWin(next)
-    void window.api.setWindow(next).then(setWin)
-  }
-
-  const sameSize = (w: number, h: number): boolean => win !== null && win.width === w && win.height === h
-
-  return (
-    <div className="space-y-3 text-sm">
-      <Section title={tr('Fenêtre', 'Window')}>
-        <div className="flex flex-wrap gap-2">
-          {RESOLUTIONS.map((r) => (
-            <button
-              key={`${r.width}x${r.height}`}
-              type="button"
-              tabIndex={-1}
-              disabled={win === null}
-              className={chip(!!win && !win.fullscreen && sameSize(r.width, r.height))}
-              onClick={(e) => {
-                e.currentTarget.blur()
-                if (win) applyWindow({ width: r.width, height: r.height, fullscreen: false })
-              }}
-            >
-              {r.width} × {r.height}
-            </button>
-          ))}
-        </div>
-        <label className="flex cursor-pointer items-center gap-2">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-[var(--accent)]"
-            checked={win?.fullscreen ?? false}
-            disabled={win === null}
-            onChange={(e) => win && applyWindow({ ...win, fullscreen: e.target.checked })}
-          />
-          {tr('Plein écran', 'Fullscreen')}
-        </label>
-      </Section>
-
-      <Section
-        title={tr('Image du jeu', 'Game picture')}
-        help={tr(
-          'Agrandie d’après les pixels de l’écran (plein écran) ou de la fenêtre : même vue, pixels nets. La quantité de carte visible se règle dans « Zoom de la carte ».',
-          'Enlarged from the pixels of the screen (fullscreen) or the window: same view, sharp pixels. How much map you see is set in “Map zoom”.'
-        )}
-      >
-        <label className="flex cursor-pointer items-center gap-2">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-[var(--accent)]"
-            checked={display.smooth}
-            onChange={(e) => saveDisplay({ ...display, smooth: e.target.checked })}
-          />
-          {tr('Image lissée (décoché : gros pixels nets comme sur console)', 'Smoothed image (unchecked: big sharp pixels like on a console)')}
-        </label>
-      </Section>
-
-      <Section
-        title={tr('Zoom de la carte', 'Map zoom')}
-        help={tr(
-          'Voir plus large autour de votre personnage (la taille des sprites diminue). S’applique tout de suite.',
-          'See a wider area around your character (sprites get smaller). Applies right away.'
-        )}
-      >
-        <div className="flex flex-wrap gap-2">
-          {VIEW_ZOOMS.map((z) => (
-            <button
-              key={z.value}
-              type="button"
-              tabIndex={-1}
-              className={chip(display.viewZoom === z.value)}
-              onClick={(e) => {
-                e.currentTarget.blur()
-                saveDisplay({ ...display, viewZoom: z.value })
-              }}
-            >
-              {z.label}
-            </button>
-          ))}
-        </div>
-      </Section>
-
-      <Section title={tr('Combat', 'Battle')}>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={display.showEffect} onChange={(e) => saveDisplay({ ...display, showEffect: e.target.checked })} />
-          {tr(
-            'Afficher l’efficacité des attaques (Neutre, Efficace, Super efficace, ×0 ×½ ×1 ×2 ×4)',
-            'Show move effectiveness (Neutral, Effective, Super effective, ×0 ×½ ×1 ×2 ×4)'
-          )}
-        </label>
-      </Section>
-
-      <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4">
-        <PerfSection />
-      </div>
-    </div>
-  )
-}
-
 function ThemeTab() {
   const display = useSyncExternalStore(subscribeDisplay, getDisplay)
   const setHud = (p: Partial<typeof display>): void => saveDisplay({ ...display, ...p })
@@ -238,7 +118,7 @@ function ThemeTab() {
         </div>
       </Section>
 
-      <Section title={tr('Cadres de combat', 'Battle boxes')} help={tr('Cadres de PV, boîtes de texte et menus de choix (combat, carte, discours du Prof.).', 'HP boxes, text boxes and choice menus (battle, map, professor speech).')}>
+      <Section title={tr('Cadres', 'Frames')} help={tr('Cadres de PV, boîtes de texte et menus de choix (combat, carte, discours du Prof.).', 'HP boxes, text boxes and choice menus (battle, map, professor speech).')}>
         <div className="grid grid-cols-2 gap-2">
           {BOXES.map((b) => (
             <button
@@ -257,6 +137,7 @@ function ThemeTab() {
             </button>
           ))}
         </div>
+        {box === 'rom' && <FrameSection />}
         {box !== 'rom' && (
           <div className="mt-4 space-y-3 text-slate-300">
             <label className="flex flex-col gap-1">
@@ -278,6 +159,18 @@ function ThemeTab() {
         )}
       </Section>
 
+      <FollowSection />
+
+      <Section title={tr('Combat', 'Battle')}>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={display.showEffect} onChange={(e) => setHud({ showEffect: e.target.checked })} />
+          {tr(
+            'Afficher l’efficacité des attaques (Neutre, Efficace, Super efficace, ×0 ×½ ×1 ×2 ×4)',
+            'Show move effectiveness (Neutral, Effective, Super effective, ×0 ×½ ×1 ×2 ×4)'
+          )}
+        </label>
+      </Section>
+
       <SpriteSection />
     </div>
   )
@@ -291,7 +184,7 @@ interface Props {
   inGame?: boolean // Partie et Sauvegarde seulement en jeu (cachées au lanceur et au salon, step 574)
 }
 
-// Menu Paramètres : touches, affichage (fenêtre et échelle), texte des dialogues, thème de l'interface.
+// Menu Paramètres : touches, graphismes, texte des dialogues, thème de l'interface.
 export default function SettingsMenu({ onClose, initialTab = 'keys', onRestart, onInvite, inGame = false }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab)
 
@@ -359,7 +252,7 @@ export default function SettingsMenu({ onClose, initialTab = 'keys', onRestart, 
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-5">
             {tab === 'keys' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><KeysTab onClose={onClose} /></div>}
-            {tab === 'display' && <DisplayTab />}
+            {tab === 'display' && <GraphicsTab />}
             {tab === 'text' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><TextTab /></div>}
             {tab === 'theme' && <ThemeTab />}
             {tab === 'net' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><NetTab /></div>}

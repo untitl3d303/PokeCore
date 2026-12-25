@@ -40,10 +40,6 @@ let hud = loadHud()
 const listeners = new Set<() => void>()
 const notify = (): void => listeners.forEach((l) => l())
 
-function applySmooth(): void {
-  document.documentElement.dataset.smooth = display.smooth ? 'true' : 'false'
-}
-
 // Style HUD : classe .hud sur <html> (assets/hud.css) ; la couleur choisie remplace l'accent du thème.
 function applyHud(): void {
   const root = document.documentElement
@@ -55,7 +51,6 @@ function applyHud(): void {
 export function initAppearance(): void {
   applyUiTheme(DEFAULT_THEME, DEFAULT_CUSTOM) // échelle de gris de base, sous le HUD
   applyHud()
-  applySmooth()
 }
 
 export const getHud = (): HudStyle => hud
@@ -109,6 +104,5 @@ export function saveDisplay(d: DisplaySettings): void {
   } catch {
     // réglage valable jusqu'à la fermeture
   }
-  applySmooth()
   notify()
 }

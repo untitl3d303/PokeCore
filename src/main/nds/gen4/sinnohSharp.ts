@@ -4,24 +4,19 @@ import { existsSync } from 'fs'
 import { availableParallelism } from 'os'
 import { join } from 'path'
 import { Worker } from 'worker_threads'
-import { sharpWorkers, type PieceSpot, type SharpOptions } from '../../../shared/sharpDecor'
+import { sharpWorkers, type DecorPreview, type PieceSpot, type SharpOptions } from '../../../shared/sharpDecor'
 import type { SharpPiece } from './gen4SharpCache'
 
-export interface SharpRequest {
-  id: number
-  romPath: string
-  cacheDir: string
-  zone: number
-  at: PieceSpot
-  options: SharpOptions
-}
-export type SharpReply = { id: number; piece: SharpPiece | null } | { id: number; error: string }
+type Ask = { romPath: string; cacheDir: string } & ({ preview?: false; zone: number; at: PieceSpot; options: SharpOptions } | { preview: true; options: SharpOptions | null })
+export type SharpRequest = Ask & { id: number }
+type Result = SharpPiece | DecorPreview<Buffer>
+export type SharpReply = { id: number; piece: Result | null } | { id: number; error: string }
 
 const WORKER_FILE = join(__dirname, 'sinnohSharpWorker.js') // entrée de electron.vite.config.ts
 
 interface Job {
   request: SharpRequest
-  done: (piece: SharpPiece | null) => void
+  done: (piece: Result | null) => void
 }
 interface Slot {
   worker: Worker | null
@@ -82,11 +77,18 @@ function pump(): void {
   }
 }
 
-/** Une pièce nette ; null : rien à dessiner là, ou échec (sans le fil, en test, rien non plus). */
-export function getSharpPiece(romPath: string, cacheDir: string, zone: number, at: PieceSpot, options: SharpOptions): Promise<SharpPiece | null> {
+function ask(request: Ask): Promise<Result | null> {
   if (!existsSync(WORKER_FILE)) return Promise.resolve(null)
   return new Promise((done) => {
-    queue.push({ request: { id: ++nextId, romPath, cacheDir, zone, at, options }, done })
+    queue.push({ request: { ...request, id: ++nextId }, done })
     pump()
   })
 }
+
+/** Une pièce nette ; null : rien à dessiner là, ou échec (sans le fil, en test, rien non plus). */
+export const getSharpPiece = (romPath: string, cacheDir: string, zone: number, at: PieceSpot, options: SharpOptions): Promise<SharpPiece | null> =>
+  ask({ romPath, cacheDir, zone, at, options }) as Promise<SharpPiece | null>
+
+/** L'aperçu des réglages (même fils, mêmes pièces). */
+export const getDecorPreview = (romPath: string, cacheDir: string, options: SharpOptions | null): Promise<DecorPreview<Buffer> | null> =>
+  ask({ preview: true, romPath, cacheDir, options }) as Promise<DecorPreview<Buffer> | null>

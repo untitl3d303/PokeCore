@@ -180,6 +180,7 @@ export const IPC = {
   battleBackground: 'battle:background',
   battleTransition: 'battle:transition',
   battleUi: 'battle:ui',
+  userFrames: 'ui:userFrames',
   dsUi: 'ds:ui',
   menuScreens: 'battle:menuScreens',
   hudFont: 'hud:font',
@@ -381,6 +382,7 @@ export const IPC = {
   sinnohTownMap: 'sinnoh:town-map',
   sinnohMoving: 'sinnoh:moving',
   sinnohSharp: 'sinnoh:sharp',
+  decorPreview: 'decor:preview',
   sinnohGender: 'sinnoh:gender',
   shopGet: 'shop:get',
   shopAct: 'shop:act',
@@ -439,6 +441,8 @@ export interface PreloadApi {
   getBattleUi: () => Promise<BattleUi | null>
   /** Habillage DS (partie à Sinnoh, ROM Platine) ; null sinon. */
   getDsUi: () => Promise<DsUi | null>
+  /** Cadres au choix de la ROM de cette région (images PNG), null sans ROM. */
+  getUserFrames: (region: Region) => Promise<string[] | null>
   getPlatineAnim: (req: import('./gen4Effect/types').G4Request) => Promise<import('./gen4Effect/types').G4Bundle | null> // Sinnoh : animation de la ROM Platine
   getPlatineBall: (item: number) => Promise<(import('./gen4Effect/ball').G4BallData & { positions: Int32Array }) | null>
   getGen4Scene: (query: import('./gen4Scene').G4SceneQuery) => Promise<import('./gen4Scene').G4SceneData | null> // Sinnoh ; null ailleurs
@@ -449,7 +453,7 @@ export interface PreloadApi {
   getBadgeImage: (n: number) => Promise<string | null> // sprite 16x16 du badge n (0-7), lu dans la ROM
   getItemIcon: (n: number) => Promise<string | null> // icône 24x24 de l'objet n (PNG en data URL), lue dans la ROM
   getEggGfx: () => Promise<{ hatch: string | null; shard: string | null; front: string | null }> // animation d'éclosion (4 images 32x32, 4 éclats 8x8) et image de l'oeuf, lues dans la ROM
-  getMonIcon: (id: number, form?: number) => Promise<string | null> // icône 32x64 (2 images) de l'espèce id, lue dans la ROM (compagnon)
+  getMonIcon: (id: number, form?: number, gba?: boolean) => Promise<string | null> // icône 32x64 (2 images) lue dans la ROM ; gba : celle de la ROM GBA si elle l'a
   getJohtoFollower: (who: import('./johtoFollower').PetWho) => Promise<import('./johtoFollower').PetView | null> // dessin de terrain
   sinnohSeals: <A extends import('./sinnohSeals').SealAsk>(ask: A) => Promise<import('./sinnohSeals').SealAnswer<A> | null> // sceaux : éditeur et étal
   sinnohPoffins: <A extends import('./sinnohPoffinBox').PoffinAsk>(ask: A) => Promise<import('./sinnohPoffinBox').PoffinAnswer<A> | null> // Boîte à Poffins
@@ -480,7 +484,7 @@ export interface PreloadApi {
   storyOp: (op: string, args: number[]) => Promise<number>
   getNames: () => Promise<GameNames | null>
   getOakIntro: () => Promise<IntroPayload | null>
-  completeIntro: (r: { gender: 0 | 1; rivalName: string; playerName: string }) => Promise<SaveStatus>
+  completeIntro: (r: { gender: 0 | 1; rivalName: string; playerName: string; pronoun?: 0 | 1 }) => Promise<SaveStatus>
   getWallClock: (mode: 'start' | 'view', gender: 0 | 1) => Promise<import('./wallClock').WallClockPayload | null> // horloge murale (Émeraude)
   getSlotMachine: (machine: number) => Promise<import('./slotMachine').SlotPayload | null> // machine à sous (Émeraude)
   getKantoSlotMachine: () => Promise<import('./kantoSlotTypes').KantoSlotPayload | null> // machine à sous (Rouge Feu / Vert Feuille)
@@ -640,7 +644,8 @@ export interface PreloadApi {
   sinnohGender: (pick?: 0 | 1) => Promise<string | null> // sans choix : la question de la ROM ; avec : retenu
   sinnohFly: () => Promise<{ name: string; group: number; index: number; x: number; y: number }[]> // villes déjà visitées
   sinnohMoving: (group: number, index: number) => Promise<{ doors: import('./doorAnim').DoorInfo | null; anim: import('./sinnohAnim').SinnohAnim | null; heal?: import('./dsHeal').DsHealArt } | null> // décor animé, après le fixe
-  sinnohSharp: (group: number, index: number, at: import('./sharpDecor').PieceSpot, options: import('./sharpDecor').SharpOptions) => Promise<{ png: Uint8Array; top: Uint8Array | null } | null> // une pièce du décor net
+  sinnohSharp: (group: number, index: number, at: import('./sharpDecor').PieceSpot, options: import('./sharpDecor').SharpOptions) => Promise<import('./sharpDecor').SharpImages | null> // une pièce du décor net
+  decorPreview: (options: import('./sharpDecor').SharpOptions | null) => Promise<import('./sharpDecor').DecorPreview | null> // aperçu des réglages
   sinnohTownMap: (who: { id: string; group: number; index: number; x: number; y: number }[]) => Promise<SinnohTownData | null> // null : pas d'image
   sinnohHealed: (at: SaveLocation) => Promise<void> // soin à Sinnoh : retenu comme lieu de retour si c'est un Centre
   getBag: () => Promise<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number; field?: boolean; desc?: string; compat?: ('apte' | 'non' | 'connue')[] }[]>

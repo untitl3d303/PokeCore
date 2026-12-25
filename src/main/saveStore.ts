@@ -441,6 +441,7 @@ export async function saveStatus(): Promise<SaveStatus> {
     introDone: m.intro !== undefined,
     rivalName: m.intro?.rivalName,
     girl: m.intro?.gender === 1,
+    pronoun: m.intro?.pronoun,
     trainerName: m.trainerName,
     dexCaught: m.dex.caught.length,
     slotId: activeId!,
@@ -525,10 +526,10 @@ export async function setSinnohGender(gender: 0 | 1): Promise<void> {
   dirty = true
 }
 
-export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?: string): Promise<SaveStatus> {
+export async function finishIntro(gender: 0 | 1, rivalName: string, playerName?: string, pronoun?: 0 | 1): Promise<SaveStatus> {
   const mem = await ensureLoaded()
   if (playerName !== undefined) mem.trainerName = cleanName(playerName) || 'Red'
-  mem.intro = { gender, rivalName: rivalName.trim().slice(0, 10) || 'Blue' }
+  mem.intro = { gender, rivalName: rivalName.trim().slice(0, 10) || 'Blue', ...(pronoun === 0 || pronoun === 1 ? { pronoun } : {}) }
   if (isDsRegion(mem.region)) {
     // la partie est déjà placée dans la chambre et ses règles figées : seuls le héros et les noms changent
     mem.story.flags = mem.story.flags.filter((f) => f !== SINNOH_ASK_GENDER)

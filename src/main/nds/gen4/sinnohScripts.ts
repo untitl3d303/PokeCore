@@ -6,6 +6,7 @@ import { isHgss } from '../hgss/hgssRom'
 import { readHgssCommand } from '../hgss/hgssScripts'
 import { hgssScriptRanges } from '../hgss/hgssStart'
 import { stdMsgBanks } from '../hgss/hgssStdMsg'
+import { friendPairs } from '../hgss/hgssFriendDemo'
 import { ARCHIVES, readZoneHeaders, type ZoneHeader } from './gen4Maps'
 import { Compiler, scriptPtr, type Sources } from './gen4ScriptCompile'
 import { DW_CALL } from './gen4Distortion'
@@ -86,6 +87,7 @@ function open(rom: NdsRom): Game {
     items: () => ({ ...readGen4Items(rom), placeOf: (z) => zones[z]?.place ?? null }),
     read: hgss ? readHgssCommand : readCommand,
     stdMsg: hgss ? () => stdMsgBanks(rom, code) : undefined,
+    friendPair: hgss ? friendPairs(rom, texts) : undefined,
     file: (n) => files[n],
     texts,
     ranges: hgss ? hgssScriptRanges(rom) : findScriptRanges(code),

@@ -158,6 +158,7 @@ export interface VmHost {
   playerPos?: () => { x: number; y: number } | undefined // getplayerxy : case du joueur sur la carte
   facing?: () => number // GetPlayerFacingDirection : 1 bas, 2 haut, 3 gauche, 4 droite
   gender?: () => number // 0 = garçon, 1 = fille (checkplayergender)
+  pronoun?: () => number // phrases qui parlent du joueur : 0 = il, 1 = elle (absent = comme gender)
   fieldEffect?: (id: number, args: number[]) => Promise<void> // dofieldeffect (Coupe, Éclate-Roc, Force...) ; args = setfieldeffectargument
   slotMachine?: (luck: number) => Promise<void> // playslotmachine : la partie se joue, résolu à la sortie (jetons gardés)
   // Concours (Émeraude) : choisir le monstre (case d'équipe, 255 = personne), jouer le concours, montrer les résultats, afficher le tableau n
@@ -606,6 +607,9 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
             return
           }
           const ptr = a[0] === 0 ? words[0] : a[0]
+          // sans attente, le même texte repart aussitôt en question (M. Marco) : la console n'en montre qu'un
+          const [then, std2] = [code[cur.index], code[cur.index + 1]]
+          if (then?.[0] === 'loadword' && then[1] === 0 && then[2] === ptr && std2?.[0] === 'callstd') break
           if (loop.shown(ptr, `${flags.size}|${cmp}|${JSON.stringify(vars)}|${buffers.join('|')}`)) {
             host.unsupported?.('LOOP') // même message, aucune décision du joueur entre-temps : le script tourne en rond
             return
