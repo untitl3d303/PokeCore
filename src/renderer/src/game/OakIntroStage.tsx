@@ -13,6 +13,7 @@ export interface StageState {
   pic: PicKey | null
   eva: number // 0..16 : opacité de l'image (BLDALPHA)
   platform: boolean // estrade affichée (elle suit le fondu de l'image)
+  hold: boolean // estrade fixe pendant que l'image change (choix du personnage)
   dx: number // décalage de l'image et de l'estrade vers la droite (0 ou 60 pendant le choix des noms)
   sx: number // rétrécissement final (BG2 affine)
   sy: number
@@ -30,6 +31,7 @@ export const STAGE0: StageState = {
   pic: null,
   eva: 16,
   platform: false,
+  hold: false,
   dx: 0,
   sx: 1,
   sy: 1,
@@ -90,7 +92,7 @@ export default function OakIntroStage({ data, st, monSrc }: { data: OakIntroPayl
           src={data.platform}
           alt=""
           className="absolute"
-          style={{ ...PIXEL, left: px(72 + st.dx), top: py(96), width: pw(96), height: py(32), opacity: alpha }}
+          style={{ ...PIXEL, left: px(72 + st.dx), top: py(96), width: pw(96), height: py(32), opacity: st.hold ? 1 : alpha }}
         />
       )}
       {/* fond qui s'éteint à la fin (palettes 0-3 et sprites), l'image du joueur reste au-dessus */}

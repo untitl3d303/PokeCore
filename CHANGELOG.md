@@ -1,5 +1,8 @@
 # Notes de version
 
+## 0.8.12
+- Personnages visibles avant choix
+
 ## 0.8.11
 - Arènes d'Émeraude débloquées
 - Pilier Céleste accessible

@@ -7,6 +7,7 @@ import { audio, SE } from '../audio'
 import DialogBox from './DialogBox'
 import { closeDialog, openDialogAuto, setNameVars, waitDialogButton } from './dialogBus'
 import { useIntroPrompts } from './IntroPrompts'
+import { liveChoice } from './liveChoice'
 
 interface Props {
   data: BirchIntroPayload
@@ -163,23 +164,25 @@ export default function BirchIntro({ data, onDone }: Props) {
       await wait(64)
       spr('player', { on: true, alpha: 0, x: 180 })
       await Promise.all([fade(['player'], 16, 2), light(true, 1)])
+      // dès que le curseur bouge (comme la ROM), l'ancienne image sort à droite (4 px par image) en s'effaçant et la
+      // nouvelle entre depuis le bord
+      const swap = async (to: number): Promise<void> => {
+        for (let a = 16; a > 0; a--) {
+          await wait(1)
+          spr('player', { alpha: a - 1, x: stRef.current.spr.player.x + 4 })
+        }
+        set({ gender: to as 0 | 1 })
+        spr('player', { x: 240 })
+        for (let a = 0; stRef.current.spr.player.x > 180 || a < 16; a++) {
+          await wait(1)
+          spr('player', { alpha: Math.min(16, a + 1), x: Math.max(180, stRef.current.spr.player.x - 4) })
+        }
+      }
       for (;;) {
         await openDialogAuto(ours.look)
-        const pick = (await choose(looks)) as 0 | 1
-        if (pick !== stRef.current.gender) {
-          // l'ancienne image sort à droite (4 px par image) en s'effaçant, la nouvelle entre depuis le bord
-          for (let a = 16; a > 0; a--) {
-            await wait(1)
-            spr('player', { alpha: a - 1, x: stRef.current.spr.player.x + 4 })
-          }
-          set({ gender: pick })
-          spr('player', { x: 240 })
-          for (let a = 0; stRef.current.spr.player.x > 180 || a < 16; a++) {
-            await wait(1)
-            spr('player', { alpha: Math.min(16, a + 1), x: Math.max(180, stRef.current.spr.player.x - 4) })
-          }
-        }
-        gender = pick
+        const live = liveChoice(gender, swap)
+        gender = (await choose(looks, { start: gender, onMove: live.move })) as 0 | 1
+        await live.settle(gender)
         if (!told) await say(ours.note.trim())
         told = true
         await openDialogAuto(ours.ask)

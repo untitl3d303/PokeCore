@@ -6,11 +6,17 @@ import { isConfirmKey, menuDirection } from './menuNav'
 
 interface Ask {
   options: string[]
+  onMove?: (i: number) => void
   resolve: (i: number) => void
 }
 
+interface ChooseOpts {
+  start?: number // ligne du curseur à l'ouverture (0 sinon)
+  onMove?: (i: number) => void // curseur déplacé (flèches ou souris), avant toute validation
+}
+
 export interface IntroPrompts {
-  choose: (options: string[]) => Promise<number> // menu (flèches + Entrée), renvoie le numéro choisi
+  choose: (options: string[], opts?: ChooseOpts) => Promise<number> // menu (flèches + Entrée), renvoie le numéro choisi
   askName: (title: string, def: string) => Promise<string> // saisie d'un nom (10 lettres au plus)
   view: ReactElement // menus et saisie à poser dans l'écran du discours
 }
@@ -34,7 +40,6 @@ export function useIntroPrompts(stageW = 240): IntroPrompts {
 
   useEffect(() => {
     if (!ask) return
-    setCursor(0)
     const onKey = (e: KeyboardEvent): void => {
       const dir = menuDirection(e.keyCode)
       if (dir === 'up' || dir === 'left') setCursor((c) => (c + ask.options.length - 1) % ask.options.length)
@@ -45,19 +50,23 @@ export function useIntroPrompts(stageW = 240): IntroPrompts {
     return () => window.removeEventListener('keydown', onKey)
   }, [ask])
 
+  useEffect(() => ask?.onMove?.(cursor), [ask, cursor])
+
   const fns = useMemo(
     () => ({
-      choose: (options: string[]): Promise<number> =>
-        new Promise<number>((resolve) =>
+      choose: (options: string[], { start = 0, onMove }: ChooseOpts = {}): Promise<number> =>
+        new Promise<number>((resolve) => {
+          setCursor(start)
           setAsk({
             options,
+            onMove,
             resolve: (i) => {
               setAsk(null)
               audio.se('select')
               resolve(i)
             }
           })
-        ),
+        }),
       askName: (title: string, def: string): Promise<string> =>
         new Promise<string>((resolve) => {
           setNameValue(def)

@@ -6,6 +6,7 @@ import { audio, SCENE_BGM, SE } from '../audio'
 import DialogBox from './DialogBox'
 import { closeDialog, openDialogAuto, setNameVars, waitDialogButton } from './dialogBus'
 import { useIntroPrompts } from './IntroPrompts'
+import { liveChoice } from './liveChoice'
 import OakIntroStage, { STAGE0, STAGE_W, type PicKey, type StageState } from './OakIntroStage'
 
 interface Props {
@@ -58,6 +59,20 @@ export default function OakIntro({ data, onDone }: Props) {
         set({ eva, platform: eva > 8 })
       }
       set({ pic: null, eva: 16 }) // l'image est effacée du plan (FillBgTilemapBufferRect)
+    }
+    // choix du personnage : l'image change avec le curseur, sur place, l'estrade ne bouge pas
+    const swap = async (pic: PicKey): Promise<void> => {
+      set({ hold: true })
+      for (let eva = 12; eva >= 0; eva -= 4) {
+        await wait(1)
+        set({ eva })
+      }
+      set({ pic })
+      for (let eva = 4; eva <= 16; eva += 4) {
+        await wait(1)
+        set({ eva })
+      }
+      set({ hold: false })
     }
     // fondu de tout l'écran (BeginNormalPaletteFade) : 8 pas, un toutes les (délai + 1) images
     const veil = async (to: 0 | 1, delay: number): Promise<void> => {
@@ -132,26 +147,23 @@ export default function OakIntro({ data, onDone }: Props) {
       set({ ball: null })
       await wait(48)
       await say(data.texts[T.aboutYou])
-      // le Prof. s'efface (fondu, délai 2), 48 images, question sans image puis les deux apparences
+      // le Prof. s'efface (fondu, délai 2), 48 images, puis les deux apparences : la console ne montre
+      // l'image qu'après la réponse ; ici elle suit le curseur, pour voir les deux avant de choisir
       await picOut()
       await wait(48)
       const ours = heroChoice()
+      const looks: PicKey[] = ['red', 'leaf']
       let gender: 0 | 1 = 0
-      let me: PicKey = 'red'
+      await picIn(looks[gender])
       for (;;) {
         await openDialogAuto(ours.look)
-        gender = (await choose(['RED', 'LEAF'])) as 0 | 1
-        closeDialog()
-        me = gender === 0 ? 'red' : 'leaf'
-        await picIn(me)
-        await wait(32)
+        const live = liveChoice(gender, (i) => swap(looks[i]))
+        gender = (await choose(['RED', 'LEAF'], { start: gender, onMove: live.move })) as 0 | 1
+        await live.settle(gender)
         await openDialogAuto(ours.confirm)
-        if ((await choose([tr('OUI', 'YES'), tr('NON', 'NO')])) === 0) break
-        // NON : l'image s'efface, retour au choix
-        closeDialog()
-        await picOut()
-        await wait(16)
+        if ((await choose([tr('OUI', 'YES'), tr('NON', 'NO')])) === 0) break // NON : retour au choix
       }
+      const me = looks[gender]
       // le pronom, à part de l'apparence
       await say(ours.note.trim())
       await openDialogAuto(ours.ask)
