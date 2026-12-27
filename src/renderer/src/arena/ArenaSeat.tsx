@@ -1,11 +1,10 @@
 // Une place de l'Arène : carte du joueur (son personnage, son pseudo) et ses cases d'équipe.
 // L'équipe d'un adversaire n'est jamais montrée : seulement des balls noires, sans nom ni nombre.
-import { useMemo } from 'react'
+import { useEffect, useState } from 'react'
 import { tr } from '@shared/lang/tr'
-import type { Look } from '@shared/avatar'
 import type { ArenaPlayer } from '@shared/arena/room'
 import type { ArenaTeamMon } from '@shared/arena/team'
-import { lookCanvas } from '../game/avatarTexture'
+import { lookUrl } from '../game/avatarTexture'
 
 // Ball noire dessinée en SVG : le rond central est exactement au centre.
 export function BlackBall() {
@@ -19,8 +18,16 @@ export function BlackBall() {
 }
 
 // Personnage du joueur, de face (dessiné avec MA ROM à partir de son apparence).
-function PlayerPic({ look }: { look: Look | null }) {
-  const url = useMemo(() => (look ? lookCanvas(look, 1)?.toDataURL() ?? null : null), [look])
+function PlayerPic({ look }: { look: number[] | null }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const key = look?.join() ?? ''
+  useEffect(() => {
+    let alive = true
+    void (key ? lookUrl(key.split(',').map(Number)) : Promise.resolve(null)).then((u) => alive && setUrl(u))
+    return () => {
+      alive = false
+    }
+  }, [key])
   return <div className="arena-port">{url && <img src={url} alt="" />}</div>
 }
 

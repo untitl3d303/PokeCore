@@ -10,7 +10,7 @@ import { audio } from '../audio'
 import { isBackKey } from './controls'
 import ChoiceBox from './ChoiceBox'
 import { DialogFrame, useBoxLook } from './DialogBox'
-import DsCanvas, { useArrowFrame } from './DsCanvas'
+import DsCanvas, { useArrowFrame, useLoop } from './DsCanvas'
 import { decodeDsImages, useDsSkinAlways } from './dsSkin'
 import { isConfirmKey, menuDirection } from './menuNav'
 import { createRowanIo, type Press } from './rowanIo'
@@ -168,7 +168,17 @@ function Scene({ data, ui, onDone }: { data: RowanData; ui: DsUi<Img>; onDone: (
 
   // affichage moderne (Paramètres > Style) : à Johto, boîte et menus au style de l'interface, posés par-dessus l'image
   const modern = useBoxLook() === 'hud' && !!data.johto
-  const image = useMemo(() => compose(data.art, ui, modern ? { ...stage, page: null, menu: null } : stage, arrow ?? 0, width), [data, ui, stage, arrow, width, modern])
+  const idle = data.johto?.idle
+  const times = useMemo(() => idle?.map((s) => s.time), [idle])
+  const pose = useLoop(times, !!stage.creature?.dance)
+  // l'image n'est refaite que si elle change : pas à chaque lettre quand la boîte est posée par-dessus
+  const { page, menu, ...scene } = stage
+  const over = modern ? { page: null, menu: null, arrow: 0 } : { page, menu, arrow: arrow ?? 0 }
+  const image = useMemo(() => {
+    const creature = scene.creature?.dance && idle ? { ...scene.creature, ...idle[pose] } : scene.creature
+    return compose(data.art, ui, { ...scene, creature, page: over.page, menu: over.menu }, over.arrow, width)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, ui, width, idle, pose, over.page, over.menu, over.arrow, scene.veil, scene.flash, scene.bg, scene.prof, scene.rival, scene.boy, scene.girl, scene.ball, scene.hint, scene.creature, scene.block])
 
   const click = (e: ReactMouseEvent<HTMLDivElement>): void => {
     if (name) return

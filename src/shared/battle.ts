@@ -31,6 +31,7 @@ export interface BattleMove {
   mult?: number // efficacité contre l'adversaire actuel : 0, 0.25, 0.5, 1, 2, 4 (absent = attaque de statut)
   power?: number // puissance (0 = statut ou puissance variable)
   accuracy?: number // précision en % (0 = ne rate jamais)
+  id?: string // identifiant Showdown (fiche de l’attaque)
 }
 
 // Couleurs des types (cases d'attaques).
@@ -80,14 +81,16 @@ export interface PartyMember {
 }
 
 // Un événement de combat à jouer dans l'ordre : texte + effet visuel.
-export type BattleFx = 'text' | 'enter' | 'move' | 'hit' | 'heal' | 'faint' | 'status' | 'stat'
+export type BattleFx = 'text' | 'enter' | 'move' | 'hit' | 'heal' | 'faint' | 'status' | 'stat' | 'swap' | 'rotate'
+export type TriSlot = 0 | 1 | 2 // place d'un monstre de son côté (2 : combats triples et rotatifs de Blanc 2)
 export interface BattleEvent {
   seq: number // numéro croissant : sert à ne jouer chaque événement qu'une fois
   fx: BattleFx
   side: 0 | 1 // 0 = joueur, 1 = adversaire
-  slot?: 0 | 1 // combat double : place du monstre (0 = gauche, 1 = droite) ; absent = 0
+  slot?: TriSlot // combat double : place du monstre (0 = gauche, 1 = droite) ; absent = 0
+  trio?: (BattleMon | null)[] // rotate : devant puis les deux en retrait
   targetSide?: 0 | 1 // move : côté de la cible (absent = l'autre côté)
-  targetSlot?: 0 | 1 // move : place de la cible en double
+  targetSlot?: TriSlot // move : place de la cible en double ; swap : nouvelle place
   text?: string
   frac?: number // PV restants (0 à 1) après l'événement (hit, heal)
   moveName?: string // nom de l'attaque (fx = move)
@@ -105,6 +108,7 @@ export interface BattleEvent {
   magnitude?: number // Ampleur : puissance tirée (4 à 10)
   becomes?: { dexNum: number; shiny: boolean; gender?: 'M' | 'F'; look?: import('./monLook').MonLook } // Morphing
   charge?: boolean // premier temps d'une attaque en deux tours (Vol, Tunnel...)
+  ability?: { num: number; mon: string; side: 0 | 1 } // Blanc 2 : fenêtre de talent
   dsFx?: number // effet général Blanc 2 (battleAnims DS_FX), joué en mode « Blanc 2 uniquement »
   mon?: BattleMon // enter : le monstre qui arrive (PV comme dans le message du jeu)
   recallText?: string // enter (changement) : phrase de rappel (« X, reviens ! » ou « Le dresseur retire X ! »), texte de la ROM si possible
@@ -141,7 +145,14 @@ export interface BattleView {
   partnerPic?: number // pseudo-numéro de dresseur : partenaire sans image de dos, montré de face (Tour de Combat)
   player2?: BattleMon | null
   foe2?: BattleMon | null
-  choosing?: 0 | 1 // place du monstre du joueur qui choisit son action
+  choosing?: TriSlot // place du monstre du joueur qui choisit son action
+  // Blanc 2 : combat triple (avec doubles) et rotatif (simple, `reserve` = les deux monstres en retrait).
+  triple?: boolean
+  rotation?: boolean
+  player3?: BattleMon | null
+  foe3?: BattleMon | null
+  canShift?: boolean // « Dépl. » : le monstre d'un bout peut aller au centre
+  reserve?: ({ slot: 1 | 2; name: string; moves: BattleMove[] } | null)[]
   targetPrompt?: TargetPrompt // l'attaque choisie demande une cible
   safari?: { balls: number; menu: string[]; player: string; acts?: SafariAct[]; blocks?: number; blockLabels?: string[] } // Parc Safari : pas de monstre du joueur, menu des libellés de la ROM ; acts = actions dans l ordre du menu (Hoenn : BALL / bloc / APPROCHER / FUITE ; absent = Kanto BALL / APPAT / PIERRE / FUITE), blocks = blocs en réserve, blockLabels = leur nom et niveau (choix du bloc à lancer)
 }
@@ -151,7 +162,8 @@ export type SafariAct = 'ball' | 'bait' | 'rock' | 'run' | 'block' | 'near'
 // Choix de la cible d'une attaque en combat double.
 export interface TargetPrompt {
   move: string
-  options: { label: string; side: 0 | 1; slot: 0 | 1 }[] // réponse : { type: 'target', index } dans cette liste
+  three?: boolean // Blanc 2, combat triple : grille de trois colonnes
+  options: { label: string; side: 0 | 1; slot: TriSlot }[] // réponse : { type: 'target', index } dans cette liste
 }
 
 export interface CaptureAnim {
@@ -160,6 +172,7 @@ export interface CaptureAnim {
   shakes: number // secousses avant le résultat (0 à 3)
   caught: boolean
   text?: string // phrase du lancer lue dans la ROM jouée (Platine)
+  after?: boolean // lancée une fois les événements en attente joués (capture guidée : la Ball vient après les attaques)
   failText?: string // balle ratée : « Il s'est libéré ! », affiché après l'animation, avant le tour adverse
 }
 
@@ -170,10 +183,13 @@ export interface LearnPrompt {
   mon: string // nom affiché du monstre
   move: string // attaque à apprendre
   known: string[] // les 4 attaques actuelles
+  ids?: string[] // identifiants Showdown : les quatre connues puis la nouvelle (fiche de l’attaque)
+  moves?: import('./moveLearn').MoveLearnMove[] // Unys : les quatre connues puis la nouvelle
 }
 
 export type BattleAction =
-  | { type: 'move'; index: number }
+  | { type: 'move'; index: number; rotate?: 1 | 2 } // rotate : le monstre de cette place passe devant d'abord
+  | { type: 'shift' } // combat triple : aller au centre
   | { type: 'switch'; index: number } // index dans view.party
   | { type: 'run' }
   | { type: 'bag' }

@@ -6,12 +6,13 @@ import { activeRom } from './romStore'
 import { anyKey, anyNames } from './nds/dsFallback'
 import { withDsAbilities } from './nds/dsMerge'
 import { platineBattleTexts } from './source/platine'
+import { unysBattleTexts } from './unysSource'
 
 let loaded: { key: string; data: BattleTexts } | null = null
 
 // Phrases de combat de dresseur lues dans la ROM (battle-text.json) ; null = phrases par défaut.
 export async function loadBattleTexts(): Promise<BattleTexts | null> {
-  const sinnoh = await platineBattleTexts()
+  const sinnoh = (await platineBattleTexts()) ?? (await unysBattleTexts())
   if (sinnoh) return sinnoh
   const rom = await activeRom()
   if (!rom) return null

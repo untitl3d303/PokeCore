@@ -21,7 +21,7 @@ export function resetInput(): void {
   }
 }
 
-function isTextField(el: Element): boolean {
+export function isTextField(el: Element): boolean {
   const tag = el.tagName
   if (tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable) return true
   if (tag !== 'INPUT') return false

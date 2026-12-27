@@ -88,6 +88,7 @@ function open(rom: NdsRom): Game {
     read: hgss ? readHgssCommand : readCommand,
     stdMsg: hgss ? () => stdMsgBanks(rom, code) : undefined,
     friendPair: hgss ? friendPairs(rom, texts) : undefined,
+    version: rom.code.startsWith('IPG') ? 8 : 7,
     file: (n) => files[n],
     texts,
     ranges: hgss ? hgssScriptRanges(rom) : findScriptRanges(code),

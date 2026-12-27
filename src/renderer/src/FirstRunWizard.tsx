@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { APP_NAME } from '@shared/constants'
 import { gpuModesFor, type PerfStatus } from '@shared/perf'
 import { USERNAME_MAX, USERNAME_MIN, isValidUsername, normalizeUsername } from '@shared/coop/netProtocol'
@@ -17,6 +17,7 @@ import { tr } from '@shared/lang/tr'
 import type { Lang } from '@shared/lang'
 import { chooseLang, getLangState, subscribeLang } from './settings/langStore'
 import HudFrame from './ui/HudFrame'
+import { useMenuNav } from './ui/useMenuNav'
 
 // Assistant du premier lancement : une petite fenêtre carrée, un réglage par page.
 // Tout se change plus tard dans les réglages ; ici on aide juste à démarrer.
@@ -215,6 +216,9 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
   const [nameErr, setNameErr] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const rootRef = useRef<HTMLDivElement>(null)
+  useMenuNav(rootRef) // flèches et manette
+
   useEffect(() => {
     void window.api.getPerf().then(setPerf)
     void window.api.getProfile().then((p) => setSavedName(p.username))
@@ -257,7 +261,7 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
   const canNext = !busy && !romBusy && (id !== 'name' || !!savedName || isValidUsername(normalizeUsername(name)))
 
   return (
-    <div className="hud-bg relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-900 p-4 text-slate-100">
+    <div ref={rootRef} className="hud-bg relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-900 p-4 text-slate-100">
       <HudFrame />
       <div className="hud-menu relative flex aspect-square w-full max-w-[560px] flex-col gap-4 rounded-2xl border-2 border-slate-700 bg-slate-950/80 p-6" style={{ maxHeight: 'calc(100vh - 2rem)' }}>
         <div className="flex items-center justify-between">

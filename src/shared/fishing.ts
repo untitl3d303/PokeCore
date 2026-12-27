@@ -44,10 +44,20 @@ export function fishFrame(dir: 'up' | 'down' | 'left' | 'right', k: number): num
   return base + Math.max(0, Math.min(3, k))
 }
 
+// Décalage de l'image du héros qui pêche, en pixels (AlignFishingAnimationFrames, le même dans Rouge Feu et Émeraude) :
+// sans lui, il paraît une demi-case trop loin de l'eau. « côté » : vers l'eau ; haut et bas : certaines images seulement.
+export function fishShift(dir: 'up' | 'down' | 'left' | 'right', frame: number): [number, number] {
+  if (frame >= 1 && frame <= 3) return [dir === 'left' ? -8 : 8, 0]
+  if (frame === 5) return [0, -8]
+  if (frame === 10 || frame === 11) return [0, 8]
+  return [0, 0]
+}
+
 export interface FishTexts {
   hooked: string // « Un monstre a mordu à l'hameçon! »
   nibble: string // « Rien de rien… »
   bite?: string // « Ça mord! » (Émeraude : texte juste avant « monstre pris » dans la ROM)
+  early?: string // Platine et HeartGold : A pressée avant le « ! »
   away: string // « Il est reparti… » (jamais affiché en Rouge Feu, gardé pour les autres versions)
 }
 
@@ -81,4 +91,23 @@ export function emMoreRounds(rod: Rod, played: number, minRounds: number, rand: 
 export function putAwayAnim(dir: 'up' | 'down' | 'left' | 'right'): [number, number][] {
   const d = dir === 'up' || dir === 'down' ? [4, 6, 6, 6] : [4, 4, 4, 4]
   return [3, 2, 1, 0].map((k, i) => [fishFrame(dir, k), d[i]] as [number, number])
+}
+
+// Case où lancer la canne (CanFish 0x80A1528) : null = on peut, sinon la raison du refus. Jamais une cascade.
+// En Surf : eau praticable devant. Depuis la rive : case devant praticable, de l'eau (terrain 2 ; vieux cache sans
+// attributs : collision « eau »), d'une autre hauteur que le joueur, qui est à la hauteur 3.
+export interface CastCell {
+  coll: number
+  h: number
+  behavior: number
+  terrain: number | undefined // absent : vieux cache
+}
+export function castRefusal(front: CastCell, surfing: boolean, prevElev: number, elev: number, flat = false): string | null {
+  if (front.behavior === WATERFALL_BEHAVIOR) return 'cascade'
+  if (surfing) return front.coll === 2 ? null : 'pas d’eau devant (Surf)'
+  if (front.coll === 1) return 'case bloquée'
+  if (!(front.terrain === undefined ? front.coll === 2 : front.terrain === 2)) return 'terrain pas eau'
+  if (flat) return null // Sinnoh : l'eau n'a pas de hauteur à part
+  const me = elev === 0 ? prevElev : elev
+  return prevElev !== 3 || front.h === 0 || front.h === 15 || front.h === me ? 'hauteurs' : null
 }

@@ -38,6 +38,7 @@ import { S as LADY } from '@shared/lilycoveLady'
 import { hillMapInject } from './trainerHillMap'
 import { towerFloorArt } from './trainerTower'
 import { pyramidMapInject } from './pyramidFloorMap'
+import { getUnysMapData } from './unysData'
 
 // Images d'objet des poupées et coussins (lues dans la table des décorations de la ROM) ; rien si la ROM est illisible.
 async function decorSprites(): Promise<number[]> {
@@ -68,6 +69,7 @@ export async function getMapData(
   if (!isRegion(region) || !valid(group) || !valid(index)) {
     return { status: 'error', message: tr('Carte invalide.', 'Invalid map.') }
   }
+  if (region === 'unys') return getUnysMapData(group, index)
   if (isDsRegion(region)) return sinnohMapData(region, group, index)
   const rom = (await listRoms())[region]
   if (!rom) return { status: 'error', message: tr('Aucune ROM importée pour cette région.', 'No ROM imported for this region.') }

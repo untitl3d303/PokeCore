@@ -10,8 +10,8 @@ export type MoveAct =
   | { k: 'face'; d: Dir }
   | { k: 'walk'; d: Dir; frames: number } // une case en `frames` images (60 par seconde)
   | { k: 'inplace'; d: Dir; frames: number } // pas sur place (se retourne en marchant)
-  | { k: 'jump'; d: Dir; tiles: number }
-  | { k: 'jumpInPlace'; d: Dir }
+  | { k: 'jump'; d: Dir; tiles: number; frames?: number } // frames : durée propre aux scripts DS
+  | { k: 'jumpInPlace'; d: Dir; frames?: number }
   | { k: 'delay'; frames: number }
   | { k: 'facePlayer' }
   | { k: 'bow' } // révérence (infirmière des Centres DS)
@@ -61,6 +61,7 @@ export function decodeMovement(code: number): MoveAct | null {
     quad(0x52, (d) => ({ k: 'jumpInPlace', d })) ??
     (code >= 0x56 && code <= 0x59 ? { k: 'jumpInPlace', d: 'down' } : null) ??
     (code === 0x5a ? { k: 'ignore', code } : null) ??
+    (code === 0x5b ? { k: 'bow' } : null) ?? // révérence de l'infirmière (scripts d'Émeraude et de Rouge Feu)
     (code === 0x60 ? { k: 'visible', on: false } : null) ??
     (code === 0x61 ? { k: 'visible', on: true } : null) ??
     (code === 0x62 ? { k: 'emote', e: 'exclamation' } : null) ??
@@ -77,6 +78,17 @@ export function decodeMovement(code: number): MoveAct | null {
 // Action propre aux scripts DS, hors des numéros des ROM GBA
 export const DS_BOW = 0x200
 
+// Scripts DS : octet du moteur, suivi de la durée réelle de l'action (images à 60 par seconde) et de la longueur d'un saut
+export const dsTimed = (byte: number, frames: number, tiles = 0): number => byte | (frames << 12) | (tiles << 24)
+function decodeTimed(code: number): MoveAct | null {
+  const a = decodeMovement(code & 0xfff)
+  const frames = (code >> 12) & 0xfff
+  const tiles = code >> 24
+  if (a?.k === 'walk' || a?.k === 'inplace' || a?.k === 'delay' || a?.k === 'jumpInPlace') return { ...a, frames }
+  if (a?.k === 'jump') return { ...a, frames, tiles: tiles || a.tiles }
+  return a
+}
+
 export function decodeMovements(bytes: number[]): MoveAct[] {
   const out: MoveAct[] = []
   for (const b of bytes) {
@@ -85,7 +97,10 @@ export function decodeMovements(bytes: number[]): MoveAct[] {
       out.push({ k: 'bow' })
       continue
     }
-    if (b >= EM_MOVE_ONLY) out.push(...decodeEmeraldOnly(b - EM_MOVE_ONLY))
+    if (b >= 0x1000) {
+      const a = decodeTimed(b)
+      if (a) out.push(a)
+    } else if (b >= EM_MOVE_ONLY) out.push(...decodeEmeraldOnly(b - EM_MOVE_ONLY))
     else {
       const a = decodeMovement(b)
       if (a) out.push(a)

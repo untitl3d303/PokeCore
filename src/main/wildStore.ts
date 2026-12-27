@@ -12,8 +12,10 @@ import { randomWild } from './randomizer'
 import { johtoUnownWild } from './johtoUnown'
 import { isSinnoh, isJohto } from './sinnohPlay'
 import { radioWild } from './johtoRadio'
+import { unysEncounter } from './unysWild'
 import { platinumRom } from './sinnohData'
 import { platineFish } from './source/platine'
+import { unysFish } from './unysSource'
 import { sinnohTerrain, sinnohWild } from './nds/gen4/gen4Wild'
 import { sinnohZone } from '@shared/sinnoh'
 import { SINNOH_SWARM } from '@shared/sinnohRun/extras'
@@ -23,7 +25,7 @@ import { FISH_TEXT_FALLBACK, ROD_NAMES, type FishTexts, type Rod } from '@shared
 
 // Textes de pêche lus dans la ROM au moment du cache (fishing.json), sinon ceux de secours.
 export async function loadFishTexts(): Promise<FishTexts> {
-  const sinnoh = await platineFish()
+  const sinnoh = (await platineFish()) ?? (await unysFish())
   if (sinnoh) return sinnoh
   const rom = await activeRom()
   if (!rom) return FISH_TEXT_FALLBACK
@@ -51,6 +53,7 @@ const SINNOH_COUNT = 493 // espèces de la Gen 4
 export interface Encounter {
   species: string
   level: number
+  kind?: import('./unysWild').UnysWildKind // Unys : sorte de rencontre tirée
   letter?: number // Zarbi des Ruines : lettre de la salle et de la place tirée
 }
 
@@ -113,6 +116,11 @@ let lastStep: { map: number; x: number; y: number } | null = null
 /** Dernier pas du joueur (le Parc Safari tire selon la zone où l'on est). */
 export const noteStep = (at: { map: number; x: number; y: number }): void => void (lastStep = at)
 
+/** Chance (sur 100) que ça morde avec cette canne ; null : hors des consoles DS, ou lieu à part (Parc Safari). */
+export async function dsRodRate(group: number, index: number, rod: Rod): Promise<number | null> {
+  return isSinnoh() ? ((await sinnohTables(group, index))?.fish?.rods?.[rod] ?? null) : null
+}
+
 export async function pickEncounter(
   region: Region,
   group: number,
@@ -120,6 +128,8 @@ export async function pickEncounter(
   kind: WildKind | 'fish' | 'rock' = 'land',
   rod: Rod = 0
 ): Promise<Encounter | null> {
+  const unys = await unysEncounter(group, index, kind)
+  if (unys !== undefined) return unys
   const park = await johtoSafariRoll(group, index, kind, rod, lastStep) // Parc Safari de Johto : zone sous le joueur
   if (park !== undefined) {
     const id = speciesId(park.species)

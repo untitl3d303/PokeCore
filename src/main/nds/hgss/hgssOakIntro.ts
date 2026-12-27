@@ -2,9 +2,9 @@
 // `rom` = la vue rendue par asGen4. La forme de l'archive est vérifiée avant toute lecture.
 import { unpacked, type NdsRom } from '../ndsRom'
 import type { Img } from '../../../shared/dsImg'
-import { JOHTO_LINES, type JohtoScene } from '../../../shared/johtoIntro'
+import { JOHTO_LINES, type JohtoScene, type JohtoStep } from '../../../shared/johtoIntro'
 import type { RowanArt } from '../../../shared/rowanIntro'
-import { readNanr, sheetOf } from '../gen4/gen4MoveGfx'
+import { readNanr, readNanrMoves, sheetOf, type CellMove } from '../gen4/gen4MoveGfx'
 import { openGen4Sound } from '../gen4/gen4Sound'
 import { canvas, chars, drawScreen, fill, palette, readScreen } from '../gen4/gen4UiGfx'
 import { hgssIntroTexts } from './hgssStart'
@@ -66,13 +66,19 @@ function readArt(rom: NdsRom): Pick<JohtoAssets, 'art' | 'scene'> {
   const sheet = (bank: number) => sheetOf(file(BEAST.chars), file(BEAST.pal), file(BEAST.cells), file(BEAST.anims), bank)
   const anims = readNanr(file(BEAST.anims))
   if (anims.length <= SEQ.ball) throw new Error('séquences du discours absentes')
-  const time = (s: number): number => anims[s].frames.reduce((n, f) => n + f.time, 0)
   const own = sheet(0)
   const poses = [
     own.cells[anims[SEQ.appear].frames[0].cell],
     own.cells[anims[SEQ.hop].frames[0].cell],
     sheet(SEQ.ballBank).cells[anims[SEQ.ball].frames[0].cell]
   ]
+  // chaque image de la séquence : la pose, posée par rapport à l'origine de la créature
+  const step = (frame: number, m: CellMove): JohtoStep => ({
+    frame, sx: m.sx, sy: m.sy, time: m.time,
+    x: Math.round(ORIGIN.x + m.x + poses[frame].x * m.sx),
+    y: Math.round(ORIGIN.y + m.y + poses[frame].y * m.sy)
+  })
+  const steps = (s: number): JohtoStep[] => readNanrMoves(file(BEAST.anims), s).map((m) => step(m.cell === anims[SEQ.appear].frames[0].cell ? 0 : 1, m))
   const black = canvas(256, 192)
   fill(black, 0, 0, 256, 192, [0, 0, 0])
   const none = canvas(1, 1)
@@ -92,10 +98,9 @@ function readArt(rom: NdsRom): Pick<JohtoAssets, 'art' | 'scene'> {
       creatures: poses
     },
     scene: {
-      at: poses.map((p) => ({ x: ORIGIN.x + p.x, y: ORIGIN.y + p.y })),
-      ball: time(SEQ.ball),
-      appear: time(SEQ.appear),
-      hop: anims[SEQ.hop].frames[0].time
+      ball: step(2, readNanrMoves(file(BEAST.anims), SEQ.ball)[0]),
+      leap: steps(SEQ.appear),
+      idle: steps(SEQ.hop)
     }
   }
 }

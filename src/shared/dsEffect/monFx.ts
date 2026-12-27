@@ -3,9 +3,9 @@
 // Caméra mobile : le monstre est une image face à la caméra posée sur le terrain ; place et taille viennent de la
 // caméra du moment, comparées à la caméra au repos (celle où l'écran de combat pose les monstres).
 import type { MoveAnimData } from '../moveAnimTypes'
-import { dsCamFrame, dsScreen, dsSceneYScale, dsViewPoint, type DsCamFrame } from '../dsStage'
+import { dsCamFrame, dsScreen, dsSceneYScale, dsShapeCam, dsViewPoint, type DsCamFrame } from '../dsStage'
 import type { DsMonState } from './vmMons'
-import { defaultPos } from './vmPlace'
+import { defaultPos, type DsStyle } from './vmPlace'
 
 type V3 = [number, number, number]
 
@@ -32,8 +32,9 @@ export function scenePoint(p: V3, cam?: DsCamFrame): { x: number; y: number; dep
   return { x: (s.x * 240) / 256, y: s.y * dsSceneYScale(w[2]), depth: v[2] }
 }
 
-export function dsMonFx(m: DsMonState, pos: number, cam?: DsCamFrame): DsMonFx {
-  const base = scenePoint(defaultPos(pos))
+export function dsMonFx(m: DsMonState, pos: number, cam?: DsCamFrame, style: DsStyle = 0): DsMonFx {
+  const rest = style > 1 ? dsShapeCam(style === 2 ? 'triple' : 'rotation') : undefined
+  const base = scenePoint(defaultPos(pos, style), rest)
   const now = scenePoint([m.pos[0] + m.offset[0], m.pos[1] + m.offset[1], m.pos[2] + m.offset[2]], cam)
   const persp = now.depth > 0.01 ? base.depth / now.depth : 1
   const k = (i: 0 | 1): number => (m.scaleOff[i] / 4096) * (m.scale[i] / 4096) * persp

@@ -1,6 +1,7 @@
 // Combat à deux adversaires (Émeraude) : un monstre K.O. n'est remplacé que par un monstre du même dresseur ;
 // sans remplaçant, la place reste vide (le simulateur forcerait sinon un monstre de l'autre dresseur).
-import type { Battle } from '@pkmn/sim'
+import type { Battle, Side } from '@pkmn/sim'
+import type { SimMon } from './simTypes'
 import type { Owner } from '@shared/twoTrainers'
 
 export function installTwoTrainers(battle: Battle, ownerOf: (uid: string) => Owner, sideIndex = 1): void {
@@ -10,6 +11,35 @@ export function installTwoTrainers(battle: Battle, ownerOf: (uid: string) => Own
   const hasOwnBench = (slot: number): boolean => {
     const queued = coming().map((a) => a.target)
     return battle.sides[sideIndex].pokemon.some((p) => !p.isActive && !p.fainted && !queued.includes(p) && ownerOf(p.name) === slot)
+  }
+  const mine = (): Side => battle.sides[sideIndex] // les camps arrivent après l'installation
+  // Relais, Demi-Tour, Hurlement... : le simulateur compte toute la réserve ; ici, seulement celle du dresseur du monstre concerné.
+  // Sans ça il réclamait un remplaçant de l'autre dresseur, et le combat se figeait.
+  let slot: number | null = null
+  const pool = battle as unknown as { possibleSwitches: (side: Side) => SimMon[] }
+  const reserve = pool.possibleSwitches.bind(battle)
+  pool.possibleSwitches = (side: Side): SimMon[] => reserve(side).filter((p) => side !== mine() || slot === null || ownerOf(p.name) === slot)
+  const during = <T>(at: number | null, run: () => T): T => {
+    const before = slot
+    slot = at
+    try {
+      return run()
+    } finally {
+      slot = before
+    }
+  }
+  const { actions } = battle
+  const runMove = actions.runMove.bind(actions)
+  actions.runMove = (...a: Parameters<typeof runMove>): void => during(a[1].side === mine() ? a[1].position : null, () => runMove(...a))
+  const dragIn = actions.dragIn.bind(actions)
+  actions.dragIn = (side: Side, pos: number): ReturnType<typeof dragIn> => during(side === mine() ? pos : null, () => dragIn(side, pos))
+  const canSwitch = battle.canSwitch.bind(battle)
+  battle.canSwitch = (side: Side): number => {
+    if (side !== mine() || slot !== null) return canSwitch(side)
+    // sortie demandée par un objet (Bouton Fuite) sans remplaçant du même dresseur : elle n'a pas lieu
+    const leaving = side.active.filter((p) => p?.switchFlag)
+    for (const p of leaving) if (p.hp > 0 && !hasOwnBench(p.position)) p.switchFlag = false
+    return leaving.length > 0 && !leaving.some((p) => p.switchFlag) ? 0 : canSwitch(side)
   }
   const b = battle as unknown as { checkFainted: () => void }
   const original = b.checkFainted.bind(battle)

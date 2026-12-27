@@ -6,7 +6,7 @@ import { drawGameText, loadImage } from './gameText'
 import { usePixelBox } from './usePixelBox'
 import { useBoxLook, useRomGame, useRomMenu } from './DialogBox'
 import { useUserFrame } from './userFrames'
-import { useDsSkin } from './dsSkin'
+import { useDsSocle } from './dsSkin'
 import { DsChoice } from './DsDialog'
 
 // Fenêtre de choix (OUI/NON, GARÇON/FILLE, choix des scripts) au style choisi dans Paramètres > Thème > Cadres :
@@ -31,7 +31,7 @@ export default function ChoiceBox(p: Props) {
   const rom = p.romUi ?? loaded
   const frame = useUserFrame(rom?.frame)
   const unit = p.unit ?? DEFAULT_UNIT
-  const ds = useDsSkin()
+  const ds = useDsSocle()
   if (ds) return <DsChoice {...p} skin={ds} unit={unit} inBattle={Boolean(p.unit)} />
   if (look === 'rom' && rom) return <RomChoice {...p} unit={`calc(${unit} * ${ROM_SCALE})`} frame={frame ?? rom.frame} font={rom.font} hud={hud} ink={p.romUi ? hud.battleInk : hud.ink} />
   return <HudChoice {...p} unit={unit} />

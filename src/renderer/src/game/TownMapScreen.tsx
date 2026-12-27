@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { KANTO_LAYOUT, REGION_CELL, mapsecAt, type Point, type TownMapData } from '@shared/townMap'
+import { KANTO_LAYOUT, REGION_CELL, mapsecsAt, type Point, type TownMapData } from '@shared/townMap'
 import { isBackKey } from './controls'
 import MenuFrame from './MenuFrame'
 import MiniMapToggle from './MiniMapToggle'
@@ -55,8 +55,7 @@ export default function TownMapScreen({ here, canFly, onFly, onClose, preload }:
   const flyable = data && canFly ? data.fly.filter((f) => f.at.page === page && seen(f)) : []
   const nameAt = (pg: number, p: Point): string => {
     if (!data) return ''
-    const sec = mapsecAt(data.info, pg, p)
-    return sec === null ? '' : (data.names[String(sec)] ?? '')
+    return mapsecsAt(data.info, pg, p).map((sec) => data.names[String(sec)]).filter(Boolean).join(' · ')
   }
   const hereName = data?.here ? nameAt(data.here.page, data.here) : ''
   // cartes montrées en onglets : la principale, celle du joueur, et celles où il a déjà visité une ville

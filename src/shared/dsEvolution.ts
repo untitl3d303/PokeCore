@@ -20,6 +20,25 @@ const BAND = 40 // hauteur des bandes noires pendant la transformation
 const FLOOR = 160 // bas de la fenêtre visible hors transformation (la boîte de texte occupe le reste)
 const CENTER = { x: 128, y: 80 }
 const FULL = 256 // échelle entière, comme le jeu
+const SCALE = 4096 / 172 // points d'écran par unité du monde des particules
+
+// Fond de la console posé au milieu d'une image plus grande : sur les côtés son motif se répète en miroir (sans couture),
+// en haut et en bas ses rangées de bord se prolongent.
+const mirror = (n: number, size: number): number => {
+  const m = ((n % (2 * size)) + 2 * size) % (2 * size)
+  return m < size ? m : 2 * size - 1 - m
+}
+function extend(bg: Img, cols: number, rows: number, ox: number, oy: number): Img {
+  const rgba = new Uint8Array(cols * rows * 4)
+  for (let y = 0; y < rows; y++) {
+    const sy = Math.max(0, Math.min(bg.height - 1, y - oy)) * bg.width
+    for (let x = 0; x < cols; x++) {
+      const s = (sy + mirror(x - ox, bg.width)) * 4
+      rgba.set(bg.rgba.subarray(s, s + 4), (y * cols + x) * 4)
+    }
+  }
+  return { width: cols, height: rows, rgba }
+}
 
 export class EvolutionShow {
   cancelled = false
@@ -28,7 +47,6 @@ export class EvolutionShow {
   private bgWhite = 0
   private black = 0
   private band = 0
-  private windowed = true
   private text = ''
   private shown = 0
   private frame = 0
@@ -180,27 +198,38 @@ export class EvolutionShow {
     this.cue({ kind: 'end' })
   }
 
-  /** Écran de 256 x 192 ; `dialogY` : haut de la boîte de texte. */
-  draw(skin: DsUi<Img>, bg: Img): Img {
-    const out: Img = { width: 256, height: 192, rgba: new Uint8Array(bg.rgba) }
-    const toward = (v: number, k: number, from = 0, to = 192): void => {
+  /** Lignes du message affiché, au rythme des lettres. */
+  lines(skin: DsUi<Img>): string[] {
+    return this.text ? wrapDs(skin.fonts.message, this.text.slice(0, this.shown), DS_DIALOG.textWidth).slice(-2) : []
+  }
+
+  /**
+   * Image de cols x rows points de console (au moins 256 x 192) : l'écran de la console au milieu, le fond prolongé
+   * par ses bords, la boîte de texte en bas sur toute la largeur.
+   */
+  draw(skin: DsUi<Img>, bg: Img, cols = 256, rows = 192, withBox = true): Img {
+    const ox = Math.floor((cols - 256) / 2)
+    const oy = Math.floor((rows - 192) / 2)
+    const out = extend(bg, cols, rows, ox, oy)
+    const toward = (v: number, k: number): void => {
       if (k <= 0) return
-      for (let i = from * 1024; i < to * 1024; i += 4) for (let c = 0; c < 3; c++) out.rgba[i + c] += (v - out.rgba[i + c]) * k
+      for (let i = 0; i < out.rgba.length; i += 4) for (let c = 0; c < 3; c++) out.rgba[i + c] += (v - out.rgba[i + c]) * k
     }
     toward(255, this.bgWhite)
     this.mons.forEach((img, i) => {
       const s = this.scale[i] / FULL
-      if (s > 0) stamp(out, img, { x: CENTER.x, y: CENTER.y, sx: s, sy: s, tint: this.white > 0 ? { color: 0x7fff, amount: this.white } : null })
+      if (s > 0) stamp(out, img, { x: ox + CENTER.x, y: oy + CENTER.y, sx: s, sy: s, tint: this.white > 0 ? { color: 0x7fff, amount: this.white } : null })
     })
-    drawSystem(out, this.sys)
-    // fenêtre : hors de la bande visible, noir sous la boîte de texte
-    if (this.windowed) for (let y = 0; y < 192; y++) if (y < this.band || y >= FLOOR - this.band) {
-      for (let i = y * 1024; i < (y + 1) * 1024; i += 4) out.rgba.set([0, 0, 0, 255], i)
+    drawSystem(out, this.sys, false, (v) => [ox + 128 + v[0] * SCALE, oy + 96 - v[1] * SCALE])
+    // fenêtre de la transformation : bandes noires de la console, comptées depuis les bords de la fenêtre
+    if (this.band > 0) for (let y = 0; y < rows; y++) if (y < this.band || y >= rows - (192 - FLOOR) - this.band) {
+      for (let i = y * cols * 4; i < (y + 1) * cols * 4; i += 4) out.rgba.set([0, 0, 0, 255], i)
     }
-    const lines = this.text ? wrapDs(skin.fonts.message, this.text.slice(0, this.shown), DS_DIALOG.textWidth).slice(-2) : []
-    const box: Img = { width: 256, height: 192, rgba: new Uint8Array(256 * 192 * 4) }
-    dialog(skin, box, lines)
-    blit(out, box, 0, 0)
+    if (withBox) {
+      const box: Img = { width: cols, height: 48, rgba: new Uint8Array(cols * 48 * 4) }
+      dialog(skin, box, this.lines(skin), 0)
+      blit(out, box, 0, rows - 48)
+    }
     toward(0, this.black)
     return out
   }

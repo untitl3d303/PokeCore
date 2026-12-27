@@ -72,19 +72,33 @@ export const G4_PLACES: Record<0 | 1, { solo: Point; 0: Point; 1: Point }> = {
 export const g4Place = (side: 0 | 1, slot: 0 | 1, doubles: boolean): Point => G4_PLACES[side][doubles ? slot : 'solo']
 export const G4_SHADOW_DROP = 36
 
+/** Un tour du jeu DS : 30 par seconde. Les tâches du combat avancent d'un pas par tour. */
+export const G4_TICK_MS = 1000 / 30
+/** Images des sprites (NANR) : comptées à 60 par seconde. */
+export const G4_CELL_MS = 1000 / 60
+/** Tours passés à ouvrir l'écran avant que plateformes et dresseurs arrivent. */
+export const G4_OPEN_FRAMES = 28
+/** Défilement du fond pendant l'arrivée : 33 tours à 4 pixels. */
+export const G4_SCROLL_FRAMES = 33
+/** Cadres de PV : entrent de 160 pixels, 24 par tour. */
+export const G4_BOX_SLIDE = { px: 160, frames: 7 } as const
 /** Arrivée des plateformes : 272 pixels à 8 par image. */
 export const G4_SLIDE_FRAMES = 34
+/** Chemin parcouru ici dans le même temps : 272 suffisent à la console, en 16/9 tout dépasserait déjà des bords. */
+export const G4_SLIDE_PX = 368
 /** Attente pendant que le dresseur adverse s'anime. */
 export const G4_TRAINER_FRAMES = 96
 
-/** Transition d'entrée en combat : la suite des temps de la console et ses images. */
+/** Transition d'entrée en combat : l'effet choisi et ses images. */
 export interface G4Transition {
   kind: string // local, champion, conseil, maitre, galaxie, mythe, legende, double, zone-combat
   place?: string // local : herbe, eau, grotte
-  trainer: boolean
-  boss?: boolean
-  stronger?: boolean
-  steps: { op: string; frames: number; side?: 'player' | 'enemy'; from?: number; to?: number; y?: number }[]
-  images: Partial<Record<'banner' | 'face' | 'hero' | 'vs' | 'logo', G4Image>>
-  name: string // nom du dresseur (écrans VS)
+  /** Les images de la console. */
+  encounter: {
+    spec: import('./gen4Encounter/types').EncounterSpec
+    images: Record<string, G4Image>
+    particles: string[] // en base 64
+    ink: [string, string] | null
+    name: string // nom du dresseur (écrans VS)
+  }
 }

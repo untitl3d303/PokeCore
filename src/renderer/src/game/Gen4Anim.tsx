@@ -7,8 +7,8 @@ import { G4Ball, ballBattler, type G4BallData, type G4BallRequest } from '@share
 import { composeBall, composeMove, type G4Stage } from '@shared/gen4Effect/compose'
 import type { G4Bundle, G4Sound } from '@shared/gen4Effect/types'
 import { G4Vm } from '@shared/gen4Effect/vm'
-import { drawSystem } from '@shared/gen4Effect/draw'
-import { takeParticleGl, type Gen4ParticleGl } from './gen4AnimGl'
+import { drawSystem, stamp } from '@shared/gen4Effect/draw'
+import { GL_PAD, takeParticleGl, type Gen4ParticleGl } from './gen4AnimGl'
 
 type Anim = { bundle: G4Bundle } | { ball: G4BallData & { positions: Int32Array }; request: G4BallRequest }
 
@@ -33,6 +33,7 @@ export default function Gen4Anim(p: Props): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
   const left = useRef<HTMLCanvasElement>(null)
   const right = useRef<HTMLCanvasElement>(null)
+  const beside = useRef<HTMLCanvasElement>(null) // la Ball hors des 256 pixels de la console (main du dresseur qui sort)
   const cb = useRef(p)
   cb.current = p
   useEffect(() => {
@@ -47,7 +48,7 @@ export default function Gen4Anim(p: Props): React.JSX.Element {
     let gl: Gen4ParticleGl | null = null
     try {
       gl = takeParticleGl()
-      gl.canvas.className = 'absolute'
+      gl.canvas.className = 'absolute max-w-none'
       gl.canvas.style.imageRendering = 'pixelated'
       box.current?.appendChild(gl.canvas)
     } catch (e) {
@@ -80,6 +81,16 @@ export default function Gen4Anim(p: Props): React.JSX.Element {
           const st = ball.state()
           composeBall(view, st, anim.ball, cb.current.stage, battler, false)
           over(st.particles)
+          const cell = anim.ball.sheet.cells[st.ball.cell]
+          const wide = beside.current?.getContext('2d')
+          if (!cell || !wide) return
+          const out = st.ball.visible && (st.ball.x < cell.width || st.ball.x > W - cell.width)
+          if (out) {
+            const strip = blank(W + 2 * GL_PAD, H)
+            stamp(strip, cell, { x: st.ball.x + GL_PAD, y: st.ball.y + cell.y + cell.height / 2, rot: st.ball.rot })
+            wide.putImageData(new ImageData(new Uint8ClampedArray(strip.rgba.buffer as ArrayBuffer), strip.width, H), 0, 0)
+          }
+          wide.clearRect(out ? GL_PAD : 0, 0, out ? W : W + 2 * GL_PAD, H)
         }
         done = () => ball.done
         sounds = () => ball.state().sounds
@@ -118,8 +129,8 @@ export default function Gen4Anim(p: Props): React.JSX.Element {
       const area = box.current?.getBoundingClientRect()
       if (!area || !el) return
       const f = cb.current.fill ? { scale: area.width / W, x: 0, y: 0 } : pixelFit(area, window.devicePixelRatio || 1, W, H)
-      for (const c of [el, gl?.canvas]) {
-        if (c) Object.assign(c.style, { width: `${W * f.scale}px`, height: `${H * f.scale}px`, left: `${f.x}px`, top: `${f.y}px` })
+      for (const [c, pad] of [[el, 0], [gl?.canvas, GL_PAD], [beside.current, GL_PAD]] as const) {
+        if (c) Object.assign(c.style, { width: `${(W + 2 * pad) * f.scale}px`, height: `${H * f.scale}px`, left: `${f.x - pad * f.scale}px`, top: `${f.y}px` })
       }
     }
     const observer = new ResizeObserver(fit)
@@ -169,6 +180,7 @@ export default function Gen4Anim(p: Props): React.JSX.Element {
       <canvas ref={ref} width={W} height={H} className="absolute" style={{ imageRendering: 'pixelated' }} />
       {p.sides && (
         <>
+          {'ball' in p.anim && <canvas ref={beside} width={W + 2 * GL_PAD} height={H} className="absolute max-w-none" style={{ imageRendering: 'pixelated' }} />}
           <canvas ref={left} width={1} height={H} className="absolute top-0 h-full" style={{ right: '100%', width: '50vw' }} />
           <canvas ref={right} width={1} height={H} className="absolute top-0 h-full" style={{ left: '100%', width: '50vw' }} />
         </>

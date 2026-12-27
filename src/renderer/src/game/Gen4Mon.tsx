@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { G4_SHADOW_DROP, G4_SLIDE_FRAMES, type G4MonSide } from '@shared/gen4Scene'
+import { G4_OPEN_FRAMES, G4_SHADOW_DROP, G4_SLIDE_FRAMES, G4_SLIDE_PX, G4_TICK_MS, type G4MonSide } from '@shared/gen4Scene'
 
 // Créature de la scène DS : image de 80x80, son ombre au sol, et l'animation d'entrée de la ROM (2 images).
 // `enter` : 'slide' = arrive avec sa plateforme (sauvage), 'ball' = sort de la Ball ; null = le décor n'est pas prêt.
@@ -14,9 +14,7 @@ interface Props {
 }
 
 const SIZE = 80
-const MS = 1000 / 60
-const GROW = 12 // images pour sortir de la Ball
-const SLIDE_PX = 272
+const GROW = 6 // tours pour sortir de la balle
 
 const load = (src: string): HTMLImageElement => {
   const img = new Image()
@@ -78,16 +76,18 @@ export default function Gen4Mon({ art, enter, override, down = 0, alt }: Props) 
     played.current = art.frames[0]
     // 'shown' : la sortie de Ball vient d'être jouée par l'animation de Platine, il reste l'animation d'entrée
     const wait = enter === 'slide' ? G4_SLIDE_FRAMES : enter === 'shown' ? 0 : GROW
+    // à la glissade, la plateforme attend que l'écran s'ouvre
+    const hold = enter === 'slide' ? G4_OPEN_FRAMES : 0
     const arrive =
       enter === 'shown'
         ? null
         : enter === 'slide'
-        ? holder.animate([{ transform: `translateX(${(-SLIDE_PX / SIZE) * 100}%)` }, { transform: 'none' }], { duration: wait * MS })
-        : holder.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: wait * MS })
+        ? holder.animate([{ transform: `translateX(${(-G4_SLIDE_PX / SIZE) * 100}%)` }, { transform: 'none' }], { duration: wait * G4_TICK_MS, delay: hold * G4_TICK_MS, fill: 'backwards' })
+        : holder.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: wait * G4_TICK_MS })
     let raf = 0
-    const start = performance.now() + wait * MS
+    const start = performance.now() + (hold + wait) * G4_TICK_MS
     const tick = (now: number): void => {
-      const at = Math.floor((now - start) / MS)
+      const at = Math.floor((now - start) / G4_TICK_MS)
       if (at >= art.anim.length) {
         state.current.step = null
         el.style.transform = ''

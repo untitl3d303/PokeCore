@@ -125,7 +125,7 @@ export default function DsMoveAnim(p: Props): React.JSX.Element {
     }
     const monFx = (cam: DsCamFrame): Map<number, DsMonFx> => {
       const out = new Map<number, DsMonFx>()
-      for (const [pos, m] of vm.mons.mons) if (pos < 8) out.set(pos, dsMonFx(m, pos, cam))
+      for (const [pos, m] of vm.mons.mons) if (pos < 8) out.set(pos, dsMonFx(m, pos, cam, vm.scene.style))
       return out
     }
     // caméra lissée : entre l'avant-dernière et la dernière image de la machine

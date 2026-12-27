@@ -29,7 +29,21 @@ export function createRowanIo(h: RowanHost): RowanIo {
   let player = ''
   let rival = ''
   const { data, ui } = h
-  const wait = (frames: number): Promise<void> => new Promise((r) => window.setTimeout(() => h.alive() && r(), frames * FRAME))
+  // Horloge à 60 pas par seconde, calée sur les images de l'écran : un pas en retard est rattrapé au suivant.
+  // (Des minuteurs mis bout à bout s'ajoutaient leurs retards : tout saccadait.)
+  let last = 0 // heure prévue du dernier pas
+  const wait = (frames: number): Promise<void> =>
+    new Promise((r) => {
+      const now = performance.now()
+      const at = (Math.abs(now - last) < 3 * FRAME ? last : now) + frames * FRAME
+      const tick = (): void => {
+        if (!h.alive()) return
+        if (performance.now() < at - 1) return void requestAnimationFrame(tick)
+        last = at
+        r()
+      }
+      requestAnimationFrame(tick)
+    })
   const next = (): Promise<Press> =>
     new Promise((resolve) =>
       h.press((p) => {

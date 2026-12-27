@@ -60,8 +60,9 @@ export function dialogBox(ui: DsUi<Img>, w: number, style = 0): Img {
 /** `arrow` : numéro de l'image de la flèche « suite » (0 à 2), absent = pas de flèche. */
 export function dialog(ui: DsUi<Img>, dst: Img, lines: string[], y: number = DS_DIALOG.box.y, style = 0, arrow?: number): void {
   blit(dst, dialogBox(ui, dst.width, style), 0, y)
-  lines.forEach((l, i) => write(dst, ui.fonts.message, l, DS_DIALOG.text.x, y + DS_DIALOG.text.y + i * DS_DIALOG.lineHeight, ui.fonts.dialog))
-  if (arrow !== undefined) blit(dst, ui.frames.arrows[style][arrow], dst.width - (DS_DIALOG.box.w - DS_DIALOG.arrow.x), y + DS_DIALOG.arrow.y)
+  const at = ui.dialogAt ?? DS_DIALOG
+  lines.forEach((l, i) => write(dst, ui.fonts.message, l, at.text.x, y + at.text.y + i * DS_DIALOG.lineHeight, ui.fonts.dialog))
+  if (arrow !== undefined) blit(dst, ui.frames.arrows[style][arrow], dst.width - (DS_DIALOG.box.w - at.arrow.x), y + at.arrow.y)
 }
 
 /** Cadre de menu : `menu` fait 3x3 tuiles de 8. */

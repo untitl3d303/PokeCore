@@ -1,6 +1,7 @@
 import { toID } from '@pkmn/dex'
 import { DS_ITEM_BASE } from '@shared/sinnohItems'
 import type { SaveData, StoredMon } from '@shared/mon'
+import { monLook, type MonLook } from '@shared/monLook'
 import { msg } from './gameLang'
 import type { GameNames } from '@shared/names'
 import type { EvoInfo, EvoResult } from '@shared/evolution'
@@ -13,7 +14,8 @@ import { currentRules } from './nuzlocke'
 import { BEAUTY_EVO } from '@shared/pokeblock'
 import { noteShinyEvolution } from './shinyHunt'
 import { placeMethod, sinnohEvoData } from './source/evoData'
-import { isJohto } from './sinnohPlay'
+import { isJohto, isUnys } from './sinnohPlay'
+import { unysEvoOption } from './unysEvo'
 import { itemFromDs } from '@shared/sinnohItems'
 import { itemKey as bagKey } from './storyOps'
 import type { Gen4EvoMethod } from './nds/gen4/gen4LevelMoves'
@@ -81,7 +83,7 @@ function sinnohMet(o: EvoOption, mon: StoredMon, party: StoredMon[], at?: SaveDa
 
 // Ninjask laisse sa mue (Munja) : une place libre dans l'équipe et une Ball dans le Sac.
 function leaveShell(save: SaveData, mon: StoredMon): StoredMon | null {
-  if (!sinnohEvoData() || save.party.length >= 6 || (save.items[bagKey(4)] ?? 0) < 1) return null
+  if (!(sinnohEvoData() || isUnys()) || save.party.length >= 6 || (save.items[bagKey(4)] ?? 0) < 1) return null
   const sp = gameDex.species.get('shedinja')
   const shell: StoredMon = { ...structuredClone(mon), uid: `${mon.uid}-mue`, species: sp.id, ability: sp.abilities[0], nickname: undefined, heldItem: undefined, gender: 'N', evoBlock: undefined }
   shell.currentHp = computeStats(shell)?.hp ?? 1
@@ -116,8 +118,8 @@ export function evolutionOptions(mon: StoredMon): EvoOption[] {
     const evo = gameDex.species.get(id)
     if (!evo.exists || !evolutionAllowed(sp, evo)) continue
     if ((evo.gender === 'M' || evo.gender === 'F') && mon.gender !== evo.gender) continue
-    if (evo.id === 'shedinja' && sinnohEvoData()) continue // à Sinnoh : apparaît avec Ninjask (leaveShell)
-    const special = sinnohOption(sp.num, evo.num, evo.id)
+    if (evo.id === 'shedinja' && (sinnohEvoData() || isUnys())) continue // à Sinnoh et Unys : apparaît avec Ninjask (leaveShell)
+    const special = unysEvoOption(sp.num, evo.num, evo.id) ?? sinnohOption(sp.num, evo.num, evo.id)
     if (special) out.push(special)
     else if (evo.id in ADAPTED) out.push({ to: evo.id, ...ADAPTED[evo.id] })
     else if (evo.id === 'milotic' && (modernRules() || sinnohEvoData())) out.push({ to: evo.id, kind: 'trade' }) // HeartGold : pas de Poffins (Platine : voir sinnohOption)
@@ -140,6 +142,8 @@ export function evolutionOptions(mon: StoredMon): EvoOption[] {
   return out
 }
 
+const lookOf = (mon: StoredMon, species: string, num: number): MonLook => ({ ...monLook(species, num, mon.uid, mon.letter), female: mon.gender === 'F' })
+
 function info(mon: StoredMon, to: string, names: GameNames | null, item?: string): EvoInfo {
   const from = gameDex.species.get(mon.species)
   const dest = gameDex.species.get(to)
@@ -151,6 +155,8 @@ function info(mon: StoredMon, to: string, names: GameNames | null, item?: string
     fromDex: from.num,
     toDex: dest.num,
     shiny: mon.shiny,
+    fromLook: lookOf(mon, mon.species, from.num),
+    toLook: lookOf(mon, to, dest.num),
     item
   }
 }

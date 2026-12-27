@@ -32,6 +32,29 @@ function partAnim(rom: NdsRom, i: Instance, model: DsModel, part: DsMeshPart): P
   return cache.get(part)
 }
 
+// même objet à l'œil : chaque sommet de l'un a son pareil dans l'autre, avec la même couleur
+function sameShape(a: DsModel | null, b: DsModel | null): boolean {
+  if (!a || !b) return false
+  const points = (m: DsModel): number[][] => m.parts.flatMap((p, n) => Array.from({ length: p.pos.length / 3 }, (_, k) => [n, p.pos[k * 3], p.pos[k * 3 + 1], p.pos[k * 3 + 2]]))
+  const to = points(b)
+  return points(a).every((p) => to.some((q) => p[0] === q[0] && Math.hypot(p[1] - q[1], p[2] - q[2], p[3] - q[3]) < 0.1))
+}
+
+const motions = new WeakMap<NdsRom, Map<string, ReturnType<typeof propMotion>>>()
+function motionOf(rom: NdsRom, area: number, prop: number): ReturnType<typeof propMotion> {
+  let known = motions.get(rom)
+  if (!known) motions.set(rom, (known = new Map()))
+  const { build } = areaOf(rom, area)
+  const key = `${build}:${prop}`
+  let m = known.get(key)
+  if (m === undefined) {
+    let n = 0
+    const at = (pose: Parameters<typeof posedModel>[4]): DsModel | null => posedModel(rom, area, prop, `boucle${n++}`, pose)
+    known.set(key, (m = propMotion(propLoops(rom, prop, build), (a, b) => sameShape(at(a), at(b)))))
+  }
+  return m
+}
+
 /** Vrai si une surface de l'objet change d'image ou défile. */
 export const hasAnim = (rom: NdsRom, i: Instance): boolean => i.p.model.parts.some((part) => partAnim(rom, i, i.p.model, part) !== undefined)
 
@@ -41,7 +64,7 @@ export function instances(rom: NdsRom, land: number, area: number, cx: number, c
     p,
     pos: [cx + p.pos[0], p.pos[1] + (p.terrain ? altitude : 0), cz + p.pos[2]],
     area,
-    motion: p.prop === undefined ? null : propMotion(propLoops(rom, p.prop, areaOf(rom, area).build))
+    motion: p.prop === undefined ? null : motionOf(rom, area, p.prop)
   }))
 }
 

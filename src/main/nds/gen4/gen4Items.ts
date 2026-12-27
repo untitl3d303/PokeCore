@@ -3,6 +3,7 @@
 import { isFactoryCounter } from './gen4FactoryData'
 import { findContestShop, findFashionBanks, type AccessoryTrade } from './gen4ContestShop'
 import { itemFromDs, DS_ITEM_COUNT } from '../../../shared/sinnohItems'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { readArm9 } from '../ndsIcons'
 import { overlayCount, readOverlay } from '../ndsOverlay'
@@ -165,41 +166,43 @@ function findBerries(rom: NdsRom): DsItem[] {
 }
 
 // `partial` (HeartGold) : une banque pas reconnue vaut -1.
-function findBanks(banks: string[][], count: number, partial = false): Gen4ItemBanks {
+function findBanks(rom: NdsRom, banks: string[][], count: number, partial = false): Gen4ItemBanks {
+  const w = dsWord(rom)
+  const potion = w('Potion', 'Potion')
   const find = (what: string, ok: (t: string[]) => boolean): number => {
     const i = banks.findIndex(ok)
     if (i < 0 && !partial) throw new Error(`banque de texte introuvable : ${what}`)
     return i
   }
-  const isMoney = (s: string, i: number, t: string[]): boolean => t[i - 1] === 'Argent' && /^\{137:[^}]*\} ₽$/.test(s)
-  const isCoins = (s: string): boolean => /^\{136:[^}]*\} Jet\.$/.test(s)
+  const isMoney = (s: string, i: number, t: string[]): boolean => t[i - 1] === w('Argent', 'Money') && w(/^\{137:[^}]*\} ₽$/, /^₽\{137:[^}]*\}$/).test(s)
+  const isCoins = (s: string): boolean => w(/^\{136:[^}]*\} Jet\.$/, /^\{136:[^}]*\} Coins$/).test(s)
   const moneyBank = banks.findIndex((t) => t.some(isMoney))
   const coinBank = banks.findIndex((t) => t.some(isCoins))
-  const menu = find('menus', (t) => t.length > 200 && t[0] === 'POISON' && t[5] === 'QUITTER')
+  const menu = find('menus', (t) => t.length > 200 && t[0] === w('POISON', 'POISONED') && t[5] === w('QUITTER', 'EXIT'))
   return {
-    bpLine: banks[menu]?.findIndex((s) => /^\{135:[^}]*\} PCo$/.test(s)) ?? -1,
+    bpLine: banks[menu]?.findIndex((s) => w(/^\{135:[^}]*\} PCo$/, /^\{135:[^}]*\} BP$/).test(s)) ?? -1,
     moneyBank,
     factoryCounter: banks.findIndex(isFactoryCounter),
     moneyLine: banks[moneyBank]?.findIndex(isMoney) ?? -1,
     coinBank,
     coinLine: banks[coinBank]?.findIndex(isCoins) ?? -1,
-    items: find('objets', (t) => t.length === count && t[17] === 'Potion'),
-    plurals: banks.map((t) => t.length === count && t[17] === 'Potion').lastIndexOf(true), // en français, le pluriel s'écrit pareil
-    pockets: find('poches', (t) => t.length === 8 && t[0].endsWith('OBJETS') && t[4].endsWith('BAIES')),
+    items: find('objets', (t) => t.length === count && t[17] === potion),
+    plurals: banks.map((t) => t.length === count && t[17] === w('Potion', 'Potions')).lastIndexOf(true), // en français, le pluriel s'écrit pareil
+    pockets: find('poches', (t) => t.length === 8 && t[0].endsWith(w('OBJETS', 'ITEMS')) && t[4].endsWith(w('BAIES', 'BERRIES'))),
     menu,
-    classes: find('classes', (t) => t.length > 90 && t.length < 140 && t[2] === 'Gamin'),
+    classes: find('classes', (t) => t.length > 90 && t.length < 140 && t[2] === w('Gamin', 'Youngster')),
     trainers: find('dresseurs', (t) => t.length > 900 && t[1] !== undefined && t[0].trim() === '-'),
-    places: find('lieux', (t) => t.length < 256 && t[1] === 'Bonaugure'),
-    berries: find('baies', (t) => t.length === 64 && t[0] === 'Ceriz' && t[6] === 'Oran'),
-    species: find('créatures', (t) => t.length >= 494 && t[1] === 'BULBIZARRE'),
-    moves: find('attaques', (t) => t.length >= 468 && t[33] === 'Charge'),
+    places: find('lieux', (t) => t.length < 256 && t[1] === w('Bonaugure', 'Twinleaf Town')),
+    berries: find('baies', (t) => t.length === 64 && t[0] === w('Ceriz', 'Cheri') && t[6] === 'Oran'),
+    species: find('créatures', (t) => t.length >= 494 && t[1] === w('BULBIZARRE', 'BULBASAUR')),
+    moves: find('attaques', (t) => t.length >= 468 && t[33] === w('Charge', 'Tackle')),
     types: find('types', (t) => t.length === 18 && t[0] === 'NORMAL'),
-    natures: find('natures', (t) => t.length === 25 && t[0] === 'Hardi'),
+    natures: find('natures', (t) => t.length === 25 && t[0] === w('Hardi', 'Hardy')),
     commercials: banks.findIndex((t) => t.length === 35 && /Cent(re|er)/.test(t[0])),
-    apps: find('applications', (t) => t.length === 25 && t[0] === 'MONTRE DIGITALE'),
-    seals: findSealBanks(banks).names,
-    sealPlurals: findSealBanks(banks).plurals,
-    counterpart: find('rival féminin', (t) => t.length === 2 && (t[0] === 'Louka' || t[0] === 'Luth'))
+    apps: find('applications', (t) => t.length === 25 && t[0] === w('MONTRE DIGITALE', 'DIGITAL WATCH')),
+    seals: findSealBanks(banks, rom).names,
+    sealPlurals: findSealBanks(banks, rom).plurals,
+    counterpart: find('rival féminin', (t) => t.length === 2 && (t[0] === w('Louka', 'Lucas') || t[0] === w('Luth', 'Dawn')))
   }
 }
 
@@ -219,7 +222,8 @@ export function readGen4Items(rom: NdsRom): Gen4Items {
   if (known) return known
   const names = itemNames(rom)
   const banks = rom.narc(TEXT_ARCHIVE).map(readGen4Text)
-  const descs = banks.find((t) => t.length === names.length && /PV/.test(t[17] ?? '') && /PV/.test(t[26] ?? ''))
+  const hp = dsWord(rom)(/PV/, /HP/)
+  const descs = banks.find((t) => t.length === names.length && hp.test(t[17] ?? '') && hp.test(t[26] ?? ''))
   if (!descs) throw new Error('banque de texte introuvable : descriptions des objets')
   const icons = itemIconTable(rom)
   const data = rom.narc('itemtool/itemdata/pl_item_data.narc')
@@ -242,7 +246,7 @@ export function readGen4Items(rom: NdsRom): Gen4Items {
           dailyHidden: [],
           berries: [], // HeartGold n'a pas de plants déjà garnis en début de partie
           fossils: readHgssFossils(rom),
-          banks: findBanks(banks, names.length, true)
+          banks: findBanks(rom, banks, names.length, true)
         }
       : {
           tmMoves: findTms(a),
@@ -252,7 +256,7 @@ export function readGen4Items(rom: NdsRom): Gen4Items {
           prizes: findPrizes(a),
           dailyHidden: findDailyHidden(a, hidden),
           berries: findBerries(rom),
-          banks: findBanks(banks, names.length),
+          banks: findBanks(rom, banks, names.length),
           fashion: findFashionBanks(banks),
           accShop: findContestShop(rom),
           fossils: findFossils(a)

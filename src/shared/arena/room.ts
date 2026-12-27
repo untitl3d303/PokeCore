@@ -1,7 +1,7 @@
 // Salle d'une Arène : qui est là, à quelle place, prêt ou non, et les règles. L'hôte (créateur) est l'autorité :
 // il applique reduce() à chaque message et renvoie l'état à tous. Les équipes ne sont jamais dans l'état
 // (seulement leur nombre et si elles sont valides) : l'adversaire ne voit rien avant le combat.
-import { cleanLook, type Look } from '../avatar'
+import { cleanPacked } from '../skin/skins'
 import { cleanArenaRules, DEFAULT_ARENA_RULES, seatsOf, type ArenaRules } from './rules'
 import { cupOver, type ArenaCup } from './bracket'
 
@@ -9,7 +9,7 @@ export const MAX_ARENA_PEOPLE = 16 // combattants + spectateurs
 
 export interface ArenaPlayer {
   id: string // nom d'utilisateur
-  look: Look | null // apparence de son personnage (dessinée avec la ROM de chacun)
+  look: number[] | null // ses skins, un par jeu (dessinés avec la ROM de chacun)
   seat: number | null // place de combat (0..seats-1), null = spectateur
   ready: boolean
   team: number // nombre de monstres choisis (le contenu reste chez le joueur)
@@ -44,7 +44,7 @@ const freeSeat = (s: ArenaState, seats: number): number | null => {
 }
 
 export function createArena(host: string, look: unknown = null, rules: unknown = DEFAULT_ARENA_RULES): ArenaState {
-  return { host, rules: cleanArenaRules(rules), players: [{ id: host, look: cleanLook(look), seat: 0, ready: false, team: 0, valid: false }] }
+  return { host, rules: cleanArenaRules(rules), players: [{ id: host, look: cleanPacked(look), seat: 0, ready: false, team: 0, valid: false }] }
 }
 
 export function reduce(state: ArenaState, msg: ArenaMsg): ArenaState {
@@ -57,7 +57,7 @@ export function reduce(state: ArenaState, msg: ArenaMsg): ArenaState {
       if (me) return s
       if (s.players.length >= MAX_ARENA_PEOPLE) return { ...s, lastError: 'full' }
       const seat = freeSeat(s, seatsOf(s.rules.format))
-      s.players.push({ id: msg.id, look: cleanLook(msg.look), seat, ready: false, team: 0, valid: false })
+      s.players.push({ id: msg.id, look: cleanPacked(msg.look), seat, ready: false, team: 0, valid: false })
       return s
     }
     case 'leave':

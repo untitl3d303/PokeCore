@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import MoveInfo from './MoveInfo'
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { TYPE_COLOR } from '@shared/battle'
 import { typeId, type PcSortKey } from '@shared/pcSort'
 import { STAT_IDS } from '@shared/mon'
@@ -167,6 +168,33 @@ export function confirmSortAll(all: boolean): boolean {
   return !all || window.confirm(tr("Trier toutes les boîtes ensemble ? L'ordre actuel sera perdu.", 'Sort all Boxes together? The current order will be lost.'))
 }
 
+// Attaques de la fiche : survol, clic ou Tab (manette : Select) déplie la fiche de l'attaque.
+function PcMoves({ moves }: { moves: TeamMonView['moves'] }) {
+  const [at, setAt] = useState<number | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Tab') return
+      e.preventDefault()
+      setAt((i) => (i === null ? 0 : i + 1 < moves.length ? i + 1 : null))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [moves.length])
+  const m = at === null ? undefined : moves[at]
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-1 text-[15px]">
+        {moves.map((v, i) => (
+          <span key={v.id} onMouseEnter={() => setAt(i)} onClick={() => setAt(i)} className={`truncate bg-slate-900 px-2 py-1 ${i === at ? 'ring-2 ring-[var(--accent)]' : ''}`}>
+            {v.name}
+          </span>
+        ))}
+      </div>
+      {m ? <MoveInfo move={m.id} pp={[m.pp, m.maxPp]} /> : <div className="text-[12px] text-slate-500">{tr('Survol ou Tab (manette : Select) : détail des attaques', 'Hover or Tab (pad: Select): move details')}</div>}
+    </>
+  )
+}
+
 // Fiche de droite, compacte : identité, attaques, stats / IV / EV et hexagone des IV.
 export function PcSummary({ mon, tags, footer }: { mon: TeamMonView | null | undefined; tags?: ReactNode; footer?: ReactNode }) {
   return (
@@ -209,11 +237,7 @@ export function PcSummary({ mon, tags, footer }: { mon: TeamMonView | null | und
               <span className="text-slate-400" title={tr('Puissance Cachée', 'Hidden Power')}>{tr('P. Cachée', 'H. Power')}</span>
               <span>{mon.hiddenPower.type} {mon.hiddenPower.power}</span>
             </div>
-            <div className="grid grid-cols-2 gap-1 text-[15px]">
-              {mon.moves.map((m) => (
-                <span key={m.id} className="truncate bg-slate-900 px-2 py-1">{m.name}</span>
-              ))}
-            </div>
+            <PcMoves key={mon.uid} moves={mon.moves} />
             {mon.link && <div className="text-[14px] text-[var(--accent)]">{mon.link}</div>}
             <div className="flex items-center gap-2">
               <table className="w-[200px] shrink-0 border-collapse text-[14px]">

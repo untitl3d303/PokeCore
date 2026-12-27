@@ -1,4 +1,7 @@
+import { healImage, playCenterMachine } from './centerMachine'
+import { FLDEFF_POKECENTER_HEAL } from '@shared/nurse'
 import JohtoPlaceSign from './johtoPlaceSign'
+import { UNYS_PAIRED } from '@shared/unysFlags'
 import { diveDestination } from '@shared/dive'
 import { isKantoHostSpecial, kantoHostSpecial } from './kantoHost'
 import MuseumFossil from './MuseumFossil'
@@ -15,7 +18,7 @@ import MiniMap from './MiniMap'
 import { hasJohtoMapCard } from '@shared/johtoMapCard'
 import { friendColor } from '@shared/miniMap'
 import Phaser from 'phaser'
-import { loadAvatarParts } from './avatarTexture'
+import { prepareSkin } from './avatarTexture'
 import { resolveSpawn, type Spawn, type TransitionRequest } from '@shared/transition'
 import OakIntro from './OakIntro'
 import BirchIntro from './BirchIntro'
@@ -37,6 +40,8 @@ import ChatBox from './chat/ChatBox'
 import DuelLayer from './DuelLayer'
 import type { EvoInfo } from '@shared/evolution'
 import NicknameDialog from './NicknameDialog'
+import CaptureRecapScreen from './CaptureRecapScreen'
+import type { CaptureRecap } from '@shared/captureRecap'
 import GameOverScreen from './GameOverScreen'
 import SpectatorBar from './SpectatorBar'
 import { setSightCheck } from '../net/pvpAuto'
@@ -56,7 +61,9 @@ import { planVoyagePath } from './voyagePlan'
 import { setVoyageCarry, type VoyageReq } from './voyage'
 import { loadSinnohMoving } from './sinnohMovingLoad'
 import { showLabBalls } from './labBalls'
-import { decodeCached, clearMapCache, getMapCached, getMapRegion, loadNeighbors, loadScenery, prefetchAround, setMapRegion } from './neighbors'
+import { prepareUnysField, unys3dWanted, unysScriptMech } from './unysFieldScene'
+import { decodeCached, clearMapCache, getMapCached, getMapRegion, getPlayRegion, loadNeighbors, loadScenery, prefetchAround, setMapRegion } from './neighbors'
+import { playUnysIntro } from './unysIntro'
 import SettingsMenu from '../settings/SettingsMenu'
 import type { RestartFn } from '../settings/RestartPanel'
 import DialogBox from './DialogBox'
@@ -70,7 +77,7 @@ import { rematchableType, rematchReady } from '@shared/trainerRematch'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { VsSeekerField } from './vsSeekerField'
 import { capWait } from '@shared/scriptGuards'
-import { playScriptSound, waitScriptSound } from './scriptSounds'
+import { playScriptCry, playScriptSound, waitScriptSound } from './scriptSounds'
 import { FLAG_PENDING_EGG, HEAL_PARTY_SPECIAL, MAIN_SPECIALS, ROM_SPECIALS, type DaycareTick } from '@shared/daycare'
 import { STATE_SPECIALS } from '@shared/stateSpecials'
 import { callText, EM_POKENAV_START_MENU, EM_POKENAV_TUTORIAL, START_MENU_POKENAV } from '@shared/pokenav'
@@ -120,6 +127,11 @@ import { isPyramidFloor } from '@shared/frontierPyramid'
 import { hillApplyFloor, hillBattleFlow, hillCanPair, hillCanSpot, hillHostSpecial, isHillSpecial, type HillDeps } from './hillHost'
 import { HillTimer } from './HillTimer'
 import { PlaceBanner } from './PlaceBanner'
+import { UnysArrival } from './unysPlace'
+import { UnysCallScreen } from './unysCallScreen'
+import { UnysStadiumCard, unysStadium } from './unysStadiumCard'
+import { UnysStadiumBoard } from './unysStadiumBoard'
+import UnysFieldMenu from './unysFieldMenu'
 import ChoiceBox from './ChoiceBox'
 import { STEVEN_FOE_A, STEVEN_FOE_B } from '@shared/stevenBattle'
 import { relearnSpecial } from './relearnHost'
@@ -133,7 +145,7 @@ import DexScreen from './DexScreen'
 import type { TownMapData } from '@shared/townMap'
 import { MenuTabsContext, type MenuTabId, type MenuTabsValue } from './menuTabs'
 import SinnohWatch from './SinnohWatch'
-import JohtoRadio from './JohtoRadio'
+import JohtoGear from './JohtoGear'
 import { johtoRadioRate } from './johtoRadioState'
 import ShinyHuntPanel, { ChainBadge } from './ShinyHuntPanel'
 import { startSoulLink } from '../net/soulLinkService'
@@ -152,6 +164,18 @@ import { isConfirmKey, menuDirection, yesNoCursor } from './menuNav'
 import BadgeScreen, { BADGES } from './BadgeScreen'
 import { SINNOH_BADGE, SINNOH_GYM_CLOCK, SINNOH_STRENGTH } from '@shared/sinnohFlags'
 import { sinnohHost } from './sinnohHost'
+import { inUnys, unysMissing, unysTurnBack } from './unysTalk'
+import { unysCastCell, unysSpotShow, unysSpotTake } from './unysSpots'
+import { sinnohZone } from '@shared/sinnoh'
+import { unysPushScript } from '@shared/unysPush'
+import { unysGust, unysWindStage } from '@shared/unysWind'
+import { unysPlaceShown } from '@shared/unysPlace'
+import { unysDiveAt, unysEnterArea, unysRuinStep } from '@shared/unysRuins'
+import { isUnysCutTree } from '@shared/unysCut'
+import { beatenBit } from '@shared/unysTree'
+import { unysWithPartner } from '@shared/unysPartner'
+import { unysDaily } from '@shared/unysDaily'
+import { unysDropPartner } from '@shared/unysAlly'
 import SinnohMoneyBox from './SinnohMoneyBox'
 import { clearBoxes } from './sinnohBoxStore'
 import { SINNOH_PARTNER } from '@shared/sinnohFlags'
@@ -323,7 +347,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const firstDest = (): Dest => (coop ? { group: coop.start.group, index: coop.start.map, spawn: { x: coop.start.x, y: coop.start.y } } : { group: 3, index: 0 })
   const [error, setError] = useState<string | null>(null)
   // Nom du lieu affiché en arrivant dans une autre section (ville, route...), comme le jeu
-  const [arrival, setArrival] = useState<{ name: string; key: number } | null>(null)
+  const windShown = useRef(0) // Unys : force des ventilateurs montrée en 3D
+  const [arrival, setArrival] = useState<{ name: string; key: number; unys?: import('@shared/unysPlace').UnysPlace } | null>(null)
   const lastMapsec = useRef<number | null>(null)
   useEffect(() => resetWeatherData, []) // données météo relues à la prochaine partie (une autre ROM peut-être)
   useEffect(() => {
@@ -386,6 +411,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const [powderWindow, setPowderWindow] = useState<{ label: string; amount: number } | null>(null) // Poudre Baies du joueur chez le marchand
   const scriptScreen = !!easyChat || !!diploma || !!crushScreen // écrans ouverts par un script : ni raccourcis ni Réglages par-dessus
   const [rouletteScreen, setRouletteScreen] = useState<{ vars: number; done: (outOfCoins: boolean) => void } | null>(null) // roulette (salle de jeux d'Émeraude)
+  const [catchRecap, setCatchRecap] = useState<{ recap: CaptureRecap; done: () => void } | null>(null) // bilan de capture affiché
   const [nicknameFor, setNicknameFor] = useState<{ slot: number; uid?: string; name: string; species: string; done: () => void; title?: string; save?: (name: string | null) => void } | null>(null) // surnom en cours de saisie (uid : monstre capturé, équipe ou PC)
   const [gameOver, setGameOver] = useState(false) // Nuzlocke / Mode K.O. : toute l'équipe est morte
   const [spectating, setSpectating] = useState(false) // coop : run finie, on regarde les autres
@@ -535,6 +561,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     flags: async () => (await loadStory()).flags,
     vars: async () => (await loadStory()).vars,
     partySlot: (move) => window.api.storyOp('checkpartymove', [move]),
+    keep: async () => window.api.setStory(await loadStory()),
     play: async (entry) => {
       const ir = res0.current?.scriptIr
       if (ir) await play(ir, entry, false)
@@ -568,13 +595,15 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const askSinnohGender = async (state: ScriptState): Promise<void> => {
     sceneRef.current?.turnObject(255, 'up')
     const ours = heroChoice()
-    const names = (await window.api.sinnohGender()) ?? [tr('Apparence 1', 'Look 1'), tr('Apparence 2', 'Look 2')]
+    const known = await window.api.sinnohGender()
+    const unys = typeof known === 'string' ? await playUnysIntro(known, { scene: sceneRef.current, girl: res0.current?.heroGirl === true, setMenu, setNicknameFor, askQuestion }) : null
+    const names = Array.isArray(known) ? known : [tr('Apparence 1', 'Look 1'), tr('Apparence 2', 'Look 2')]
     const ask = async (text: string, options: string[]): Promise<number> => {
       await new Promise<void>((done) => openDialog(text, done))
       return new Promise<number>((resolve) => setMenu({ options, cancelable: false, resolve }))
     }
-    const girl = (await ask(ours.look, names)) === 1
-    const pronoun = (await ask(ours.note + ours.ask, [...ours.pronouns])) === 1 ? 1 : 0
+    const girl = unys ? unys.gender === 1 : (await ask(ours.look, names)) === 1
+    const pronoun = unys ? unys.pronoun : (await ask(ours.note + ours.ask, [...ours.pronouns])) === 1 ? 1 : 0
     state.flags = state.flags.filter((f) => f !== SINNOH_ASK_GENDER)
     await window.api.setStory(state)
     await window.api.sinnohGender(girl ? 1 : 0, pronoun)
@@ -588,7 +617,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const faceUp = useRef(false) // le héros regarde vers le haut au début de la partie, comme sur la DS
   const stageOps = useRef<StageOp[]>([])
   const signEvents = useRef<MapEvents | null>(null) // Sinnoh : événements de la carte, panneaux déplaçables par script
-  const res0 = useRef<{ height?: number; collision?: number[]; blocks?: number[]; warps?: { x: number; y: number }[]; width?: number; wildAttr?: number[]; scriptIr?: ScriptIR | null; events?: { scripts: { load?: number } }; layouts?: Record<number, LayoutCell[]>; stepFx?: import('@shared/stepFx').StepCallbacks; heroGirl?: boolean; pyramid?: { retire: number; rest: string; quit: string } } | null>(null) // données de la carte affichée
+  const res0 = useRef<{ underwater?: boolean; height?: number; collision?: number[]; blocks?: number[]; warps?: { x: number; y: number }[]; width?: number; wildAttr?: number[]; scriptIr?: ScriptIR | null; events?: { scripts: { load?: number } }; layouts?: Record<number, LayoutCell[]>; stepFx?: import('@shared/stepFx').StepCallbacks; heroGirl?: boolean; heroPronoun?: 0 | 1; pyramid?: { retire: number; rest: string; quit: string } } | null>(null) // données de la carte affichée
   const curObjects = useRef<{ localId: number; flag: number; graphicsId: number }[]>([]) // objets de la carte courante (pour leurs drapeaux)
   const diveWarpRef = useRef<{ group: number; map: number; x: number; y: number } | null>(null) // setdivewarp de la carte
   const holeWarp = useRef<{ group: number; map: number } | null>(null) // setholewarp de la carte (trous, sols fendus)
@@ -820,7 +849,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         else sceneRef.current?.setWarpPos(index, x, y)
       },
       gender: () => (getMapRegion() === 'sinnoh' ? (res0.current?.heroGirl ? 1 : 0) : worldGender(bikeGirl(), getMapRegion(), heroPronoun())),
-      pronoun: () => heroPronoun() ?? ((getMapRegion() === 'sinnoh' ? res0.current?.heroGirl : bikeGirl()) ? 1 : 0),
+      pronoun: () => res0.current?.heroPronoun ?? heroPronoun() ?? ((getMapRegion() === 'sinnoh' ? res0.current?.heroGirl : bikeGirl()) ? 1 : 0),
       setObjectPos: (id, x, y) => {
         if (silent) stageOps.current.push({ k: 'pos', id, x, y })
         else sceneRef.current?.setObjectPos(id, x, y)
@@ -875,7 +904,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         if (!silent) void audio.trainerEncounter(id)
       },
       ending: () => (silent ? Promise.resolve() : (void recordLeagueWin(), new Promise<void>((resolve) => setEnding({ resolve })))), // coop : 1re victoire annoncée au salon (Panthéon)
-      trainerBattle: (id, second) => (silent ? Promise.resolve(true) : new Promise<boolean>((resolve) => setTrainerFight({ id, id2: second, resolve }))),
+      trainerBattle: (id, second, canLose) => (silent ? Promise.resolve(true) : new Promise<boolean>((resolve) => setTrainerFight({ id, id2: second, resolve, ...(canLose ? { tent: true } : {}) }))) /* canLose (Unys) : pas de retour au Centre */,
       pairWith: () => pairArgs.current,
       pyramidBattle: async () => {
         const info = res0.current?.pyramid
@@ -917,6 +946,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       },
       slotMachine: (luck) => (silent ? Promise.resolve() : new Promise<void>((done) => setSlotScreen({ luck, done }))),
       fieldEffect: async (id, args) => {
+        if (id === FLDEFF_POKECENTER_HEAL && sys.current === sysIds('emerald')) {
+          if (!silent) await playCenterMachine(sceneRef.current)
+          return
+        }
         // Île Aurore : la roche éclate (secousse, puis elle disparaît sans drapeau : la carte la retire à l'entrée suivante)
         const emRock = sys.current === sysIds('emerald')
         if (id === (emRock ? EM_FLDEFF_DESTROY_DEOXYS_ROCK : FLDEFF_DESTROY_DEOXYS_ROCK)) {
@@ -949,7 +982,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         if (silent) stageOps.current.push({ k: 'movement', id, type })
         else sceneRef.current?.setObjectMovement(id, type)
       },
-      fade: (m) => (silent ? Promise.resolve() : capWait(sceneRef.current?.fadeScreen(m), 3000, 'fadescreen')),
+      fade: (m, ticks) => (silent ? Promise.resolve() : capWait(sceneRef.current?.fadeScreen(m, ticks ? (ticks * 1000) / 30 : undefined), 3000, 'fadescreen')),
       door: (open, x, y) => (silent ? Promise.resolve() : capWait(sceneRef.current?.doorAnim(open, x, y), 3000, 'door')),
       setMetatile: (x, y, id, imp) => {
         if (silent || mech.put(mechHere(), x, y, id, imp)) putMetatile(silent, x, y, id, imp)
@@ -1011,8 +1044,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         else if (kind === 'bgm') void audio.playSong(id, { loop: true })
         else if (kind === 'fadeout') audio.fadeMusic(true, 800)
         else if (kind === 'fadein') audio.fadeMusic(false, 800)
-        else if (kind === 'default' && dest) void audio.enterMap(dest.group, dest.index)
+        else if (kind === 'default' && dest) void audio.enterMap(dest.group, dest.index, true)
+        else if (kind === 'save') audio.setSavedMusic(id)
       },
+      cry: (species, mode) => { if (!silent) playScriptCry(species, mode) },
+      musicFade: (volume, frames, fromZero) => (silent ? Promise.resolve() : audio.scriptFade(volume, frames, fromZero)),
       camera: {
         spawn: () => { if (!silent) sceneRef.current?.cameraSpawn() },
         move: (acts) => { if (!silent) sceneRef.current?.cameraMove(acts) },
@@ -1020,8 +1056,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         remove: () => { if (!silent) sceneRef.current?.cameraRemove() }
       },
       playerPos: () => sceneRef.current?.getTile() ?? arrivalTile.current ?? undefined,
+      facing: () => sceneRef.current?.facingCode() ?? state.vars[0x800c] ?? 1,
       lock: () => {},
       release: () => {},
+      unsupported: inUnys() && !silent ? unysMissing : undefined,
       sys: sys.current,
       knowsSpecial: (id) => hostKnows(id) || id === 272,
       special: async (id, slot, ctx) => {
@@ -1466,6 +1504,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             ctx.vars[d.starterVar] = pick
           }
           await window.api.storyOp('givemon', [d.original[pick], d.level, 0])
+          delete (await loadStory()).savedMusic // la fin du 1er combat oublie la musique retenue
+          audio.setSavedMusic(null)
           await new Promise<number>((resolve) => setScriptedWild({ species: d.firstBattle.species, level: d.firstBattle.level, item: 0, legendary: false, noCatch: true, firstBattle: true, resolve }))
           await sceneRef.current?.fadeScreen(0) // le « fadescreen » noir du script tient encore : retour à la carte en fondu, comme le jeu
           return 0
@@ -1527,7 +1567,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       sceneRef.current?.ensureVisible() // un fondu laissé à moitié ne doit pas laisser l'écran noir
     }
     await window.api.setStory(state)
-    setMapCard(hasJohtoMapCard(getMapRegion() as string, state.vars))
+    setMapCard(hasJohtoMapCard(getPlayRegion(), state.vars)) // getMapRegion range Johto avec Sinnoh
     // Sinnoh, après la Ligue : les objets d'évènement arrivent une seule fois, annoncés à la fin du premier échange
     if (!silent && (getMapRegion() as string) === 'sinnoh' && state.flags.includes(SINNOH_CLEAR) && (await window.api.storyOp('sinnohgifts', [])))
       await new Promise<void>((done) => openDialog(EVENT_PARCEL(), done))
@@ -1554,6 +1594,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       return true
     }
     for (const m of n.messages) await new Promise<void>((done) => openDialog(m, done))
+    // capture : page du {#Dex} et fiche, avant la question du surnom
+    const caught = await window.api.captureRecap()
+    if (caught) await new Promise<void>((done) => setCatchRecap({ recap: caught, done }))
     const nick = n.nickname
     if (nick) await new Promise<void>((done) => setNicknameFor({ slot: -1, uid: nick.uid, name: nick.name, species: nick.species, done }))
     return false
@@ -1593,6 +1636,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const blackout = (vsTrainer = false): void => {
     void window.api.blackout(vsTrainer).then((r) => {
       if (story.current) story.current.flags = story.current.flags.filter((f) => f !== SINNOH_PARTNER) // Sinnoh : le partenaire repart
+      if (story.current) unysDropPartner(story.current) // Unys aussi
       if (story.current && sys.current.safariFlag === 0x88c) resetEliteFour(story.current) // Émeraude : le Conseil des 4 repart de zéro
       // phrase de la ROM si elle est dans le cache ; sinon l'ancienne phrase
       const msg = r.text || (r.lost > 0 ? tr(`Tu perds ${r.lost} ₽ et tu t'évanouis...`, `You lose ${r.lost} ₽ and you black out...`) : tr("Tu t'évanouis...", 'You black out...'))
@@ -1776,7 +1820,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       const here = dest && t ? { group: dest.group, index: dest.index, x: t.x, y: t.y } : null
       mapPre.current = await window.api.getTownMap(here).catch(() => null) // carte chargée avant l'affichage : pas de « Chargement… »
       beforeShow?.()
-      setCanFly(st.flags.includes(fieldBadgeFlag('fly', sys.current)) && who < 6 && !nz.noFly) // Nuzlocke : Vol interdit
+      setCanFly(st.flags.includes(fieldBadgeFlag('fly', sys.current)) && who < 6 && !nz.noFly && !st.flags.includes(UNYS_PAIRED)) // Nuzlocke : Vol interdit ; Unys : ni avec un partenaire
       setMapHere(here)
     })()
   }
@@ -2003,8 +2047,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   }, [choice])
 
   useEffect(() => {
-    setControlsPaused(scriptScreen || quitAsk || (!!hofPopup && !ending) || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || bagChoose !== null || dexOpen || badgeFlags !== null || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
-  }, [scriptScreen, quitAsk, quitFor, hofPopup, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, bagChoose, dexOpen, badgeFlags, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen])
+    setControlsPaused(scriptScreen || quitAsk || (!!hofPopup && !ending) || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || catchRecap !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || bagChoose !== null || dexOpen || badgeFlags !== null || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
+  }, [catchRecap, scriptScreen, quitAsk, quitFor, hofPopup, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, bagChoose, dexOpen, badgeFlags, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen])
 
   // PvP automatique : murs entre deux joueurs vérifiés sur la carte affichée
   useEffect(() => {
@@ -2068,7 +2112,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   useEffect(() => {
     void window.api.getSaveStatus().then((st) => {
       setNameVars({ PLAYER: st.trainerName })
-      if ((st.region === 'sinnoh' || st.region === 'johto') && st.rivalName) setNameVars({ RIVAL: st.rivalName })
+      if (isDsRegion(st.region) && st.rivalName) setNameVars({ RIVAL: st.rivalName })
     })
   }, [])
   // bouton de sauvegarde : vert tant que rien n'a changé depuis la dernière sauvegarde (pas, objet, combat...)
@@ -2087,6 +2131,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       audio.stopSong(300)
       audio.stopSe()
       audio.setMapMusicOverride(null)
+      audio.setSavedMusic(null)
       audio.setSurfProbe(null)
     }
   }, [])
@@ -2098,13 +2143,16 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       const st = await window.api.getSaveStatus()
       if (!alive) return
       setMapRegion(st.region)
-      audio.setSurfProbe(isDsRegion(st.region) ? isSurfing : null) // Sinnoh : musique du Surf
+      // habillage du combat (et préparation du premier combat) lu pendant le chargement de la partie ; Ball de Platine / HeartGold
+      void window.api.getBattleUi().catch(() => null)
+      if (st.region === 'sinnoh' || st.region === 'johto') void window.api.getPlatineBall(4).catch(() => null)
+      audio.setSurfProbe(isSurfing) // musique du Surf (DS) ; musique retenue oubliée à l'eau (GBA)
       sys.current = sysIds(st.region)
       setBikeMusic(sys.current.bike.song, sys.current.bike.quiet)
       setBikeGirl(st.girl === true)
       setHeroPronoun(st.pronoun)
       if (isDsRegion(st.region) && !st.location) {
-        setError(st.region === 'johto' ? tr('Johto : il faut la ROM HeartGold (bouton ROM du lanceur).', 'Johto: you need the HeartGold ROM (ROM button in the launcher).') : tr('Sinnoh : il faut la ROM Platine (bouton ROM du lanceur).', 'Sinnoh: you need the Platinum ROM (ROM button in the launcher).'))
+        setError(st.region === 'unys' ? tr('Unys : il faut la ROM Blanc 2 (bouton ROM du lanceur).', 'Unova: you need the White 2 ROM (ROM button in the launcher).') : st.region === 'johto' ? tr('Johto : il faut la ROM HeartGold (bouton ROM du lanceur).', 'Johto: you need the HeartGold ROM (ROM button in the launcher).') : tr('Sinnoh : il faut la ROM Platine (bouton ROM du lanceur).', 'Sinnoh: you need the Platinum ROM (ROM button in the launcher).'))
         return
       }
       if (!st.introDone || isDsRegion(st.region)) {
@@ -2172,6 +2220,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     stageOps.current = []
     sceneRef.current = null // l'ancienne scène va être remplacée : les scripts de chargement ne doivent plus la toucher
     const here: Dest = dest
+    // nouvelle carte (pas la reprise d'une partie) : la musique retenue est oubliée, avant les scripts de la carte
+    const newMap = curMap.current !== null && (curMap.current.group !== here.group || curMap.current.index !== here.index)
+    if (newMap) audio.setSavedMusic(null)
     if (curMap.current?.group !== here.group || curMap.current?.index !== here.index) {
       fromMap.current = curMap.current
       curMap.current = { group: here.group, index: here.index }
@@ -2195,12 +2246,25 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         const placeLabel = placeName(here.group, here.index)
         // noms pas encore chargés : on réessaiera à la prochaine carte
         if (res.map.mapsec !== undefined && res.map.mapsec !== lastMapsec.current && placeLabel !== tr('lieu inconnu', 'unknown place')) {
+          const resumed = lastMapsec.current === null
           lastMapsec.current = res.map.mapsec ?? null
-          setArrival((a) => ({ name: placeLabel, key: (a?.key ?? 0) + 1 }))
+          void unysStadium(3, 0, '') // Unys : le grand écran du stade s'éteint en changeant de carte
+          if (unysPlaceShown(res.map.unysPlace, resumed)) setArrival((a) => ({ name: placeLabel, key: (a?.key ?? 0) + 1, unys: res.map.unysPlace })) // Unys : selon la zone
         }
         if (!keepRidingOnMap(isCycling(), res.map.bikeOk)) setCycling(false)
         // Images décodées en parallèle et gardées en cache : la voisine qu'on vient de traverser est déjà prête
         const m = res.map
+        let gustDue: number | null = null
+        windShown.current = 0
+        /** Unys : le temps des ventilateurs passe à chaque image ; vrai quand une rafale est prête. */
+        const windTick = (): boolean => {
+          const at = sceneRef.current?.getTile()
+          if (!res.map.unysWind || !at) return false
+          gustDue ??= unysGust(res.map.unysWind, at.x, at.y, Date.now(), true)
+          const stage = gustDue !== null ? 2 : unysWindStage(res.map.unysWind)
+          if (stage !== windShown.current) void unysScriptMech(['wind', String((windShown.current = stage))])
+          return gustDue !== null
+        }
         const mt = m.scriptIr?.meta
         const spriteList = Object.entries(m.sprites ?? {})
         const [image, topImage, animImg, doorImg, metaImg, spriteImgs, neighbors, , borderImage] = await Promise.all([
@@ -2211,7 +2275,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           mt?.pngBase64 ? decodeCached(mt.pngBase64) : null,
           Promise.all(spriteList.map(([, s]) => decodeCached(s.pngBase64))),
           loadNeighbors(m),
-          loadAvatarParts(), // ROM importée après le lancement : le personnage composé est prêt quand même
+          prepareSkin(getPlayRegion()), // mon personnage et ceux des amis
           m.borderPngBase64 ? decodeCached(m.borderPngBase64).catch(() => null) : null // bordure illisible : fond noir
         ])
         const animData = m.anim && animImg ? { image: animImg, cells: m.anim.cells, phases: m.anim.phases, cols: m.anim.cols, slot: m.anim.slot, tickMs: m.anim.tickMs } : null
@@ -2222,7 +2286,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         const metaData = mt && metaImg ? { image: metaImg, ids: mt.ids, coll: mt.coll, beh: mt.beh } : null
         const sprites: Record<number, SpriteImage> = {}
         spriteList.forEach(([key, s], i) => {
-          sprites[Number(key)] = { image: spriteImgs[i], width: s.width, height: s.height, frames: s.frames, still: s.still }
+          sprites[Number(key)] = { image: spriteImgs[i], width: s.width, height: s.height, frames: s.frames, still: s.still, drop: s.drop }
         })
         berryField.current = await loadBerryField(m.objects ?? [], m.scriptIr?.scripts)
         if (berryField.current) Object.assign(sprites, berryField.current.sprites)
@@ -2242,7 +2306,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             scale: { mode: Phaser.Scale.NONE, autoCenter: Phaser.Scale.CENTER_BOTH },
             scene: [],
             // garde la dernière image dessinée : la transition de combat la reprend pour la déformer
-            render: { preserveDrawingBuffer: true },
+            render: { preserveDrawingBuffer: true, ...(unys3dWanted() ? { transparent: true } : null) }, // transparent : Unys en 3D, dessinée derrière
             audio: { noAudio: true } // le son passe par notre lecteur (audio/index.ts) : pas de second contexte audio par carte
           })
           gameRef.current = game
@@ -2254,6 +2318,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             unbindFps()
           }
         }
+        if (inUnys()) res.map = unysWithPartner(res.map, sinnohZone(here.group, here.index), (await loadStory()).vars) // Unys : celui qui nous suit
         curObjects.current = res.map.objects ?? []
         mapObjects.current = res.map.objects ?? []
         res0.current = res.map
@@ -2266,8 +2331,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         // Scripts de carte au chargement et à l'arrivée (sans texte : ils posent surtout des drapeaux).
         await loadWeatherData()
         enterMapWeather(res.map.weather ?? 0) // météo de l'en-tête, avant les scripts (comme le jeu)
-        enterMapFlash(!!res.map.dark) // obscurité de la grotte, avant les scripts (setflashlevel peut la changer)
+        const area = inUnys() ? unysEnterArea((await loadStory()).vars, res.map.unysRuins, !!res.map.dark) : null
+        if (area?.changed) await window.api.setStory(await loadStory())
+        enterMapFlash(!!res.map.dark, res.map.darkRadii, area?.lit) // obscurité de la grotte, avant les scripts (setflashlevel peut la changer)
         clearTempFieldData(await loadStory())
+        if (newMap) delete (await loadStory()).savedMusic
+        if (inUnys()) unysDaily(await loadStory()) // Unys : drapeaux du jour
         setFossil(null)
         setFloorWindow(null)
         setPowderWindow(null)
@@ -2294,6 +2363,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           }
         }
         arrivalTile.current = null
+        // musique retenue (par la partie ou par les scripts de la carte) : elle remplace celle de la carte
+        const kept = (await loadStory()).savedMusic
+        if (kept !== undefined) {
+          audio.setSavedMusic(kept)
+          void audio.enterMap(here.group, here.index)
+        }
         // arène d'Algatia : statues gardées entre téléporteurs et après un rechargement, remises au départ quand on sort
         const rotStory = await loadStory()
         const rotOps = rotSpotOps(rotStory.rotSpots, here.group, here.index, ir?.rotArrows)
@@ -2326,6 +2401,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         const playTruck = !!truck && !((await loadStory()).vars[truck.introVar] ?? 0) // camion : scène à la 1re arrivée
         const startObjects = await resolveObjects(res.map.objects)
         if (cancelled || !host.current) return
+        if (inUnys()) await prepareUnysField(game, here.group, here.index, res.map, here.spawn)
         // Passage d'un bord : la carte s'est préparée pendant le pas ; on attend que le joueur ait posé le pied sur la voisine.
         await waitBorderStep()
         if (cancelled || !host.current) return
@@ -2381,6 +2457,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             if (hillMap.current && o.trainer) return hillCanSpot(destRef.current, o.localId)
             if (res.map.pyramid) return pyramidCanSpot(o.localId)
             const first = res.map.scriptIr?.scripts[String(o.script - ROM_BASE)]?.[0]
+            // Arbre Creux d'Unys : les dresseurs battus sont gardés dans les variables
+            if (first?.[0] === 'u_treespot') return !beatenBit((await loadStory()).vars, Number(first[1]), Number(first[2]))
             if (!first || first[0] !== 'trainerbattle') return false
             // dresseur double (types 4, 6, 7, 8) : il ne vous repère pas sans 2 monstres en forme (comme la ROM)
             if ([4, 6, 7, 8].includes(Number(first[1])) && !(await hasTwoFighters())) return false
@@ -2408,6 +2486,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               // Sinnoh : personnage sans script traduit, il se tourne et se tait (pas de texte de secours)
               if (getMapRegion() !== 'sinnoh') return false
               facePlayer()
+              unysTurnBack(sceneRef.current, o)
               return true
             }
             const second = pair ? ir?.scripts[String(pair.script - ROM_BASE)]?.[0] : undefined
@@ -2418,6 +2497,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             } finally {
               pairArgs.current = null
             }
+            unysTurnBack(sceneRef.current, o)
             return true
           },
           onSign: async (x: number, y: number, facing: Direction): Promise<boolean> => {
@@ -2477,6 +2557,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             }
             if (sys.current === sysIds('emerald') && hereMap && !isBaseMap(hereMap.group, hereMap.index) && roomHoldsDolls(res.map.wildAttr) && (await sbDecoClick(x, y, sbPcDeps(false), sbUi(), { group: hereMap.group, index: hereMap.index }))) return true // chambre : poser ou retirer une poupée
             const ptr = signScriptAt(events, x, y, facing)
+            const dive = ptr === null ? unysDiveAt(res.map.unysRuins, sceneRef.current!.getTile()) : null // Unys : debout sur une fosse
+            if (dive && ir) {
+              audio.se('select')
+              await play(ir, dive.script - ROM_BASE)
+              return true
+            }
             if (ptr === null && (await johtoBlocsSign(sceneRef.current, x, y, facing, isSurfing(), { say: (t) => new Promise<void>((done) => openDialog(t, done)), ask: askQuestion, choose: (options) => new Promise<number>((resolve) => setMenu({ options, cancelable: true, resolve })) }))) return true // Johto : Blocs du Parc Safari
             if (ptr === null && res.map.feeders?.some((f) => f.x === x && f.y === y)) {
               // mangeoire à blocs (comportement de case, pas un panneau) : script de la ROM, extrait avec les données du Parc
@@ -2507,7 +2593,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               await openRegiWall(open)
               return true
             }
-            const ptr = coordScriptAt(events, x, y, state.vars)
+            const ptr = coordScriptAt(events, x, y, state.vars) ?? unysGust(res.map.unysWind, x, y) // Unys : vent de la 6e arène
+              ?? unysRuinStep(res.map.unysRuins, state.vars) // Unys : pas comptés dans les Ruines des Abysses
+            if (res.map.unysRuins?.steps) await window.api.setStory(state) // le compte des pas est dans la partie
             if (ptr === null || !ir) return false
             await play(ir, ptr - ROM_BASE)
             return true
@@ -2517,7 +2605,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             const c = events.coords.find((e) => e.x === x && e.y === y)
             if (c && ir) void play(ir, c.script - ROM_BASE)
           },
-          hasStepScript: (x: number, y: number) => !story.current || cruiseOn(story.current) || (!!destRef.current && regiceWatchOn(destRef.current, story.current.flags)) || coordScriptAt(events, x, y, story.current.vars) !== null,
+          onPush: inUnys()
+            ? (x, y, dir) => {
+                const ptr = story.current && ir ? unysPushScript(events, x, y, dir, story.current.vars) : null
+                return ptr === null || !ir ? null : async () => (await play(ir, ptr - ROM_BASE), true)
+              }
+            : undefined,
+          hasStepScript: (x: number, y: number) => !story.current || !!res.map.unysWind || !!res.map.unysRuins?.steps || cruiseOn(story.current) || (!!destRef.current && regiceWatchOn(destRef.current, story.current.flags)) || coordScriptAt(events, x, y, story.current.vars) !== null,
           stepWeather: (x: number, y: number) => {
             const t = coordWeatherAt(events, x, y)
             if (t !== null) coordWeather(t)
@@ -2546,9 +2640,15 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             const ash = res.map.stepFx?.ash
             if (ch.ash && ash) void collectAsh(ash, { storyOp: window.api.storyOp, loadStory, setStory: window.api.setStory })
           },
-          hasFrameScript: () => !replaced && (!story.current || story.current.flags.includes(SINNOH_ASK_GENDER) || frameScript(events, story.current.vars, firedFrames) !== null),
+          hasFrameScript: () => !replaced && ((!!res.map.unysWind && windTick()) || !story.current || story.current.flags.includes(SINNOH_ASK_GENDER) || frameScript(events, story.current.vars, firedFrames) !== null),
           onFrame: async (): Promise<boolean> => {
             if (replaced) return false
+            if (gustDue !== null && ir) { // Unys : le vent emporte aussi un joueur arrêté
+              const due = gustDue
+              gustDue = null
+              await play(ir, due - ROM_BASE)
+              return true
+            }
             const state = await loadStory()
             // Sinnoh, nouvelle partie : garçon ou fille, avant la première scène ; la carte est refaite avec ce héros
             if (state.flags.includes(SINNOH_ASK_GENDER)) {
@@ -2560,9 +2660,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             if (ptr === null || !ir) return false
             firedFrames.add(ptr) // un script de carte ne se relance pas deux fois par visite
             await play(ir, ptr - ROM_BASE, false, undefined, undefined, true)
+            if (inUnys() && frameScript(events, (await loadStory()).vars, new Set()) !== ptr) firedFrames.delete(ptr) // le jeu le relance si sa variable y revient
             return true
           },
-          onNurse: () => {
+          onNurse: sys.current === sysIds('emerald') ? undefined : () => { // Émeraude : le script de l'infirmière
             void window.api.getNurse().then((t) => {
               const texts = t ?? fallbackNurse()
               void askQuestion(texts.greeting).then((yes) => {
@@ -2572,18 +2673,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
                 openDialog(texts.taking, () => {
                   void (async () => {
                     const n = await window.api.storyOp('getpartysize', [])
-                    let img: HTMLImageElement | null = null
-                    if (texts.fxPngBase64) {
-                      try {
-                        img = new Image()
-                        img.src = `data:image/png;base64,${texts.fxPngBase64}`
-                        await img.decode()
-                      } catch {
-                        img = null
-                      }
-                    }
+                    const img = await healImage(texts)
                     const sc = sceneRef.current
-                    if (sc) await sc.healEffect(n, img)
+                    if (sc) await sc.healEffect(n, img, texts.fxMeta)
                     await window.api.healParty()
                     openDialog(texts.done, () => void sceneRef.current?.nurseBow())
                   })()
@@ -2604,6 +2696,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           boulderHoles: res.map.boulderHoles,
           dw: res.map.dw,
           wildRates: (getMapRegion() as string) === 'kanto' && tanobyAsleep(here.group, here.index, story.current?.flags ?? []) ? undefined : res.map.wildRates,
+          unysWild: res.map.unysWild,
           dark: res.map.dark,
           bikeOk: res.map.bikeOk,
           runOk: res.map.runOk,
@@ -2626,7 +2719,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           askClimb: (getMapRegion() as string) === 'sinnoh' ? () => askClimb(sinnohMoves()) : undefined,
           dsBike: (getMapRegion() as string) === 'sinnoh',
           askWhirlpool: () => askWhirlpool(sinnohMoves()), // Johto seulement : la case n'existe pas ailleurs
-          askDive: async (kind: 'dive' | 'emerge', x: number, y: number): Promise<TransitionRequest | null> => {
+          askDive: async (kind: 'dive' | 'emerge', x: number, y: number, sure = false): Promise<TransitionRequest | null> => {
             // PLONGÉE (badge 7, move 291) : question de la ROM, puis connexion de l'en-tête ou script « plongée » de la carte (setdivewarp)
             const st = await loadStory()
             const who = await window.api.storyOp('checkpartymove', [291])
@@ -2635,7 +2728,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               await new Promise<void>((done) => openDialog(down ? tr('La mer est profonde ici.', 'The sea is deep here.') : tr('De la lumière filtre d’en haut.', 'Light is filtering down from above.'), done))
               return null
             }
-            const yes = await askQuestion(down ? tr('La mer est profonde ici.\nVoulez-vous utiliser PLONGÉE ?', 'The sea is deep here.\nWould you like to use DIVE?') : tr('De la lumière filtre d’en haut.\nVoulez-vous utiliser PLONGÉE ?', 'Light is filtering down from above.\nWould you like to use DIVE?'))
+            const yes = sure || await askQuestion(down ? tr('La mer est profonde ici.\nVoulez-vous utiliser PLONGÉE ?', 'The sea is deep here.\nWould you like to use DIVE?') : tr('De la lumière filtre d’en haut.\nVoulez-vous utiliser PLONGÉE ?', 'Light is filtering down from above.\nWould you like to use DIVE?'))
             if (!yes) return null
             const moveFx = await playFieldMove(who) // bandeau « le monstre utilise sa CS » (effet de terrain 6)
             if (moveFx?.diveSe != null) void audio.playSe(moveFx.diveSe)
@@ -2695,7 +2788,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           },
           repelTick: async (): Promise<boolean> => {
             const here = sceneRef.current?.getTile()
-            const r = await window.api.repelTick(here && curMap.current ? { map: curMap.current.index, x: here.x, y: here.y } : undefined)
+            const r = await window.api.repelTick(here && curMap.current ? { map: curMap.current.index, x: here.x, y: here.y, group: curMap.current.group, busy: inUnys() ? sceneRef.current?.busyCells() : undefined } : undefined)
+            if (inUnys() && curMap.current) unysSpotShow(sceneRef.current, r.spot, curMap.current.group, curMap.current.index)
             fluteRate.current = r.rate
             if (story.current && sys.current === sysIds('emerald') && (story.current.vars[VAR_ABNORMAL_LOCATION] ?? 0) !== 0) abnormalStep(story.current.vars) // météo anormale : 1000 pas
             if (story.current && sys.current === sysIds('firered')) massageStep(story.current.vars) // Daisy : 500 pas entre deux massages
@@ -2714,7 +2808,19 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             return r.active
           },
           encounterRate: () => fluteRate.current * johtoRadioRate(),
-          fish: (rod: Rod, roll: boolean) => window.api.fish(dest?.group ?? 3, dest?.index ?? 0, rod, roll),
+          fish: (rod: Rod, roll: boolean) => window.api.fish(dest?.group ?? 3, dest?.index ?? 0, rod, roll, inUnys() ? unysCastCell() : undefined),
+          unysSpot: inUnys()
+            ? async (x: number, y: number) => {
+                const got = await unysSpotTake(here.group, here.index, x, y)
+                if (!got) return false
+                if ('battle' in got) {
+                  setWildBg({ grass: !got.water, water: got.water })
+                  setBattleOpen(true)
+                }
+                else if (ir && res.map.unysSpotScript) await play(ir, res.map.unysSpotScript - ROM_BASE)
+                return true
+              }
+            : undefined,
           repelAllows: async (kind: 'land' | 'water') => {
             // monstre errant sur sa carte (une fois sur 4) ; combat comme un légendaire scripté
             if (dest) {
@@ -2849,6 +2955,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         <button
           type="button"
           tabIndex={-1}
+          data-save
           disabled={saved === 'busy' || !dest}
           title={saved === 'ok' ? tr('Sauvegardé', 'Saved') : tr('Sauvegarder la partie', 'Save the game')}
           onClick={(e) => {
@@ -3058,18 +3165,21 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       <ChainBadge />
       </div>
       <SinnohWatch hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} story={() => story.current} here={currentLocation} />
-      <JohtoRadio hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} story={() => story.current} at={() => destRef.current} />
+      <JohtoGear hasMap={hasMap} openMap={() => openMap()} hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} story={() => story.current} at={() => destRef.current} />
       <ShinyHuntPanel hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />
       <p className={`absolute bottom-3 left-3 text-xs text-slate-400 ${bareScreen ? 'hidden' : ''}`}>
+        {res0.current?.underwater && <span className="text-slate-100">{tr(`${getBindings().back.label} : remonter à la surface · `, `${getBindings().back.label}: surface · `)}</span>}
         {tr('Espace : parler · Échap : paramètres', 'Space: talk · Esc: settings')}{import.meta.env.DEV ? <>{tr(' · F3 : collisions', ' · F3: collisions')}<DevMoveHint /></> : null}{coopRt.active ? tr(' · T : chat', ' · T: chat') : ''}
       </p>
       {coopRt.active && <ChatBox hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />}
       {error && <p className="absolute inset-x-0 top-1/2 text-center text-red-400">{error}</p>}
       {arrival && !bareScreen && (
         <JohtoPlaceSign key={arrival.key} group={dest?.group ?? 0} index={dest?.index ?? 0} name={arrival.name}>
-          <div className="place-popup pointer-events-none absolute left-3 top-12 z-20 rounded-lg border-2 border-slate-200/80 bg-slate-900/90 px-4 py-1.5 text-base font-bold tracking-wide text-slate-50 shadow-lg">
-            {arrival.name}
-          </div>
+          <UnysArrival name={arrival.name} place={arrival.unys}>
+            <div className="place-popup pointer-events-none absolute left-3 top-12 z-20 rounded-lg border-2 border-slate-200/80 bg-slate-900/90 px-4 py-1.5 text-base font-bold tracking-wide text-slate-50 shadow-lg">
+              {arrival.name}
+            </div>
+          </UnysArrival>
         </JohtoPlaceSign>
       )}
       {fieldMove && (
@@ -3192,6 +3302,18 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         />
       )}
       {settingsOpen && <SettingsMenu inGame onClose={() => setSettingsOpen(false)} onRestart={onRestart} onInvite={onInvite} />}
+      <UnysFieldMenu
+        free={!(scriptScreen || settingsOpen || battleOpen || duelOpen || pcOpen || !!pcItems || teamOpen || bagOpen || dexOpen || badgeFlags || mapHere !== undefined || shop || menu || choice || trainerFight || scriptedWild || nicknameFor || ending)}
+        player={fillText('{PLAYER}')}
+        actions={{
+          team: () => setTeamOpen(true),
+          dex: hasDex ? () => setDexOpen(true) : undefined,
+          bag: () => setBagOpen(true),
+          card: () => openBadges(),
+          save: () => document.querySelector<HTMLButtonElement>('[data-save]')?.click(),
+          options: () => setSettingsOpen(true)
+        }}
+      />
       {choice && (
         <DialogChoice
           options={[tr('OUI', 'YES'), tr('NON', 'NO')]}
@@ -3233,12 +3355,18 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         <MenuTabsContext.Provider value={tabsValue}>
         <TeamScreen
           onClose={() => setTeamOpen(false)}
-          extraMoves={(getMapRegion() as string) === 'sinnoh' ? teamMoves() : cutDoorHere() ? ['cut'] : undefined}
+          extraMoves={(getMapRegion() as string) === 'sinnoh' ? teamMoves() : getMapRegion() === 'hoenn' ? ['dive'] : cutDoorHere() ? ['cut'] : undefined}
           onFieldMove={(id) => {
             void (async () => {
               if ((getMapRegion() as string) === 'sinnoh') {
                 setTeamOpen(false)
+                if (inUnys() && id === 'cut' && isUnysCutTree(sceneRef.current?.facingObject())) return void sceneRef.current?.useFacing() // Unys : comme un appui sur A
                 return fromTeam(sinnohMoves(), id)
+              }
+              if (id === 'dive') {
+                setTeamOpen(false)
+                if (!sceneRef.current?.diveFromTeam()) openDialog(tr("Ça n'aurait aucun effet ici.", 'It would have no effect here.'))
+                return
               }
               if (await tryPuzzleMove(id)) return
               if (await tryCutDoor(id)) return
@@ -3341,6 +3469,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             onClose={() => setMapHere(undefined)}
             onFly={(f) => {
               setMapHere(undefined)
+              if (inUnys()) void window.api.unysSpot({ op: 'reset' }) // le jeu oublie la tache et ses pas
               void playFieldMove(flySlot.current).then(() => setDest({ group: f.group, index: f.index, spawn: { x: f.x, y: f.y } }))
             }}
           />
@@ -3431,6 +3560,16 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           onClose={() => {
             setPcOpen(false)
             sceneRef.current?.pcTurnOff()
+          }}
+        />
+      )}
+      {catchRecap && (
+        <CaptureRecapScreen
+          recap={catchRecap.recap}
+          onDone={() => {
+            const c = catchRecap
+            setCatchRecap(null)
+            c.done()
           }}
         />
       )}
@@ -3548,7 +3687,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             void afterBattle().then((over) => {
               if (over) return
               // Sinnoh : la défaite (2) se distingue de la fuite, le script de la zone s'arrête
-              w.resolve(result === 'win' ? 1 : result === 'caught' ? 7 : result === 'lose' && (getMapRegion() as string) === 'sinnoh' ? 2 : 4)
+              w.resolve(result === 'win' ? 1 : result === 'caught' ? 7 : result === 'lose' && ((getMapRegion() as string) === 'sinnoh' || inUnys()) ? 2 : 4)
               // 1er combat d'Émeraude perdu : le script continue quand même (il soigne l'équipe puis va au labo), jamais de retour au Centre
               if (result === 'lose' && !w.firstBattle) blackout(false)
             })
@@ -3562,6 +3701,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           <ChoiceBox options={[pointsBox]} cursor={-1} onHover={() => {}} onPick={() => {}} />
         </div>
       )}
+      <UnysCallScreen />{/* Unys : appel du Vokit */}
+      <UnysStadiumCard />{/* Unys : grand écran du stade */}
+      <UnysStadiumBoard />{/* Unys : tableau des matchs */}
       {placeBanner && <PlaceBanner text={placeBanner} onDone={hidePlaceBanner} />}
       <TradeLayer coop={coop} blocked={inBattle || evoQueue.length > 0 || ending !== null} onOpenChange={setTradeOpen} onEvolve={(e) => setEvoQueue((q) => [...q, e])} />
       <TowerLinkLayer group={dest?.group ?? 3} index={dest?.index ?? 0} blocked={battleOpen || !!trainerFight || !!scriptedWild || duelOnly || scriptScreen || settingsOpen || pcOpen || !!pcItems || teamOpen || bagOpen || dexOpen || !!shop || !!menu || !!choice || !!nicknameFor || !!ending} onOpenChange={setTowerOpen} />

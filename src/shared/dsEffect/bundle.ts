@@ -46,11 +46,12 @@ export interface DsAnimRequest {
   defender: number
   present: number[]
   doubles: boolean
+  shape?: 'triple' | 'rotation' // Blanc 2 : places 2-7
   critical?: boolean
 }
 
 /** Place DS d'un monstre : 0 joueur / 1 adversaire en simple ; 2 J1, 3 A1, 4 J2, 5 A2 en double. */
-export const dsPos = (side: 0 | 1, slot: 0 | 1, doubles: boolean): number => (doubles ? 2 + side + 2 * slot : side)
+export const dsPos = (side: 0 | 1, slot: 0 | 1 | 2, doubles: boolean): number => (doubles ? 2 + side + 2 * slot : side)
 
 // Cible Showdown -> cible de l'attaque du jeu DS.
 const BY_SHOWDOWN: Record<string, number> = {

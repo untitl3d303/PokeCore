@@ -9,6 +9,9 @@ import { ROM_BASE } from '@shared/scriptIr'
 import { isFlashOn, setFlash } from './MapScene'
 import type MapScene from './MapScene'
 import { getPlayRegion } from './neighbors'
+import { inUnys } from './unysTalk'
+import { UNYS_PAIRED } from '@shared/unysFlags'
+import { UNYS_FLASH, unysDiveTeam, unysRuinMove } from '@shared/unysRuins'
 import { scriptWeather } from './weatherFx'
 
 export interface SinnohMoveDeps {
@@ -21,6 +24,7 @@ export interface SinnohMoveDeps {
   say: (text: string) => Promise<void>
   choose: (options: string[]) => Promise<number>
   band: (slot: number) => Promise<unknown>
+  keep?: () => Promise<unknown> // écrit la partie
   warp: (to: { group: number; index: number; x: number; y: number }) => void
   openMap?: () => Promise<boolean> // carte de la région ; faux : pas d'image, on garde la liste
 }
@@ -40,7 +44,7 @@ async function usable(d: SinnohMoveDeps, name: AnyMove): Promise<number | null> 
     if (!hasJohtoBadge(await d.flags(), name as JohtoMoveName)) return null
   } else {
     const badge = MOVE_BADGE[name as FieldMoveName]
-    if (badge >= 0 && !(await d.flags()).includes(SINNOH_BADGE + badge)) return null
+    if (badge >= 0 && !inUnys() /* aucun badge demandé à Unys */ && !(await d.flags()).includes(SINNOH_BADGE + badge)) return null
   }
   const slot = await d.partySlot((johto() ? JOHTO_MOVE : MOVE)[name as FieldMoveName & JohtoMoveName])
   return slot < 6 ? slot : null
@@ -95,16 +99,28 @@ export function ruinsAt(d: SinnohMoveDeps, gesture: string): number | null {
 }
 
 /** Attaques proposées dans l'équipe. */
-export const teamMoves = (): string[] => (johto() ? JOHTO_TEAM_MOVES : Object.keys(MOVE))
+export const teamMoves = (): string[] => (johto() ? JOHTO_TEAM_MOVES : [...Object.keys(MOVE), ...(inUnys() ? ['dive'] : [])])
 
 export async function fromTeam(d: SinnohMoveDeps, id: string): Promise<void> {
   if (!teamMoves().includes(id)) return d.say(nothing())
   const name = id as AnyMove
   if (name === 'fly') return fly(d)
+  if (id === 'dive') {
+    const tile = d.scene()?.getTile()
+    const at = tile ? await unysDiveTeam(d.map()?.unysRuins, tile, await d.vars(), d.partySlot) : null
+    return at === null ? d.say(nothing()) : void (await d.play(at - ROM_BASE))
+  }
   const slot = await usable(d, name)
   if (slot === null) return d.say(tr('Il faut un nouveau badge pour utiliser cette capacité.', 'You need a new Badge to use this move.'))
   const scene = d.scene()
   if (!scene) return
+  // Unys : sur les dalles des Ruines des Abysses, Flash et Force font bouger un mur
+  const ruin = inUnys() ? unysRuinMove(d.map()?.unysRuins, name, scene.getTile(), await d.flags(), await d.vars(), slot) : null
+  if (ruin) {
+    await d.band(slot)
+    for (const at of ruin) await d.play(at - ROM_BASE)
+    return
+  }
   if (name === 'flash') {
     const wall = ruinsAt(d, 'flash')
     if (wall !== null) {
@@ -115,6 +131,10 @@ export async function fromTeam(d: SinnohMoveDeps, id: string): Promise<void> {
     if (!scene.isDark() || isFlashOn()) return d.say(nothing())
     await d.band(slot)
     setFlash(true)
+    if (inUnys()) {
+      ;(await d.vars())[UNYS_FLASH] = 1
+      await d.keep?.()
+    }
     return
   }
   if (name === 'defog') {
@@ -147,6 +167,8 @@ export async function flyer(d: SinnohMoveDeps): Promise<number | null> {
 
 /** Vol : sur la carte de la région ; la liste des villes déjà visitées reste en secours. */
 export async function fly(d: SinnohMoveDeps): Promise<void> {
+  // Unys : le jeu refuse Vol tant qu'un partenaire suit
+  if (inUnys() && (await d.flags()).includes(UNYS_PAIRED)) return d.say(nothing())
   const slot = await usable(d, 'fly')
   if (slot === null) return d.say(tr('Il faut un nouveau badge et un monstre qui connaît Vol.', 'You need a new Badge and a party member that knows Fly.'))
   if (d.map()?.flyOk === false) return d.say(nothing()) // intérieur ou grotte : refusé, comme sur DS

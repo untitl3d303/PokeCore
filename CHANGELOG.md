@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.8.13
+- Bateau de Marco corrigé
+- Pêche d'Émeraude améliorée
+- Descriptions des attaques
+- Évolutions en 16/9
+- Retour en partie multi
+- Dossier de ROM
+
 ## 0.8.12
 - Personnages visibles avant choix
 

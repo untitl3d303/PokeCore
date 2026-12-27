@@ -72,16 +72,23 @@ const MON_SEQ: [number, number][] = [
   [0, 5]
 ]
 const MON_PLAYS = 4
-const MON_LEN = MON_SEQ.reduce((s, x) => s + x[1], 0)
-export function monitorImage(n: number, t: number): number {
+const FR_PLAYED: [number, number][] = Array.from({ length: MON_PLAYS }, () => MON_SEQ).flat()
+
+export function monitorImage(n: number, t: number, seq: [number, number][] = FR_PLAYED): number {
   let dt = t - flashStart(n)
-  if (dt < 0 || dt >= MON_LEN * MON_PLAYS) return -1
-  dt %= MON_LEN
-  for (const [img, d] of MON_SEQ) {
+  if (dt < 0) return -1
+  for (const [img, d] of seq) {
     if (dt < d) return img
     dt -= d
   }
   return -1
+}
+
+// Ce qui diffère d'un jeu à l'autre, lu dans la ROM (main/gbaHealFx) : place de l'écran et suite (image, durée) de son
+// animation, boucles déroulées. Sans ces valeurs : celles de Rouge Feu.
+export interface HealFxMeta {
+  monitorX: number
+  seq: [number, number][]
 }
 
 // Position (px de carte) d'un point de l'écran GBA, d'après la case du joueur (tx, ty).

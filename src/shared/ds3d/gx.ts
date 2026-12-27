@@ -32,6 +32,8 @@ export interface GxState {
   stack: Mtx[] // pile des matrices (remplie par le programme du modèle)
   color: [number, number, number] // couleur de départ des sommets
   posScale: number
+  /** La liste porte sa propre mise à l'échelle (modèles à articulations mêlées) : ne pas la compter deux fois. */
+  listScale?: boolean
   /** Éclairage facultatif : couleur d'un sommet d'après sa normale (repère du terrain). Absent : normales ignorées. */
   shade?: (normal: [number, number, number]) => [number, number, number]
 }
@@ -55,7 +57,7 @@ export function runDisplayList(b: Uint8Array, start: number, size: number, st: G
   let pos: [number, number, number] = [0, 0, 0]
   let prim = 0
   let strip: GxVertex[] = []
-  const k = st.posScale
+  let k = st.posScale
   const vertex = (): void => {
     const v: GxVertex = { p: apply(m, pos[0] * k, pos[1] * k, pos[2] * k), st: tex, c: color }
     strip.push(v)
@@ -101,7 +103,7 @@ export function runDisplayList(b: Uint8Array, start: number, size: number, st: G
         case 0x18: m = mul(mat(p, 4, 4), m); break
         case 0x19: m = mul(mat(p, 4, 3), m); break
         case 0x1a: m = mul(mat(p, 3, 3), m); break
-        case 0x1b: m = mul(Float64Array.from([fx(w | 0), 0, 0, 0, fx(u32(b, p + 4) | 0), 0, 0, 0, fx(u32(b, p + 8) | 0), 0, 0, 0]), m); break
+        case 0x1b: if (st.listScale) k = 1; m = mul(Float64Array.from([fx(w | 0), 0, 0, 0, fx(u32(b, p + 4) | 0), 0, 0, 0, fx(u32(b, p + 8) | 0), 0, 0, 0]), m); break
         case 0x1c: m = mul(Float64Array.from([1, 0, 0, 0, 1, 0, 0, 0, 1, fx(w | 0), fx(u32(b, p + 4) | 0), fx(u32(b, p + 8) | 0)]), m); break
         case 0x20: color = [w & 31, (w >> 5) & 31, (w >> 10) & 31]; break
         case 0x21: {

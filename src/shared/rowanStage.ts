@@ -35,7 +35,8 @@ export interface Stage {
   girl: Layer
   ball: { frame: number; a: number } | null
   hint: string | null // aide au-dessus de la Ball
-  creature: (Hop & { a: number; frame?: number; to?: readonly number[] }) | null
+  /** sx, sy : taille (1 = normale) ; dance : poses en boucle, jouées par l'écran. */
+  creature: (Hop & { a: number; frame?: number; to?: readonly number[]; sx?: number; sy?: number; dance?: boolean }) | null
   page: { lines: string[]; shown: number; waiting: boolean } | null
   block: { lines: string[]; x: number; y: number; ink: 'light' | 'dark'; a: number } | null
   menu: Menu | null
@@ -103,8 +104,23 @@ export function menuWidth(ui: DsUi<Img>, options: string[]): number {
   return Math.ceil((2 * BORDER + TEXT_X + Math.max(...options.map((o) => textW(ui.fonts.system, o))) + 4) / 8) * 8
 }
 
-// fond de 256 pixels au milieu ; ses colonnes du bord, unies, remplissent les côtés
+// image agrandie ou réduite comme la console : le point le plus proche, sans lissage
+function resized(src: Img, sx: number, sy: number): Img {
+  if (sx === 1 && sy === 1) return src
+  const out = canvas(Math.max(1, Math.round(src.width * sx)), Math.max(1, Math.round(src.height * sy)))
+  for (let y = 0; y < out.height; y++)
+    for (let x = 0; x < out.width; x++) {
+      const s = (Math.floor(((y + 0.5) * src.height) / out.height) * src.width + Math.floor(((x + 0.5) * src.width) / out.width)) * 4
+      out.rgba.set(src.rgba.subarray(s, s + 4), (y * out.width + x) * 4)
+    }
+  return out
+}
+
+// fond de 256 pixels au milieu ; ses colonnes du bord, unies, remplissent les côtés (gardé : il ne change presque jamais)
+const backs = new WeakMap<Img, Img>()
 function backdrop(src: Img, width: number): Img {
+  const had = backs.get(src)
+  if (had?.width === width) return { ...had, rgba: had.rgba.slice() }
   const out = canvas(width, SCREEN.h)
   const ox = sceneX(width)
   for (let y = 0; y < SCREEN.h; y++)
@@ -112,7 +128,8 @@ function backdrop(src: Img, width: number): Img {
       const s = (y * src.width + Math.min(src.width - 1, Math.max(0, x - ox))) * 4
       out.rgba.set(src.rgba.subarray(s, s + 4), (y * width + x) * 4)
     }
-  return out
+  backs.set(src, out)
+  return { ...out, rgba: out.rgba.slice() }
 }
 
 // Ball et son bouton, un pixel sur deux : elle remplissait un écran, elle tient à côté du professeur
@@ -173,7 +190,7 @@ export function compose(art: RowanArt<Img>, ui: DsUi<Img>, st: Stage, arrow: num
 
   wash(out, 248, st.flash)
   const c = st.creature
-  if (c) blend(out, c.frame === undefined ? art.creature : art.creatures![c.frame], ox + c.x, c.y, c.a, c.tint, c.to)
+  if (c) blend(out, resized(c.frame === undefined ? art.creature : art.creatures![c.frame], c.sx ?? 1, c.sy ?? 1), ox + c.x, c.y, c.a, c.tint, c.to)
   wash(out, 0, st.veil)
   return out
 }

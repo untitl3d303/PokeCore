@@ -7,6 +7,7 @@ export interface WildSlot {
 export interface WildArea {
   weights?: number[] // chances propres à la table (HeartGold) ; pêche : les mêmes pour chaque canne
   rate: number
+  rods?: number[] // consoles DS : chance que ça morde avec chaque canne (rate = la première qui en a une)
   slots: WildSlot[]
   letters?: number[] // Zarbi : lettre de chaque emplacement (salle des Ruines)
   letterPool?: number[] // Zarbi (Platine) : lettres de la salle, à chances égales

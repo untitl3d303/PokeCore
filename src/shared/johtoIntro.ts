@@ -11,17 +11,25 @@ export const JOHTO_LINES = 63
 
 /** Fonds dans `art.top` : menu, professeur, aventure, noir (message de l'heure). */
 export const JOHTO_BG = { menu: 0, oak: 1, adventure: 2, dark: 3 } as const
-/** Poses dans `art.creatures`. */
-export const JOHTO_POSE = { idle: 0, hop: 1, ball: 2 } as const
+/** Une pose de la créature (rang dans `art.creatures`), où et combien de temps ; sx, sy : sa taille (1 = normale). */
+export interface JohtoStep {
+  frame: number
+  /** Coin haut gauche sur l'écran de 256 pixels. */
+  x: number
+  y: number
+  sx: number
+  sy: number
+  /** Images (1/60 s). */
+  time: number
+}
 
 export interface JohtoScene {
   rival: string
-  /** Coin haut gauche de chaque pose, sur l'écran de 256 pixels. */
-  at: { x: number; y: number }[]
-  /** Images (1/60 s) : Ball posée, créature encore blanche, saut. */
-  ball: number
-  appear: number
-  hop: number
+  ball: JohtoStep
+  /** La créature jaillit de la Ball, toute blanche : elle monte, retombe et grandit. */
+  leap: JohtoStep[]
+  /** Puis elle sautille sur place, en boucle. */
+  idle: JohtoStep[]
 }
 
 /** La salutation du professeur selon l'heure. */

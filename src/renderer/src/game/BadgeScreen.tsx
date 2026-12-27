@@ -12,6 +12,10 @@ import { word } from '@shared/lang/words'
 import { JOHTO_HERO } from '@shared/johtoHero'
 import { getPlayRegion } from './neighbors'
 import MonIcon from './MonIcon'
+import { useUnysKit } from './unysKit'
+import { inUnys } from './unysTalk'
+import { unysFlag } from '@shared/unysFlags'
+import UnysCard from './unysCard'
 import './trainer.css'
 
 const hours = (s: number): string => `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`
@@ -40,13 +44,14 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
   const [imgs, setImgs] = useState<(string | null)[]>([])
   const [card, setCard] = useState<TrainerCard | null>(null)
   const [team, setTeam] = useState<TeamMonView[]>([])
+  const unys = useUnysKit()
   const [portrait, setPortrait] = useState<string | null>(null) // le joueur tel qu'il apparaît dans l'intro du Prof. (ROM)
   useEffect(() => {
     void window.api.getTrainerCard().then(setCard).catch(() => setCard(null))
     void window.api.getTeam().then(setTeam).catch(() => setTeam([]))
   }, [])
   useEffect(() => {
-    if (!card) return
+    if (!card || inUnys()) return // Unys : ses images viennent de sa ROM (UnysCard)
     let alive = true
     if (base === SINNOH_BADGE) {
       void window.api
@@ -66,6 +71,7 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
     }
   }, [card, base])
   useEffect(() => {
+    if (inUnys()) return
     let alive = true
     void Promise.all(BADGES.map((_, i) => window.api.getBadgeImage(i).catch(() => null))).then((r) => alive && setImgs(r))
     return () => {
@@ -103,6 +109,26 @@ export default function BadgeScreen({ flags, base = 0x820, onClose }: Props) {
         [tr('Sauvages K.O.', 'Wild K.O.'), num(card.wildKos)]
       ]
     : []
+  if (unys)
+    return (
+      <UnysCard
+        kit={unys}
+        // étoiles de la carte : ce que notre partie sait des cinq exploits du jeu (Ligue finie, {#Dex} national complet)
+        stars={Number(flags.includes(unysFlag(0x960))) + Number((card?.caught ?? 0) >= 649)}
+        girl={card?.gender === 1}
+        rows={[
+          [tr('Nom', 'Name'), card?.name ?? ''],
+          [word('Dex'), tr(`${num(card?.seen ?? 0)} vus`, `${num(card?.seen ?? 0)} seen`)],
+          [tr('N° ID', 'ID No.'), card?.trainerId === undefined ? '-----' : String(card.trainerId).padStart(5, '0')],
+          [tr('Temps de jeu', 'Play time'), hours(card?.playSeconds ?? 0)],
+          [tr('Argent', 'Money'), `${num(card?.money ?? 0)} ₽`],
+          [tr('Dresseurs battus', 'Trainers beaten'), num(beaten)],
+          [tr('Pas', 'Steps'), num(card?.steps ?? 0)]
+        ]}
+        have={have}
+        onClose={onClose}
+      />
+    )
   return (
     <MenuFrame z={40} backdrop="bg-black/80" wide className="trc gap-4">
       {/* bandeau : portrait de l'intro, nom, compteurs */}

@@ -1,5 +1,6 @@
 // Scène d'un combat DS (écran 256 x 192) : quel décor, quelles plateformes, et où chaque chose se pose.
 // Tout est pur : l'en-tête de zone, la case sous le héros, l'heure et le genre de combat suffisent.
+import { DS_SWAMP_GRASS } from './sinnohField'
 
 export const SCREEN = { width: 256, height: 192 } as const
 
@@ -32,7 +33,7 @@ const SURFABLE = new Set([0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x19, 0x22, 0x2a, 
 /** Plateforme imposée par la case (octet « comportement » du terrain), dans l'ordre où le jeu teste. */
 export function groundOfTile(behavior: number): BattleGroundName | null {
   if (behavior === 0x20) return 'glace'
-  if (behavior === 0x02 || behavior === 0x03 || behavior === 0x103) return 'herbe' // 0x103 : très hautes herbes, numéro de la carte
+  if (behavior === 0x02 || behavior === 0x03 || behavior === 0x103 || behavior === DS_SWAMP_GRASS) return 'herbe' // 0x103 : très hautes herbes, numéro de la carte
   if (behavior === 0x21) return 'sable'
   if ((behavior >= 0xa1 && behavior <= 0xa3) || behavior === 0xa8) return 'neige'
   if (behavior >= 0xa4 && behavior <= 0xa7) return 'marais'

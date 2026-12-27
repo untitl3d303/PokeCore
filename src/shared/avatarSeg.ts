@@ -162,7 +162,13 @@ function build(s: PartSheet): Seg | null {
   for (let y = chin + 1; y < FRAME_H; y++) for (let x = 0; x < FRAME_W; x++) if (lab[at(s, 0, x, y)] === HAIR) longHair = true
   lab = new Uint8Array(s.pixels.length)
   skin = new Uint8Array(s.pixels.length)
-  for (let f = 0; f < frames; f++) labelFrame(s, f, marks(f, longHair), lab, skin)
-  return { s, frames, eye, chin, waist, feet, bob, outline, lab, skin }
+  // image par image, à la demande : les listes n'ont besoin que de la pose debout
+  const done = new Set<number>()
+  const label = (f: number): void => {
+    if (f >= frames || done.has(f)) return
+    done.add(f)
+    labelFrame(s, f, marks(f, longHair), lab, skin)
+  }
+  return { label, s, frames, eye, chin, waist, feet, bob, outline, lab, skin }
 }
 

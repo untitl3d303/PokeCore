@@ -1,6 +1,6 @@
 // Animation d'entrée des créatures en combat (4e génération DS) : un petit programme par animation
 // (mots de 32 bits) qui déplace, étire, tourne et teinte l'image, plus une table des 2 images avec
-// leurs durées. Moteur pur : il rend l'état de l'image à chaque image d'écran (60 par seconde).
+// leurs durées. Moteur pur : il rend l'état de l'image à chaque image d'écran (un tour du jeu : 30 par seconde).
 import { ATTR, Stop, newMachine } from './gen4MonAnimMachine'
 import { command } from './gen4MonAnimOps'
 

@@ -3,8 +3,8 @@ import { tr } from '@shared/lang/tr'
 import { focusGame, resetInput } from '../input/inputReset'
 
 export type Action = Direction | 'interact' | 'back' | 'run' | MenuAction
-export type MenuAction = 'team' | 'bag' | 'badges' | 'dex' | 'map'
-export const MENU_ACTIONS: MenuAction[] = ['team', 'bag', 'badges', 'dex', 'map']
+export type MenuAction = 'team' | 'bag' | 'badges' | 'dex' | 'map' | 'gear'
+export const MENU_ACTIONS: MenuAction[] = ['team', 'bag', 'badges', 'dex', 'map', 'gear']
 // Deux actions qui peuvent partager une touche (B court aussi sur la console).
 export const CAN_SHARE: [Action, Action][] = [['run', 'back']]
 
@@ -27,7 +27,8 @@ export const ACTIONS: { action: Action; readonly label: string }[] = [
   { action: 'bag', get label() { return tr('Ouvrir le Sac', 'Open the Bag') } },
   { action: 'badges', get label() { return tr('Ouvrir la carte Dresseur', 'Open the Trainer card') } },
   { action: 'dex', get label() { return tr('Ouvrir le {#Dex}', 'Open the {#Dex}') } },
-  { action: 'map', get label() { return tr('Ouvrir la Carte', 'Open the Map') } }
+  { action: 'map', get label() { return tr('Ouvrir la Carte', 'Open the Map') } },
+  { action: 'gear', get label() { return tr('Ouvrir le Matos (Johto)', 'Open the Gear (Johto)') } }
 ]
 
 const SPACE: Binding = {
@@ -61,7 +62,8 @@ const MENUS = {
   bag: { code: 73, label: 'I' },
   badges: { code: 78, label: 'N' },
   dex: { code: 80, label: 'P' },
-  map: { code: 77, label: 'M' }
+  map: { code: 77, label: 'M' },
+  gear: { code: 71, label: 'G' }
 }
 
 export const PRESETS: Record<'azerty' | 'qwerty', Bindings> = {

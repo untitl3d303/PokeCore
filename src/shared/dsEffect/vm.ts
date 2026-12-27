@@ -8,7 +8,7 @@ import { VmCamera } from './vmCamera'
 import { runCommand } from './vmCommands'
 import { VmParticles } from './vmEmitters'
 import { VmMons } from './vmMons'
-import { NONE, type Scene } from './vmPlace'
+import { NONE, type Scene, type DsStyle } from './vmPlace'
 import { VmScreen } from './vmScreen'
 
 /** Fichiers de la ROM DS, lus à la demande. */
@@ -20,7 +20,7 @@ export interface VmFiles {
 
 /** Ce que le combat dit à la machine (variables des scripts comprises). */
 export interface VmBattle {
-  style: 0 | 1 // simple, double
+  style: DsStyle // simple, double, triple, rotatif
   present: number[] // positions occupées (0-1 en simple, 2-5 en double)
   attacker: number
   defender: number // NONE : attaque de zone ou sans cible
@@ -74,7 +74,8 @@ export class DsEffectVm {
     readonly files: VmFiles,
     readonly battle: VmBattle
   ) {
-    this.mons = new VmMons(battle.present)
+    this.mons = new VmMons(battle.present, battle.style)
+    this.camera.rest(battle.style)
     this.parts = new VmParticles(files.particles, () => this.camera.view())
     this.scene = {
       style: battle.style, attacker: battle.attacker, defender: battle.defender, moveTarget: battle.moveTarget, move: 0,

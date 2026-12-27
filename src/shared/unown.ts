@@ -36,6 +36,7 @@ export function letterOf(mon: { uid: string; letter?: unknown; species?: string 
 
 /** Numéro de forme à dessiner ; undefined pour l'image de l'espèce (A, ou autre espèce). */
 export function formOf(num: number, mon: { uid: string; letter?: unknown; species?: string }): number | undefined {
+  if (num === 646) return ['kyuremwhite', 'kyuremblack'].indexOf(mon.species ?? '') + 1 || undefined // Unys : fusions
   return num === UNOWN_NUM ? letterOf(mon) || undefined : undefined
 }
 

@@ -84,15 +84,14 @@ function pick(info: RegionMapInfo, cells: { cx: number; cy: number }[], fx: numb
   return cellCenter(info, best.cx, best.cy)
 }
 
-// Lieu sous un point de l'image d'une carte (pour afficher son nom au survol).
-export function mapsecAt(info: RegionMapInfo, page: number, p: Point): number | null {
+// Lieux sous un point de l'image d'une carte : la ville ou la route (ou à défaut la grotte), puis la grotte ou le
+// bâtiment posé sur la même case, que la console écrit dessous.
+export function mapsecsAt(info: RegionMapInfo, page: number, p: Point): number[] {
   const pg = info.pages[page]
-  if (!pg) return null
+  if (!pg) return []
   const cx = Math.floor((p.x - info.origin.x) / REGION_CELL)
   const cy = Math.floor((p.y - info.origin.y) / REGION_CELL)
-  if (cx < 0 || cy < 0 || cx >= info.width || cy >= info.height) return null
-  const d = pg.dungeons[cy * info.width + cx]
-  if (d !== undefined && d !== info.none) return d
-  const v = pg.grid[cy * info.width + cx]
-  return v === undefined || v === info.none ? null : v
+  if (cx < 0 || cy < 0 || cx >= info.width || cy >= info.height) return []
+  const i = cy * info.width + cx
+  return [pg.grid[i], pg.dungeons[i]].filter((v, k, all) => v !== undefined && v !== info.none && all.indexOf(v) === k)
 }

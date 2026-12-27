@@ -6,6 +6,7 @@ import type { DsCry } from '@shared/dsRom'
 import { MAX_SPECIES } from '@shared/randomizer/options'
 import { platinumRom } from '../sinnohData'
 import { openCries, type Cries } from './cry'
+import { isUnys } from '../sinnohPlay'
 import { dsCry, dsKey, dsNames, dsRom, dsSpecies, spriteSource } from './dsStore'
 import { readGen4DexTexts, type Gen4DexTexts } from './gen4/gen4Dex'
 import { readGen4Species } from './gen4/gen4Species'
@@ -64,6 +65,7 @@ export async function anySpecies(): Promise<NdsSpecies[] | null> {
 
 // Change quand l'une des deux ROM DS change : à mettre dans la clé des mémoires.
 export async function anyKey(): Promise<string> {
+  if (isUnys()) return `${await dsKey()}|` // Unys ne lit rien de Platine
   const rom = await platinumRom()
   return `${await dsKey()}|${rom ? partOf(rom).id : ''}`
 }

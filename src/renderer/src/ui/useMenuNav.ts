@@ -74,7 +74,8 @@ function handle(e: KeyboardEvent): void {
   if (!layer || !root) return
   const active = document.activeElement as HTMLElement | null
   // Dans un champ texte : on laisse taper ; Échap sort juste du champ.
-  if (isTextField(active)) {
+  // (une liste marquée data-nav reste un bouton du menu : son écran la change avec onKey)
+  if (isTextField(active) && !active?.matches('select[data-nav]')) {
     if (e.key === 'Escape' && active && root.contains(active)) {
       e.preventDefault()
       active.blur()

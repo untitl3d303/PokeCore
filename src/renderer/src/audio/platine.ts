@@ -1,5 +1,6 @@
 // Côté écran du son de Sinnoh : demande au programme principal la musique, les bruitages et les cris de la ROM
 // Platine et en fait des sons WebAudio. Éteint hors de Sinnoh : le lecteur garde alors son chemin habituel.
+import { pcmFloats } from './pcm'
 import {
   GEN4_ALIAS, GEN4_CRY_BY_MODE, GEN4_CRY_MODES, type Gen4CryMode, type PlatinePcm, type PlatineRequest
 } from '@shared/gen4Songs'
@@ -56,8 +57,8 @@ export class Platine {
 
   private buffer(left: Int16Array, right: Int16Array | null, rate: number): AudioBuffer {
     const b = this.ctx().createBuffer(right ? 2 : 1, left.length, rate)
-    b.copyToChannel(Float32Array.from(left, (v) => v / 32768), 0)
-    if (right) b.copyToChannel(Float32Array.from(right, (v) => v / 32768), 1)
+    b.copyToChannel(pcmFloats(left), 0)
+    if (right) b.copyToChannel(pcmFloats(right), 1)
     return b
   }
 
@@ -105,8 +106,8 @@ export class Platine {
     return typeof id === 'number' && id >= 0 ? id : null
   }
 
-  async battle(trainer?: number, species?: number): Promise<{ battle: number; victory: number } | null> {
-    return (await this.ask({ op: 'battle', trainer, species })) as { battle: number; victory: number } | null
+  async battle(trainer?: number, species?: number): Promise<{ battle: number; victory: number; pinch?: number } | null> {
+    return (await this.ask({ op: 'battle', trainer, species })) as { battle: number; victory: number; pinch?: number } | null
   }
 
   async encounter(trainer: number): Promise<number | null> {

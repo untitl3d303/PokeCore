@@ -6,6 +6,7 @@ import type { RomEntry, RomInfo } from '@shared/rom'
 import { checkAll, dropRom, loadStore, putRom } from './romCheck'
 import { defaultRegion, SINNOH_NEEDS_GBA, supportRegion } from '@shared/romKinds'
 import { setSinnohPlay } from './sinnohPlay'
+import { adoptUnysRom } from './unysImport'
 
 function storePath(): string {
   return join(app.getPath('userData'), 'roms.json')
@@ -35,7 +36,7 @@ export async function setActiveRegion(r: Region | undefined): Promise<void> {
 }
 
 // Platine seule ouverte : une partie de Sinnoh ne lit plus aucune ROM GBA, pour donner la même chose avec ou sans.
-const gbaOff = (): boolean => playRegion === 'johto' || (playRegion === 'sinnoh' && !SINNOH_NEEDS_GBA)
+const gbaOff = (): boolean => playRegion === 'johto' || playRegion === 'unys' || (playRegion === 'sinnoh' && !SINNOH_NEEDS_GBA)
 
 async function refreshSupport(): Promise<RomList> {
   const roms = await listRoms()
@@ -78,6 +79,7 @@ export async function romPathOf(region: Region): Promise<string | null> {
 
 // Toutes les ROM retenues, avec leur état (présente et identique, disparue, modifiée).
 export async function listRomEntries(): Promise<RomEntry[]> {
+  await adoptUnysRom()
   return (await checkAll(storePath())).map(({ region, entry, status }) => ({ region, path: entry.path, info: entry.info, status }))
 }
 

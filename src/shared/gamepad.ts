@@ -16,6 +16,7 @@ export type PadAction =
   | 'team' // Équipe
   | 'l' // raccourci 1 sur la carte ; page précédente dans les menus (boîtes du PC)
   | 'r' // raccourci 2 sur la carte ; page suivante dans les menus
+  | 'swap' // mode 2J scindé, un seul joueur : passer à l'autre partie
   | 'hot1' | 'hot2' | 'hot3' | 'hot4' | 'hot5' | 'hot6' | 'hot7' | 'hot8' | 'hot9' | 'hot10'
   | 'none'
 
@@ -29,6 +30,7 @@ export const PAD_ACTIONS: { action: PadAction; label: string }[] = [
   trObj({ action: 'team' as PadAction }, { label: ['Équipe', 'Party'] }),
   trObj({ action: 'l' as PadAction }, { label: ['L : raccourci 1 / page préc.', 'L: shortcut 1 / prev. page'] }),
   trObj({ action: 'r' as PadAction }, { label: ['R : raccourci 2 / page suiv.', 'R: shortcut 2 / next page'] }),
+  trObj({ action: 'swap' as PadAction }, { label: ['Autre partie (2J scindé)', 'Other game (split 2P)'] }),
   ...Array.from({ length: 10 }, (_, i) => trObj({ action: `hot${i + 1}` as PadAction }, { label: [`Raccourci ${i + 1}`, `Shortcut ${i + 1}`] })),
   trObj({ action: 'up' as PadAction }, { label: ['Haut', 'Up'] }),
   trObj({ action: 'down' as PadAction }, { label: ['Bas', 'Down'] }),
@@ -66,7 +68,7 @@ export const PAD_BUTTONS: { xbox: string; ps: string }[] = PAD_BUTTONS_FR.map((b
 export type PadMapping = PadAction[] // index = numéro du bouton
 
 export const DEFAULT_PAD_MAPPING: PadMapping = [
-  'a', 'b', 'bike', 'bag', 'l', 'r', 'hot3', 'hot4', 'select', 'start', 'team', 'none', 'up', 'down', 'left', 'right', 'none'
+  'a', 'b', 'bike', 'bag', 'l', 'r', 'hot3', 'hot4', 'select', 'start', 'team', 'swap', 'up', 'down', 'left', 'right', 'none'
 ]
 
 const ALL = new Set(PAD_ACTIONS.map((a) => a.action))

@@ -32,7 +32,9 @@ export interface Stand {
 
 const PANEL = 28 // hauteur d'un personnage à l'écran, en pixels
 const DEPTH = 12 // place du personnage dans sa case, depuis le bord nord
-const ABOVE = 6 // une surface au ras du sol ne cache personne
+// Une surface au ras du sol ne cache personne. 12 : les fleurs sont des plaques à plat posées 12 unités au-dessus
+// du sol ; en masque 2D elles ne coupaient que le milieu du corps, pieds visibles dessous.
+const ABOVE = 12
 const OVER = 16 // sous un pont, tout ce qui est nettement plus haut que les pieds est au-dessus de la tête
 
 /**

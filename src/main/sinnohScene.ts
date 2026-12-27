@@ -1,5 +1,6 @@
 // Scène d'un combat de Sinnoh lue dans la ROM Platine : fond, plateformes, dresseurs et héros animés.
 import { dsTowerClassOf } from '@shared/sinnohFrontier'
+import { dsTimeOfDay } from '@shared/sinnohOps'
 import { chooseBattleScene, zoneBattleBg, PLATFORM, bgId } from '@shared/gen4BattleScene'
 import type { G4Image, G4SceneData, G4SceneQuery, G4Trainer, G4Transition } from '@shared/gen4Scene'
 import type { Img } from '@shared/dsImg'
@@ -9,10 +10,12 @@ import { dsPng } from './nds/dsSprites'
 import { battleBackground, battlePlatform } from './nds/gen4/gen4BattleBg'
 import { backIndexOfClass, trainerBack, trainerFront, type TrainerSprite } from './nds/gen4/gen4BattleTrainers'
 import { readDsTrainers } from './nds/gen4/gen4TrainerData'
-import { transitionFor, transitionImages, transitionSteps } from './nds/gen4/gen4BattleIntro'
+import { transitionFor } from './nds/gen4/gen4BattleIntro'
+import { effectOf, encounterArt, encounterTables } from './nds/gen4/gen4Encounter'
 import { readZoneHeaders } from './nds/gen4/gen4Maps'
 import type { NdsRom } from './nds/ndsRom'
 import { hgssBackIndex } from './nds/hgss/hgssBacks'
+import { hgssEncounter } from './nds/hgss/hgssEncounter'
 import { isHgss } from './nds/hgss/hgssRom'
 import { loadSave } from './saveStore'
 import { platinumRom } from './sinnohData'
@@ -76,24 +79,39 @@ export async function sinnohTransition(q: G4TransitionQuery): Promise<G4Transiti
     const data = readDsTrainers(rom)
     const ds = q.trainerId === undefined ? null : sinnohTrainerId(q.trainerId)
     const t = transitionFor({
-      trainerClass: ds === null ? undefined : isHgss(rom) ? 0 : dsTowerClassOf(ds) ?? data.trainers[ds]?.cls, // HeartGold : classes différentes, VS pas lu
+      trainerClass: ds === null ? undefined : dsTowerClassOf(ds) ?? data.trainers[ds]?.cls,
       species: q.species,
       double: q.double,
+      frontier: ds !== null && dsTowerClassOf(ds) !== undefined,
       ground: sinnohBattleChoice(rom, q).ground,
       ownLevel: q.ownLevel,
       foeLevel: q.foeLevel
     })
     const female = (await loadSave()).intro?.gender === 1
-    const images = Object.fromEntries(Object.entries(transitionImages(rom, t, female)).map(([k, v]) => [k, g4Image(v, (v as { x?: number }).x ?? 0, (v as { y?: number }).y ?? 0)]))
+    // HeartGold : classes et effets propres, choisis par ses tables
+    const johto = isHgss(rom)
+      ? hgssEncounter(rom, {
+          cls: ds === null ? undefined : dsTowerClassOf(ds) ?? data.trainers[ds]?.cls,
+          species: q.species,
+          double: q.double,
+          frontier: ds !== null && dsTowerClassOf(ds) !== undefined,
+          ground: sinnohBattleChoice(rom, q).ground,
+          night: dsTimeOfDay(new Date().getHours()) >= 3
+        }, female)
+      : null
+    // le rival (effet 28) porte le nom que le joueur lui a donné
+    const name = johto?.effect === 28 ? (await loadSave()).intro?.rivalName ?? 'Silver' : ds === null ? '' : data.names[ds] ?? ''
+    const what = johto ? { kind: 'local' as const, place: johto.place } : { kind: t.kind, place: t.kind === 'local' ? t.place : undefined }
+    const art = johto?.art ?? encounterArt(rom, t, female)
     return {
-      kind: t.kind,
-      place: t.kind === 'local' ? t.place : undefined,
-      trainer: ds !== null,
-      boss: t.kind === 'galaxie' ? t.boss : undefined,
-      stronger: t.kind === 'local' ? t.stronger : undefined,
-      steps: transitionSteps(t),
-      images,
-      name: ds === null ? '' : data.names[ds] ?? ''
+      ...what,
+      encounter: {
+        spec: johto?.spec ?? { id: effectOf(t), tables: encounterTables(rom) },
+        images: Object.fromEntries(Object.entries(art.images).map(([k, v]) => [k, g4Image(v, v.x, v.y)])),
+        particles: art.particles.map((b) => b.toString('base64')),
+        ink: art.ink,
+        name
+      }
     }
   } catch (e) {
     console.error('ROM Platine, transition :', e)

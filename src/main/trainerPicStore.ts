@@ -6,7 +6,10 @@ import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
 import type { BattleMusic } from './gbaBattleMusic'
 import { loadSave } from './saveStore'
-import { isSinnoh } from './sinnohPlay'
+import { isSinnoh, isUnys, sinnohGirl } from './sinnohPlay'
+import { unysRom } from './unysData'
+import { unysAllyBack } from './unysAlly'
+import { unysHeroBack, unysTrainerId, unysTrainerPic } from './unysTrainers'
 import { sinnohHeroBack } from './source/platineImages'
 import { mugshotIndex, type MugshotMeta } from '@shared/mugshot'
 import type { BattleTransitionInfo, MugshotView } from '@shared/api'
@@ -24,6 +27,11 @@ import { loadTower, towerFoe } from './trainerTower'
 // Dos du joueur (bande de 5 cadres 320x64, PNG en base64) selon le genre choisi dans l'intro ; null si absent.
 // who : dos d'un partenaire (Émeraude : Timmy pour la capture guidée, Pierre) au lieu du joueur.
 export async function getPlayerBack(who?: 'wally' | 'steven'): Promise<string | null> {
+  if (isUnys() && !who) {
+    const unys = await unysRom()
+    return unys ? unysHeroBack(unys, sinnohGirl()) : null
+  }
+  if (isUnys() && who === 'steven') return unysAllyBack() // partenaire du combat à deux
   if (isSinnoh() && !who) return sinnohHeroBack() // vue de dos de la ROM Platine
   const rom = await activeRom()
   if (!rom) return null
@@ -46,6 +54,11 @@ export async function picImage(dir: string, pic: number): Promise<string | null>
 
 // Image du dresseur adverse (PNG en base64), lue dans le cache de l'utilisateur ; null si elle n'existe pas.
 export async function getTrainerPic(trainerId: number): Promise<string | null> {
+  const unys = unysTrainerId(trainerId)
+  if (unys !== null) {
+    const ds = await unysRom()
+    return ds ? unysTrainerPic(ds, unys) : null
+  }
   const rom = await activeRom()
   if (!rom || !Number.isInteger(trainerId) || trainerId < 0) return null
   const dir = cacheDirFor(rom.sha1)

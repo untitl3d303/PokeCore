@@ -9,9 +9,10 @@ import type { NdsRom } from './nds/ndsRom'
 import { readZoneHeaders, type ZoneHeader } from './nds/gen4/gen4Maps'
 import { readGen4Names } from './nds/gen4/gen4Names'
 import { townMapGrid } from './nds/gen4/gen4TownMap'
+import { outsideBlock } from './nds/gen4/gen4TownMapInfo'
 import { cut, pngUrl } from './nds/gen4/gen4UiGfx'
 import { HGSS_MAP_ROW, hgssMapSpots } from './nds/hgss/hgssFly'
-import { hgssRegionMap } from './nds/hgss/hgssRegionMap'
+import { hgssMapMarks, hgssRegionMap } from './nds/hgss/hgssRegionMap'
 import { sinnohFly, sinnohPlaces } from './sinnohData'
 import { loadSave } from './saveStore'
 import type { TownMapWho } from './sinnohTownMapData'
@@ -43,6 +44,11 @@ export function johtoBlock(rom: NdsRom, zones: ZoneHeader[], cells: JohtoCell[],
     if (at) return at
   }
   const cell = cells.find((c) => c[2] === zones[zone].place)
+  if (zones[zone].matrix !== 0) {
+    // dedans : la porte par où l'on est entré, si la carte montre ce bloc
+    const out = outsideBlock(rom, zone)
+    if (out && cells.some((c) => c[0] === out[0] && c[1] === out[1])) return out
+  }
   return cell ? [cell[0], cell[1]] : null
 }
 
@@ -72,10 +78,12 @@ export async function johtoTownMap(rom: NdsRom, who: TownMapWho[]): Promise<Sinn
     const place = zones[sinnohZone(t.group, t.index)].place
     return { ...t, cells: cells.filter((c) => c[2] === place).map((c): [number, number] => [c[0], c[1]]) }
   })
+  const marks = hgssMapMarks(rom, (await loadSave()).intro?.gender === 1)
   return {
     image: pngUrl(image),
-    cursor: null,
-    player: null,
+    cursor: pngUrl(marks.cursor),
+    player: pngUrl(marks.player),
+    marks: { cursor: marks.cursor.width, player: marks.player.width },
     geo: { w: image.width, h: image.height },
     cells,
     names: Object.fromEntries(cells.map((c) => [c[2], names[c[2]]])),

@@ -3,18 +3,21 @@ import { REGIONS, SOON_REGIONS } from '@shared/game'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { JOHTO_PLAYABLE } from '@shared/johtoGate'
+import { UNYS_PLAYABLE } from '@shared/unysGate'
 import { ROM_STATUS_LABEL, romLanguage, romTitle, type RomEntry, type RomInfo } from '@shared/rom'
 import { reloadLang } from './settings/langStore'
 import { tr } from '@shared/lang/tr'
 import type { DsRomView } from '@shared/dsRom'
 import { clearRomCaches } from './game/neighbors'
+import RomFolder from './RomFolder'
+import ExtractLog from './ExtractLog'
 
 export type Notice = { kind: 'ok' | 'error'; text: string } | null
 
 // Ouvre le sélecteur de fichier et renvoie un message prêt à afficher (ROM acceptée ou refusée). `kind` : un seul type de fichier proposé.
-export async function pickRom(kind?: 'gba' | 'ds'): Promise<{ rom?: RomInfo; notice: Notice }> {
+export async function pickRom(kind?: 'gba' | 'ds', run = () => window.api.importRom(kind)): Promise<{ rom?: RomInfo; notice: Notice }> {
   try {
-    const result = await window.api.importRom(kind)
+    const result = await run()
     reloadLang() // langue auto : suit la nouvelle ROM
     if (result.status === 'ok') {
       return { rom: result.rom, notice: { kind: 'ok', text: tr('ROM valide : ', 'Valid ROM: ') + `${romTitle(result.rom)}${result.extra ? ' · ' + result.extra : ''}` } }
@@ -111,17 +114,16 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          tabIndex={-1}
-          disabled={busy}
-          onClick={() => void add()}
-          className="ml-auto rounded-xl bg-[var(--accent)] px-4 py-1.5 text-sm font-semibold text-slate-950 disabled:opacity-50"
-        >
-          {busy ? tr('Lecture...', 'Reading...') : tr('Ajouter une ROM', 'Add a ROM')}
-        </button>
-      </div>
+      <RomFolder
+        busy={busy}
+        onBusy={setBusy}
+        onAdd={() => void add()}
+        onChange={() => {
+          refresh()
+          onChange()
+        }}
+      />
+      <ExtractLog busy={busy} />
       <p className="text-xs text-slate-400">
         {HOENN_PLAYABLE
           ? tr(
@@ -152,6 +154,11 @@ export default function LauncherRoms({ onChange }: { onChange: () => void }) {
       {JOHTO_PLAYABLE && (
         <p className="text-xs text-slate-400">
           {tr('Facultatif : la ROM HeartGold (.nds) ajoute la région de Johto (en construction).', 'Optional: the HeartGold ROM (.nds) adds the Johto region (work in progress).')}
+        </p>
+      )}
+      {UNYS_PLAYABLE && (
+        <p className="text-xs text-slate-400">
+          {tr('Facultatif : la ROM Blanc 2 (.nds) ajoute la région d’Unys (en construction).', 'Optional: the White 2 ROM (.nds) adds the Unova region (work in progress).')}
         </p>
       )}
       {SOON_REGIONS.length > 0 && (

@@ -202,25 +202,25 @@ export class VmParticles {
     let flip = p.flip
     let from: V3 = [0, 0, 0]
     let to: V3 = [0, 0, 0]
-    const doubleAt = (code: number, base: number): V3 => defaultPos(code - base) // 14-17 et 18-21 -> places 2-5 du double
+    const doubleAt = (code: number, base: number): V3 => defaultPos(code - base, s.style) // 14-17 et 18-21 -> places 2-5 du double
     const zOff = (code: number): number => [0x1a00, 0x2600, 0x600, 0x3900][code - 18] ?? 0
     let fc = p.from
     if (fc === EMIT.attacker || fc === EMIT.defender) fc = targetPosition(s, fc + 5)
     else if (fc === EMIT.explicit) from = [...p.fromPos]
     else if (fc >= 14 && fc <= 17) (from = doubleAt(fc, 12), (fc = -1))
     else if (fc >= 18 && fc <= 21) (from = doubleAt(fc, 16), (from[2] += zOff(fc)), (fc = -1))
-    if (fc !== -1 && fc !== EMIT.explicit) from = defaultPos(fc)
+    if (fc !== -1 && fc !== EMIT.explicit) from = defaultPos(fc, s.style)
     let tc = p.to
     if (tc === EMIT.attacker) tc = targetPosition(s, CODE.attacker)
     else if (tc === EMIT.attackerMirror) (flip = true), (tc = targetPosition(s, CODE.attacker))
     else if (tc === EMIT.defender || tc === EMIT.defenderMirror) {
       if (tc === EMIT.defenderMirror) flip = true
-      to = defaultPos(defenderForEmitter(s))
+      to = defaultPos(defenderForEmitter(s), s.style)
       tc = -1
     } else if (tc === EMIT.explicit) to = [...p.toPos]
     else if (tc >= 14 && tc <= 17) (to = doubleAt(tc, 12), (tc = -1))
     else if (tc >= 18 && tc <= 21) (to = doubleAt(tc, 16), (to[2] += zOff(fc)), (tc = -1)) // le jeu regarde « from » : bogue gardé
-    if (tc !== -1 && tc !== EMIT.explicit) to = defaultPos(tc === NONE ? 1 : tc)
+    if (tc !== -1 && tc !== EMIT.explicit) to = defaultPos(tc === NONE ? 1 : tc, s.style)
     from[2] += 0x500
     to[2] += 0x500
     const cam = this.cam()
@@ -322,8 +322,8 @@ export class VmParticles {
     if (!sl || !sl.sys.spa.resources[resId] || !frames) return
     let pos = 0
     let center: V3 = [0, 0, 0]
-    if (type <= 1) center = defaultPos((pos = targetPosition(s, CODE.attacker)))
-    else if (type <= 3) center = defaultPos((pos = targetPosition(s, CODE.defender)))
+    if (type <= 1) center = defaultPos((pos = targetPosition(s, CODE.attacker)), s.style)
+    else if (type <= 3) center = defaultPos((pos = targetPosition(s, CODE.defender)), s.style)
     let angle = pos & 1 ? 0x8000 : 0
     center[1] += offY
     const step = Math.trunc(0x10000 / frames)

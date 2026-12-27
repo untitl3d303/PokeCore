@@ -27,6 +27,7 @@ import { matAt, runMat, runSandOrnament, type MatHost } from './secretBaseMatFx'
 import { playSparkle } from './secretBaseSparkle'
 import { LAVA_GEYSER, LAVA_HOLE } from '@shared/lavaFx'
 import { playHealFx } from './healFx'
+import type { HealFxMeta } from '@shared/healAnim'
 import { FOLLOW_MOVEMENT } from '@shared/sinnohLooks'
 import type { ObjectHome } from '@shared/scriptVm'
 import { TICK_MS, type DoorInfo } from '@shared/doorAnim'
@@ -47,7 +48,9 @@ function lavaKind(tile: number): 'geyser' | 'hole' | null {
   return tile === LAVA_HOLE ? 'hole' : null
 }
 const SPIN_TURN = ['down', 'left', 'up', 'right'] as const
-import { WATERFALL_BEHAVIOR, type FishTexts, type Rod } from '@shared/fishing'
+import { castRefusal, fishShift, type FishTexts, type Rod } from '@shared/fishing'
+import { FishClock } from '@shared/fishClock'
+import { DS_FISH_SHEET, DS_NOTICE_SHEET, dsFishShift, NOTICE_HOP, type DsFishInfo } from '@shared/fishingDs'
 
 import type { MoveAct } from '@shared/movement'
 import { playRayquazaScene } from './raySceneFx'
@@ -57,7 +60,9 @@ import type { TruckInfo } from '@shared/truckScene'
 import { redirectWarps, type Redirect } from '@shared/sinnohTurnback'
 import { startTruck } from './truckRun'
 import { NURSE_GRAPHICS } from '@shared/nurse'
+import { NURSE_BOW_FRAME } from '@shared/nurse'
 import { mewStep } from '@shared/mewHide'
+import { unysWildReset, unysWildStep } from '@shared/unysWild'
 import { behaviorOfAttr, fluteFromRate, terrainOfAttr, newWildStepState, resetWildStep, wildMissed, wildStarted, wildStep, type WildKind } from '@shared/wild'
 import { elevationAt, elevationBlocks, lastElevation, nextElevation, spriteDepth, startElevation, surfStep } from '@shared/elevation'
 import { wallBlocks } from '@shared/tileWalls'
@@ -73,14 +78,17 @@ import { Follower } from './follower'
 import { PARTNER_OBJ } from '@shared/johtoFollower'
 import { centeredBounds, getRenderScale, setupMapCamera } from './gameScale'
 import { openBounds } from './cameraBounds'
-import { getMapRegion, type SceneryView } from './neighbors'
+import { getMapRegion, getPlayRegion, type SceneryView } from './neighbors'
+import { inUnys } from './unysTalk'
+import { unysCast, unysSpotCell, unysSpotClear, unysSpotHere } from './unysSpots'
+import { attachUnysField, unysRailKey, type SceneFocus } from './unysFieldScene'
 import { ownsCell, pickNeighbor } from '@shared/mapFrame'
 import { hasLift, liftAlong, liftAtFeet } from '@shared/lift'
-import { liftOf, raise } from './liftSprite'
+import { liftOf, raise, nudge } from './liftSprite'
 import { darknessRects } from './darkness'
 import { startDayLight } from './dayLightFx'
 import { startSharpDecor } from './sharpDecorLayer'
-import { ensureAvatarTexture, getMyLook } from './avatarTexture'
+import { ensureAvatarTexture, mySkin } from './avatarTexture'
 import type { PlayerState } from '@shared/coop/presence'
 import { bikeRefusal, BIKE_TEXT } from '@shared/bike'
 import { ACRO_BIKE_SHEET, ACRO_BIKE_SHEET_GIRL, ACRO_SHEET_FRAMES, type BikeKind } from '@shared/bike'
@@ -133,7 +141,8 @@ export function setPyramidLight(r: number | null): void {
   pyramidLight = r
 }
 let flashAnim: { level: number; done: () => void } | null = null
-const radii = (): number[] => flashRadii() ?? FALLBACK_RADII
+let ownRadii: number[] | null = null // Unys : rayons du lieu ; là, Flash éclaire plus loin sans tout montrer
+const radii = (): number[] => ownRadii ?? flashRadii() ?? FALLBACK_RADII
 export function isFlashOn(): boolean {
   return flash
 }
@@ -143,7 +152,9 @@ export function setFlash(on: boolean): void {
   if (on) void animateFlashLevel(flashUsedLevel(radii()))
 }
 // Entrée sur une carte, avant ses scripts (SetDefaultFlashLevel du jeu).
-export function enterMapFlash(cave: boolean): void {
+export function enterMapFlash(cave: boolean, own?: number[], kept?: boolean): void {
+  ownRadii = (cave && own) || null
+  if (kept !== undefined) flash = kept // Unys : la partie dit si Flash est encore actif
   if (!cave) flash = false
   flashAnim?.done()
   flashAnim = null
@@ -200,6 +211,7 @@ export interface SpriteImage {
   height: number
   frames: number
   still?: boolean // objet inanimé : image 0 quelle que soit la direction
+  drop?: number // pixels sous les pieds (Unys)
 }
 
 // Carte reliée par une « connexion » (bord de carte) : dessinée autour de la nôtre, praticable ; on y passe sans coupure.
@@ -298,6 +310,7 @@ export interface MapSceneData {
   walls?: number[] // bords à sens unique (liserés de plateau), codes de @shared/tileWalls
   wildAttr?: number[] // par case : comportement | type de rencontre << 9 (1 terre, 2 eau), attributs ROM
   wildRates?: { land?: number; water?: number } // taux des tables sauvages de la carte
+  unysWild?: import('@shared/unysWild').UnysClimbs // Unys : chance de rencontre, pas à pas
   reflect?: import('@shared/stepFxRules').ReflectMask // cases qui reflètent : pixels où le reflet se voit
   dark?: boolean
   bikeOk?: boolean // vélo permis sur cette carte (en-tête ROM) ; absent = permis
@@ -335,6 +348,7 @@ export interface MapSceneData {
   onFrame?: () => Promise<boolean> // script de carte « à chaque image »
   // réponses immédiates (sans attendre) : faut-il lancer onStep / onFrame ? Sinon le joueur s'arrête une image à chaque pas
   hasStepScript?: (x: number, y: number) => boolean
+  onPush?: (x: number, y: number, dir: Direction) => (() => Promise<boolean>) | null
   stepWeather?: (x: number, y: number) => void // case météo (Émeraude) : change la météo sans arrêter le joueur
   stepBehavior?: (behavior: number, x: number, y: number) => void // comportement de la case atteinte (sols fendus d'Émeraude)
   hasFrameScript?: () => boolean
@@ -343,15 +357,16 @@ export interface MapSceneData {
   canPair?: (a: ObjectEvent, b: ObjectEvent) => Promise<boolean> // Émeraude : deux dresseurs simples qui te voient ensemble = un seul combat double
   onTalk?: (o: ObjectEvent, facePlayer: () => void, pair?: ObjectEvent) => Promise<boolean> // lance le vrai script du PNJ (pair : 2e dresseur du combat à deux adversaires) ; faux = rien à jouer
   onTransition: (req: TransitionRequest) => Promise<(() => void) | null>
-  fish?: (rod: Rod, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts }> // pêche : l'eau a-t-elle des monstres ; roll = tirer celui qui mord
+  fish?: (rod: Rod, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts; ds?: DsFishInfo }> // pêche : l'eau a-t-elle des monstres ; roll = tirer celui qui mord
   onEncounter?: (where: { kind: WildKind; grass: boolean; beh?: number }) => void // grass : hautes herbes sous le joueur (décor de combat)
+  unysSpot?: (x: number, y: number) => Promise<boolean> // Unys : le joueur arrive sur une tache
   repelTick?: () => Promise<boolean> // décompte d'un pas de Repousse ; true tant que l'effet dure
   encounterRate?: () => number // multiplicateur des rencontres (Flûte Noire 0,5 / Blanche 1,5)
   repelAllows?: (kind: WildKind) => Promise<boolean> // tire la rencontre ; false : le Repousse l'empêche (ou table vide)
   underwater?: boolean // carte du fond (plongée)
   diveTo?: { group: number; index: number }
   emergeTo?: { group: number; index: number }
-  askDive?: (kind: 'dive' | 'emerge', x: number, y: number) => Promise<TransitionRequest | null> // question + destination ; null = on reste
+  askDive?: (kind: 'dive' | 'emerge', x: number, y: number, sure?: boolean) => Promise<TransitionRequest | null> // question + destination ; null = on reste
   askWaterfall?: () => Promise<boolean> // face à une cascade en Surf : propose CASCADE
   askWhirlpool?: () => Promise<boolean> // Johto : face à un tourbillon en Surf : propose SIPHON
   askClimb?: () => Promise<boolean> // Sinnoh : face à un mur rocheux : propose ESCALADE
@@ -369,10 +384,8 @@ export interface MapSceneData {
   boulderFell?: (o: ObjectEvent) => void // un rocher est tombé dans un trou : drapeaux (caché ici, révélé en dessous)
 }
 
-// Personnage composé (Mon personnage) : pas à Sinnoh, où l'on montre les planches 0 / 1 / 2 de la carte.
-function myLook(): ReturnType<typeof getMyLook> {
-  return (getMapRegion() as string) === 'sinnoh' ? null : getMyLook()
-}
+// Mon skin dans ce jeu (écran « Mon personnage ») ; un déguisement de l'histoire passe devant.
+const myLook = (scene: Phaser.Scene): ReturnType<typeof mySkin> => (johtoCostumeOn(scene) ? null : mySkin(getPlayRegion(), bikeGirl()))
 
 function toDir(dx: number, dy: number): Direction {
   if (dx < 0) return 'left'
@@ -387,6 +400,7 @@ export default class MapScene extends Phaser.Scene {
   private unmasked = new Set<number>() // découverts à l'instant : leur « ! » est déjà passé
   private stills: { sprite: Phaser.GameObjects.Sprite; z: number }[] = [] // habitants des voisines (effets de terrain)
   private follower?: Follower // le 1er monstre de l'équipe qui suit le joueur
+  private heroSheet = 0 // planche à pied du héros (Unys, début de partie : l'autre héros avant que la carte soit refaite)
   private playerSheet = false
   private dbg?: Phaser.GameObjects.Graphics
   private tx = 0
@@ -418,7 +432,8 @@ export default class MapScene extends Phaser.Scene {
   private locked = false
   private pan = { x: 0, y: 0 } // décalage de caméra demandé par une scène (camion qui secoue)
   private applyBounds: (() => void) | null = null
-  private fishClock: { frames: number; waits: { at: number; done: () => void }[]; aWait?: () => void } | null = null // pêche en cours (images à 60 Hz)
+  private fishClock: FishClock | null = null // pêche en cours (images à 60 Hz)
+  private fishSheet: string | null = null // planche du héros qui pêche
   private facing: Direction = 'down'
   private stepFlip = false
   private gait: Gait = 'walk' // allure du pas en cours (ROM : marche, course, vélo, Surf)
@@ -454,6 +469,7 @@ export default class MapScene extends Phaser.Scene {
     // un PNJ dont le drapeau est posé n'est pas là (mais un script peut le faire apparaître : addobject)
     this.hiddenIds = new Set(objects.filter((o) => o.flag !== 0 && set.has(o.flag)).map((o) => o.localId))
     this.mapData = { ...data, objects, sprites: data.sprites ?? {} }
+    unysWildReset(this.wildState)
     resetWildStep(this.wildState) // chargement de carte : bonus et attente des rencontres remis à zéro (comme la ROM)
   }
 
@@ -656,7 +672,7 @@ export default class MapScene extends Phaser.Scene {
     })
     // monture de Surf sous le joueur assis (planche de Surf de la ROM seulement)
     if (this.mapData.surfBlobDirs && this.textures.exists(BLOB_KEY))
-      this.surfBlob = new SurfBlob(this, this.player, this.mapData.surfBlobDirs, () => ({ on: surfing && this.player.texture.key === 'spr-2', dir: this.facing }))
+      this.surfBlob = new SurfBlob(this, this.player, this.mapData.surfBlobDirs, () => ({ on: surfing && (this.player.texture.key === 'spr-2' || (!!this.fishClock && this.player.texture.key === this.fishSheet)), dir: this.facing }))
     // arrivée : en Surf sur une case d'eau (chute dans les courants des Îles Écume...), à pied ailleurs
     // (ROM FR 0x8055BE6 : MetatileBehavior_IsSurfable de la case d'arrivée -> état Surf)
     const startWater = this.mapData.collision[start.y * this.mapData.width + start.x] === 2
@@ -802,6 +818,18 @@ export default class MapScene extends Phaser.Scene {
           this.locked = on
         }
       })
+    if (inUnys()) attachUnysField(this, (f) => this.unysFocus(f), isSeamlessPending, (x, y, over) => liftAtFeet(this.mapData, this.mapData.neighbors ?? [], x, y, over ? 4 : 3))
+  }
+
+  // Unys en 3D : qui la vue suit, le saut compris dans sa position, le décalage de caméra et le noir des grottes.
+  private unysFocus(f: SceneFocus): void {
+    const w = this.walk
+    f.sprite = (this.followed as Phaser.GameObjects.Sprite | null) ?? this.player
+    f.hop = w && f.sprite === this.player ? Math.sin(Math.PI * Math.min(1, w.t / w.dur)) * (w.arc ?? (w.jump ? 8 : 0)) : 0
+    f.hero = this.player
+    f.pan = this.pan
+    f.light = this.lightGfx
+    f.doors = this.doorFx?.moves
   }
 
   // Décale la caméra de (x, y) pixels (SetCameraPanning du jeu) : bornes et point suivi bougent ensemble.
@@ -830,7 +858,7 @@ export default class MapScene extends Phaser.Scene {
         else if (a.k === 'walk' || a.k === 'jump') {
           const [dx, dy] = FACING[a.d]
           const n = a.k === 'jump' ? a.tiles : 1
-          const ms = a.k === 'jump' ? 380 * n : (a.frames * 1000) / 60
+          const ms = a.k === 'jump' && !a.frames ? 380 * n : (a.frames! * 1000) / 60
           const from = { ...this.pan }
           await new Promise<void>((done) => {
             this.tweens.addCounter({
@@ -906,7 +934,11 @@ export default class MapScene extends Phaser.Scene {
 
   // Soin au comptoir : l'infirmière se tourne vers la machine (comme le script de la ROM : face à gauche), les balles se posent,
   // les lumières clignotent, puis elle se retourne (face en bas). `image` absent : seulement le regard.
-  async healEffect(n: number, image: HTMLImageElement | null): Promise<void> {
+  async healMachine(n: number, image: HTMLImageElement, meta: HealFxMeta | undefined, fanfare: number): Promise<void> {
+    await playHealFx(this, image, n, this.tx, this.ty, meta, fanfare)
+  }
+
+  async healEffect(n: number, image: HTMLImageElement | null, meta?: HealFxMeta): Promise<void> {
     const nurse = this.npcs.find((x) => x.o.graphicsId === NURSE_GRAPHICS)
     this.locked = true // le joueur reste en place jusqu'à la révérence
     const turn = (d: Direction): void => {
@@ -916,21 +948,38 @@ export default class MapScene extends Phaser.Scene {
     }
     turn('left')
     await new Promise((r) => this.time.delayedCall(250, r))
-    if (image) await playHealFx(this, image, n, this.tx, this.ty)
+    if (image) await playHealFx(this, image, n, this.tx, this.ty, meta)
     turn('down')
   }
 
-  // Révérence de l'infirmière après le soin (RECONSTITUÉE : la feuille d'images n'a pas de pose penchée ; le jeu la joue par un mouvement de la ROM).
+  // Révérence de l'infirmière après le soin (Rouge Feu et DS ; Émeraude : son script la demande).
   async nurseBow(): Promise<void> {
     const nurse = this.npcs.find((x) => x.o.graphicsId === NURSE_GRAPHICS)
     if (!nurse) {
       this.locked = false
       return
     }
-    const y0 = nurse.sprite.y
-    await new Promise<void>((r) => this.tweens.add({ targets: nurse.sprite, y: y0 + 2, duration: 250, yoyo: true, hold: 250, onComplete: () => r() }))
-    nurse.sprite.y = y0
+    await this.bow(nurse.sprite)
     this.locked = false
+  }
+
+  // Révérence : image penchée de la planche de l'infirmière (10e image, 32 tours entre deux poses de face, comme la ROM) ;
+  // planche sans elle (DS) : petit mouvement vers le bas.
+  private async bow(sprite: Phaser.GameObjects.Sprite): Promise<void> {
+    if (sprite.texture.frameTotal > NURSE_BOW_FRAME + 1) {
+      const before = sprite.frame.name
+      sprite.setFrame(0)
+      await this.sleep(8 * TICK_MS)
+      sprite.setFrame(NURSE_BOW_FRAME)
+      await this.sleep(32 * TICK_MS)
+      sprite.setFrame(0)
+      await this.sleep(8 * TICK_MS)
+      sprite.setFrame(before)
+      return
+    }
+    const y0 = sprite.y
+    await new Promise<void>((r) => this.tweens.add({ targets: sprite, y: y0 + 2, duration: 250, yoyo: true, hold: 250, onComplete: () => r() }))
+    sprite.y = y0
   }
 
   private lastBump = 0
@@ -1195,6 +1244,7 @@ export default class MapScene extends Phaser.Scene {
     const o = this.npcOf(id)?.o
     return o ? { x: o.x, y: o.y } : null
   }
+  objectFacing = (id: number): Direction | undefined => this.npcOf(id)?.facing
 
   // image d'un objet de la carte (scènes dessinées par l'hôte : départ du Paquebot)
   spriteOf(id: number): Phaser.GameObjects.Sprite | undefined {
@@ -1292,12 +1342,29 @@ export default class MapScene extends Phaser.Scene {
     }
   }
 
+  // Bulle au-dessus d'un personnage. « ! » de la DS : image de la ROM, qui saute en apparaissant (un tour = deux images à 60 Hz).
+  private bubbleAbove(sprite: Phaser.GameObjects.Sprite, glyph: string): Phaser.GameObjects.Image {
+    const y = sprite.y - TILE * 1.4 - liftOf(sprite)
+    const rom = `spr-${DS_NOTICE_SHEET}`
+    const real = glyph === '!' && this.textures.exists(rom)
+    const key = real ? rom : `emote-${glyph}`
+    if (!this.textures.exists(key)) this.makeEmoteTexture(key, EMOTE_GLYPHS[glyph])
+    const bubble = this.add.image(sprite.x, y, key, real ? 0 : undefined).setOrigin(0.5, 1).setDepth(50)
+    if (real) {
+      let t = 0
+      const hop = (): void => void (bubble.active && bubble.setY(y - NOTICE_HOP[t]))
+      hop()
+      this.time.addEvent({ delay: 1000 / 30, repeat: NOTICE_HOP.length - 2, callback: () => (t++, hop()) })
+    }
+    return bubble
+  }
+
   private async emoteAbove(sprite: Phaser.GameObjects.Sprite, e: string): Promise<void> {
     const glyph = e === 'question' ? '?' : e === 'x' ? 'x' : e === 'doubleExclamation' ? '!!' : e === 'smile' ? 'heart' : '!'
-    const key = `emote-${glyph}`
-    if (!this.textures.exists(key)) this.makeEmoteTexture(key, EMOTE_GLYPHS[glyph])
-    const bubble = this.add.image(sprite.x, sprite.y - TILE * 1.4 - liftOf(sprite), key).setOrigin(0.5, 1).setDepth(50)
-    await this.sleep(780)
+    const bubble = this.bubbleAbove(sprite, glyph)
+    // « ! » et « !! » de la DS : elle monte (7 tours) puis reste 30 tours, à 30 tours par seconde
+    const ds = (getMapRegion() as string) === 'sinnoh' && (glyph === '!' || glyph === '!!')
+    await this.sleep(ds ? 1267 : 780)
     bubble.destroy()
   }
 
@@ -1364,6 +1431,7 @@ export default class MapScene extends Phaser.Scene {
   // Trajet repris sur la carte d'arrivée : joueur caché, bateau porté sous le même numéro d'objet, fin du trajet jouée.
   private startVoyage(c: VoyageCarry): void {
     this.playerHidden = c.player.hidden
+    this.devSurf(false) // passager d'un bateau : la case d'eau où il arrive ne le met pas en Surf (il le restait à terre)
     this.player.setVisible(!c.player.hidden && !this.spectating)
     this.locked = true // verrou du script de départ, qui continue ici : levé par endVoyage
     this.voyageLock = true
@@ -1489,12 +1557,12 @@ export default class MapScene extends Phaser.Scene {
         }
         shift(dx * a.tiles, dy * a.tiles)
         const p = here()
-        await this.tweenTo(sprite, p.x * TILE + TILE / 2, p.y * TILE + TILE, 380 * a.tiles, 6)
+        await this.tweenTo(sprite, p.x * TILE + TILE / 2, p.y * TILE + TILE, a.frames ? ms(a.frames) : 380 * a.tiles, 6)
         return
       }
       case 'jumpInPlace': {
         const p = here()
-        await this.tweenTo(sprite, p.x * TILE + TILE / 2, p.y * TILE + TILE, 300, 6)
+        await this.tweenTo(sprite, p.x * TILE + TILE / 2, p.y * TILE + TILE, a.frames ? ms(a.frames) : 300, 6)
         return
       }
       case 'delay':
@@ -1511,8 +1579,8 @@ export default class MapScene extends Phaser.Scene {
       case 'emote':
         await this.emoteAbove(sprite, a.e)
         return
-      case 'bow': // révérence de l'infirmière (la feuille d'images n'a pas de pose penchée)
-        await new Promise<void>((r) => this.tweens.add({ targets: sprite, y: sprite.y + 2, duration: 250, yoyo: true, hold: 250, onComplete: () => r() }))
+      case 'bow': // révérence de l'infirmière
+        await this.bow(sprite as Phaser.GameObjects.Sprite)
         return
       case 'obstacle':
         // arbre coupé / rocher brisé : images 0 à 3 de l'objet (animation 1 de la ROM), puis le script le retire
@@ -1582,7 +1650,7 @@ export default class MapScene extends Phaser.Scene {
     const b = behaviorOf(o.movement)
     const sprite = this.add
       .sprite(o.x * TILE + TILE / 2, feetY, `spr-${o.graphicsId}`, 0)
-      .setOrigin(0.5, 1)
+      .setOrigin(0.5, 1 - (sp.drop ?? 0) / sp.height)
       .setDepth(spriteDepth(feetY, this.startZ(o)))
       .setVisible(!this.hiddenIds.has(o.localId))
       .setAlpha(npcAlpha(o.movement)) // type invisible : là, sans être dessiné
@@ -1708,7 +1776,7 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // Monde Distorsion : le joueur change de surface sans marcher
-  private dwPut(x: number, y: number): void {
+  dwPut(x: number, y: number): void {
     this.tx = x
     this.ty = y
     this.player.setPosition(x * TILE + TILE / 2, y * TILE + TILE).setDepth(spriteDepth(y * TILE + TILE, this.zPrev))
@@ -1787,7 +1855,8 @@ export default class MapScene extends Phaser.Scene {
       return
     }
     this.sheets.set(localId, { ...this.sheets.get(localId), ...home })
-    if (now || this.hiddenIds.has(localId)) this.applyHome(localId, home)
+    // « gone » : parti, ou rendu visible par son drapeau sans avoir été ajouté (la console ne l'a pas encore créé)
+    if (now || this.hiddenIds.has(localId) || this.gone.has(localId)) this.applyHome(localId, home)
   }
 
   // Sinnoh : un script qui continue après un changement de carte garde le joueur immobile
@@ -1816,6 +1885,16 @@ export default class MapScene extends Phaser.Scene {
     this.mapData.warps = warps
   }
 
+  // Unys : ce qu'un personnage répond change quand il devient partenaire ; lui seul peut alors se trouver sous nos pas
+  setObjectScript(id: number, script: number): void {
+    const n = this.npcOf(id)
+    if (n) n.o.script = script
+  }
+  private partnerAt(x: number, y: number): ObjectEvent | undefined {
+    const o = inUnys() && this.partnerId !== undefined ? this.npcOf(this.partnerId)?.o : undefined
+    return o && o.x === x && o.y === y && !this.hiddenIds.has(o.localId) ? o : undefined
+  }
+
   // Partenaire : il marche sur la case que le joueur vient de quitter
   private partnerId?: number
   private partnerStep(x: number, y: number): void {
@@ -1833,8 +1912,9 @@ export default class MapScene extends Phaser.Scene {
       if (n.o.flag !== flag) continue
       if (on) this.hiddenIds.add(n.o.localId)
       else {
+        const fresh = this.hiddenIds.delete(n.o.localId)
         this.respawn(n)
-        this.hiddenIds.delete(n.o.localId)
+        if (fresh) this.gone.add(n.o.localId) // l'addobject qui suit le placera à son point de départ
       }
       n.sprite.setVisible(!on)
     }
@@ -1853,6 +1933,11 @@ export default class MapScene extends Phaser.Scene {
     this.poseNpc(n, null)
   }
 
+  showHero(sheet: number): void {
+    this.heroSheet = sheet
+    if (this.player) this.setPose(this.facing, null)
+  }
+
   turnObject(target: number, dir: Direction): void {
     if (target === PLAYER_ID) {
       this.facing = dir
@@ -1866,18 +1951,18 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // fadescreen : 1 = noir, 2 = blanc (fondu sortant) ; 0 et 3 = retour de l'écran
-  fadeScreen(mode: number): Promise<void> {
+  fadeScreen(mode: number, ms = 420): Promise<void> {
     const cam = this.cameras.main
     return new Promise((resolve) => {
       // fondus forcés : un fondu encore en cours (arrivée sur la carte) ne doit pas faire ignorer celui du script
-      if (mode === 1) this.fadeToBlack(420, () => resolve())
+      if (mode === 1) this.fadeToBlack(ms, () => resolve())
       else if (mode === 2) {
         cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => resolve())
-        cam.fade(420, 255, 255, 255, true)
+        cam.fade(ms, 255, 255, 255, true)
       } else if (this.warping) resolve() // changement de carte en cours : son fondu au noir doit aller au bout
       else {
         cam.once(Phaser.Cameras.Scene2D.Events.FADE_IN_COMPLETE, () => resolve())
-        cam.fadeFrom(420, 0, 0, 0, true)
+        cam.fadeFrom(ms, 0, 0, 0, true)
       }
     })
   }
@@ -1996,7 +2081,7 @@ export default class MapScene extends Phaser.Scene {
 
   private setPose(dir: Direction, walk: 0 | 1 | null, run = false): void {
     this.player.setFlipX(dir === 'right')
-    const mine = myLook()
+    const mine = myLook(this)
     const surfSheet = surfing && this.mapData.sprites[2] && this.textures.exists('spr-2')
     const acroId = this.acroSheetId()
     const bikeId = bikeKind() === 'acro' && this.mapData.sprites[acroId] && this.textures.exists(`spr-${acroId}`) ? acroId : 1
@@ -2004,14 +2089,14 @@ export default class MapScene extends Phaser.Scene {
     const diveSheet = diving && !!this.mapData.sprites[diveId] && this.textures.exists(`spr-${diveId}`)
     const bikeSheet = !surfing && !diving && isCycling() && this.mapData.sprites[bikeId] && this.textures.exists(`spr-${bikeId}`)
     // sur l'eau : planche de Surf de la ROM ; à vélo : planche vélo du héros (32x32, objet d'événement 1)
-    const key = mine && !surfSheet && !bikeSheet && !diveSheet ? ensureAvatarTexture(this, mine) : null
+    const key = mine && !surfSheet && !bikeSheet && !diveSheet ? ensureAvatarTexture(this, getPlayRegion(), mine) : null
     if (key) {
       if (this.player.texture.key !== key) this.player.setTexture(key)
       this.player.setFrame(poseFrame(this.player.texture.frameTotal - 1, dir, walk, run)) // frameTotal compte __BASE
       return
     }
     if (!this.playerSheet) return
-    const id = diveSheet ? diveId : surfSheet ? 2 : bikeSheet ? bikeId : johtoCostumeOn(this) && this.mapData.sprites[1150] ? 1150 : 0
+    const id = diveSheet ? diveId : surfSheet ? 2 : bikeSheet ? bikeId : johtoCostumeOn(this) && this.mapData.sprites[1150] ? 1150 : this.heroSheet
     if (this.player.texture.key !== `spr-${id}`) this.player.setTexture(`spr-${id}`)
     this.player.setFrame(id === 2 || diveSheet ? frameFor(this.mapData.sprites[id].frames, dir, 0) : poseFrame(this.mapData.sprites[id].frames, dir, walk, run && (id === 0 || id === 1150)))
   }
@@ -2093,13 +2178,19 @@ export default class MapScene extends Phaser.Scene {
     return true
   }
 
-  private objectAt(x: number, y: number): ObjectEvent | undefined {
+  /** Unys : cases tenues par un habitant ou un ami (aucune tache n'y naît, elle s'en va s'il y vient). */
+  busyCells(): { x: number; y: number }[] {
+    const here = this.mapData.objects.filter((o) => !this.hiddenIds.has(o.localId)).map((o) => ({ x: o.x, y: o.y }))
+    return [...here, ...(this.ghosts?.sprites() ?? []).map((s) => ({ x: Math.floor(s.x / TILE), y: Math.floor((s.y - 1) / TILE) }))]
+  }
+
+  objectAt(x: number, y: number): ObjectEvent | undefined {
     return this.mapData.objects.find((o) => o.x === x && o.y === y && !this.hiddenIds.has(o.localId) && o.localId !== this.partnerId)
   }
 
   // `fromWater` : descente de SURF ; comme le jeu, on accoste sur une case de hauteur 3 (sol normal) même depuis l'eau (hauteur 1).
   // `elev` : hauteur de celui qui avance (le joueur par défaut, celle de sa case pour un PNJ, 0 = sans contrainte).
-  private isFree(x: number, y: number, fromWater = false, elev = this.elev): boolean {
+  isFree(x: number, y: number, fromWater = false, elev = this.elev): boolean {
     if (this.isOutside(x, y)) return false
     const v = this.mapData.collision[y * this.mapData.width + x]
     const h = elevationAt(this.mapData, x, y)
@@ -2335,6 +2426,7 @@ export default class MapScene extends Phaser.Scene {
           approach(pair.n, pair.dist)
           await this.waitMovement(pair.n.o.localId)
         }
+        if (inUnys()) unysSpotClear(true)
         const handled = await onTalk(o, () => this.facePlayerNpc(o), pair?.n.o)
         if (!handled) this.talkFallback(o)
       } finally {
@@ -2345,13 +2437,18 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // Plongée (A sur une case d'eau profonde en Surf) / remontée (B sous l'eau) : question, puis passage à l'autre carte (même x, y).
-  private tryDive(kind: 'dive' | 'emerge'): boolean {
+  /** PLONGÉE choisie dans l'équipe : on plonge ou on remonte, sans question (comme la console). Faux : pas ici. */
+  diveFromTeam(): boolean {
+    return this.tryDive(diving ? 'emerge' : 'dive', true)
+  }
+
+  private tryDive(kind: 'dive' | 'emerge', sure = false): boolean {
     const ask = this.mapData.askDive
     if (!ask || this.moving || this.locked) return false
     if (kind === 'dive' ? !surfing : !diving) return false
     if (diveKind(diving, this.behaviorAt(this.tx, this.ty)) !== kind) return false
     this.locked = true
-    void ask(kind, this.tx, this.ty).then((req) => {
+    void ask(kind, this.tx, this.ty, sure).then((req) => {
       if (req) void this.go(req)
       else this.locked = false
     })
@@ -2388,13 +2485,14 @@ export default class MapScene extends Phaser.Scene {
   private interact(): void {
     const [fx, fy] = FACING[this.facing]
     if (this.gym?.push(this.tx + fx, this.ty + fy, this.facing)) return this.bumpSound()
-    let o = this.objectAt(this.tx + fx, this.ty + fy)
+    let o = this.objectAt(this.tx + fx, this.ty + fy) ?? this.partnerAt(this.tx + fx, this.ty + fy)
     const pet = !o && this.follower?.talk(this.tx + fx, this.ty + fy, this.facing) // Johto : la créature qui suit
     if (pet) {
       this.locked = true
       void pet((s, e) => this.emoteAbove(s, e)).finally(() => (this.locked = this.warping))
       return
     }
+    if (o?.mute) o = undefined // Unys : barrage sans dialogue, on lit ce qui est derrière
     // Comptoir : la case devant moi est un comptoir, le vendeur / l'infirmière est juste derrière.
     if (!o && this.mapData.counters?.includes((this.ty + fy) * this.mapData.width + this.tx + fx)) o = this.objectAt(this.tx + 2 * fx, this.ty + 2 * fy)
     if (!o) {
@@ -2422,9 +2520,9 @@ export default class MapScene extends Phaser.Scene {
       // Comptoir : on parle à l'infirmière par-dessus (case devant nous bloquée, infirmière juste derrière).
       const behind = this.objectAt(this.tx + 2 * fx, this.ty + 2 * fy)
       const between = this.mapData.collision[(this.ty + fy) * this.mapData.width + this.tx + fx]
-      if (behind?.graphicsId === NURSE_GRAPHICS && between === 1 && this.mapData.pcs.length > 0) {
+      if (behind?.graphicsId === NURSE_GRAPHICS && between === 1 && this.mapData.pcs.length > 0 && this.mapData.onNurse) {
         audio.se('select')
-        this.mapData.onNurse?.()
+        this.mapData.onNurse()
         return
       }
       const sign = this.mapData.onSign
@@ -2474,13 +2572,14 @@ export default class MapScene extends Phaser.Scene {
     }
     // parler à quelqu'un : bip de la ROM avant le script (0x80582BC : PlaySE 5 puis lancement du script)
     audio.se('select')
-    if (o.graphicsId === NURSE_GRAPHICS && this.mapData.pcs.length > 0) {
-      this.mapData.onNurse?.()
+    if (o.graphicsId === NURSE_GRAPHICS && this.mapData.pcs.length > 0 && this.mapData.onNurse) {
+      this.mapData.onNurse()
       return
     }
     void this.stepGround?.reveal(o.localId) // parler à un dresseur déguisé le découvre
     if (this.mapData.onTalk) {
       this.locked = true
+      if (inUnys()) unysSpotClear(true)
       void this.mapData
         .onTalk(o, () => this.facePlayerNpc(o))
         .then((handled) => {
@@ -2508,7 +2607,7 @@ export default class MapScene extends Phaser.Scene {
   // Safari : setvar 0x406E 2 puis warp -> « On part déjà ? » joué sur l'entrée, OUI = special 206, sortie du Parc).
   private runHook(fn: () => Promise<boolean>): Promise<boolean> {
     this.locked = true
-    return fn().finally(() => {
+    return fn().then((ran) => (ran && inUnys() && unysSpotClear(true), ran)).finally(() => {
       this.locked = this.warping
     })
   }
@@ -2525,6 +2624,16 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // direction à suivre : la dernière touche pressée encore tenue (flèches, ZQSD/WASD, manette)
+  // Unys, lieux à rails en 3D : ce qu'il y a dans un des quatre sens (unysFieldKeys).
+  private unysProbe = (dx: number, dy: number): number => {
+    const [x, y, dir] = [this.tx + dx, this.ty + dy, toDir(dx, dy)]
+    if (this.arrowAt(this.tx, this.ty) === dir && this.warpAt(this.tx, this.ty)) return 2
+    if (this.isOutside(x, y)) return this.neighborAt(x, y) || this.mapData.connections.some((c) => c.dir === dir) ? 1 : 0
+    const i = y * this.mapData.width + x
+    const v = this.mapData.collision[i]
+    return this.warpAt(x, y) || v === 0 || v === 3 || (surfing && v === 2) ? 1 : 0
+  }
+
   private heldDir(): Direction | null {
     const b = getBindings()
     const dirOf = (c: number): Direction | null => {
@@ -2560,7 +2669,7 @@ export default class MapScene extends Phaser.Scene {
       }
     } else this.lightR = pyramidLight ?? radiusOf(rr, flashLevel)
     g.clear()
-    if ((!flashAnim && flashLevel === 0 && pyramidLight === null) || this.lightR >= reach) {
+    if ((!flashAnim && flashLevel === 0 && pyramidLight === null && !ownRadii) || this.lightR >= reach) {
       g.setVisible(false)
       return
     }
@@ -2583,7 +2692,7 @@ export default class MapScene extends Phaser.Scene {
   }
 
   private hasRunSheet(): boolean {
-    const mine = myLook()
+    const mine = myLook(this)
     if (mine) return this.player.texture.key.startsWith('avatar-') && this.player.texture.frameTotal - 1 >= 18
     return (this.mapData.sprites[0]?.frames ?? 0) >= 18
   }
@@ -2706,7 +2815,7 @@ export default class MapScene extends Phaser.Scene {
     if (this.mudSlide()) return
     let dx = 0
     let dy = 0
-    const hd = this.heldDir()
+    const hd = inUnys() ? unysRailKey(this, this.heldDir(), this.tx, this.ty, this.unysProbe) : this.heldDir()
     const acroOn = this.acroOn()
     let acroDo: AcroDo | null = null
     if (acroOn) {
@@ -2741,6 +2850,8 @@ export default class MapScene extends Phaser.Scene {
       }
       return
     }
+    const push = this.mapData.onPush?.(this.tx, this.ty, this.facing) // Unys : case qui agit quand on pousse dans un sens
+    if (push) return void this.runHook(push)
     this.turn.chain = true // la marche continue tant qu'une direction reste tenue
     // tapis de sortie : on sort seulement en appuyant dans le sens de la flèche (comme la ROM)
     const arrowW = this.warpAt(this.tx, this.ty)
@@ -3197,35 +3308,52 @@ export default class MapScene extends Phaser.Scene {
     const y = this.ty + fy
     const i = y * this.mapData.width + x
     if (!this.canFishAt(x, y)) return BIKE_TEXT.notHere
+    if (inUnys()) unysCast(x, y)
     this.locked = true
-    this.fishClock = { frames: 0, waits: [] }
-    const clock = this.fishClock
+    const clock = (this.fishClock = new FishClock())
+    // la souris vaut A, comme sur les autres boîtes de texte
+    const click = (e: PointerEvent): void => {
+      if (!clock.listening) return
+      this.pressedAt = e.timeStamp
+      this.wantInteract = true
+    }
+    window.addEventListener('pointerdown', click)
     // héros qui pêche : objet 4 (Rouge Feu) ; Émeraude : 137 (Brice) ou 138 (Flora), la planche 4 y est une PNJ
     const gfx = this.mapData.emerald ? EM_FISH_GFX[bikeGirl() ? 1 : 0] : 4
     const sheet = this.mapData.sprites[gfx] && this.textures.exists(`spr-${gfx}`) ? `spr-${gfx}` : null
     const dir = this.facing
+    this.fishSheet = sheet
     void runFishing(
       {
-        wait: (n) => new Promise<void>((done) => clock.waits.push({ at: clock.frames + n, done })),
-        waitOrA: this.mapData.emerald
-          ? (n) =>
-              new Promise<boolean>((done) => {
-                const end = (hit: boolean): void => {
-                  clock.waits = clock.waits.filter((w) => w !== entry)
-                  if (clock.aWait === pressed) clock.aWait = undefined
-                  done(hit)
-                }
-                const entry = { at: clock.frames + n, done: () => end(false) }
-                const pressed = (): void => end(true)
-                clock.waits.push(entry)
-                clock.aWait = pressed
-              })
-          : undefined,
+        wait: (n) => clock.wait(n),
+        waitOrA: this.mapData.emerald ? (n) => clock.waitOrA(n) : undefined,
+        ds: {
+          wait: () => clock.wait(2),
+          tick: () => clock.waitOrA(2),
+          // en Surf, la monture fait partie de la planche du héros : il garde sa pose
+          pose: (f) => {
+            const key = `spr-${DS_FISH_SHEET}`
+            if (surfing || !this.player?.active || !this.textures.exists(key)) return
+            this.player.setTexture(key).setFrame(f).setFlipX(false)
+            nudge(this.player, ...dsFishShift(dir, f & 3))
+          },
+          sound: (id) => void (id >= 0 && audio.playSe(id)),
+          notice: (onPal) => {
+            const bubble = this.bubbleAbove((onPal && this.follower?.image) || this.player, '!')
+            return () => bubble.destroy()
+          },
+          pal: !surfing && !!this.follower?.image?.visible
+        },
         pose: (f) => {
-          if (f === null || !sheet || !this.player?.active) return this.refreshPose()
+          if (!this.player?.active) return
+          if (f === null || !sheet) {
+            nudge(this.player, 0, 0)
+            return this.refreshPose()
+          }
           this.player.setTexture(sheet)
           this.player.setFrame(f)
           this.player.setFlipX(dir === 'right')
+          nudge(this.player, ...fishShift(dir, f))
         },
         show: (t) => showDialogNow(t),
         say: (t) => new Promise<void>((done) => openDialog(t, done)),
@@ -3242,7 +3370,9 @@ export default class MapScene extends Phaser.Scene {
     )
       .catch((e) => console.error('[pêche]', e))
       .finally(() => {
+        window.removeEventListener('pointerdown', click)
         if (this.fishClock === clock) this.fishClock = null
+        if (this.player?.active) nudge(this.player, 0, 0)
         if (isDialogOpen() && !getDialogState().waiting) closeScriptDialog()
         this.refreshPose()
         this.locked = false
@@ -3273,16 +3403,9 @@ export default class MapScene extends Phaser.Scene {
       h = nb.nb.elevations?.[i] ?? 0
       attr = nb.nb.wildAttr?.[i]
     }
-    if (behaviorOfAttr(attr) === WATERFALL_BEHAVIOR) return this.fishRefused('cascade', x, y)
-    if (surfing) return coll === 2 || this.fishRefused('pas d’eau devant (Surf)', x, y)
-    if (coll === 1) return this.fishRefused('case bloquée', x, y)
-    // terrain absent (vieux cache) : on se contente du comportement « eau »
-    const water = attr === undefined ? coll === 2 : terrainOfAttr(attr) === 2
-    if (!water) return this.fishRefused('terrain pas eau', x, y, attr)
-    if ((getMapRegion() as string) === 'sinnoh') return true // l'eau n'a pas de hauteur à part ici
-    const me = this.elev === 0 ? this.zPrev : this.elev
-    if (this.zPrev !== 3 || h === 0 || h === 15 || h === me) return this.fishRefused('hauteurs', x, y, h)
-    return true
+    const front = { coll: coll!, h, behavior: behaviorOfAttr(attr), terrain: attr === undefined ? undefined : terrainOfAttr(attr) }
+    const why = castRefusal(front, surfing, this.zPrev, this.elev, (getMapRegion() as string) === 'sinnoh')
+    return why === null || this.fishRefused(why, x, y, attr)
   }
 
   private fishRefused(why: string, x: number, y: number, extra?: number): false {
@@ -3294,15 +3417,12 @@ export default class MapScene extends Phaser.Scene {
   private tickFishing(delta: number): void {
     const clock = this.fishClock
     if (!clock) return
-    clock.frames += delta / (1000 / 60)
-    const due = clock.waits.filter((w) => w.at <= clock.frames)
-    clock.waits = clock.waits.filter((w) => w.at > clock.frames)
-    due.forEach((w) => w.done())
-    if (this.wantInteract) {
-      this.wantInteract = false
-      if (isDialogOpen() && (getDialogState().waiting || !clock.aWait)) advance(this.pressedAt)
-      else clock.aWait?.() // Émeraude : A pendant les points ou pour ferrer
-    }
+    const pressed = this.wantInteract
+    this.wantInteract = false
+    // texte qui attend une touche, ou A d'Émeraude (pendant les points, ou pour ferrer)
+    const reading = pressed && isDialogOpen() && (getDialogState().waiting || !clock.listening)
+    if (reading) advance(this.pressedAt)
+    clock.tick(delta / (1000 / 60), pressed && !reading)
   }
 
   // Étincelle d'un script sur une case (objet trouvé dans une grotte, passage secret).
@@ -3314,7 +3434,7 @@ export default class MapScene extends Phaser.Scene {
   // Pas de pose sur l'eau, à vélo ou avec un personnage composé (la planche est celle du héros de la ROM).
   async fieldMovePose(): Promise<() => void> {
     const key = `spr-${FIELD_POSE_GFX}`
-    if (!this.player?.active || surfing || isCycling() || getMyLook() || !this.textures.exists(key)) return () => {}
+    if (!this.player?.active || surfing || isCycling() || myLook(this) || !this.textures.exists(key)) return () => {}
     this.player.setTexture(key).setFlipX(false)
     for (const [f, d] of FIELD_POSE_ANIM) {
       if (!this.player.active) break
@@ -3479,6 +3599,10 @@ export default class MapScene extends Phaser.Scene {
         }
         const ticked = this.tickStep()
         const encounter = (): void => {
+          const spot = this.mapData.unysSpot
+          const on = inUnys() ? unysSpotCell() : null
+          if (on && this.busyCells().some((c) => c.x === on.x && c.y === on.y)) unysSpotClear(true) // quelqu'un s'est mis dessus
+          if (spot && inUnys() && unysSpotHere(this.tx, this.ty)) return void this.runHook(() => spot(this.tx, this.ty))
           if (!this.trySpot()) this.rollWild(ticked)
         }
         this.mapData.stepWeather?.(this.tx, this.ty)
@@ -3501,10 +3625,17 @@ export default class MapScene extends Phaser.Scene {
     return tick ? tick().then((active) => void (this.repelActive = active)) : Promise.resolve()
   }
 
+  private wildBegun(): void {
+    unysSpotClear(true)
+    unysWildReset(this.wildState)
+    wildStarted(this.wildState)
+  }
+
   // Tirage d'une rencontre sur la case du joueur, fidèle à la ROM FR (attente, bonus, changement de case, flûtes ; src/shared/wild.ts).
   private rollWild(ticked: Promise<void>): void {
     const rates = this.mapData.wildRates
-    const hit = wildStep(
+    const dice = (n: number): number => Math.floor(Math.random() * n)
+    const hit = inUnys() ? unysWildStep(this.wildState, this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx], this.mapData.unysWild, this.mapData.encounterRate?.() ?? 1, dice) : wildStep(
       this.wildState,
       {
         attr: this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx],
@@ -3520,13 +3651,13 @@ export default class MapScene extends Phaser.Scene {
     const enc = this.mapData.onEncounter
     const allows = this.mapData.repelAllows
     if (!allows) {
-      wildStarted(this.wildState)
+      this.wildBegun()
       enc?.(where)
       return
     }
     void ticked.then(() => allows(hit.kind)).then((ok) => {
-      if (!ok || isDialogOpen()) return wildMissed(this.wildState, hit.rate, this.repelActive)
-      wildStarted(this.wildState)
+      if (!ok || isDialogOpen()) return inUnys() ? undefined : wildMissed(this.wildState, hit.rate, this.repelActive)
+      this.wildBegun()
       enc?.(where)
     })
   }

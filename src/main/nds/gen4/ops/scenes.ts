@@ -48,7 +48,7 @@ export const translateScenes: Translate = (t) => {
     case 0x200: return push(['dsprevmap', v(0)])
     case 0xbc: { // transition, images, type (0 = vers la couleur, 1 = retour), couleur
       const white = a[3] === WHITE
-      return push(['fadescreen', a[2] === 0 ? (white ? 2 : 1) : white ? 3 : 0])
+      return push(['fadescreen', a[2] === 0 ? (white ? 2 : 1) : white ? 3 : 0, a[0] * a[1]]) // tours = paliers x tours par palier
     }
     case 0xbe: { // carte, (inutilisé), x, z, direction : le script continue sur la nouvelle carte
       if (a[0] >= 0x4000) return 'stop' // carte choisie par une variable (salles en ligne)

@@ -20,6 +20,8 @@ import LauncherRoms, { pickRom } from './LauncherRoms'
 import DsWarning from './settings/DsWarning'
 import CharacterPanel from './CharacterPanel'
 import LauncherMulti from './LauncherMulti'
+import LauncherTwin from './twin/LauncherTwin'
+import { TWIN_PLAYABLE } from '@shared/twinGate'
 import LauncherOnline from './LauncherOnline'
 import LauncherArena from './arena/LauncherArena'
 import { useNet } from './net/session'
@@ -48,7 +50,7 @@ interface Props {
   onDeleteMulti: (id: string) => void
 }
 
-type Tab = 'solo' | 'multi' | 'arena'
+type Tab = 'solo' | 'multi' | 'twin' | 'arena'
 type Panel = 'rom' | 'pc' | 'char' | 'online'
 const panelTitle = (p: Panel): string =>
   ({ rom: tr('Mes ROM', 'My ROMs'), pc: tr('PC général', 'General PC'), char: tr('Mon personnage', 'My character'), online: tr('Amis', 'Friends') })[p]
@@ -114,6 +116,7 @@ export default function Launcher(p: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [panel, setPanel] = useState<Panel | null>(null) // fenêtre pop-up ouverte
   const [tab, setTab] = useState<Tab>('solo')
+  const [twinStep, setTwinStep] = useState(0)
   const arenaInvites = useNet().arenaInvites.length
   const [version, setVersion] = useState<string | null>(null)
   useEffect(() => {
@@ -197,6 +200,9 @@ export default function Launcher(p: Props) {
     const r = slots.find((s) => s.id === id)?.random
     return r && cap !== null ? genBlock(r, cap) : null
   }
+  // Pourquoi une sauvegarde ne s'ouvre pas (2J scindé) : ROM ou images manquantes.
+  const blockOf = (s: SlotSummary): string | null =>
+    !canPlayRegion(roms, s.region) ? romNeeded(s.region) : !s.random ? null : cap === null ? tr('Lecture...', 'Reading...') : genBlock(s.random, cap)
   const canPlay = canPlayRegion(roms, effRegion) && !gensBlock(slot) && (cap !== null || isNew)
   const last = cur === 'go'
   const canNext = cur === 'diff' || last ? canPlay : true
@@ -271,6 +277,7 @@ export default function Launcher(p: Props) {
     onBack: () => {
       const a = document.activeElement as HTMLElement | null
       if (tab === 'solo' && inZone(a)) a?.blur()
+      else if (tab === 'twin' && twinStep > 0) setTwinStep(twinStep - 1)
       else if (tab !== 'solo') setTab('solo')
       else back()
     }
@@ -310,7 +317,7 @@ export default function Launcher(p: Props) {
           </div>
         </div>
         <div data-navzone className="hud-tabs hud-tabrow flex gap-2 pb-1">
-          {([['solo', 'Solo'], ['multi', 'Multi'], ['arena', tr('Arène', 'Arena')]] as [Tab, string][]).map(([id, name]) => (
+          {([['solo', 'Solo'], ['multi', 'Multi'], ...(TWIN_PLAYABLE ? [['twin', tr('2J scindé', 'Split 2P')]] : []), ['arena', tr('Arène', 'Arena')]] as [Tab, string][]).map(([id, name]) => (
             <button
               key={id}
               data-tab={id}
@@ -350,7 +357,10 @@ export default function Launcher(p: Props) {
         </div>
         )}
 
-        <HudScroll className="min-h-0 flex-1" inner="flex flex-col gap-2 px-1 py-1">
+        {tab === 'twin' && (
+          <LauncherTwin slots={soloSlots} rules={rules} diffOf={(id) => skipMap[id]} blockOf={blockOf} regions={REGIONS.filter((r) => canPlayRegion(roms, r.id)).map((r) => r.id)} step={twinStep} onStep={setTwinStep} />
+        )}
+        {tab !== 'twin' && <HudScroll className="min-h-0 flex-1" inner="flex flex-col gap-2 px-1 py-1">
           {tab === 'arena' && <LauncherArena onOpenRom={() => setPanel('rom')} />}
           {tab === 'multi' && (
             <LauncherMulti saves={p.multi} slots={slots} regions={REGIONS.filter((r) => canPlayRegion(roms, r.id)).map((r) => r.id)} onOpen={p.onOpenMulti} onCreate={(r) => p.onCreateRoom(r)} onJoin={p.onJoinInvite} onDelete={(id) => { const m = p.multi.find((x) => x.id === id); p.onDeleteMulti(id); if (m?.slotId) void window.api.deleteSlot(m.slotId).then(refreshSlots) }} onToSolo={(id) => { p.onDeleteMulti(id); setTab('solo') }} />
@@ -422,7 +432,7 @@ export default function Launcher(p: Props) {
               )}
             </>
           )}
-        </HudScroll>
+        </HudScroll>}
 
         {tab === 'solo' && (
         <div className="hud-foot">

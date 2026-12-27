@@ -5,6 +5,7 @@ import { NATIONAL_COUNT } from '@shared/dexOrder'
 import type { GrowthData } from '@shared/growth'
 import type { GameNames } from '@shared/names'
 import type { DexEntry } from '../gbaDex'
+import { titleCase } from '../gbaNames'
 import type { NdsNames } from './ndsNames'
 import type { NdsSpecies } from './ndsSpecies'
 
@@ -43,6 +44,6 @@ export function withDsAbilities(t: BattleTexts, ds: NdsNames | null, from = GBA_
 
 export function withDsDex(dex: DexEntry[], names: NdsNames | null, species: NdsSpecies[] | null, from = NATIONAL_COUNT + 1): DexEntry[] {
   if (!names || !species) return dex
-  const more = species.map((s, n) => ({ category: names.categories[n] ?? '', height: s.height, weight: s.weight, text: names.dexTexts[n] ?? '' }))
+  const more = species.map((s, n) => ({ category: titleCase((names.categories[n] ?? '').replace(/^Pok.mon /i, '')), height: s.height, weight: s.weight, text: names.dexTexts[n] ?? '' }))
   return extend(dex, more, from)
 }

@@ -13,6 +13,17 @@ const api: PreloadApi = {
     }
   },
   listRoms: () => ipcRenderer.invoke(IPC.romList),
+  romFolder: () => ipcRenderer.invoke(IPC.romFolderGet),
+  pickRomFolder: () => ipcRenderer.invoke(IPC.romFolderPick),
+  rescanRomFolder: () => ipcRenderer.invoke(IPC.romFolderRescan),
+  useFoundRom: (path) => ipcRenderer.invoke(IPC.romFolderUse, path),
+  onRomFolderProgress: (cb) => {
+    const handler = (_e: unknown, p: Parameters<typeof cb>[0]): void => cb(p)
+    ipcRenderer.on(IPC.romFolderProgress, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC.romFolderProgress, handler)
+    }
+  },
   romEntries: () => ipcRenderer.invoke(IPC.romEntries),
   removeRom: (region) => ipcRenderer.invoke(IPC.romRemove, region),
   getDsRom: () => ipcRenderer.invoke(IPC.dsGet),
@@ -50,6 +61,7 @@ const api: PreloadApi = {
   },
   getBattleSprites: (dexNum, shiny, look) => ipcRenderer.invoke(IPC.battleSprites, dexNum, shiny, look),
   getBattleUi: () => ipcRenderer.invoke(IPC.battleUi),
+  getGbaEvolution: () => ipcRenderer.invoke(IPC.gbaEvolution),
   getDsUi: () => ipcRenderer.invoke(IPC.dsUi),
   getUserFrames: (region) => ipcRenderer.invoke(IPC.userFrames, region),
   getGen4Scene: (q) => ipcRenderer.invoke(IPC.g4Scene, q),
@@ -75,7 +87,7 @@ const api: PreloadApi = {
   getBadgeImage: (n: number) => ipcRenderer.invoke(IPC.badgeImage, n),
   getMoveAnim: () => ipcRenderer.invoke(IPC.moveAnim),
   getRomBytes: () => ipcRenderer.invoke(IPC.romBytes),
-  getAvatarParts: () => ipcRenderer.invoke(IPC.avatarParts),
+  getSkinSheets: (region) => ipcRenderer.invoke(IPC.skinSheets, region),
   getSaveStatus: () => ipcRenderer.invoke(IPC.saveStatus),
   getTrainerCard: () => ipcRenderer.invoke(IPC.trainerCard),
   openLogs: () => ipcRenderer.invoke(IPC.openLogs),
@@ -186,6 +198,10 @@ const api: PreloadApi = {
   pcItemsAct: (act) => ipcRenderer.invoke(IPC.pcItemsAct, act),
   getPcEffect: () => ipcRenderer.invoke(IPC.pcEffect),
   getRegionalDex: () => ipcRenderer.invoke(IPC.dexRegional),
+  unysHabitats: () => ipcRenderer.invoke(IPC.unysHabitats),
+  unysBall: (ball) => ipcRenderer.invoke(IPC.unysBall, ball),
+  unysDexEntry: (dex, form) => ipcRenderer.invoke(IPC.unysDexEntry, dex, form),
+  unysDexOrders: () => ipcRenderer.invoke(IPC.unysDexOrders),
   getDex: () => ipcRenderer.invoke(IPC.dexGet),
   getTownMap: (here) => ipcRenderer.invoke(IPC.townMap, here),
   miniMapPlace: (who) => ipcRenderer.invoke(IPC.miniMapPlace, who),
@@ -218,6 +234,7 @@ const api: PreloadApi = {
   repelStatus: () => ipcRenderer.invoke(IPC.repelStatus),
   getBag: () => ipcRenderer.invoke(IPC.bagGet),
   repelTick: (pos) => ipcRenderer.invoke(IPC.repelTick, pos),
+  unysSpot: (ask) => ipcRenderer.invoke(IPC.unysSpot, ask),
   safariFeederFront: (map, x, y) => ipcRenderer.invoke(IPC.safariFeederFront, map, x, y),
   safariFeederPlace: (map, x, y, slot) => ipcRenderer.invoke(IPC.safariFeederPlace, map, x, y, slot),
   safariBlocks: () => ipcRenderer.invoke(IPC.safariBlocks),
@@ -259,15 +276,20 @@ const api: PreloadApi = {
   johtoStarterCase: () => ipcRenderer.invoke(IPC.johtoStarterCase),
   johtoLabBalls: (group, index) => ipcRenderer.invoke(IPC.johtoLabBalls, group, index),
   johtoPhoneCaller: (who) => ipcRenderer.invoke(IPC.johtoPhoneCaller, who),
+  johtoGear: () => ipcRenderer.invoke(IPC.johtoGear),
+  johtoGearCall: (contact) => ipcRenderer.invoke(IPC.johtoGearCall, contact),
   sinnohHealed: (at) => ipcRenderer.invoke(IPC.sinnohHealed, at),
   sinnohFly: () => ipcRenderer.invoke(IPC.sinnohFly),
   sinnohTownMap: (who) => ipcRenderer.invoke(IPC.sinnohTownMap, who),
   sinnohMoving: (group, index) => ipcRenderer.invoke(IPC.sinnohMoving, group, index),
   sinnohSharp: (group, index, at, options) => ipcRenderer.invoke(IPC.sinnohSharp, group, index, at, options),
   decorPreview: (options) => ipcRenderer.invoke(IPC.decorPreview, options),
-  sinnohGender: (pick, pronoun) => ipcRenderer.invoke(IPC.sinnohGender, pick, pronoun),
-  fish: (group, index, rod, roll) => ipcRenderer.invoke(IPC.fish, group, index, rod, roll),
+  unysField: (group, index, blocks, have) => ipcRenderer.invoke(IPC.unysField, group, index, blocks, have),
+  sinnohGender: (pick, pronoun, name) => ipcRenderer.invoke(IPC.sinnohGender, pick, pronoun, name),
+  fish: (group, index, rod, roll, front) => ipcRenderer.invoke(IPC.fish, group, index, rod, roll, front),
   useBagItem: (key, slot, forget) => ipcRenderer.invoke(IPC.bagUse, key, slot, forget),
+  captureRecap: () => ipcRenderer.invoke(IPC.captureRecap),
+  moveDetails: (keys) => ipcRenderer.invoke(IPC.moveDetails, keys),
   moveLearnGet: (uid, only) => ipcRenderer.invoke(IPC.moveLearnGet, uid, only),
   moveLearnDo: (uid, moveId, forget) => ipcRenderer.invoke(IPC.moveLearnDo, uid, moveId, forget),
   tutorView: (index) => ipcRenderer.invoke(IPC.tutorView, index),
@@ -277,6 +299,24 @@ const api: PreloadApi = {
   getWindow: () => ipcRenderer.invoke(IPC.windowGet),
   setWindow: (s) => ipcRenderer.invoke(IPC.windowSet, s),
   setWindowMode: (mode) => ipcRenderer.invoke(IPC.windowMode, mode),
+  getTwin: () => ipcRenderer.invoke(IPC.twinGet),
+  onTwin: (cb) => {
+    const handler = (_event: IpcRendererEvent, s: Parameters<typeof cb>[0]): void => cb(s)
+    ipcRenderer.on(IPC.twinState, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC.twinState, handler)
+    }
+  },
+  twinSettings: (change) => ipcRenderer.invoke(IPC.twinSettings, change),
+  twinTyping: (on) => ipcRenderer.send(IPC.twinTyping, on),
+  twinSwap: () => ipcRenderer.send(IPC.twinSwap),
+  twinOpen: (o) => ipcRenderer.invoke(IPC.twinOpen, o),
+  twinBoot: () => ipcRenderer.invoke(IPC.twinBoot),
+  twinLeave: () => ipcRenderer.invoke(IPC.twinLeave),
+  listGuests: () => ipcRenderer.invoke(IPC.guestList),
+  saveGuest: (id, g) => ipcRenderer.invoke(IPC.guestSave, id, g),
+  deleteGuest: (id) => ipcRenderer.invoke(IPC.guestDelete, id),
+  guestSlots: (id) => ipcRenderer.invoke(IPC.guestSlots, id),
   getPerf: () => ipcRenderer.invoke(IPC.perfGet),
   setPerf: (s) => ipcRenderer.invoke(IPC.perfSet, s),
   getLang: () => ipcRenderer.invoke(IPC.langGet),

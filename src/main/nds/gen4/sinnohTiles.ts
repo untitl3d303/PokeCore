@@ -3,7 +3,7 @@
 import { EM_MUDDY_SLOPE } from '@shared/gameProfile'
 import { DS_WHIRLPOOL } from '@shared/johtoField'
 import { LONG_GRASS } from '@shared/stepFxRules'
-import { DS_BIKE_BRIDGE, DS_SURF_UNDER, DS_SNOW, DS_RAMP_EAST, DS_RAMP_WEST, DS_CLIMB_EW, DS_CLIMB_NS } from '@shared/sinnohField'
+import { DS_BIKE_BRIDGE, DS_SURF_UNDER, DS_SNOW, DS_SWAMP_GRASS, DS_RAMP_EAST, DS_RAMP_WEST, DS_CLIMB_EW, DS_CLIMB_NS } from '@shared/sinnohField'
 import { LIFT } from './gen4Heights'
 import { tileKind, type Tile } from './gen4Tiles'
 
@@ -34,7 +34,7 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
     case 'hautes-herbes':
     case 'boue-herbe':
       // très hautes herbes : leur numéro à part, pour cacher les jambes (stepFxRules)
-      if (free) Object.assign(out, { coll: 3, attr: (k.type === 'hautes-herbes' ? LONG_GRASS : 0x02) | (1 << 9) })
+      if (free) Object.assign(out, { coll: 3, attr: (k.type === 'hautes-herbes' ? LONG_GRASS : k.type === 'boue-herbe' ? DS_SWAMP_GRASS : 0x02) | (1 << 9) })
       break
     case 'sol-rencontre':
       if (free) out.attr = 0x08 | (1 << 9)
@@ -106,18 +106,18 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
 export function wallCodes(closed: number[], width: number): number[] | undefined {
   const mask = closed.slice()
   const height = mask.length / width
-  mask.forEach((m, i) => {
-    if ((m & (N | S)) === (N | S)) {
+  // Le report se fait toujours vers une case pas encore vue (dessous, à droite) : aucun bord ne se perd.
+  mask.forEach((_, i) => {
+    if ((mask[i] & (N | S)) === (N | S)) {
       mask[i] &= ~S
       if (Math.floor(i / width) + 1 < height) mask[i + width] |= N
     }
     if ((mask[i] & (W | E)) === (W | E)) {
-      mask[i] &= ~W
-      if (i % width > 0) mask[i - 1] |= E
+      mask[i] &= ~E
+      if (i % width < width - 1) mask[i + 1] |= W
     }
   })
   const CODE: Record<number, number> = { [E]: 1, [W]: 2, [N]: 3, [S]: 4, [N | E]: 5, [N | W]: 6, [S | E]: 7, [S | W]: 8 }
-  // Un report peut avoir redonné deux côtés opposés à une voisine déjà vue : on garde alors le nord et l'est.
   const codes = mask.map((m) => CODE[(m & N ? N : m & S) | (m & E ? E : m & W)] ?? 0)
   return codes.some((c) => c) ? codes : undefined
 }
@@ -126,7 +126,13 @@ export interface Relief {
   elevations?: number[]
   lift: number[]
   liftOver: number[]
+  cliffs: number[] // côtés fermés par le dénivelé (mêmes bits que Cell.closed), 0 partout hors Platine et HeartGold
 }
+
+// Comme la console : un pas est refusé si le sol d'arrivée (le niveau le plus proche) est à 20 unités ou plus.
+const CLIFF = 20
+// 25 cases de dénivelé entre deux voisines : la cage d'un ascenseur (arène de Mauville), pas un bord (supposé).
+const SHAFT = 400
 
 const DECK = 16 // écart de hauteur (une case) à partir duquel deux plaques font deux étages
 
@@ -134,7 +140,7 @@ const DECK = 16 // écart de hauteur (une case) à partir duquel deux plaques fo
  * Hauteurs d'une zone. `heights[i]` = hauteurs possibles de la case (unités du jeu). Ponts : 15 sur les cases à deux
  * étages, 4 sur les cases voisines à hauteur du haut, 3 sur celles à hauteur du bas, 0 ailleurs.
  */
-export function relief(heights: number[][], tiles: (Tile | null)[], colls: number[], width: number): Relief {
+export function relief(heights: number[][], tiles: (Tile | null)[], colls: number[], width: number, plates = false): Relief {
   const n = heights.length
   const around = (i: number): number[] =>
     [i % width > 0 ? i - 1 : -1, i % width < width - 1 ? i + 1 : -1, i - width, i + width].filter((j) => j >= 0 && j < n)
@@ -147,6 +153,33 @@ export function relief(heights: number[][], tiles: (Tile | null)[], colls: numbe
         deck[j] = true
         queue.push(j)
       }
+
+  // Deux étages sans case de pont (passerelles de grotte) : le jeu garde la hauteur la plus proche de celle qu'on a.
+  // Si chaque étage traverse la bande (on y entre par deux côtés différents), c'est un pont ; sinon l'étage du haut
+  // était perdu et le plancher passait par-dessus les personnages.
+  // Platine et HeartGold (`plates`) : toute case à deux niveaux ainsi traversée. Unys : grottes seulement (sol à
+  // rencontres), ailleurs rien n'est prouvé.
+  const walkable = (i: number): boolean => colls[i] === 0 || colls[i] === 3
+  const done = new Set<number>()
+  for (let i = 0; i < n; i++) {
+    if (!two[i] || deck[i] || done.has(i) || (!plates && tileKind(tiles[i]!.kind).type !== 'sol-rencontre')) continue
+    const strip = [i]
+    done.add(i)
+    const top = new Set<number>() // côtés (écarts d'indice) par où l'on entre en haut, en bas
+    const under = new Set<number>()
+    for (let q = 0; q < strip.length; q++)
+      for (const j of around(strip[q])) {
+        if (two[j]) {
+          if (!deck[j] && !done.has(j)) done.add(j), strip.push(j)
+          continue
+        }
+        if (!walkable(j) || !heights[j].length) continue
+        const h = heights[strip[q]]
+        if (Math.abs(heights[j][0] - h[h.length - 1]) < DECK / 2) top.add(j - strip[q])
+        else if (Math.abs(heights[j][0] - h[0]) < DECK / 2) under.add(j - strip[q])
+      }
+    if (top.size > 1 && under.size > 1) for (const j of strip) deck[j] = true
+  }
 
   // Hauteur unique de chaque autre case, en partant des cases sûres et de proche en proche.
   const one: (number | undefined)[] = heights.map((h) => (h.length && h[h.length - 1] - h[0] < DECK ? h[0] : undefined))
@@ -167,6 +200,8 @@ export function relief(heights: number[][], tiles: (Tile | null)[], colls: numbe
       todo.push(i)
       fill()
     }
+
+  const onStep = (i: number): boolean => (colls[i] === 0 || colls[i] === 3) && !!tiles[i] && heights[i].length > 0
 
   const elev = new Array<number>(n).fill(0)
   // case à pied qui a sa propre hauteur ; pas l'eau (cascades) ni les pentes à vélo
@@ -199,8 +234,24 @@ export function relief(heights: number[][], tiles: (Tile | null)[], colls: numbe
     for (const j of around(i)) if (level[j] === 7 - e && Math.abs(one[i]! - one[j]!) <= DECK / 2) elev[i] = elev[j] = 0
   })
 
+  // Plateaux et fosses : on ne franchit pas le bord. Une case à deux niveaux (pont, passerelle d'arène) garde les
+  // deux : seul un voisin qui n'en rejoint aucun est fermé.
+  const cliffs = new Array<number>(n).fill(0)
+  // Arène de Verchamps : son eau monte et descend (plaque de hauteur mobile, cases « arene ») ; shared/sinnohGym la gère.
+  if (plates && !tiles.some((t) => t && tileKind(t.kind).type === 'arene')) {
+    const ramp = (i: number): boolean => tileKind(tiles[i]!.kind).type === 'velo' // tremplins : sauts à vélo
+    const cliff = (i: number, j: number): boolean =>
+      onStep(i) && onStep(j) && !ramp(i) && !ramp(j) && heights[i].every((a) => heights[j].every((b) => Math.abs(a - b) >= CLIFF)) &&
+      heights[i].every((a) => heights[j].every((b) => Math.abs(a - b) < SHAFT))
+    for (let i = 0; i < n; i++) {
+      if (i % width < width - 1 && cliff(i, i + 1)) cliffs[i] |= E
+      if (i + width < n && cliff(i, i + width)) cliffs[i] |= S
+    }
+  }
+
   const px = (h: number): number => Math.round(h * LIFT) || 0
   return {
+    cliffs,
     elevations: elev.some((e) => e) ? elev : undefined,
     lift: heights.map((h, i) => px(deck[i] ? h[0] : one[i]!)),
     liftOver: heights.map((h, i) => px(deck[i] ? h[h.length - 1] : one[i]!))

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { moneyBoxImage } from '@shared/sinnohMoneyBox'
 import DsCanvas from './DsCanvas'
-import { useDsSkin, type DsSkin } from './dsSkin'
+import { useDsSocle, type DsSkin } from './dsSkin'
 import { onBoxes, shownBoxes, type MoneyBox } from './sinnohBoxStore'
 
 // même agrandissement que les autres fenêtres DS de la carte
@@ -18,7 +18,7 @@ function DsBox({ skin, box, k, dpr }: { skin: DsSkin; box: MoneyBox; k: number; 
 
 export default function SinnohMoneyBox() {
   const boxes = useSyncExternalStore(onBoxes, shownBoxes)
-  const skin = useDsSkin()
+  const skin = useDsSocle()
   const [size, setSize] = useState(scale)
   useEffect(() => {
     const on = (): void => setSize(scale())

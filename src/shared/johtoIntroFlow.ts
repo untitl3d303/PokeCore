@@ -3,7 +3,7 @@
 import { introTools } from './introTools'
 import { heroChoice } from './heroChoice'
 import type { Pronoun } from './pronoun'
-import { JOHTO, JOHTO_BG, JOHTO_LINES, JOHTO_POSE, johtoGreeting, type JohtoScene } from './johtoIntro'
+import { JOHTO, JOHTO_BG, JOHTO_LINES, johtoGreeting, type JohtoScene, type JohtoStep } from './johtoIntro'
 import type { RowanIo, RowanResult } from './rowanFlow'
 
 /** Glissement du professeur qui laisse la place à la créature. */
@@ -11,6 +11,8 @@ export const OAK_SHIFT = 52
 /** Écart des deux personnages au choix : le garçon à gauche, la fille à droite, comme sur la console. */
 const SIDE = 64
 const WHITE = [255, 255, 255]
+/** Temps où la Ball est montrée avant de s'ouvrir. */
+const BALL_WAIT = 30
 
 export async function runJohto(io: RowanIo, texts: string[], scene: JohtoScene, pseudo: string, hour: number): Promise<RowanResult> {
   if (texts.length !== JOHTO_LINES) throw new Error('discours incomplet')
@@ -22,7 +24,7 @@ export async function runJohto(io: RowanIo, texts: string[], scene: JohtoScene, 
   let told = false // la note du pronom ne se répète pas
   io.names(player, scene.rival)
   const yesNo = async (): Promise<boolean> => (await io.menu('yesno', [JOHTO.yes, JOHTO.no], true)) === 0
-  const creature = (pose: number, tint: number, a = 1): void => io.set({ creature: { ...scene.at[pose], frame: pose, tint, a, to: WHITE } })
+  const creature = ({ frame, x, y, sx, sy }: JohtoStep, tint: number, dance = false): void => io.set({ creature: { frame, x, y, sx, sy, tint, a: 1, to: WHITE, dance } })
 
   // ---- le menu : l'aventure, ou droit au but
   io.sound('bgm')
@@ -57,18 +59,18 @@ export async function runJohto(io: RowanIo, texts: string[], scene: JohtoScene, 
   await slide('prof', OAK_SHIFT, 2)
   await io.say(JOHTO.inhabited)
   clear()
-  creature(JOHTO_POSE.ball, 0)
-  await io.wait(scene.ball)
+  creature(scene.ball, 0)
+  await io.wait(BALL_WAIT)
   io.sound('open')
-  await tween(4, (k) => ({ flash: k }))
-  creature(JOHTO_POSE.idle, 1)
-  await tween(4, (k) => ({ flash: 1 - k }))
-  await io.wait(scene.appear)
+  await tween(4, (k) => ({ flash: k, creature: { ...io.stage().creature!, tint: k } }))
+  io.set({ flash: 0 }) // sur la console, le décor revient d'un coup ; seule la créature reste blanche
+  for (const step of scene.leap) {
+    creature(step, 1)
+    await io.wait(step.time)
+  }
   await tween(16, (k) => ({ creature: { ...io.stage().creature!, tint: 1 - k } }))
-  creature(JOHTO_POSE.hop, 0)
+  creature(scene.idle[0], 0, true)
   io.sound('cry')
-  await io.wait(scene.hop)
-  creature(JOHTO_POSE.idle, 0)
   await io.wait(40)
   await io.say(JOHTO.alongside)
   clear()

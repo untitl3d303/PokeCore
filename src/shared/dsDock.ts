@@ -120,7 +120,8 @@ export function drawMoves(ui: DsUi<Img>, dst: Img, moves: (DockMove | null)[], s
   const at = move(PANEL.back, o)
   blit(dst, backButton(ui, at.w), at.x, at.y)
   label(dst, ui.fonts.system, back, ui.health.name, at.x, at.w, at.y + 1)
-  cursor(ui, dst, move(moveBox(selected), o), MOVE_CURSOR_ARM)
+  // case 4 : le curseur est sur RETOUR
+  cursor(ui, dst, move(selected === 4 ? PANEL.back : moveBox(selected), o), MOVE_CURSOR_ARM)
   return dst
 }
 

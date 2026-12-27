@@ -10,6 +10,8 @@ const KEY = 'door-strip'
 // posée par-dessus le bloc fermé de la carte, sous le joueur.
 export class DoorFx {
   private sprites: Phaser.GameObjects.Sprite[] = []
+  /** Dernier ordre de chaque porte jouée : suivi par la vue en 3D d'Unys. */
+  readonly moves: { x: number; y: number; open: boolean; at: number }[] = []
 
   constructor(
     private scene: Phaser.Scene,
@@ -42,6 +44,9 @@ export class DoorFx {
     // son comme GetDoorSoundEffect (0x805B424) : type 0 = porte normale (241), sinon coulissante (18) ; seule l'ouverture fait du bruit
     if (opening && this.info.cells[i].sound !== 2) audio.se(this.info.cells[i].sound === 0 ? 'door' : 'slidingDoor')
     const steps: DoorStep[] = (opening ? this.info.cells[i].open : this.info.cells[i].close) ?? (opening ? this.info.open : this.info.close)
+    const move = this.moves.find((m) => m.x === x && m.y === y)
+    if (move) Object.assign(move, { open: opening, at: performance.now() })
+    else this.moves.push({ x, y, open: opening, at: performance.now() })
     const sprite = this.sprites[i]
     const n = this.info.cells.length
     return new Promise((resolve) => {

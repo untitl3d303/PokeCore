@@ -23,11 +23,12 @@ import { sealsOp } from './seals'
 import { poffinsOp } from './poffins'
 import { storyOp } from './story'
 import { voyagesOp } from './voyages'
+import { unysOp } from '../unysRun'
 import type { SinnohOp } from './types'
 
 /** Essaie chaque sujet ; null = aucun ne connaît l'instruction. */
 export const extraOp: SinnohOp = async (op, a, c) => {
-  for (const f of [doorsOp, berriesOp, extrasOp, itemsOp, scenesOp, storyOp, fieldOp, johtoOp, johtoFollowerOp, johtoSavingsOp, johtoCommonOp, johtoGymsOp, johtoPeopleOp, johtoStartOp, johtoStoryOp, johtoSafariOp, johtoBugOp, johtoPhoneOp, legendsOp, voyagesOp, sealsOp, poffinsOp, fashionOp, contestHallOp, frontierOp]) {
+  for (const f of [doorsOp, berriesOp, extrasOp, itemsOp, scenesOp, storyOp, fieldOp, johtoOp, johtoFollowerOp, johtoSavingsOp, johtoCommonOp, johtoGymsOp, johtoPeopleOp, johtoStartOp, johtoStoryOp, johtoSafariOp, johtoBugOp, johtoPhoneOp, legendsOp, voyagesOp, sealsOp, poffinsOp, fashionOp, contestHallOp, frontierOp, unysOp]) {
     const r = await f(op, a, c)
     if (r !== null) return r
   }

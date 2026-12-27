@@ -2,10 +2,12 @@ import { EGG_DEX } from '@shared/team'
 import { contestSafeLocation } from './sinnohContestSafe'
 import { noteWatchHistory } from './sinnohWatchHistory'
 import { pruneSeals } from '@shared/sinnohSeals'
+import { isUnys } from './sinnohPlay'
+import { unysStampMet } from './unysMet'
+import { unysSafeLocation } from '@shared/unysSubway'
 import { tr } from '@shared/lang/tr'
 import { formOf } from '@shared/unown'
 import { localDay } from '@shared/gameClock'
-import { app } from 'electron'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { readdir, rename, unlink } from 'fs/promises'
@@ -25,11 +27,16 @@ import type { VaultEntry } from '@shared/vault'
 import type { LegitContext } from '@shared/arena/legit'
 import { activeRom, followRoms, listRoms, setActiveRegion } from './romStore'
 import { dsView } from './nds/dsStore'
+import { savesDir } from './twin/playerDir'
+import { claimSave, releaseSave, saveTaken } from './twin/shared'
 import { clampRandom, genCap } from '@shared/randomizer/gens'
 import { sinnohInitialState, sinnohNewGame } from './sinnohData'
 import { restartAtBedroom, SINNOH_HOME_SEEN } from './sinnohRestart'
 import { SINNOH_ASK_GENDER } from '@shared/sinnohLooks'
 import { setSinnohGirl } from './sinnohPlay'
+import { unysNewGame } from './unysData'
+import { setUnysPronoun } from './unysPronoun'
+import { UNYS_FLAG_BASE } from '@shared/unysFlags'
 import { isDsRegion, type Region } from '@shared/game'
 import { sysIds } from '@shared/gameProfile'
 import { cacheDirFor } from './mapCache'
@@ -42,6 +49,7 @@ import { newNuzlockeState } from '@shared/nuzlocke'
 import { taint } from '@shared/trust'
 import { RARE_CANDY_ITEM } from '@shared/itemUse'
 import { countBadges } from '@shared/coop/levelCap'
+import { freeEterna } from '@shared/sinnohRepair'
 
 // Ajoute les champs absents des anciennes sauvegardes (sac et dex).
 function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
@@ -58,6 +66,7 @@ function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
   data.dex = dex
   // Random d'avant le choix des générations (pas de `gens`) : mêmes valeurs par défaut qu'une partie neuve.
   if (data.random) data.random = cleanRandom(data.random) ?? undefined
+  if (data.region === 'sinnoh') freeEterna(data.story)
   return data
 }
 
@@ -66,6 +75,7 @@ function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
 async function initNewGame(d: SaveData): Promise<SaveData> {
   if (d.region === 'sinnoh') return initSinnoh(d)
   if (d.region === 'johto') return initJohto(d)
+  if (d.region === 'unys') return initUnys(d)
   if (d.newGameInit) return d
   if (d.party.length > 0) {
     d.newGameInit = true
@@ -136,6 +146,26 @@ async function initJohto(d: SaveData): Promise<SaveData> {
   return d
 }
 
+// Unys : départ dans la chambre, avec l'argent, les drapeaux et les variables de la ROM.
+async function initUnys(d: SaveData): Promise<SaveData> {
+  setSinnohGirl(d.intro?.gender === 1)
+  setUnysPronoun(d.intro?.pronoun)
+  const hasStory = d.story.flags.some((f) => f >= UNYS_FLAG_BASE) // une partie d'avant les habitants n'en a pas
+  if (d.newGameInit && hasStory) return d
+  const start = await unysNewGame()
+  if (!start) return d // sans ROM Blanc 2, on réessaiera au prochain chargement
+  d.story.flags.push(...start.flags)
+  d.story.vars = { ...start.vars, ...d.story.vars }
+  if (d.newGameInit) return d
+  await lockRules(d)
+  if (!d.intro) d.story.flags.push(SINNOH_ASK_GENDER)
+  d.intro = { gender: d.intro?.gender ?? 0, rivalName: start.rivalName }
+  d.money = start.money
+  d.location = start.location
+  d.newGameInit = true
+  return d
+}
+
 // Random, mode de jeu, Mode K.O. et règles du Nuzlocke : figés au début de l'aventure, pour toute la partie.
 async function lockRules(d: SaveData): Promise<void> {
   if (d.random === undefined) {
@@ -153,13 +183,22 @@ async function lockRules(d: SaveData): Promise<void> {
   }
 }
 
-const saveDir = (): string => join(app.getPath('userData'), 'pokecoop-save')
+const saveDir = savesDir
 const slotsDir = (): string => join(saveDir(), 'slots')
-const slotFile = (id: string): string => join(slotsDir(), `${id}.json`)
+const slotFile = (id: string, dir = slotsDir()): string => join(dir, `${id}.json`)
 
 // Emplacement actif (partie en cours). Les identifiants sont des chiffres : jamais de chemin venant du renderer.
 let activeId: string | null = null
 const validId = (id: string): boolean => /^[0-9]{1,16}$/.test(id)
+
+// Mode 2J scindé : une sauvegarde ouverte dans l'autre partie ne s'ouvre pas ici (chacune écraserait l'autre).
+const busyError = (): Error => new Error(tr('Cette sauvegarde est déjà ouverte dans l’autre partie.', 'This save is already open in the other game.'))
+const claim = (id: string): Promise<boolean> => claimSave(slotFile(id))
+async function claimNew(): Promise<string> {
+  let n = Date.now()
+  while (!(await claim(String(n)))) n++ // les deux parties créées à la même milliseconde
+  return String(n)
+}
 
 // L'ancienne sauvegarde unique (save.json) devient l'emplacement 1.
 async function migrateLegacy(): Promise<void> {
@@ -169,9 +208,9 @@ async function migrateLegacy(): Promise<void> {
   if (!existsSync(slotFile('1'))) await rename(old, slotFile('1'))
 }
 
-async function readSlot(id: string): Promise<SaveData | null> {
+async function readSlot(id: string, dir?: string): Promise<SaveData | null> {
   try {
-    const data = JSON.parse(await readFile(slotFile(id), 'utf-8')) as SaveData
+    const data = JSON.parse(await readFile(slotFile(id, dir), 'utf-8')) as SaveData
     if (data.version === 1 && Array.isArray(data.party)) return migrateSave(data)
   } catch {
     // illisible ou absent
@@ -179,10 +218,10 @@ async function readSlot(id: string): Promise<SaveData | null> {
   return null
 }
 
-async function slotIds(): Promise<string[]> {
-  await migrateLegacy()
+async function slotIds(dir = slotsDir()): Promise<string[]> {
+  if (dir === slotsDir()) await migrateLegacy()
   try {
-    return (await readdir(slotsDir())).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter(validId)
+    return (await readdir(dir)).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).filter(validId)
   } catch {
     return []
   }
@@ -240,7 +279,7 @@ export async function trainerCard(): Promise<TrainerCard> {
   flushPlayTime()
   const flags = m.story?.flags ?? []
   const badges = countBadges((f) => flags.includes(f), m.region)
-  return { name: m.trainerName, playSeconds: Math.round((m.playSeconds ?? 0) + pending), money: m.money, badges, caught: m.dex.caught.length, seen: m.dex.seen.length, steps: m.steps ?? 0, wildBattles: m.wildBattles ?? 0, wildKos: m.wildKos ?? 0, gender: m.intro?.gender ?? 0, flags: [...flags] }
+  return { name: m.trainerName, playSeconds: Math.round((m.playSeconds ?? 0) + pending), money: m.money, badges, caught: m.dex.caught.length, seen: m.dex.seen.length, steps: m.steps ?? 0, wildBattles: m.wildBattles ?? 0, wildKos: m.wildKos ?? 0, gender: m.intro?.gender ?? 0, trainerId: m.trainerId, flags: [...flags] }
 }
 
 // Le jeu dit s'il est affiché (le temps de jeu ne compte que dans la partie, pas dans le menu).
@@ -263,12 +302,20 @@ async function ensureLoaded(trainerName = getProfile().trainerName): Promise<Sav
   }
   if (!activeId) {
     // pas de choix fait : la sauvegarde la plus récente, sinon une nouvelle partie
-    let best: { id: string; at: string } | null = null
+    const all: { id: string; at: string }[] = []
     for (const id of await slotIds()) {
       const d = await readSlot(id)
-      if (d && (!best || (d.savedAt ?? '') > best.at)) best = { id, at: d.savedAt ?? '' }
+      if (d) all.push({ id, at: d.savedAt ?? '' })
     }
-    activeId = best?.id ?? String(Date.now())
+    all.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
+    let found: string | null = null
+    for (const s of all) {
+      if (await claim(s.id)) {
+        found = s.id
+        break
+      }
+    }
+    activeId ??= found ?? (await claimNew())
   }
   const stored = await readSlot(activeId)
   blank = !stored
@@ -288,6 +335,7 @@ export async function writeSave(data: SaveData): Promise<void> {
   blank = false
   noteWatchHistory(data) // Sinnoh : historique de la montre
   pruneSeals(data) // Sinnoh : sortie de l'équipe = capsule retirée
+  if (isUnys()) unysStampMet(data) // niveau de rencontre
   mem = structuredClone(data)
   dirty = true
 }
@@ -296,7 +344,7 @@ export async function writeSave(data: SaveData): Promise<void> {
 export async function commitSave(location: SaveLocation | null): Promise<SaveStatus> {
   const m = await ensureLoaded()
   blank = false
-  if (location) m.location = contestSafeLocation(location, m.story) // Platine : jamais enregistré sur la scène d'un concours
+  if (location) m.location = isUnys() ? unysSafeLocation(location, m.story) : contestSafeLocation(location, m.story) // Platine : jamais enregistré sur la scène d'un concours
   flushPlayTime()
   m.playSeconds = Math.round((m.playSeconds ?? 0) + pending)
   pending = 0
@@ -321,7 +369,7 @@ export async function reloadSave(): Promise<SaveStatus> {
 
 // Nouvelle partie dans un NOUVEL emplacement (créé sur le disque à la première sauvegarde).
 export async function newSlot(region: Region = 'kanto'): Promise<SaveStatus> {
-  activeId = String(Date.now())
+  activeId = await claimNew()
   blank = false
   mem = newSave(getProfile().trainerName, region)
   savedKey = null
@@ -335,6 +383,7 @@ export async function selectSlot(id: string): Promise<SaveStatus> {
   if (!validId(id)) return saveStatus()
   const d = await readSlot(id)
   if (!d) return saveStatus()
+  if (!(await claim(id))) throw busyError()
   activeId = id
   blank = false
   mem = d
@@ -373,6 +422,7 @@ export async function arenaVault(): Promise<{ entries: VaultEntry[]; ctx: Map<st
 
 export async function deleteSlot(id: string): Promise<void> {
   if (!validId(id)) return
+  if (await saveTaken(slotFile(id))) throw busyError()
   const last = await readSlot(id)
   if (last) await syncVault(id, last) // les monstres restent dans le PC général
   try {
@@ -385,6 +435,7 @@ export async function deleteSlot(id: string): Promise<void> {
     mem = null
     savedKey = null
     dirty = false
+    await releaseSave()
   }
 }
 
@@ -399,6 +450,7 @@ export async function devLoad(id: string): Promise<{ data: SaveData; active: boo
 // Menu développeur : écrit sur le disque, et dans la mémoire si la partie est ouverte (changement en direct).
 export async function devStore(id: string, data: SaveData): Promise<void> {
   if (!validId(id)) return
+  if (await saveTaken(slotFile(id))) throw busyError()
   if (mem && activeId === id) {
     mem = structuredClone(data)
     blank = false
@@ -411,10 +463,12 @@ export async function devStore(id: string, data: SaveData): Promise<void> {
   }
 }
 
-export async function listSlots(names: GameNames | null): Promise<SlotSummary[]> {
+// `saves` : le dossier de sauvegardes d'un autre joueur (invité du mode 2J scindé), lu seulement.
+export async function listSlots(names: GameNames | null, saves = saveDir()): Promise<SlotSummary[]> {
   const out: SlotSummary[] = []
-  for (const id of await slotIds()) {
-    const d = await readSlot(id)
+  const dir = join(saves, 'slots')
+  for (const id of await slotIds(dir)) {
+    const d = await readSlot(id, dir)
     if (!d) continue
     const party: SlotSummary['party'] = []
     for (const p of d.party) {
@@ -425,7 +479,7 @@ export async function listSlots(names: GameNames | null): Promise<SlotSummary[]>
     }
     const flags = d.story?.flags ?? []
     const badges = countBadges((f) => flags.includes(f), d.region)
-    out.push({ id, trainerName: d.trainerName, savedAt: d.savedAt ?? null, playSeconds: d.playSeconds ?? 0, badges, dexCaught: d.dex.caught.length, party, introDone: d.intro !== undefined, random: d.random ?? null, region: d.region ?? 'kanto' })
+    out.push({ id, trainerName: d.trainerName, savedAt: d.savedAt ?? null, playSeconds: d.playSeconds ?? 0, badges, dexCaught: d.dex.caught.length, party, introDone: d.intro !== undefined, random: d.random ?? null, region: d.region ?? 'kanto', ...((await saveTaken(slotFile(id, dir))) ? { busy: true } : {}) })
   }
   return out.sort((a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? ''))
 }
@@ -516,11 +570,13 @@ export async function setClockStart(): Promise<void> {
   dirty = true
 }
 
-/** Sinnoh et Johto : apparence et pronom d'une nouvelle partie (planches et partenaire suivent). */
-export async function setSinnohGender(gender: 0 | 1, pronoun?: 0 | 1): Promise<void> {
+/** Régions DS : apparence et pronom d'une nouvelle partie (planches et partenaire suivent). */
+export async function setSinnohGender(gender: 0 | 1, pronoun?: 0 | 1, playerName?: string): Promise<void> {
   const mem = await ensureLoaded()
   if (!isDsRegion(mem.region) || !mem.intro) return
   mem.intro = { ...mem.intro, gender, ...(pronoun === 0 || pronoun === 1 ? { pronoun } : {}) }
+  if (playerName !== undefined) mem.trainerName = cleanName(playerName) || mem.trainerName // début d'Unys : le nom saisi
+  if (mem.region === 'unys') setUnysPronoun(mem.intro.pronoun)
   mem.story.flags = mem.story.flags.filter((f) => f !== SINNOH_ASK_GENDER)
   setSinnohGirl(gender === 1)
   dirty = true

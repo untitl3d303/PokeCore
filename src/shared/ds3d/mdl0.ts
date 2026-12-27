@@ -13,6 +13,8 @@ export interface DsMeshPart {
   wrap: [number, number] // par axe : 0 bord étiré, 1 répété, 2 répété en miroir
   alpha: number // 0-31 (31 opaque)
   cull: 0 | 1 | 2 | 3 // faces montrées : bit 0 arrière, bit 1 avant
+  fog?: boolean // pris dans le brouillard
+  polyId?: number // identifiant de polygone (contours)
   pos: Float32Array // x y z par sommet, 3 sommets par triangle
   uv: Float32Array // 0-1 = la texture entière
   color: Float32Array // r g b 0-1
@@ -155,6 +157,11 @@ export interface BmdOptions {
   /** Éclairage : couleur 0-31 d'un sommet selon sa normale et les lumières allumées pour le matériau (bits 0-3). */
   shade?: (normal: [number, number, number], lights: number, own: MaterialColors) => [number, number, number]
   missing?: (texture: string) => void // texture nommée par un matériau mais introuvable
+  hidden?: ReadonlySet<number> // nœuds éteints par une animation de visibilité (cinématiques d'Unys)
+  swap?: ReadonlyMap<string, { tex: string; pal: string }> // images d'une animation de texture, par matériau
+  /** Échelle de texture 0 au repos lue comme 1 : c'est l'animation qui la pose (lampes, vue en 3D d'Unys). */
+  unit0?: boolean
+  listScale?: boolean // voir GxState (mécanismes d'Unys en 3D seulement : les autres dessins ne changent pas)
 }
 
 /** Premier modèle du fichier BMD0 (avec ses textures), ou null si le fichier n'en est pas un. */
@@ -175,6 +182,7 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
     return Float64Array.from({ length: 12 }, (_, k) => fx(s32(b, at + k * 4)))
   }
   const mats = materials(b, m + u32(b, m + 8))
+  if (opts.swap) for (const ma of mats) Object.assign(ma, opts.swap.get(ma.name))
   const shpBlock = m + u32(b, m + 0x0c)
   const shapes = g3dDict(b, shpBlock).map(({ at }) => {
     const d = shpBlock + u32(b, at)
@@ -229,14 +237,15 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
     const w = tex >= 0 ? textures[tex].w : 1
     const h = tex >= 0 ? textures[tex].h : 1
     const out = part
+    const [su, sv] = opts.unit0 ? [ma.scale[0] || 1, ma.scale[1] || 1] : ma.scale
     const put = (v: GxVertex): void => {
       out.pos.push(...v.p)
-      out.uv.push((v.st[0] / w) * ma.scale[0] + ma.trans[0], (v.st[1] / h) * ma.scale[1] + ma.trans[1])
+      out.uv.push((v.st[0] / w) * su + ma.trans[0], (v.st[1] / h) * sv + ma.trans[1])
       out.color.push(v.c[0] / 31, v.c[1] / 31, v.c[2] / 31)
     }
     const shade = opts.shade
     const light = shade && ((n: [number, number, number]) => shade(n, ma.polyAttr & 15, ma.lit))
-    runDisplayList(b, shp.dl, shp.size, { mtx: cur, stack, color: ma.color, posScale, shade: light }, (a, b2, c) => {
+    runDisplayList(b, shp.dl, shp.size, { mtx: cur, stack, color: ma.color, posScale, shade: light, listScale: opts.listScale }, (a, b2, c) => {
       put(a)
       put(b2)
       put(c)
@@ -267,7 +276,7 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
     const len = SBC[op]
     if (len === undefined) break
     switch (op & 0x1f) {
-      case 0x02: visible = (b[o + 2] & 1) === 1; break
+      case 0x02: visible = opts.hidden ? !opts.hidden.has(b[o + 1]) : (b[o + 2] & 1) === 1; break
       case 0x03: cur = stack[b[o + 1]] ?? cur; break
       case 0x04: mat = b[o + 1]; break
       case 0x05: draw(b[o + 1]); break
@@ -298,6 +307,8 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
         wrap: [0, 1].map((i) => ((p.mat.texParam >> (16 + i)) & 1 ? ((p.mat.texParam >> (18 + i)) & 1 ? 2 : 1) : 0)) as [number, number],
         alpha: (p.mat.polyAttr >> 16) & 31,
         cull: ((p.mat.polyAttr >> 6) & 3) as 0 | 1 | 2 | 3,
+        fog: ((p.mat.polyAttr >> 15) & 1) === 1,
+        polyId: (p.mat.polyAttr >> 24) & 63,
         pos: Float32Array.from(p.pos),
         uv: Float32Array.from(p.uv),
         color: Float32Array.from(p.color)

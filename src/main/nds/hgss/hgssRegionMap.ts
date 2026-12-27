@@ -2,7 +2,7 @@
 // de l'archive a/1/4/2. Contrairement aux autres cartes de tuiles, les entrées se suivent ligne par ligne
 // sur toute la largeur.
 import { unpacked, type NdsRom } from '../ndsRom'
-import { canvas, chars, cut, drawScreen, palette, readScreen, type Img } from '../gen4/gen4UiGfx'
+import { canvas, cellImage, chars, cut, drawScreen, palette, readScreen, type Img } from '../gen4/gen4UiGfx'
 
 const ARCHIVE = 'a/1/4/2'
 const COUNT = 31
@@ -25,4 +25,14 @@ export function hgssRegionMap(rom: NdsRom): Img {
   let w = full.width
   while (w > 0 && !Array.from({ length: h }, (_, y) => y).some((y) => used(w - 1, y))) w--
   return cut(full, 0, 0, w, h)
+}
+
+// Repères de la carte de l'appareil (archive voisine) : cadre du curseur, tête du héros ou de l'héroïne.
+const MARKS = 'a/1/4/4'
+
+export function hgssMapMarks(rom: NdsRom, girl: boolean): { cursor: Img; player: Img } {
+  const arc = rom.narc(MARKS)
+  if (arc.length !== 70) throw new Error(`archive inattendue : ${MARKS}`)
+  const cell = (index: number): Img => cellImage(arc[2], arc[1], palette(arc[0]), index)
+  return { cursor: cell(0), player: cell(girl ? 3 : 2) }
 }

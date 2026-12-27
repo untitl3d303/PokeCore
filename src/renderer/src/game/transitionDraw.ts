@@ -16,6 +16,11 @@ let mapCanvas: HTMLCanvasElement | null = null
 export function setMapCanvas(c: HTMLCanvasElement | null): void {
   mapCanvas = c
 }
+// Vue en 3D placée derrière ce canvas (Unys) : elle passe d'abord dans l'image.
+let backdrop: HTMLCanvasElement | null = null
+export function setMapBackdrop(c: HTMLCanvasElement | null): void {
+  backdrop = c
+}
 export function snapshotMap(width: number): HTMLCanvasElement | null {
   W = width
   if (!mapCanvas) return null
@@ -29,6 +34,10 @@ export function snapshotMap(width: number): HTMLCanvasElement | null {
     // la carte remplit la fenêtre : on garde le centre, à la proportion du dessin
     const sw = Math.min(mapCanvas.width, (mapCanvas.height * W) / H)
     const sh = (sw * H) / W
+    if (backdrop) {
+      const k = backdrop.width / mapCanvas.width
+      g.drawImage(backdrop, ((mapCanvas.width - sw) / 2) * k, ((mapCanvas.height - sh) / 2) * k, sw * k, sh * k, 0, 0, W, H)
+    }
     g.drawImage(mapCanvas, (mapCanvas.width - sw) / 2, (mapCanvas.height - sh) / 2, sw, sh, 0, 0, W, H)
   } catch {
     return null

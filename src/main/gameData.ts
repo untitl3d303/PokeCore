@@ -1,5 +1,5 @@
 import { Dex } from '@pkmn/dex'
-import { isSinnoh } from './sinnohPlay'
+import { isSinnoh, isUnys } from './sinnohPlay'
 
 // Génération des régions GBA. Les règles (attaques, objets, simulateur) viennent de Showdown à la génération de la
 // région jouée : 3e à Kanto et Hoenn, 4e à Sinnoh et Johto (rulesGen). La région change sans relancer l'appli :
@@ -7,10 +7,10 @@ import { isSinnoh } from './sinnohPlay'
 export const GEN = 3
 export const gbaDex = Dex.forGen(GEN) // toujours la 3e : duels entre joueurs, IA des ROM GBA
 export const battleFormat = `gen${GEN}customgame` // duels entre joueurs
-export const rulesGen = (): 3 | 4 => (isSinnoh() ? 4 : GEN)
+export const rulesGen = (): 3 | 4 | 5 => (isUnys() ? 5 : isSinnoh() ? 4 : GEN)
 export const gameDex: typeof gbaDex = new Proxy(gbaDex, { get: (_, key) => Reflect.get(Dex.forGen(rulesGen()), key) })
 /** Format du simulateur pour un combat contre la partie (sauvage ou dresseur). */
-export const regionFormat = (doubles: boolean): string => `gen${rulesGen()}${doubles ? 'doubles' : ''}customgame`
+export const regionFormat = (doubles: boolean): string => `gen${rulesGen()}${doubles ? 'doubles' : ''}customgame${rulesGen() === 5 ? '@@@!Team Preview' : ''}` // 5e : pas d'aperçu d'équipe avant le combat
 
 export const LAST_GEN = 5 // dernières espèces et attaques connues (celles de la ROM DS) ; les règles restent celles de rulesGen
 
@@ -30,6 +30,10 @@ export const playsGen = (gen: number): boolean => (playGens() ?? []).includes(ge
 
 export type Learnset = Record<string, string[]>
 // Apprentissages de la région jouée lus dans sa ROM (Sinnoh, source/sinnohLearn.ts) ; null = ceux du simulateur.
+let unysLearnsets: (species: string) => Promise<Learnset | null> = async () => null // Unys (main/unysLearn)
+export function setUnysLearnsets(f: (species: string) => Promise<Learnset | null>): void {
+  unysLearnsets = f
+}
 let nativeLearnsets: (species: string) => Promise<Learnset | null> = async () => null
 export function setNativeLearnsets(f: (species: string) => Promise<Learnset | null>): void {
   nativeLearnsets = f
@@ -47,14 +51,15 @@ export function evolutionAllowed(from: { gen: number }, to: { gen: number }): bo
 
 // Codes de Showdown qui comptent pour cette espèce : L = niveau, M = CT/CS, E = oeuf, T = maître des capacités.
 function sourcePrefixes(species: string, kind: 'L' | 'M' | 'E' | 'T'): string[] {
+  if (isUnys()) return [`${LAST_GEN}${kind}`]
   if (!modernRules() && gameDex.species.get(species).gen <= GEN) return [`${GEN}${kind}`]
   return kind === 'L' ? [`${LAST_GEN}L`] : [`3${kind}`, `4${kind}`, `5${kind}`]
 }
 
 // Apprentissages de l'espèce et codes qui comptent pour chacun des genres demandés.
 async function learnsetOf(species: string, kinds: ('L' | 'M' | 'E' | 'T')[]): Promise<{ learnset: Learnset; prefixes: string[] }> {
-  const native = await nativeLearnsets(species)
-  if (native) return { learnset: native, prefixes: kinds.map((k) => `4${k}`) }
+  const native = (await unysLearnsets(species)) ?? (await nativeLearnsets(species))
+  if (native) return { learnset: native, prefixes: kinds.map((k) => `${rulesGen()}${k}`) }
   const data = await gameDex.learnsets.get(species)
   return { learnset: (data.learnset ?? {}) as Learnset, prefixes: kinds.flatMap((k) => sourcePrefixes(species, k)) }
 }

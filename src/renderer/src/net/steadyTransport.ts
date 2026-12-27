@@ -1,0 +1,54 @@
+import type { NetMessage } from '@shared/coop/netProtocol'
+import type { Transport } from './transport'
+
+// Tuyau qui survit aux reconnexions : après une longue coupure, la connexion est refaite à neuf (nouveau
+// PeerTransport), mais la partie, le chat et les positions restent abonnés ici et reprennent tout seuls.
+export class SteadyTransport implements Transport {
+  private inner: Transport | null = null
+  private offs: ((() => void) | undefined)[] = []
+  private msgCbs = new Set<(from: string, msg: NetMessage) => void>()
+  private closeCbs = new Set<(peer: string) => void>()
+  private statusCbs = new Set<(up: boolean) => void>()
+
+  constructor(public name: string) {}
+
+  attach(t: Transport): void {
+    this.disconnect()
+    this.inner = t
+    this.offs = [
+      t.onMessage((from, msg) => [...this.msgCbs].forEach((f) => f(from, msg))),
+      t.onPeerClose((p) => [...this.closeCbs].forEach((f) => f(p))),
+      t.onStatus?.((up) => [...this.statusCbs].forEach((f) => f(up)))
+    ]
+  }
+
+  connect(): Promise<void> {
+    return Promise.resolve() // déjà connecté par la session
+  }
+  async send(to: string, msg: NetMessage): Promise<boolean> {
+    return this.inner ? this.inner.send(to, msg) : false
+  }
+  onMessage(cb: (from: string, msg: NetMessage) => void): () => void {
+    this.msgCbs.add(cb)
+    return () => this.msgCbs.delete(cb)
+  }
+  onPeerClose(cb: (peer: string) => void): () => void {
+    this.closeCbs.add(cb)
+    return () => this.closeCbs.delete(cb)
+  }
+  onStatus(cb: (up: boolean) => void): () => void {
+    this.statusCbs.add(cb)
+    return () => this.statusCbs.delete(cb)
+  }
+  linked(): boolean {
+    return this.inner?.linked?.() ?? false
+  }
+
+  // Connexion abandonnée : les abonnés restent (la prochaine les reprend), sans croire que tout le monde est parti.
+  disconnect(): void {
+    this.offs.forEach((f) => f?.())
+    this.offs = []
+    this.inner?.disconnect()
+    this.inner = null
+  }
+}

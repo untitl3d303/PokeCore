@@ -7,7 +7,8 @@ import { profileOf } from '@shared/gameProfile'
 import { cacheDirFor } from './mapCache'
 import { activeRom, getActiveRegion } from './romStore'
 import { loadSave, writeSave } from './saveStore'
-import { isSinnoh } from './sinnohPlay'
+import { isSinnoh, isUnys } from './sinnohPlay'
+import { unysVisit } from './unysData'
 
 interface IndexMap {
   group: number
@@ -106,11 +107,38 @@ export function spotOnRegion(data: Fixed, here: { group: number; index: number; 
   return m ? spotOf(data.info, m.mapsec, here.x / Math.max(1, m.width), here.y / Math.max(1, m.height)) : null
 }
 
+// Lieu absent des cartes (grand magasin, souterrain...) : comme la console, on montre l'endroit par où l'on est
+// entré, retrouvé en remontant les portes (la plus proche).
+export async function outsideSpot(sha1: string, data: Fixed, here: { group: number; index: number }): Promise<Spot | null> {
+  const dir = cacheDirFor(sha1)
+  const key = (g: number, i: number): string => `${g}-${i}`
+  const seen = new Set([key(here.group, here.index)])
+  let layer = [here]
+  for (let depth = 0; depth < 8 && layer.length; depth++) {
+    const next: { group: number; index: number }[] = []
+    for (const at of layer) {
+      const map = await readJson<{ warps: { group: number; index: number; warpId: number }[] }>(join(dir, `${key(at.group, at.index)}.json`))
+      for (const w of map?.warps ?? []) {
+        if (seen.has(key(w.group, w.index))) continue
+        seen.add(key(w.group, w.index))
+        const to = await readJson<{ warps: { x: number; y: number }[] }>(join(dir, `${key(w.group, w.index)}.json`))
+        if (!to) continue
+        const door = to.warps[w.warpId]
+        const spot = spotOnRegion(data, { group: w.group, index: w.index, x: door?.x ?? 0, y: door?.y ?? 0 })
+        if (spot) return spot
+        next.push(w)
+      }
+    }
+    layer = next
+  }
+  return null
+}
+
 export async function getTownMap(here?: { group: number; index: number; x: number; y: number } | null): Promise<TownMapData | null> {
   const found = await regionData()
   if (!found) return null
   const { maps: _maps, ...data } = found.data
-  const spot = here ? spotOnRegion(found.data, here) : null
+  const spot = here ? (spotOnRegion(found.data, here) ?? (await outsideSpot(found.sha1, found.data, here))) : null
   return { ...data, visited: (await loadSave()).visited ?? [], here: spot }
 }
 
@@ -120,7 +148,8 @@ export async function markVisited(group: number, index: number): Promise<void> {
   const zones = await getMapZones()
   const save = await loadSave()
   const key = `${group}-${index}`
-  const fly = !isSinnoh() && group === regionOf().group && !save.visited?.includes(key)
+  if (isUnys() && (await unysVisit(save, group, index))) await writeSave(save) // Centre : retour après une défaite
+  const fly = !isSinnoh() && !isUnys() && group === regionOf().group && !save.visited?.includes(key)
   const zone = zones[key]
   const newZone = zone !== undefined && !save.visitedZones?.includes(zone)
   if (!fly && !newZone) return

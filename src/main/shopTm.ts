@@ -16,6 +16,7 @@ export async function withTmInfo(view: ShopView, save: SaveData, names: GameName
       learners.push(m.nickname ?? speciesName(names, m.species) ?? m.species)
     }
     line.tm = {
+      id: move.id,
       type: TYPE_FR[move.type.toLowerCase()] ?? move.type,
       power: move.basePower,
       accuracy: move.accuracy === true ? 0 : move.accuracy,

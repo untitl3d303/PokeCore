@@ -83,7 +83,7 @@ export default function DsBattleBand(p: DsBandProps) {
           <DsCanvas img={img} k={box.k} dpr={box.dpr} />
           {p.kind === 'actions' && p.list.slice(0, 4).map((a, i) => hit(actionBox(i), a.text, i, a.onPick, a.disabled))}
           {p.kind === 'moves' && p.moves.slice(0, 4).map((m, i) => hit(moveBox(i), m.name, i, m.onPick, m.disabled))}
-          {p.kind === 'moves' && onBack && hit(PANEL.back, tr('RETOUR', 'BACK'), -1, onBack)}
+          {p.kind === 'moves' && onBack && hit(PANEL.back, tr('RETOUR', 'BACK'), 4, onBack)}
         </div>
       )}
     </div>

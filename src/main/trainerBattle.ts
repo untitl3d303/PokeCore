@@ -16,6 +16,8 @@ import { HOENN_STARTERS } from '@shared/randomizer/species'
 import { sinnohTrainerId } from '@shared/sinnohFlags'
 import { platinumRom } from './sinnohData'
 import { sinnohTrainerSetup } from './sinnohTrainers'
+import { unysRom } from './unysData'
+import { unysTrainerId, unysTrainerSetup } from './unysTrainers'
 
 // Noms des classes de dresseurs (ROM) : repérer Champions d'arène, Conseil 4 et Maître.
 async function classNames(sha1: string): Promise<string[]> {
@@ -36,6 +38,7 @@ export interface TrainerSetup {
   clsName?: string // Sinnoh : nom de classe lu dans la ROM Platine (remplace battle-text.json)
   items: number[] // objets que le dresseur utilise en combat (numéros d'objets de la ROM)
   double: boolean // combat double (drapeau de la fiche du dresseur dans la ROM, au moins 2 monstres)
+  shape?: 'triple' | 'rotation' // Blanc 2 : combat à trois
 }
 
 // Numéro national -> espèce Showdown.
@@ -57,6 +60,11 @@ export async function loadTrainer(sha1: string, id: number, rivalName: string, r
   if (ds !== null) {
     const rom = await platinumRom()
     return rom ? sinnohTrainerSetup(rom, ds, { diff, badges: ctx.badges, rate, rivalName }) : null
+  }
+  const unys = unysTrainerId(id) // Unys : équipe lue dans la ROM Blanc 2
+  if (unys !== null) {
+    const rom = await unysRom()
+    return rom ? unysTrainerSetup(rom, unys, { diff, badges: ctx.badges, rate, rivalName }) : null
   }
   await trainerStart.run?.().catch(() => undefined)
   let table: TrainerData[]

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TeamMonView } from '@shared/team'
 import { tr } from '@shared/lang/tr'
+import UnysBag from './unysBag'
+import { useUnysKit } from './unysKit'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
 import ItemIcon from './ItemIcon'
@@ -133,6 +135,7 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
     }
   }, [all, initialKey, started])
 
+  const unys = useUnysKit() // écrans de Blanc 2 (le clavier reste celui d'ici)
   const useOn = useCallback(
     async (slot: number) => {
       const it = items?.[sel]
@@ -291,9 +294,8 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, items, team, sel, target, useOn, forgetOpts, forgetSel, forgetPick, choose, evo, learn, caseOpen, bar, refresh])
 
-  return (
-    <MenuFrame className="bag2">
-      {caseOpen && <BlockCaseScreen onClose={() => setCaseOpen(false)} />}
+  const overlays = (
+    <>
       {learn && (
         <MoveLearnPanel
           uid={learn.uid}
@@ -315,6 +317,65 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
           }}
         />
       )}
+    </>
+  )
+
+  if (unys)
+    return (
+      <>
+        <UnysBag
+          kit={unys}
+          pockets={POCKETS.map((p) => p.label)}
+          pocket={pocket}
+          fixed={Boolean(choose && choose.pocket >= 0)}
+          turnPocket={(d) => {
+            setPocket((p) => (p + d + POCKETS.length) % POCKETS.length)
+            setSel(0)
+            setTarget(null)
+          }}
+          items={items ?? []}
+          sel={sel}
+          bar={bar}
+          msg={msg}
+          team={team}
+          target={target}
+          giving={giving}
+          forget={forgetOpts}
+          forgetSel={forgetSel}
+          verb={verb}
+          compatLabel={COMPAT_LABEL}
+          pickItem={(i) => {
+            setMsg('')
+            setSel(i)
+          }}
+          use={() => (cur?.field ? void useOn(0) : team.length > 0 && setTarget(0))}
+          give={() => {
+            setGiving(true)
+            setTarget(0)
+          }}
+          pickTarget={(i) => {
+            setTarget(i)
+            void useOn(i)
+          }}
+          forgetPick={(i) => void forgetPick(i)}
+          cancel={() => {
+            if (choose) choose.onPick(null)
+            else if (forgetOpts) setForgetOpts(null)
+            else if (target !== null) {
+              setTarget(null)
+              setGiving(false)
+            } else onClose()
+          }}
+          choose={choose && cur ? () => choose.onPick(cur.num) : undefined}
+        />
+        {(learn || evo) && <div className="absolute inset-0 z-40">{overlays}</div>}
+      </>
+    )
+
+  return (
+    <MenuFrame className="bag2">
+      {caseOpen && <BlockCaseScreen onClose={() => setCaseOpen(false)} />}
+      {overlays}
       <div className="bag2-tabs flex shrink-0 items-center gap-1">
         {POCKETS.map((p, i) => (choose && choose.pocket >= 0 && p.id !== choose.pocket ? null : (
           <button

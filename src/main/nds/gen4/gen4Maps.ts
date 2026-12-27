@@ -61,7 +61,16 @@ export function findHeaderTables(code: Buffer, n: number, c: Counts): number[] {
   return hits
 }
 
+// Lus une fois par ROM ouverte : la recherche de la table dans le code coûte 50 à 90 ms, et chaque carte la redemandait.
+const headers = new WeakMap<NdsRom, ZoneHeader[]>()
+
 export function readZoneHeaders(rom: NdsRom): ZoneHeader[] {
+  let h = headers.get(rom)
+  if (!h) headers.set(rom, (h = findZoneHeaders(rom)))
+  return h
+}
+
+function findZoneHeaders(rom: NdsRom): ZoneHeader[] {
   if (isHgss(rom)) return readHgssZones(rom)
   const names = rom.file(ZONE_NAMES)
   const n = names.length / 16

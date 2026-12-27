@@ -20,6 +20,7 @@ export interface SinnohTownFly {
   index: number
   x: number // case d'arrivée
   y: number
+  lit?: { image: string; x: number; y: number; w: number; h: number } // icône éclairée de la ville, en pixels de la carte
 }
 
 export interface SinnohTownData {
@@ -30,7 +31,11 @@ export interface SinnohTownData {
   names: Record<number, string> // numéro de lieu -> nom
   fly: SinnohTownFly[] // villes déjà visitées
   spots: SinnohTownSpot[]
+  marks?: { cursor: number; player: number } // largeur des repères en pixels de la carte (sinon 16)
   geo?: { w: number; h: number } // Johto : taille de sa carte (shared/johtoTownMap)
+  info?: Record<string, { area?: string; land?: string }> // « x,z » -> descriptions du lieu
+  flyImage?: string // la même avec la flèche du Vol dans le bandeau
+  flyPrompt?: string // Sinnoh : la carte a son bandeau, le nom s'y écrit
 }
 
 export const mapPixel = (x: number, z: number): { x: number; y: number } => ({ x: MAP_ORIGIN.x + MAP_STEP * x, y: MAP_ORIGIN.y + MAP_STEP * z })

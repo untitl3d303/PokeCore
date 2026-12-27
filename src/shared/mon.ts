@@ -51,14 +51,28 @@ export interface StoredMon {
   ribbons?: string[] // rubans reçus hors concours ('effort' : Poivressel ; 'artist' : peintre de Nénucrique)
   contestRibbons?: number[] // rubans de concours par catégorie (sang-froid, beauté, grâce, intelligence, robustesse) : 0 aucun, 1 à 4 = Normal, Super, Hyper, Maître
   tradedIn?: true // reçu par échange : ne compte pas pour le dex Shiny (sauf évolution par échange)
+  metLevel?: number // Unys : niveau à la rencontre
   shinyOdds?: number // Shiny : taux réel de son tirage (1 sur N) ; absent = Shiny d'avant le step 501
   candyMode?: true // né ou monté dans une partie en mode Super Bonbon : pas légitime en Arène
   sinnohRibbons?: number[] // rubans de concours de Sinnoh (même forme que contestRibbons, comptés à part)
   cond?: Partial<import('./pokeblock').Conditions> // conditions de concours (sang-froid, beauté, grâce, intelligence, robustesse, lustre) données par les blocs ; absent = 0
 }
 
+export interface UnysBoat {
+  rooms: { model: number; kind: number; trainer: number; values: [number, number]; done: boolean }[] // sorte : 0 Dresseur, 1 passager, 2 couple
+  sides: number[] // Dresseurs par bord puis par couleur de porte
+  clock: number // images écoulées
+  stopped: boolean
+}
+
 export interface SaveData {
   money: number // PROVISOIRE : 3000 au départ
+  unysTraded?: Record<number, { species: string; level: number; ability: string; nature: string; gender: 'M' | 'F' | 'N'; nickname?: string }> // Unys : monstres donnés aux habitants
+  unysSteps?: { count: number; on: boolean } // Unys : podomètre d'un habitant
+  unysGymTeams?: Record<number, number[]> // Unys : espèces qui ont gagné chaque Badge
+  unysBoat?: UnysBoat // Unys : croisière en cours
+  unysHollows?: import('./unysRunHollow').UnysHollows // Unys : Trouées Cachées
+  unysFused?: StoredMon // Unys : dragon fusionné avec Kyurem (Pointeaux ADN)
   contestWinners?: (import('./contestHall').ContestWinnerSave | null)[] // gagnants des concours (13 places, voir contestHall) : tableaux du Hall et du Musée de Nénucrique
   berryPowder?: number // Poudre Baies (Pot Poudre), 0 à 99999
   berryCrushRecords?: number[] // meilleures vitesses du Croque-Baies (2, 3, 4, 5 joueurs), en 256es d'appuis par seconde
@@ -178,6 +192,7 @@ export interface SlotSummary {
   introDone: boolean
   random: RandomOptions | null
   region: Region
+  busy?: boolean // ouverte dans l'autre partie (mode 2J scindé) : ni jouable ni supprimable d'ici
 }
 
 // Sac de départ vide, comme dans le jeu (les objets viennent de l'histoire).

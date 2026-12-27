@@ -1,4 +1,7 @@
-import { isJohto, isSinnoh } from './sinnohPlay'
+import { isJohto, isSinnoh, isUnys } from './sinnohPlay'
+import { itemToUnys } from '@shared/unysItems'
+import { UNYS_WINGS, useUnysWing } from './unysItemData'
+import { isUnysSplicer, useUnysSplicer } from './unysFusion'
 import { tr } from '@shared/lang/tr'
 import { DS_ITEM_BASE, itemToDs } from '@shared/sinnohItems'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
@@ -61,7 +64,7 @@ export async function tmMoveOf(n: number): Promise<ReturnType<typeof gameDex.mov
 
 // Une attaque apparue avec la 4e génération suit la liste des CT de cette génération.
 export const canLearnTm = async (species: string, moveId: string): Promise<boolean> =>
-  gameDex.moves.get(moveId).gen > 3 && !isSinnoh() ? ((await gameDex.learnsets.get(species)).learnset?.[moveId] ?? []).some((s) => s.startsWith('4M')) : learnsBy(species, moveId, 'M')
+  gameDex.moves.get(moveId).gen > 3 && !isSinnoh() && !isUnys() ? ((await gameDex.learnsets.get(species)).learnset?.[moveId] ?? []).some((s) => s.startsWith('4M')) : learnsBy(species, moveId, 'M')
 
 // Sac complet : les CT/CS portent le nom de leur attaque (« CT01 Mitra-Poing ») et l'aptitude de chaque équipier.
 export async function buildBagFull(save: SaveData, names: GameNames | null): Promise<BagEntry[]> {
@@ -85,7 +88,7 @@ const FLUTES = [42, 43] // Flûtes Noire et Blanche : traitées dans ipc.ts
 // Cherche VS : utilisé sur la carte (renderer game/vsSeekerField.ts), jamais par useBagItem.
 const NO_TARGET = (n: number): boolean => n === HONEY || n === VS_SEEKER_ITEM || n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in BIKE_ITEMS || rodOfItem(n) !== null
 export const isUsable = (n: number | null): boolean =>
-  n !== null && (n === VS_SEEKER_ITEM || n === HONEY || n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || isDsTm(n) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH)
+  n !== null && (n === VS_SEEKER_ITEM || n === HONEY || n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || isDsTm(n) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH || n in UNYS_WINGS || isUnysSplicer(n))
 
 export function itemLabel(key: string, names: GameNames | null): string {
   const n = itemNumberOf(key)
@@ -100,6 +103,7 @@ export function buildBag(save: SaveData, names: GameNames | null): BagEntry[] {
   return Object.entries(save.items)
     // à Sinnoh, un objet qui n'existe qu'en 3e génération n'a pas de nom : il n'apparaît pas
     .filter(([key, n]) => n > 0 && !(isSinnoh() && itemNumberOf(key) > 0 && !itemToDs(itemNumberOf(key))))
+    .filter(([key]) => !(isUnys() && itemNumberOf(key) > 0 && !itemToUnys(itemNumberOf(key)))) // à Unys : même règle
     .sort(([a], [b]) => itemNumberOf(a) - itemNumberOf(b))
     .map(([id, count]) => {
       const n = itemNumber(id)
@@ -291,6 +295,13 @@ export async function useBagItem(save: SaveData, key: string, slot: number, name
     if (n === SACRED_ASH) return useSacredAsh(save, key)
     if (n in VITAMINS) return useVitamin(save, key, n, slot)
     if (n in PP_ITEMS || n === PP_UP || n === PP_MAX) return usePpItem(save, key, n, slot, names, forget)
+  }
+  if (n !== null && isUnysSplicer(n) && (save.items[key] ?? 0) >= 1) return useUnysSplicer(save, n, slot, names, forget)
+  if (n !== null && n in UNYS_WINGS && (save.items[key] ?? 0) >= 1) {
+    const fed = save.party[slot]
+    if (!fed || !useUnysWing(fed, n)) return { ok: false, message: msg().noEffect }
+    consume(save, key)
+    return { ok: true, message: msg().statUp }
   }
   if (n === RARE_CANDY) return useRareCandy(save, key, slot, names)
   if (n !== null && ((n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || isDsTm(n)) && (save.items[key] ?? 0) >= 1) return teachTm(save, key, n, slot, names, forget)

@@ -66,12 +66,12 @@ const wrap = (t: number, size: number, repeat: boolean, mirror: boolean): number
 }
 
 /** Particules d'un système ; `flip` = caméra retournée (demi-tour à l'écran). */
-export function drawSystem(dst: Img, sys: ParticleSystem, flip = false): void {
+export function drawSystem(dst: Img, sys: ParticleSystem, flip = false, project?: (v: readonly number[]) => number[]): void {
   const side = flip ? -1 : 1
   for (const q of particleQuads(sys)) {
     const tex = sys.spa.textures[q.texture]
     if (!tex) continue
-    const p = q.v.map((v) => [128 + v[0] * SCALE * side, 96 - v[1] * SCALE * side])
+    const p = q.v.map((v) => project?.(v) ?? [128 + v[0] * SCALE * side, 96 - v[1] * SCALE * side])
     for (const [a, b, c] of [[0, 1, 2], [0, 2, 3]]) {
       const [x0, y0] = p[a]
       const [ux, uy] = [p[b][0] - x0, p[b][1] - y0]

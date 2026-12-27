@@ -11,6 +11,8 @@ import {
 } from '@shared/gamepad'
 import { getBindings, isPaused } from '../game/controls'
 import { onInputReset } from './inputReset'
+import { duoPad } from '@shared/twin'
+import { getTwin } from '../twin/twinState'
 
 // Manette : lue à chaque image (navigator.getGamepads), changée en vraies touches du clavier (événements
 // synthétiques) pour que la carte, les dialogues, le combat et tous les menus la comprennent sans rien changer.
@@ -61,6 +63,7 @@ const sent = new Map<string, SynthKey>()
 // boutons à ignorer jusqu'à leur relâchement (après une remise à zéro : A qui a ouvert un menu ne doit pas le valider)
 const blocked = new Set<number>()
 let prevPressed: number[] = []
+let wasFront = true
 
 function dispatchKey(type: 'keydown' | 'keyup', k: SynthKey, repeat = false): void {
   const target = (document.activeElement as HTMLElement | null) ?? document.body
@@ -75,6 +78,10 @@ function emit(ev: PadEvent): void {
     const k = sent.get(ev.action)
     sent.delete(ev.action)
     if (k) dispatchKey('keyup', k)
+    return
+  }
+  if (ev.action === 'swap') {
+    if (getTwin()?.mode === 'solo') window.api.twinSwap()
     return
   }
   const out = padOutput(ev.action, isPaused(), getBindings().back.code)
@@ -102,6 +109,8 @@ function release(block: boolean): void {
 function pickPad(): Gamepad | null {
   const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter((p): p is Gamepad => !!p && p.connected) : []
   status = { ...status, count: pads.length }
+  const twin = getTwin()
+  if (twin?.mode === 'duo') return duoPad(pads, twin.input, twin.otherInput) // deux joueurs : chacun la sienne
   return pads.find((p) => p.mapping === 'standard') ?? pads[0] ?? null
 }
 
@@ -122,8 +131,14 @@ function frame(): void {
   status = { id: pad.id, standard: pad.mapping === 'standard', pressed, count: status.count }
   for (const b of [...blocked]) if (!pressed.includes(b)) blocked.delete(b)
 
-  // fenêtre en arrière-plan : la manette ne joue pas (Chromium la lit quand même)
-  if (!document.hasFocus()) {
+  // fenêtre en arrière-plan : la manette ne joue pas (Chromium la lit quand même). En duo, l'autre moitié peut avoir le
+  // clavier : il suffit que le jeu soit au premier plan.
+  const twin = getTwin()
+  const front = twin?.mode === 'duo' ? twin.front : document.hasFocus()
+  // un seul joueur vient de passer ici : ce qu'il tient encore (le bouton qui change de partie) attend d'être relâché
+  if (front && !wasFront && twin?.mode === 'solo') for (const b of pressed) blocked.add(b)
+  wasFront = front
+  if (!front) {
     if (state.dir || state.held.size > 0) release(false)
     prevPressed = pressed
     return

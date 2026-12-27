@@ -113,7 +113,7 @@ export default function FrameSection() {
   const [regions, setRegions] = useState<Region[]>([])
   useEffect(() => {
     let alive = true
-    void window.api.listRoms().then((roms) => alive && setRegions(REGIONS.map((r) => r.id).filter((id) => roms[id])))
+    void window.api.listRoms().then((roms) => alive && setRegions(REGIONS.map((r) => r.id).filter((id) => roms[id] && id !== 'unys')))
     return () => {
       alive = false
     }

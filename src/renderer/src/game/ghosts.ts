@@ -3,13 +3,13 @@ import { frameFor } from '@shared/npcMove'
 import { gaitOf, GBA_FRAME_MS, poseFrame, stepMs, stepPose } from '@shared/gait'
 import type { PlayerState } from '@shared/coop/presence'
 import { ghostSheet, planGhost } from '@shared/coop/ghostPose'
-import { ensureAvatarTexture } from './avatarTexture'
+import { ensureAvatarTexture, friendSkin } from './avatarTexture'
 import { assignNameColors } from '@shared/coop/nameColor'
 import { getRenderScale } from './gameScale'
 import { SURF_HOP, SurfBlob } from './surfBlob'
 import type { BlobDir } from '@shared/fieldFx'
 import { Follower, picKey } from './follower'
-import { getMapRegion } from './neighbors'
+import { getPlayRegion } from './neighbors'
 import { bikeGirl } from './bikeState'
 import { raise } from './liftSprite'
 import { lastElevation, spriteDepth } from '@shared/elevation'
@@ -118,8 +118,8 @@ export class GhostLayer {
     const g = this.items.get(name)
     if (!g) {
       const [px, py] = pixel(s)
-      const look = composed(s)
-      const sprite = this.scene.add.sprite(px, py, (look && ensureAvatarTexture(this.scene, look)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(spriteDepth(py, this.startZ(s.x, s.y))).setAlpha(0.9).setData('player', true)
+      const skin = friendSkin(getPlayRegion(), s.look, s.girl)
+      const sprite = this.scene.add.sprite(px, py, (skin && ensureAvatarTexture(this.scene, getPlayRegion(), skin)) || (this.sheet ?? 'player')).setOrigin(0.5, 1).setDepth(spriteDepth(py, this.startZ(s.x, s.y))).setAlpha(0.9).setData('player', true)
       const label = this.scene.add
         .text(px, py - 22, name, { fontFamily: 'Arial, sans-serif', fontStyle: 'bold', fontSize: '7px', color: '#ffffff', stroke: '#000000', strokeThickness: 1.6, resolution: Math.max(2, getRenderScale() * 2) })
         .setOrigin(0.5, 1)
@@ -252,8 +252,8 @@ export class GhostLayer {
     g.sprite.setFlipX(s.dir === 'right')
     const kind = ghostSheet(s, !!this.surfSheet, !!this.bikeSheet, !!this.diveSheet)
     const ride = kind === 'dive' ? this.diveSheet : kind === 'surf' ? this.surfSheet : kind === 'bike' ? this.bikeSheet : null
-    const look = composed(s)
-    const key = look && !ride ? ensureAvatarTexture(this.scene, look) : null
+    const skin = ride ? null : friendSkin(getPlayRegion(), s.look, s.girl)
+    const key = skin && ensureAvatarTexture(this.scene, getPlayRegion(), skin)
     if (key) {
       if (g.sprite.texture.key !== key) g.sprite.setTexture(key)
       g.sprite.setFrame(poseFrame(g.sprite.texture.frameTotal - 1, s.dir, walk, run)) // frameTotal compte __BASE
@@ -295,11 +295,6 @@ export class GhostLayer {
   clear(): void {
     this.set([])
   }
-}
-
-// Sinnoh : on montre les planches de la carte, jamais le personnage composé à partir des morceaux d'une autre ROM.
-function composed(s: PlayerState): PlayerState['look'] {
-  return (getMapRegion() as string) === 'sinnoh' ? undefined : s.look
 }
 
 function pixel(s: { x: number; y: number }): [number, number] {

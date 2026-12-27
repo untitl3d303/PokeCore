@@ -35,9 +35,20 @@ interface G4BallTarget {
   slot?: 0 | 1
 }
 
+/** Dresseur vu de dos qui lance : sa place au départ, et la durée de ses trois premières poses (en images de sprite). */
+export interface G4Thrower {
+  x: number
+  y: number
+  poses: number[]
+}
+/** Il quitte l'écran pendant son geste : pixels par tour. */
+export const G4_THROW_STEP = 5
+// place de la Ball dans sa main à chacune des poses (code du combat) ; à la quatrième, elle part
+const HAND = [[0, 128], [-34, 4], [-28, -11], [50, -12]]
+
 export type G4BallRequest = G4BallTarget &
   (
-    | { kind: 'send'; side: 0 | 1; seals?: PlacedSeal[] } // 0 : le joueur ou son partenaire lance, 1 : la Ball de l'adversaire s'ouvre sur place
+    | { kind: 'send'; side: 0 | 1; seals?: PlacedSeal[]; thrower?: G4Thrower } // 0 : le joueur ou son partenaire lance, 1 : la Ball de l'adversaire s'ouvre sur place
     | { kind: 'recall'; side: 0 | 1 } // la créature rentre : teinte, rétrécissement vers ses pieds
     | { kind: 'capture'; shakes: 0 | 1 | 2 | 3; caught: boolean } // vise l'adversaire
   )
@@ -80,7 +91,7 @@ export class G4Ball {
     const [x, y] = worldPos(positions, this.type, 0)
     const p = toScreen(x, y)
     this.spot = { x: p.x - BURST_SHIFT[this.type][0], y: p.y + BURST_SHIFT[this.type][1] }
-    if (req.kind === 'send') this.send(req.side)
+    if (req.kind === 'send') this.send(req.side, req.thrower)
     else if (req.kind === 'recall') this.recall()
     else this.capture(req.shakes, req.caught)
   }
@@ -161,13 +172,30 @@ export class G4Ball {
     })
   }
 
-  private send(side: 0 | 1): void {
+  // la Ball suit la main pendant le geste ; rend le point d'où elle part
+  private hold(by: G4Thrower): { x: number; y: number } {
+    const last = by.poses.reduce((n, t) => n + t, 0) / 2 // deux images de sprite par tour
+    const put = (t: number): void => {
+      let pose = 0
+      for (let at = t * 2; pose < by.poses.length && at >= by.poses[pose]; pose++) at -= by.poses[pose]
+      this.ball.x = by.x - G4_THROW_STEP * t + HAND[pose][0]
+      this.ball.y = by.y + HAND[pose][1]
+    }
+    put(last)
+    const out = { x: this.ball.x, y: this.ball.y }
+    put(0)
+    let t = 0
+    this.span(Math.round(last), () => put(t++))
+    return out
+  }
+
+  private send(side: 0 | 1, thrower?: G4Thrower): void {
     const land = { x: LAND[this.type][0], y: LAND[this.type][1] }
     this.mon.hidden = true
     this.ball.x = side ? land.x : 10
     this.ball.y = side ? land.y : 100
     if (side) this.span(12, () => undefined)
-    else this.fly({ x: 10, y: 100 }, land, 20, 48)
+    else this.fly(thrower ? this.hold(thrower) : { x: 10, y: 100 }, land, 20, 48)
     const seals = this.data.puffs?.length ? new SealPuffs(this.data.puffs, this.spot) : null
     this.open(seals && !seals.empty ? null : this.data.burst, (k) => {
       this.mon.hidden = false

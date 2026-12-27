@@ -49,9 +49,10 @@ export async function moveLearnView(save: SaveData, uid: string, names: GameName
   if (!mon || mon.egg !== undefined) return null // un oeuf n'apprend rien
   const all = await relearnableMoves(mon)
   const list = only ? all.filter((m) => only.includes(m.id)) : all
-  const view = (id: string): { id: string; name: string; type: string; power: number; pp: number } => {
+  const view = (id: string): MoveLearnView['known'][number] => {
     const m = gameDex.moves.get(id)
-    return { id, name: label(id, names), type: m.type, power: m.basePower, pp: m.pp }
+    const category = m.category === 'Physical' ? 0 : m.category === 'Special' ? 1 : 2
+    return { id, name: label(id, names), type: m.type, power: m.basePower, pp: m.pp, num: m.num, category, accuracy: m.accuracy === true ? 0 : m.accuracy }
   }
   return {
     monName: mon.nickname || names?.species[gameDex.species.get(mon.species).num] || gameDex.species.get(mon.species).name,

@@ -3,6 +3,7 @@
 import { canvas, type Img } from '../../../shared/dsImg'
 import type { CookArt, CookSounds, CookTexts } from '../../../shared/sinnohPoffinBox'
 import { dsPng } from '../dsSprites'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { openSdat } from '../sdat'
 import { readNcgr } from './gen4Gfx'
@@ -29,7 +30,7 @@ const safe = (make: () => string): string => {
 }
 
 export function cookTexts(rom: NdsRom): CookTexts {
-  const bank = rom.narc(TEXT_ARCHIVE).map(readGen4Text).find((t) => t.length === 26 && /CUISSON/.test(t[9] ?? ''))
+  const bank = rom.narc(TEXT_ARCHIVE).map(readGen4Text).find((t) => t.length === 26 && dsWord(rom)(/CUISSON/, /RESULTS/).test(t[9] ?? ''))
   if (!bank) throw new Error('textes de la cuisson introuvables')
   const flat = (i: number): string => bank[i].replace(/[\n\r\f]+/g, ' ').trim()
   return {

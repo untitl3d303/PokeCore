@@ -2,6 +2,7 @@
 // forme. HeartGold n'en a pas besoin : son guichet est un script avec ses propres listes et prix.
 import { itemFromDs } from '../../../shared/sinnohItems'
 import { readArm9 } from '../ndsIcons'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { TEXT_ARCHIVE } from './gen4Names'
 import { readGen4Text } from './gen4Text'
@@ -58,10 +59,12 @@ export function readDsFrontierShop(rom: NdsRom): DsFrontierShop {
   const rest = lists.filter((l) => !l.some(isTm) && tm.length === 1 && l.length + tm[0].length === prices.size)
   if (tm.length !== 1 || rest.length !== 1) throw new Error("Zone de Combat : listes du Service d'Échange introuvables")
   // banque de la boutique : la seule qui a à la fois une somme en argent et une somme en PCo
-  const unit = (s: string, u: string): boolean => new RegExp(`^\\{13\\d:[^}]*\\} ${u}$`).test(s)
-  const banks = rom.narc(TEXT_ARCHIVE).map(readGen4Text).filter((b) => b.some((s) => unit(s, '₽')) && b.some((s) => unit(s, 'PCo')))
+  const w = dsWord(rom)
+  const points = w('PCo', 'BP')
+  const unit = (s: string, u: string): boolean => new RegExp(w(`^\\{13\\d:[^}]*\\} ${u}$`, u === '₽' ? '^₽\\{13\\d:[^}]*\\}$' : `^\\{13\\d:[^}]*\\} ${u}$`)).test(s)
+  const banks = rom.narc(TEXT_ARCHIVE).map(readGen4Text).filter((b) => b.some((s) => unit(s, '₽')) && b.some((s) => unit(s, points)))
   if (banks.length !== 1) throw new Error("Zone de Combat : textes du Service d'Échange introuvables")
-  const k = banks[0].findIndex((s) => unit(s, 'PCo'))
+  const k = banks[0].findIndex((s) => unit(s, points))
   got = {
     lists: [tm[0].map(itemFromDs), rest[0].map(itemFromDs)],
     prices: new Map([...prices].map(([item, p]) => [itemFromDs(item), p])),

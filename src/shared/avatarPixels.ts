@@ -23,6 +23,7 @@ export const BOTTOM = 6
 export const SHOES = 7
 
 export interface Seg {
+  label: (f: number) => void // découpe l'image f si ce n'est pas déjà fait : à appeler avant de lire `lab` ou `skin`
   s: PartSheet
   frames: number // images découpées (9, ou 18 avec la course)
   eye: number // ligne des yeux (image de face, debout)

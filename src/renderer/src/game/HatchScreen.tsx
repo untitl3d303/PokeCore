@@ -5,6 +5,8 @@ import { audio, SCENE_BGM, SE } from '../audio'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
 import NicknameDialog from './NicknameDialog'
+import UnysHatch from './unysHatch'
+import { useUnysKit } from './unysKit'
 import { MonFrontOnce } from './gbaMonAnimCanvas'
 import type { MonAnims } from '@shared/monAnim'
 
@@ -44,12 +46,19 @@ export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: (
   const [phase, setPhase] = useState<'anim' | 'text' | 'ask' | 'nick' | 'cry'>('anim')
   const [yes, setYes] = useState(true)
   const [name, setName] = useState(hatch.name)
+  const unys = useUnysKit()
+  const songs = useRef<{ intro: number; loop: number; done: number }>({ intro: SCENE_BGM.evolutionIntro, loop: SCENE_BGM.evolution, done: SE.evolved })
 
   useEffect(() => {
     let alive = true
     void window.api.getEggGfx().then((g) => alive && setGfx(g))
     void window.api.getBattleSprites(hatch.species, hatch.shiny).then((s) => alive && (setMon(s.front), setMonAnim(s.anim)))
-    void audio.playChain(SCENE_BGM.evolutionIntro, SCENE_BGM.evolution) // musique de l'éclosion (comme l'évolution)
+    // musique de l'éclosion : celle de l'évolution, dans les numéros du jeu en cours (Émeraude n'a pas ceux de Rouge Feu)
+    void Promise.resolve(window.api.getGbaEvolution()).catch(() => null).then((art) => {
+      if (!alive) return
+      if (art) songs.current = art.sounds
+      void audio.playChain(songs.current.intro, songs.current.loop)
+    })
     return () => {
       alive = false
     }
@@ -58,7 +67,7 @@ export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: (
   // la boucle d'images : l'état de chaque image est recalculé à partir du numéro d'image
   const state = useRef({ eggFrame: 0, shards: [] as Shard[], last: -1 })
   useEffect(() => {
-    if (!gfx) return
+    if (!gfx || unys) return
     const s = state.current
     const t0 = performance.now()
     let raf = 0
@@ -109,7 +118,7 @@ export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: (
     if (!monAnim) void audio.playCry(hatch.species)
     const timer = setTimeout(() => {
       if (!alive) return
-      void audio.playSe(SE.evolved)
+      void audio.playSe(songs.current.done)
       setPhase('text')
     }, Math.max(1300, ((monAnim?.front.ticks.length ?? 0) * 1000) / 60 + 200))
     return () => {
@@ -149,6 +158,33 @@ export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: (
   const sprite = (src: string | null, w: number, h: number, x: number, y: number, extra: React.CSSProperties = {}): React.ReactNode =>
     src ? <div style={{ position: 'absolute', left: x, top: y, width: w, height: h, backgroundImage: `url(${src})`, imageRendering: 'pixelated', ...extra }} /> : null
 
+  const nickname = phase === 'nick' && (
+    <NicknameDialog
+      species={name}
+      initial={name}
+      onDone={(nick) => {
+        if (nick) setName(nick)
+        void (nick ? window.api.setNickname(hatch.slot, nick) : Promise.resolve()).then(finish)
+      }}
+    />
+  )
+  if (unys)
+    return (
+      <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black">
+        <UnysHatch
+          kit={unys}
+          species={hatch.species}
+          shiny={hatch.shiny}
+          message={phase === 'text' ? hatch.text : phase === 'ask' ? hatch.nickText.replace(/\n/g, ' ') : ''}
+          ask={phase === 'ask' ? yes : null}
+          onShown={() => (void audio.playSe(songs.current.done), setPhase('text'))}
+          onClick={() => phase === 'text' && setPhase('ask')}
+          onHover={setYes}
+          onPick={(v) => (v ? setPhase('nick') : finish())}
+        />
+        {nickname}
+      </div>
+    )
   return (
     <div className="fixed inset-0 z-[80] flex flex-col items-center justify-center gap-4 bg-black text-white">
       <div className="relative overflow-hidden bg-slate-900" style={{ width: 240 * SCALE, height: 160 * SCALE }}>
@@ -192,16 +228,7 @@ export default function HatchScreen({ hatch, onDone }: { hatch: Hatch; onDone: (
           </div>
         )}
       </div>
-      {phase === 'nick' && (
-        <NicknameDialog
-          species={name}
-          initial={name}
-          onDone={(nick) => {
-            if (nick) setName(nick)
-            void (nick ? window.api.setNickname(hatch.slot, nick) : Promise.resolve()).then(finish)
-          }}
-        />
-      )}
+      {nickname}
     </div>
   )
 }

@@ -2,6 +2,7 @@
 import { canvas } from '../../../shared/dsImg'
 import { SEAL_COUNT } from '../../../shared/sinnohSeals'
 import { readArm9 } from '../ndsIcons'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { dsPng } from '../dsSprites'
 import { isHgss } from '../hgss/hgssRom'
@@ -66,11 +67,12 @@ export function findSealStalls(a: Buffer, base: number): number[][] {
 export interface SealBanks { names: number; plurals: number; put: [bank: number, line: number]; choose: number }
 
 /** Banques de texte : noms (singulier, pluriel), message d'achat et messages de l'éditeur. -1 si absente. */
-export function findSealBanks(banks: string[][]): SealBanks {
-  const named = (t: string[]): boolean => t.length === SEAL_COUNT + 1 && /Cœur A/.test(t[1] ?? '')
-  const bought = (s: string): boolean => /placez\s+votre\s+achat[^]*Sceaux/.test(s)
+export function findSealBanks(banks: string[][], rom: { code: string }): SealBanks {
+  const w = dsWord(rom)
+  const named = (t: string[]): boolean => t.length === SEAL_COUNT + 1 && w(/Cœur A/, /Heart Seal A/).test(t[1] ?? '')
+  const bought = (s: string): boolean => w(/placez\s+votre\s+achat[^]*Sceaux/, /You placed[^]*Seal Case/).test(s)
   const put = banks.findIndex((t) => t.some(bought))
-  const picked = (x: string): boolean => x.startsWith('Choisissez une capsule')
+  const picked = (x: string): boolean => x.startsWith(w('Choisissez une capsule', 'Choose a capsule'))
   return {
     names: banks.findIndex(named),
     plurals: banks.map(named).lastIndexOf(true),
@@ -93,13 +95,13 @@ export function readGen4Seals(rom: NdsRom): Gen4Seals {
   if (got) return got
   const a = readArm9(rom)
   const banks = rom.narc(TEXT_ARCHIVE).map(readGen4Text)
-  const at = findSealBanks(banks)
+  const at = findSealBanks(banks, rom)
   const flat = (s: string | undefined): string => (s ?? '').replace(/\{[^}]*\}/g, '').replace(/[\n\r\f]+/g, ' ').trim()
   got = {
     kinds: findSealKinds(a, isHgss(rom)),
     stalls: findSealStalls(a, rom.read(0x28, 4).readUInt32LE(0)),
     names: [],
-    texts: { choose: flat(banks[at.choose]?.find((x) => x.startsWith('Choisissez une capsule'))), put: flat(banks[at.put[0]]?.[at.put[1]]), full: flat(banks[at.put[0]]?.[at.put[1] + 1]) }
+    texts: { choose: flat(banks[at.choose]?.find((x) => x.startsWith(dsWord(rom)('Choisissez une capsule', 'Choose a capsule')))), put: flat(banks[at.put[0]]?.[at.put[1]]?.replace(dsWord(rom)(/(?!)/, /the \{10a:[^}]*\}/), 'your purchase')), full: flat(banks[at.put[0]]?.[at.put[1] + 1]) }
   }
   got.names = got.kinds.map((k) => flat(banks[at.names]?.[k.name]))
   cache.set(rom, got)

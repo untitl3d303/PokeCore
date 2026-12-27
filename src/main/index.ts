@@ -1,16 +1,24 @@
-import { app, BrowserWindow, shell } from 'electron'
-import { join } from 'path'
+import { app, BrowserWindow } from 'electron'
 import { APP_NAME } from '@shared/constants'
 import { registerIpc } from './ipc'
 import { registerDuelIpc } from './duel'
 import { launcherSize, setWindowMode } from './windowSettings'
 import { applyPerfAtStartup } from './perfSettings'
-import { startLog, watchWindowLog } from './logFile'
+import { startLog } from './logFile'
+import { openGamePage, pagePrefs } from './page'
+import { engineConfig, runEngine } from './twin/engine'
+import { installTwinRouting } from './twin/host'
+import { registerTwinIpc } from './twin/launch'
+import { setMainWindow, twinWindow } from './twin/layout'
+import { openTryout } from './twin/tryout'
+
+// Moteur caché de la partie 2 (mode 2J scindé) : même programme, sans fenêtre ni rien de ce qui suit.
+const engine = engineConfig()
 
 // Une seule instance : un 2e lancement (double-clic en trop, raccourci) ramène la fenêtre déjà ouverte au lieu d'en
 // ouvrir une autre (deux launchers écrivaient les mêmes sauvegardes). POKECOOP_MULTI=1 garde le test à 2 sur un PC.
 const multi = process.env['POKECOOP_MULTI'] === '1'
-if (!multi && !app.requestSingleInstanceLock()) {
+if (!engine && !multi && !app.requestSingleInstanceLock()) {
   app.quit()
   process.exit(0)
 }
@@ -23,8 +31,18 @@ app.on('second-instance', () => {
   win.focus()
 })
 
-startLog() // journal pour les signalements de bug (avant tout le reste, pour voir les plantages au démarrage)
-applyPerfAtStartup() // moteur graphique / vsync : doit passer avant app.whenReady
+if (engine) {
+  runEngine(engine, registerGame)
+} else {
+  startLog() // journal pour les signalements de bug (avant tout le reste, pour voir les plantages au démarrage)
+  applyPerfAtStartup() // moteur graphique / vsync : doit passer avant app.whenReady
+  runGame()
+}
+
+function registerGame(): void {
+  registerIpc()
+  registerDuelIpc()
+}
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -40,42 +58,29 @@ function createWindow(): void {
     autoHideMenuBar: false,
     title: APP_NAME,
     backgroundColor: '#0f172a',
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
+    webPreferences: pagePrefs()
   })
 
   mainWin = win
-  watchWindowLog(win.webContents)
   win.setMenuBarVisibility(false)
   setWindowMode(win, 'launcher')
   win.once('ready-to-show', () => win.show())
-
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) shell.openExternal(url)
-    return { action: 'deny' }
-  })
-
-  const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (!app.isPackaged && devUrl) {
-    win.loadURL(devUrl)
-  } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  setMainWindow(win)
+  openGamePage(win.webContents)
 }
 
-app.whenReady().then(() => {
-  registerIpc()
-  registerDuelIpc()
-  createWindow()
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+function runGame(): void {
+  void app.whenReady().then(() => {
+    installTwinRouting(twinWindow)
+    registerGame()
+    registerTwinIpc()
+    createWindow()
+    openTryout()
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
   })
-})
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}

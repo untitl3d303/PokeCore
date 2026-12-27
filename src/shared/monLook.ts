@@ -18,7 +18,8 @@ export const FORM_IDS: Record<number, string[]> = {
   412: ['burmy', 'burmysandy', 'burmytrash'],
   413: ['wormadam', 'wormadamsandy', 'wormadamtrash'],
   422: ['shellos', 'shelloseast'],
-  423: ['gastrodon', 'gastrodoneast']
+  423: ['gastrodon', 'gastrodoneast'],
+  646: ['kyurem', 'kyuremwhite', 'kyuremblack'] // Unys : fusions
 }
 const SPOTTED = 327
 

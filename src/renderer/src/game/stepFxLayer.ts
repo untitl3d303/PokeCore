@@ -44,8 +44,12 @@ interface State {
   shadow: FxSprite | null
   seen: number
 }
+// genre de touffe d'une case : son image, ou rien
+const grassKind = (b: number): number | null => (R.isLongGrass(b) ? R.FXO.longGrass : R.isTallGrass(b) ? R.FXO.tallGrass : R.isSwampGrass(b) ? R.SWAMP_GRASS : null)
+
 interface Grass {
   fx: FxSprite
+  kind: number
   front?: FxSprite // skin composé : pointes d'herbe devant les pieds (la touffe entière passe derrière)
   cell: Cell
   long: boolean
@@ -258,29 +262,33 @@ export class StepFxLayer {
 
   private spawnGrass(a: FxActor, c: Cell, still: boolean): void {
     const beh = this.host.behaviorAt(c.x, c.y)
-    const long = R.isLongGrass(beh)
-    if (!long && !R.isTallGrass(beh)) return
+    const kind = grassKind(beh)
+    if (kind === null) return
+    const long = kind === R.FXO.longGrass
     const old = this.grass.find((g) => g.owner === a.sprite && same(g.cell, c))
     if (old) this.removeGrass(old)
-    const fx = this.make(long ? R.FXO.longGrass : R.FXO.tallGrass)
+    const fx = this.make(kind)
     if (!fx) return
     if (still) fx.end()
-    const g: Grass = { fx, cell: c, long, owner: a.sprite, elev: a.elev, dy: a.sprite.y - a.y, moved: false }
+    const g: Grass = { fx, kind, cell: c, long, owner: a.sprite, elev: a.elev, dy: a.sprite.y - a.y, moved: false }
     this.grass.push(g)
     this.placeGrass(g, 1)
   }
 
   // Devant qui est sur la case, derrière qui est plus bas ; les hautes herbes passent derrière pendant leur 1re image.
   private placeGrass(g: Grass, index: number): void {
-    const skin = !g.long && isCustomSkin(g.owner)
-    const behind = !g.long && (index === 0 || skin)
-    const base = spriteDepth(bottom(g.cell) + g.dy, g.elev)
+    const meta = this.assets!.meta
+    const swamp = g.kind === R.SWAMP_GRASS ? meta.swamp : undefined
+    const board = swamp ? { down: swamp.down, depth: 0 } : meta.billboard
+    const skin = !board && !g.long && isCustomSkin(g.owner)
+    const behind = !!swamp || (!board && !g.long && (index === 0 || skin))
+    const base = spriteDepth(bottom(g.cell) + g.dy + (board?.depth ?? 0), g.elev)
     const at = centre(g.cell)
-    g.fx.place(at.x, at.y, base + (behind ? -0.0005 : 0.0005), liftOf(g.owner))
+    g.fx.place(at.x, at.y + (board?.down ?? 0), base + (behind ? -0.0005 : 0.0005), liftOf(g.owner))
     this.placeFront(g, skin && index !== 0, base + 0.0005)
     // personnages plus grands (DS) : l'herbe devant eux ne monte pas plus haut que ce qui est caché
     const low = this.assets!.meta.longCover
-    if (g.long && low !== undefined) g.fx.img.setCrop(0, g.fx.img.frame.realHeight - low, g.fx.img.frame.realWidth, low)
+    if (g.long && low) g.fx.img.setCrop(0, g.fx.img.frame.realHeight - low, g.fx.img.frame.realWidth, low)
   }
 
   private placeFront(g: Grass, on: boolean, depth: number): void {
@@ -310,7 +318,7 @@ export class StepFxLayer {
       const beh = this.host.behaviorAt(g.cell.x, g.cell.y)
       const at = g.fx.tick(delta)
       if (st && !same(st.cell, g.cell) && !(st.dest && same(st.dest, g.cell))) g.moved = true
-      if (!st || !(g.long ? R.isLongGrass(beh) : R.isTallGrass(beh)) || (g.moved && at.done)) this.removeGrass(g)
+      if (!st || grassKind(beh) !== g.kind || (g.moved && at.done)) this.removeGrass(g)
       else this.placeGrass(g, at.done ? 1 : at.index)
     }
   }

@@ -9,6 +9,7 @@ import { gen4Species } from './nds/gen4/gen4GameData'
 import { dsMoveId } from './source/sinnohLearn'
 import { hgssHeroPic } from './nds/hgss/hgssHeroPic'
 import { gameDex } from './gameData'
+import { dsWord } from './nds/dsLang'
 import type { NdsRom } from './nds/ndsRom'
 import { isHgss } from './nds/hgss/hgssRom'
 import { readLeague } from './nds/gen4/gen4League'
@@ -48,7 +49,7 @@ export interface SinnohTrainerOptions {
 }
 
 /** Classe d'un Champion, du Conseil 4 ou du Maître : bonus de niveau de la Ligue. */
-const isLeague = (name: string): boolean => /^(Conseil 4|Maître)$/.test(name)
+const isLeague = (rom: NdsRom, name: string): boolean => dsWord(rom)(/^(Conseil 4|Maître)$/, /^(Elite Four|Champion)$/).test(name)
 
 /** Rival : le nom de ses fiches est le même que celui de sa première (fiche 248, combat de la Route 203). */
 const rivalName = (d: DsTrainers): string => d.names[248]
@@ -72,7 +73,7 @@ export async function sinnohTrainerSetup(rom: NdsRom, id: number, opts: SinnohTr
     // forme de la fiche (Ceriflor de l'est, Cheniselle sable...) ; au Random l'espèce tirée prend sa forme de base
     const sid = (num === m.species ? formSpecies(num, m.form) : null) ?? speciesId(num)
     if (!sid) continue
-    const level = scaleLevel(m.level, diff, opts.badges, isLeague(cls))
+    const level = scaleLevel(m.level, diff, opts.badges, isLeague(rom, cls))
     const made = { growthRate: opts.rate?.(sid), perfectIvs: diff.perfectIvs }
     const known = num === m.species ? m.moves.map(dsMoveId).filter((x): x is string => x !== null) : []
     const cover = diff.coverageMoves ? await coverageMoveset(sid, level) : []

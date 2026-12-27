@@ -1,4 +1,5 @@
-// Particules de Platine en WebGL, sur une toile 256 x 192 posée par-dessus l'image composée
+// Particules de Platine en WebGL, sur une toile de 192 lignes, plus large que l'écran de la console (GL_PAD de chaque
+// côté : en 16/9 les gerbes ne sont pas coupées à l'ancien bord), posée par-dessus l'image composée
 // (mêmes pixels, donc tous égaux ; bien plus rapide que le dessin logiciel quand elles couvrent l'écran).
 import { particleQuads } from '@shared/gen4Effect/draw'
 import type { SpaTexture } from '@shared/dsEffect/spa'
@@ -9,16 +10,17 @@ void main() { vt = t; vc = c; gl_Position = vec4(p, 0.0, 1.0); }`
 const FRAG = `precision mediump float; uniform sampler2D s; varying vec2 vt; varying vec4 vc;
 void main() { vec4 x = texture2D(s, vt) * vc; gl_FragColor = vec4(x.rgb * x.a, x.a); }`
 const STRIDE = 8
+export const GL_PAD = 128
 const SCALE = 4096 / 172
 
 /** Toiles rendues, prêtes à resservir : le navigateur limite le nombre de contextes WebGL vivants. */
 const free: Gen4ParticleGl[] = []
 
-/** Une toile de particules 256 x 192 (à rendre par `release`). */
+/** Une toile de particules (à rendre par `release`). */
 export function takeParticleGl(): Gen4ParticleGl {
   for (let old = free.pop(); old; old = free.pop()) if (!old.lost) return old
   const canvas = document.createElement('canvas')
-  canvas.width = 256
+  canvas.width = 256 + 2 * GL_PAD
   canvas.height = 192
   return new Gen4ParticleGl(canvas)
 }
@@ -96,7 +98,7 @@ export class Gen4ParticleGl {
         bound = tex
         for (const i of [0, 1, 2, 0, 2, 3]) {
           this.data.set(
-            [(q.v[i][0] * SCALE * side) / 128, (q.v[i][1] * SCALE * side) / 96, q.uv[i][0], q.uv[i][1], q.color[0] / 31, q.color[1] / 31, q.color[2] / 31, q.alpha / 31],
+            [(q.v[i][0] * SCALE * side) / (128 + GL_PAD), (q.v[i][1] * SCALE * side) / 96, q.uv[i][0], q.uv[i][1], q.color[0] / 31, q.color[1] / 31, q.color[2] / 31, q.alpha / 31],
             n
           )
           n += STRIDE

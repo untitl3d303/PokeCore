@@ -1,3 +1,4 @@
+import { NURSE_BOW_FRAME, NURSE_GRAPHICS, NURSE_GRAPHICS_EMERALD } from '@shared/nurse'
 import { engineOf, type Reader } from './gbaMaps'
 import { encodePngRgba } from './pngRgba'
 import { FISH_POSE_FRAMES } from '@shared/fishing'
@@ -111,7 +112,7 @@ function scanPalettes(r: Reader, firstTag: number): Map<number, number> | null {
   return null
 }
 
-// Planche en couleurs indexées (0 = transparent) + palette en RGB 24 bits : sert au personnage composé (avatarRom.ts).
+// Planche en couleurs indexées (0 = transparent) + palette en RGB 24 bits : sert aux skins (shared/skin).
 export interface IndexedSheet {
   id: number
   width: number
@@ -128,7 +129,7 @@ function readIndexed(r: Reader, id: number, info: number, palOff: number): Index
   const imgs = r.off(r.u32(info + 28))
   const need = (w * h) / 2
   const frameOffsets: number[] = []
-  const max = (engineOf(r) === 'emerald' ? FISH_GFX_EM : FISH_GFX).includes(id) ? FISH_POSE_FRAMES : hasRunAnims(r, info) ? RUN_SHEET_FRAMES : hasAcroAnims(r, info) ? ACRO_SHEET_FRAMES : MAX_FRAMES
+  const max = (engineOf(r) === 'emerald' ? FISH_GFX_EM : FISH_GFX).includes(id) ? FISH_POSE_FRAMES : hasRunAnims(r, info) ? RUN_SHEET_FRAMES : hasAcroAnims(r, info) ? ACRO_SHEET_FRAMES : id === (engineOf(r) === 'emerald' ? NURSE_GRAPHICS_EMERALD : NURSE_GRAPHICS) ? NURSE_BOW_FRAME + 1 : MAX_FRAMES
   for (let f = 0; f < max; f++) {
     const ptr = r.u32(imgs + f * 8)
     const size = r.u16(imgs + f * 8 + 4)

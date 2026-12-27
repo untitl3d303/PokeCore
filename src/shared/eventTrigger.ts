@@ -10,7 +10,7 @@ const varValue = (vars: Vars, id: number): number => (id >= VAR_BASE ? vars[id] 
 // Déclencheur 0 (Émeraude, TRIGGER_RUN_IMMEDIATELY) : le script tourne à chaque passage (soleil / sable de la Route 111).
 export function coordScriptAt(events: MapEvents, x: number, y: number, vars: Vars): number | null {
   for (const c of events.coords) {
-    if (c.x !== x || c.y !== y) continue
+    if (c.x !== x || c.y !== y || c.push) continue
     if (c.trigger === 0 && c.script !== 0) return c.script
     if (c.trigger < VAR_BASE) continue
     if (varValue(vars, c.trigger) === c.value) return c.script

@@ -57,6 +57,8 @@ function Tag({ bg, children }: { bg?: string; children: React.ReactNode }) {
 }
 
 export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }: Props) {
+  const turns = layout === 2 && !!items?.some((it) => it.side) // rotation : deux boutons de plus, à droite
+  const shown = !items ? [] : turns ? items : items.slice(0, layout === 3 ? 8 : 4)
   return (
     <div
       className="h-full w-full"
@@ -88,8 +90,8 @@ export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }
           </div>
         )}
         {layout !== 0 && items && (
-          <div className="grid min-w-0 flex-1 grid-rows-2 gap-2" style={{ gridTemplateColumns: layout === 3 ? 'repeat(3, minmax(0, 1fr)) minmax(0, 0.42fr)' : 'repeat(2, minmax(0, 1fr))' }}>
-            {items.slice(0, layout === 3 ? 8 : 4).map((it, i, all) => {
+          <div className="grid min-w-0 flex-1 grid-rows-2 gap-2" style={{ gridTemplateColumns: layout === 3 ? 'repeat(3, minmax(0, 1fr)) minmax(0, 0.42fr)' : turns ? 'repeat(2, minmax(0, 1fr)) minmax(0, 0.6fr)' : 'repeat(2, minmax(0, 1fr))' }}>
+            {shown.map((it, i, all) => {
               const nav = layout === 3 ? i - (all.length - 2) : -1 // 0 = page, 1 = retour
               const on = i === cursor && !it.disabled
               const c = it.color
@@ -103,7 +105,7 @@ export default function HudTextbox({ layout, lines, items, cursor = 0, onHover }
                   className="relative flex min-w-0 flex-col justify-center gap-1 px-4 py-1 text-left disabled:opacity-35"
                   style={{
                     clipPath: CUT,
-                    ...(nav >= 0 ? { gridColumn: 4, gridRow: nav + 1 } : layout === 3 ? { gridColumn: (i % 3) + 1, gridRow: Math.floor(i / 3) + 1 } : {}),
+                    ...(it.side ? { gridColumn: 3, gridRow: it.side } : nav >= 0 ? { gridColumn: 4, gridRow: nav + 1 } : layout === 3 ? { gridColumn: (i % 3) + 1, gridRow: Math.floor(i / 3) + 1 } : {}),
                     color: on ? '#fff' : soft(0.95),
                     background: [
                       on ? brackets('#fff', 10) : '',

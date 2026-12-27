@@ -1,133 +1,128 @@
-import { useEffect, useRef } from 'react'
-import { CLOTH_COLORS, HAIR_COLORS, LF, PIECE_NONE, SKIN_COLORS, pieceOf, type Look, type PieceLists } from '@shared/avatar'
-import { FRAME_W, type Slot } from '@shared/avatarRom'
-import { lookCanvas } from './game/avatarTexture'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { tr } from '@shared/lang/tr'
+import { poseFrame } from '@shared/gait'
+import type { Direction } from '@shared/maps'
+import { HAIRS, SKINS, type Skin } from '@shared/skin/skins'
+import { drawSheet, headOnly, TOP, twoParts, type Wardrobe } from '@shared/skin/wardrobe'
+import { viewUrl } from './game/avatarTexture'
 
-// Une seule page, sans onglets : une rangée par pièce (Corps, Coiffure, Chapeau). Chaque rangée montre le choix actuel
-// au milieu et ses voisins de chaque côté, tous sur mon personnage : on compare d'un coup d'oeil, flèches ou molette pour défiler.
-interface Row {
-  slot: Slot
-  fr: string
-  en: string
-  field: number
-  none: boolean
-  rows: [number, number] // lignes de l'image montrées dans la vignette
-  colors: { fr: string; en: string; field: number; list: number[] }[]
-}
-const ROWS: Row[] = [
-  {
-    slot: 'body', fr: 'Corps', en: 'Body', field: LF.body, none: false, rows: [8, 32],
-    colors: [
-      { fr: 'Teint', en: 'Skin', field: LF.skin, list: SKIN_COLORS },
-      { fr: 'Haut', en: 'Top', field: LF.topColor, list: CLOTH_COLORS },
-      { fr: 'Bas', en: 'Bottom', field: LF.bottomColor, list: CLOTH_COLORS },
-    ],
-  },
-  { slot: 'hair', fr: 'Coiffure', en: 'Hair', field: LF.hair, none: false, rows: [8, 26], colors: [{ fr: 'Couleur', en: 'Color', field: LF.hairColor, list: HAIR_COLORS }] },
-  { slot: 'hat', fr: 'Chapeau', en: 'Hat', field: LF.hat, none: true, rows: [8, 26], colors: [{ fr: 'Couleur', en: 'Color', field: LF.hatColor, list: CLOTH_COLORS }] },
+// Morceaux de l'écran « Mon personnage » : aperçu qui marche, grilles de têtes et de corps, couleurs montrées sur la tête.
+
+const DIRS: { dir: Direction; fr: string; en: string }[] = [
+  { dir: 'down', fr: 'Face', en: 'Front' },
+  { dir: 'up', fr: 'Dos', en: 'Back' },
+  { dir: 'left', fr: 'Côté', en: 'Side' }
 ]
-const SIDE = 3 // vignettes de chaque côté du choix actuel
-const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`
+const BIG = 7
 
-// Pastilles de couleur ; la première (barrée) = couleur d'origine de la ROM.
-export function Swatches({ label, colors, value, onPick }: { label: string; colors: number[]; value: number; onPick: (i: number) => void }) {
+/** Mon personnage en grand, qui marche sur place dans la direction choisie. */
+export function WalkPreview({ w, skin }: { w: Wardrobe; skin: Skin }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const [dir, setDir] = useState<Direction>('down')
+  const key = skin.join()
+  const sheet = useMemo(() => {
+    const s = drawSheet(w, key.split(',').map(Number) as Skin)
+    if (!s) return null
+    const c = document.createElement('canvas')
+    c.width = s.width
+    c.height = s.height
+    c.getContext('2d')!.putImageData(new ImageData(s.data as Uint8ClampedArray<ArrayBuffer>, s.width, s.height), 0, 0)
+    return { c, fw: s.width / s.frames, h: s.height }
+  }, [w, key])
+  useEffect(() => {
+    let tick = 0
+    const draw = (): void => {
+      const ctx = ref.current?.getContext('2d')
+      if (!ctx || !sheet) return
+      const f = poseFrame(9, dir, tick % 2 ? null : ((tick >> 1) % 2 ? 1 : 0))
+      ctx.clearRect(0, 0, 32, 32)
+      ctx.drawImage(sheet.c, f * sheet.fw, 0, sheet.fw, sheet.h, (32 - sheet.fw) >> 1, 32 - sheet.h, sheet.fw, sheet.h)
+      tick++
+    }
+    draw()
+    const id = setInterval(draw, 220)
+    return () => clearInterval(id)
+  }, [sheet, dir])
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="w-16 shrink-0 text-xs text-slate-400">{label}</span>
-      <div className="flex flex-wrap gap-1">
-        {colors.map((c, i) => (
-          <button
-            key={c}
-            type="button"
-            tabIndex={-1}
-            title={c < 0 ? tr("Couleur d'origine", 'Original color') : undefined}
-            onClick={() => onPick(i)}
-            className={`h-5 w-5 rounded-full border-2 text-[10px] leading-none text-slate-300 ${i === value ? 'border-[var(--accent)]' : 'border-slate-600'}`}
-            style={{ background: c < 0 ? '#1e293b' : hex(c) }}
-          >
-            {c < 0 ? '∅' : ''}
-          </button>
+    <>
+      <div className="sk-big"><canvas ref={ref} width={32} height={32} style={{ width: 32 * BIG, height: 32 * BIG }} /></div>
+      <div className="sk-dirs">
+        {DIRS.map((d) => (
+          <button key={d.dir} type="button" tabIndex={-1} className={dir === d.dir ? 'on' : ''} onClick={() => setDir(d.dir)}>{tr(d.fr, d.en)}</button>
         ))}
       </div>
-    </div>
+    </>
   )
 }
 
-// Vignette : image de face de mon personnage avec cette pièce, recadrée sur la zone de la pièce.
-function PieceThumb({ look, rows, on, label, scale, onPick }: { look: Look; rows: [number, number]; on: boolean; label?: string; scale: number; onPick: () => void }) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  const h = rows[1] - rows[0]
+/** Grille : le choix actuel est amené à l'écran quand on change de jeu. */
+function Grid({ w, tall, on, children }: { w: Wardrobe; tall?: boolean; on: number; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const c = ref.current
-    const ctx = c?.getContext('2d')
-    const sheet = lookCanvas(look, 1)
-    if (!c || !ctx || !sheet) return
-    ctx.clearRect(0, 0, c.width, c.height)
-    ctx.imageSmoothingEnabled = false
-    ctx.drawImage(sheet, 0, rows[0], FRAME_W, h, 0, 0, c.width, c.height)
-  }, [look, rows, h])
-  return (
-    <button type="button" tabIndex={-1} title={label} onClick={onPick} className={`relative rounded-lg border-2 bg-slate-800 p-0.5 ${on ? 'border-[var(--accent)]' : 'border-transparent hover:border-slate-500'}`}>
-      <canvas ref={ref} width={FRAME_W * scale} height={h * scale} style={{ imageRendering: 'pixelated', display: 'block' }} />
-      {label && <span className="absolute inset-x-0 bottom-0 rounded-b bg-slate-950/80 text-[9px] leading-tight text-slate-300">{label}</span>}
-    </button>
-  )
+    const g = ref.current, t = g?.querySelector<HTMLElement>('.on')
+    if (g && t) g.scrollTop = t.offsetTop - g.offsetTop - t.offsetHeight - 4
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [w])
+  return <div ref={ref} data-on={on} className={`sk-grid ${tall ? 'tall' : ''}`}>{children}</div>
+}
+const withCurrent = (list: number[], on: number): number[] => (list.includes(on) ? list : [on, ...list])
+
+const HeadTile = memo(function HeadTile({ w, id, on, onPick }: { w: Wardrobe; id: number; on: boolean; onPick: (id: number) => void }) {
+  const src = useMemo(() => viewUrl(headOnly(w, [id, id, 0, 0])), [w, id])
+  return <button type="button" tabIndex={-1} className={`sk-tile ${on ? 'on' : ''}`} onClick={() => onPick(id)}><img alt="" src={src} /></button>
+}, (a, b) => a.w === b.w && a.id === b.id && a.on === b.on)
+
+const BodyTile = memo(function BodyTile({ w, id, on, onPick }: { w: Wardrobe; id: number; on: boolean; onPick: (id: number) => void }) {
+  const src = useMemo(() => { const p = twoParts(w, id); return [viewUrl(p.head, TOP(w.region)), viewUrl(p.body, TOP(w.region))] }, [w, id])
+  return <button type="button" tabIndex={-1} className={`sk-tile ${on ? 'on' : ''}`} onClick={() => onPick(id)}><span className="sk-ghost"><img alt="" src={src[0]} /><img alt="" src={src[1]} /></span></button>
+}, (a, b) => a.w === b.w && a.id === b.id && a.on === b.on)
+
+// Les vignettes ne sont pas redessinées à chaque clic : elles appellent toujours la dernière action.
+function useLatest(f: (id: number) => void): (id: number) => void {
+  const last = useRef(f)
+  last.current = f
+  return useMemo(() => (id: number) => last.current(id), [])
+}
+export function HeadGrid({ w, on, onPick }: { w: Wardrobe; on: number; onPick: (id: number) => void }) {
+  const go = useLatest(onPick)
+  return <Grid w={w} on={on}>{withCurrent(w.heads, on).map((id) => <HeadTile key={id} w={w} id={id} on={id === on} onPick={go} />)}</Grid>
+}
+export function BodyGrid({ w, on, onPick }: { w: Wardrobe; on: number; onPick: (id: number) => void }) {
+  const go = useLatest(onPick)
+  return <Grid w={w} on={on} tall>{withCurrent(w.bodies, on).map((id) => <BodyTile key={id} w={w} id={id} on={id === on} onPick={go} />)}</Grid>
 }
 
-function PieceRow({ row, look, ids, onSet }: { row: Row; look: Look; ids: number[]; onSet: (field: number, v: number) => void }) {
-  const cur = look[row.field]
-  const all = [...(row.none ? [PIECE_NONE] : []), ...ids.map(pieceOf)]
-  const values = all.includes(cur) ? all : [cur, ...all]
-  const n = values.length
-  const i = Math.max(0, values.indexOf(cur))
-  const go = (d: number): void => onSet(row.field, values[(((i + d) % n) + n) % n])
-  const lastWheel = useRef(0)
-  const wheel = (e: React.WheelEvent): void => {
-    const now = performance.now()
-    if (now - lastWheel.current < 120) return // pavé tactile : un cran à la fois
-    lastWheel.current = now
-    go(e.deltaY > 0 || e.deltaX > 0 ? 1 : -1)
-  }
-  const shown = n <= SIDE * 2 + 1 ? values.map((_, k) => k - i) : Array.from({ length: SIDE * 2 + 1 }, (_, k) => k - SIDE)
-  const withPiece = (v: number): Look => {
-    const l = look.slice()
-    l[row.field] = v
-    if (row.slot === 'hair') l[LF.hat] = PIECE_NONE // coiffure montrée sans chapeau, sinon on ne la voit pas
-    return l
-  }
-  const arrow = 'h-8 w-8 shrink-0 rounded-full bg-slate-800 text-slate-200 hover:bg-slate-700'
+/** Lecture des ROM : bien visible, pour ne pas croire que l'écran est en panne. */
+export function SkinLoading({ step }: { step: { game: string; n: number; total: number } | null }) {
   return (
-    <div className="flex flex-col gap-1 rounded-xl bg-slate-950/40 p-2">
-      <div className="flex items-center justify-between text-sm">
-        <span className="font-semibold text-slate-200">{tr(row.fr, row.en)}</span>
-        <span className="text-xs text-slate-500">{i + 1} / {n}</span>
-      </div>
-      <div className="flex items-center gap-1" onWheel={wheel}>
-        <button type="button" tabIndex={-1} className={arrow} onClick={() => go(-1)}>◀</button>
-        <div className="flex flex-1 items-end justify-center gap-1">
-          {shown.map((d) => {
-            const v = values[(((i + d) % n) + n) % n]
-            return (
-              <PieceThumb key={d} look={withPiece(v)} rows={row.rows} on={d === 0} scale={d === 0 ? 3 : 2} label={v === PIECE_NONE ? tr('Aucun', 'None') : undefined} onPick={() => go(d)} />
-            )
-          })}
-        </div>
-        <button type="button" tabIndex={-1} className={arrow} onClick={() => go(1)}>▶</button>
-      </div>
-      {row.colors.map((c) => (
-        <Swatches key={c.field} label={tr(c.fr, c.en)} colors={c.list} value={look[c.field]} onPick={(k) => onSet(c.field, k)} />
-      ))}
+    <div className="sk-load" role="status">
+      <strong>{tr('Lecture de tes ROM…', 'Reading your ROMs…')}</strong>
+      <div className="sk-bar"><i style={{ transform: `scaleX(${step ? (step.n + 0.6) / step.total : 0.05})` }} /></div>
+      <span>{step ? `${step.game} · ${step.n + 1} / ${step.total}` : tr('Ouverture…', 'Opening…')}</span>
+      <p>{tr('Les personnages arrivent dans quelques secondes.', 'The characters will be here in a few seconds.')}</p>
     </div>
   )
 }
 
-export function PieceRows({ look, lists, onSet }: { look: Look; lists: PieceLists; onSet: (field: number, v: number) => void }) {
+const HAIR_NAMES: [string, string][] = [['D’origine', 'Original'], ['Noir', 'Black'], ['Brun', 'Brown'], ['Châtain', 'Light brown'], ['Blond', 'Blond'], ['Roux', 'Red'], ['Blanc', 'White'], ['Bleu', 'Blue'], ['Vert', 'Green'], ['Rose', 'Pink'], ['Violet', 'Purple']]
+
+/** Une couleur (2 cheveux, 3 peau) choisie sur la tête du personnage, montrée dans chaque teinte. */
+export function ColorHeads({ w, skin, field, off = false, onPick }: { w: Wardrobe; skin: Skin; field: 2 | 3; off?: boolean; onPick: (v: number) => void }) {
+  const n = field === 2 ? HAIRS.length : SKINS.length, on = skin[field], key = skin.join()
+  const label = (k: number): string => (k === 0 ? tr(...HAIR_NAMES[0]) : field === 3 ? tr(`Teinte ${k}`, `Shade ${k}`) : HAIR_NAMES[k] ? tr(...HAIR_NAMES[k]) : tr('Comme le modèle', 'Like the model'))
+  const pics = useMemo(() => Array.from({ length: n }, (_, k) => {
+    const s = key.split(',').map(Number) as Skin
+    s[field] = k
+    return viewUrl(headOnly(w, s, field === 2))
+  }), [w, key, n, field])
   return (
-    <div className="flex flex-col gap-2">
-      {ROWS.map((r) => (
-        <PieceRow key={r.slot} row={r} look={look} ids={lists[r.slot]} onSet={onSet} />
-      ))}
+    <div className={`sk-color f${field} ${off ? 'off' : ''}`}>
+      <div className="sk-ch"><b>{field === 2 ? tr('Couleur des cheveux', 'Hair color') : tr('Couleur de peau', 'Skin color')}</b><span>{off ? tr('Pas de cheveux visibles', 'No visible hair') : label(on)}</span></div>
+      <div className="sk-heads">
+        {pics.map((src, k) => (
+          <button key={k} type="button" tabIndex={-1} title={label(k)} disabled={off} className={`sk-tile ${k === on ? 'on' : ''}`} onClick={() => onPick(k)}><img alt="" src={src} /></button>
+        ))}
+      </div>
     </div>
   )
 }

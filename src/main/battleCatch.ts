@@ -5,6 +5,7 @@ import type { StoredMon } from '@shared/mon'
 import { collectSide } from './battleSetup'
 import { rulesGen } from './gameData'
 import { fillText, type BattleTexts } from '@shared/battleTexts'
+import { unysBallBonus, unysCatch } from '@shared/unysBattle'
 import { isHealBall, sinnohBonus, type BallContext } from '@shared/sinnohBalls'
 
 export interface ThrowOutcome {
@@ -23,17 +24,20 @@ export function throwBall(
   trainer: string,
   rng: Rng,
   sinnoh?: { ctx: BallContext; name?: string }, // Balls de Sinnoh : taux selon la situation, soin complet
-  rom?: BattleTexts['ballThrow'] // phrases de la ROM jouée (Platine)
+  rom?: BattleTexts['ballThrow'], // phrases de la ROM jouée (Platine)
+  mon = battle.sides[1].active[0] // visé (le dernier debout de deux sauvages)
 ): ThrowOutcome {
-  const mon = battle.sides[1].active[0]
   const name = sinnoh?.name ?? msg().ballNames[ball] ?? msg().ballNames.pokeball
   const lines = [rom ? fillText(rom.used.replace(/\{ITEM\}/g, () => name), { player: trainer }) : msg().throwBall(name)]
   if (!mon) return { lines, shakes: 0 }
   const status = mon.status ? String(mon.status) : undefined
   const bonus = sinnoh && sinnohBonus(ball, sinnoh.ctx, { turn: battle.turn, level: mon.level, types: mon.types })
-  const res = attemptCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate, ball, status, bonus, ds: rulesGen() === 4 }, rng)
+  const g5 = sinnoh?.ctx.gen5
+  const res = g5
+    ? unysCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate, ball, status, bonus: unysBallBonus(ball, battle.turn, mon.level) ?? bonus }, g5, rng)
+    : attemptCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate, ball, status, bonus, ds: rulesGen() === 4 }, rng)
   if (!res.caught) return { lines: [...lines, rom?.fails[Math.min(3, res.shakes)] ? fillText(rom.fails[Math.min(3, res.shakes)], {}) : msg().catchFail(res.shakes)], shakes: res.shakes }
-  const state = collectSide(battle, 1)[0]
+  const state = collectSide(battle, 1).find((s) => s.uid === mon.name) ?? collectSide(battle, 1)[0]
   const captured: StoredMon = {
     ...foe,
     nickname: undefined, // le surnom du combat n'est que le nom français affiché

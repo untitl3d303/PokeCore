@@ -1,6 +1,7 @@
 // Portraits des dresseurs Platine. Cinq fichiers par dresseur : morceaux, palette, découpage, animation,
 // image entière. L'image entière (160x80, deux images de 80x80) est chiffrée, comme les créatures ;
 // les morceaux (poses du lancer, vu de dos) sont en clair et assemblés par le découpage.
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { isHgss } from '../hgss/hgssRom'
 import { colorize, crop, decryptChars, linearToIndexed, readNcer, readNcgr, readPalette, renderCell, type NdsImage } from './gen4Gfx'
@@ -43,7 +44,8 @@ export function trainerBackFrames(rom: NdsRom, index: number): NdsImage[] {
 /** Noms français des classes (indice = classe) : la banque d'une ligne par portrait. */
 export function trainerClassNames(rom: NdsRom): string[] {
   const count = trainerClassCount(rom)
-  const hit = rom.narc(TEXT_ARCHIVE).map(readGen4Text).find((t) => t.length === count && t.some((l) => l.includes('Gamin')))
+  const boy = dsWord(rom)('Gamin', 'Youngster')
+  const hit = rom.narc(TEXT_ARCHIVE).map(readGen4Text).find((t) => t.length === count && t.some((l) => l.includes(boy)))
   if (!hit) throw new Error('banque de texte introuvable : classes de dresseurs')
   return hit
 }

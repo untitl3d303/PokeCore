@@ -5,7 +5,7 @@ import { gameDex } from './gameData'
 import type { NdsSpecies } from './nds/ndsSpecies'
 import { STAT_IDS, type StatId, type Stats } from '@shared/mon'
 
-const NATURES = ['hardy', 'lonely', 'brave', 'adamant', 'naughty', 'bold', 'docile', 'relaxed', 'impish', 'lax', 'timid', 'hasty', 'serious', 'jolly', 'naive', 'modest', 'mild', 'quiet', 'bashful', 'rash', 'calm', 'gentle', 'sassy', 'careful', 'quirky']
+export const NATURES = ['hardy', 'lonely', 'brave', 'adamant', 'naughty', 'bold', 'docile', 'relaxed', 'impish', 'lax', 'timid', 'hasty', 'serious', 'jolly', 'naive', 'modest', 'mild', 'quiet', 'bashful', 'rash', 'calm', 'gentle', 'sassy', 'careful', 'quirky']
 export const formSpecies = (num: number, form: number): string | null => FORM_IDS[num]?.[form] ?? null
 
 export interface FoeSeed {

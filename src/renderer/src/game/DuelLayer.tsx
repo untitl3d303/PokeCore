@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { tr } from '@shared/lang/tr'
 import type { BattleAction } from '@shared/battle'
 import { duelCertifiable, stakeLabel, untoken, type DuelState, type Stake } from '@shared/coop/duel'
 import type { GameNames } from '@shared/names'
 import { audio } from '../audio'
+import { useMenuNav } from '../ui/useMenuNav'
 import { attachDuels, battleAct, cancel, closeBattle, dismiss, respond, setReady, setRules, setStake, useDuel } from '../net/duelService'
 import BattleScreen from './BattleScreen'
+import KeyButtons from './KeyButtons'
 import { currentLocation } from './saveLocation'
 
 interface Props {
@@ -58,18 +60,20 @@ export default function DuelLayer({ group, index, blocked, onOpenChange }: Props
           <p className="mb-3 text-base">
             <b>{d.incoming.from}</b> {tr('propose un combat !', 'is challenging you to a battle!')}
           </p>
-          <div className="flex justify-end gap-2">
-            <button className={`${btn} bg-emerald-600`} onClick={() => void respond(true)}>{tr('Accepter', 'Accept')}</button>
-            <button className={`${btn} bg-slate-600`} onClick={() => void respond(false)}>{tr('Refuser', 'Decline')}</button>
-          </div>
+          <KeyButtons
+            calm
+            onBack={() => void respond(false)}
+            items={[
+              { label: tr('Accepter', 'Accept'), className: `${btn} bg-emerald-600`, run: () => void respond(true) },
+              { label: tr('Refuser', 'Decline'), className: `${btn} bg-slate-600`, run: () => void respond(false) }
+            ]}
+          />
         </Panel>
       )}
       {s && s.phase === 'proposed' && d.side === 0 && (
         <Panel>
           <p className="mb-3">{tr('En attente de la réponse de', 'Waiting for a reply from')} <b>{other}</b>…</p>
-          <div className="flex justify-end">
-            <button className={`${btn} bg-slate-600`} onClick={() => cancel('quit')}>{tr('Annuler', 'Cancel')}</button>
-          </div>
+          <KeyButtons calm onBack={() => cancel('quit')} items={[{ label: tr('Annuler', 'Cancel'), className: `${btn} bg-slate-600`, run: () => cancel('quit') }]} />
         </Panel>
       )}
       {s && (s.phase === 'setup' || s.phase === 'starting') && !d.battle && <SetupWindow />}
@@ -96,10 +100,14 @@ export default function DuelLayer({ group, index, blocked, onOpenChange }: Props
           {confirmRun && (
             <Panel z="z-[95]">
               <p className="mb-3">{tr(`Abandonner le combat ? ${other} gagnera les mises.`, `Forfeit the battle? ${other} will win the stakes.`)}</p>
-              <div className="flex justify-end gap-2">
-                <button className={`${btn} bg-rose-600`} onClick={() => { setConfirmRun(false); battleAct({ type: 'run' }) }}>{tr('Abandonner', 'Forfeit')}</button>
-                <button className={`${btn} bg-slate-600`} onClick={() => setConfirmRun(false)}>{tr('Continuer', 'Continue')}</button>
-              </div>
+              <KeyButtons
+                start={1}
+                onBack={() => setConfirmRun(false)}
+                items={[
+                  { label: tr('Abandonner', 'Forfeit'), className: `${btn} bg-rose-600`, run: () => { setConfirmRun(false); battleAct({ type: 'run' }) } },
+                  { label: tr('Continuer', 'Continue'), className: `${btn} bg-slate-600`, run: () => setConfirmRun(false) }
+                ]}
+              />
             </Panel>
           )}
         </div>
@@ -107,9 +115,7 @@ export default function DuelLayer({ group, index, blocked, onOpenChange }: Props
       {d.notice && !d.battle && (
         <Panel>
           <p className="mb-3 whitespace-pre-line">{tx(d.notice)}</p>
-          <div className="flex justify-end">
-            <button className={`${btn} bg-emerald-600`} onClick={dismiss}>OK</button>
-          </div>
+          <KeyButtons calm onBack={dismiss} items={[{ label: 'OK', className: `${btn} bg-emerald-600`, run: dismiss }]} />
         </Panel>
       )}
     </>
@@ -124,6 +130,18 @@ function Panel({ children, z = 'z-[85]' }: { children: React.ReactNode; z?: stri
   )
 }
 
+// Liste déroulante choisie : gauche / droite passent au choix voisin (la manette ne sait pas ouvrir la liste du système).
+function turnSelect(el: Element | null, step: 1 | -1): boolean {
+  if (!(el instanceof HTMLSelectElement) || el.disabled) return false
+  let i = el.selectedIndex + step
+  while (el.options[i]?.disabled) i += step
+  if (el.options[i]) {
+    el.selectedIndex = i
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  return true
+}
+
 // Fenêtre de réglages : le proposeur règle, l'autre voit en direct ; chacun choisit sa mise ; les deux valident.
 function SetupWindow() {
   const d = useDuel()
@@ -134,8 +152,14 @@ function SetupWindow() {
   const host = me === 0
   const starting = s.phase === 'starting'
   const locked = starting || s.ready[me]
+  const root = useRef<HTMLDivElement>(null)
+  useMenuNav(root, {
+    priority: 20,
+    onBack: () => !starting && cancel('quit'),
+    onKey: (_e, a) => (a === 'left' || a === 'right') && turnSelect(document.activeElement, a === 'left' ? -1 : 1)
+  })
   return (
-    <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/70 text-white">
+    <div ref={root} className="fixed inset-0 z-[85] flex items-center justify-center bg-black/70 text-white">
       <div className="w-[min(94vw,560px)] rounded-lg border border-slate-600 bg-slate-900 p-4 shadow-xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold">{tr(`Combat contre ${s.players[them]}`, `Battle against ${s.players[them]}`)}</h2>
@@ -148,7 +172,7 @@ function SetupWindow() {
           <h3 className="mb-2 text-sm font-semibold text-slate-300">{tr('Règles', 'Rules')} {host ? '' : tr(`(choisies par ${s.players[0]})`, `(set by ${s.players[0]})`)}</h3>
           <div className="mb-2 flex items-center gap-2 text-sm">
             <span className="w-32">{tr('Limite de niveau', 'Level cap')}</span>
-            <select
+            <select data-nav
               className="rounded bg-slate-700 px-2 py-1"
               disabled={!host || starting}
               value={s.rules.levelCap === null ? 'none' : 'cap'}
@@ -171,7 +195,7 @@ function SetupWindow() {
           </div>
           <div className="flex items-center gap-2 text-sm">
             <span className="w-32">{tr('Objets tenus', 'Held items')}</span>
-            <select
+            <select data-nav
               className="rounded bg-slate-700 px-2 py-1"
               disabled={!host || starting}
               value={s.rules.items ? 'yes' : 'no'}
@@ -227,7 +251,7 @@ function StakePicker({ stake, disabled, tx }: { stake: Stake; disabled: boolean;
   const kind = stake.kind
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <select
+      <select data-nav
         className="rounded bg-slate-700 px-2 py-1"
         disabled={disabled}
         value={kind}
@@ -245,7 +269,7 @@ function StakePicker({ stake, disabled, tx }: { stake: Stake; disabled: boolean;
         <option value="item" disabled={assets.items.length === 0}>{tr('Un objet du Sac', 'An item from the Bag')}</option>
       </select>
       {stake.kind === 'mon' && (
-        <select
+        <select data-nav
           className="rounded bg-slate-700 px-2 py-1"
           disabled={disabled}
           value={stake.uid}
@@ -275,7 +299,7 @@ function StakePicker({ stake, disabled, tx }: { stake: Stake; disabled: boolean;
       )}
       {stake.kind === 'item' && (
         <div className="flex gap-2">
-          <select
+          <select data-nav
             className="min-w-0 flex-1 rounded bg-slate-700 px-2 py-1"
             disabled={disabled}
             value={stake.key}

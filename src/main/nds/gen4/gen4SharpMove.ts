@@ -6,12 +6,25 @@ import { LIFT } from './gen4Heights'
 import { drawScene, hasAnim, swept, type Instance } from './gen4AnimBlock'
 import { Recorder, stateCount } from './gen4AnimCells'
 import { makeCanvas, type Canvas } from './gen4Raster'
+import type { Steps } from './gen4TileAnim'
 import { BLOCK_PX, topMask, type BlockImage, type Stand } from './gen4Render'
 import type { DsModel } from '../../../shared/ds3d/mdl0'
 import type { NdsRom } from '../ndsRom'
 
-/** Au-delà (toutes ses vues, à l'échelle demandée), un objet reste à l'échelle 1. */
+/** Mémoire de toutes les vues d'un objet, à l'échelle demandée. Au-delà, on n'en garde qu'une sur deux, trois... */
 export const MOTION_LIMIT = 24 * 1024 * 1024
+const FEWEST = 12 // moins de vues que ça : le mouvement serait haché, l'objet reste à l'échelle 1
+
+/** États gardés pour tenir dans la mémoire, et leur déroulé ; null : objet trop gros. */
+export function thinned(steps: Steps, bytes: number): { states: number[]; steps: Steps } | null {
+  const count = stateCount(steps)
+  if (bytes <= MOTION_LIMIT) return { states: Array.from({ length: count }, (_, s) => s), steps }
+  const every = Math.ceil(bytes / MOTION_LIMIT)
+  // un déroulé qui revient sur ses pas ne se découpe pas ainsi
+  if (Math.ceil(count / every) < FEWEST || steps.some(([s], i) => s !== i)) return null
+  const states = Array.from({ length: Math.ceil(count / every) }, (_, s) => s * every)
+  return { states, steps: states.map((from, s) => [s, steps.slice(from, from + every).reduce((n, [, t]) => n + t, 0)]) }
+}
 const SHEET = 4096 // largeur visée d'une planche de vues
 
 export type MotionPixels = Omit<SharpMotion, 'png' | 'top'> & { width: number; height: number; base: Uint8Array; top: Uint8Array | null }
@@ -76,7 +89,7 @@ export function renderMotion(rom: NdsRom, near: Instance[], big: Instance[], sta
   const s = k * f
   const out: PieceMotion = { items: [], bare: new Uint8Array(SHARP_PIECE * SHARP_PIECE), heavy: 0 }
   // d'abord tous les objets à l'échelle 1, puis leurs vues nettes (deux objets peuvent se chevaucher)
-  const found: { n: number; obj: Instance; rect: Rect; moves: Uint8Array; mixed: Uint8Array; above: Uint8Array[] }[] = []
+  const found: { n: number; obj: Instance; rect: Rect; kept: NonNullable<ReturnType<typeof thinned>>; moves: Uint8Array; mixed: Uint8Array; above: Uint8Array[] }[] = []
   const movers = new Uint8Array(SHARP_PIECE * SHARP_PIECE) // objets qui changent chaque pixel du jeu
   const around = (rect: Rect, list: Instance[]): Instance[] => list.filter((_, j) => touches(near[j], rect.x, rect.y, rect.w, rect.h))
   near.forEach((obj, n) => {
@@ -103,35 +116,35 @@ export function renderMotion(rom: NdsRom, near: Instance[], big: Instance[], sta
         if (c.color[p * 4] !== shots[0].color[p * 4] || c.color[p * 4 + 1] !== shots[0].color[p * 4 + 1] || c.color[p * 4 + 2] !== shots[0].color[p * 4 + 2]) moves[p] = 1
     // laissés à l'échelle 1 (pièce et vue transparentes) : tout ce qui change si l'objet est trop gros, sinon
     // les seuls pixels où une surface animée se mêle à l'objet
-    const heavy = motionBytes(rom, obj, k) > MOTION_LIMIT
-    const mixed = moves.map((v, p) => (v && (heavy || water?.[p]) ? 1 : 0))
+    const kept = thinned(steps, motionBytes(rom, obj, k))
+    const mixed = moves.map((v, p) => (v && (!kept || water?.[p]) ? 1 : 0))
     for (let p = 0; p < mixed.length; p++) {
       const g = (rect.y - at.y + Math.floor(p / rect.w)) * SHARP_PIECE + rect.x - at.x + (p % rect.w)
       if (mixed[p]) out.bare[g] = 1
       if (moves[p]) movers[g]++
     }
-    if (heavy) out.heavy++
-    else found.push({ n, obj, rect, moves, mixed, above: shots.map((c) => topMask(c, stands)) })
+    if (!kept) out.heavy++
+    else found.push({ n, obj, rect, kept, moves, mixed, above: shots.map((c) => topMask(c, stands)) })
   })
-  for (const { n, obj, rect, moves, mixed, above } of found) {
-    const { steps } = obj.motion!
+  for (const { n, obj, rect, kept, moves, mixed, above } of found) {
     // pixels changés par un AUTRE objet : la vue de celui-ci, où l'autre est au repos, ne les recouvre pas
     const others = moves.map((v, p) => (movers[(rect.y - at.y + Math.floor(p / rect.w)) * SHARP_PIECE + rect.x - at.x + (p % rect.w)] > v ? 1 : 0))
-    const item = views(rom, rect, stateCount(steps), s, f, around(rect, big), big[n], stands, moves, mixed, others, above, at, x1, gaps)
-    if (item) out.items.push({ ...item, x: rect.x - at.x, y: rect.y - at.y, w: rect.w, h: rect.h, steps })
+    const item = views(rom, rect, kept.states, s, f, around(rect, big), big[n], stands, moves, mixed, others, above, at, x1, gaps)
+    if (item) out.items.push({ ...item, x: rect.x - at.x, y: rect.y - at.y, w: rect.w, h: rect.h, steps: kept.steps })
   }
   return out
 }
 
-function views(rom: NdsRom, rect: Rect, count: number, s: number, f: number, list: Instance[], obj: Instance, stands: Stand[], moves: Uint8Array, mixed: Uint8Array, others: Uint8Array, above: Uint8Array[], at: { x: number; y: number }, x1: Pick<BlockImage, 'base' | 'top'>, gaps: boolean): Pick<MotionPixels, 'width' | 'height' | 'base' | 'top' | 'cols'> | null {
+function views(rom: NdsRom, rect: Rect, states: number[], s: number, f: number, list: Instance[], obj: Instance, stands: Stand[], moves: Uint8Array, mixed: Uint8Array, others: Uint8Array, above: Uint8Array[], at: { x: number; y: number }, x1: Pick<BlockImage, 'base' | 'top'>, gaps: boolean): Pick<MotionPixels, 'width' | 'height' | 'base' | 'top' | 'cols'> | null {
   const k = s / f
+  const count = states.length
   const [w, h] = [rect.w * k, rect.h * k]
   // chaque état dessiné au double (anticrénelage) puis moyenné, avec la part qui cache les personnages
   const full: Uint8Array[] = []
   const front: Uint8Array[] = []
   for (let state = 0; state < count; state++) {
     const c = makeCanvas(rect.x * s, rect.y * s, rect.w * s, rect.h * s)
-    drawScene(rom, c, list, new Set([obj]), state)
+    drawScene(rom, c, list, new Set([obj]), states[state])
     const hide = topMask(c, stands, s)
     const all = new Uint8Array(w * h * 4)
     const near = new Uint8Array(w * h * 4)
@@ -201,7 +214,7 @@ function views(rom: NdsRom, rect: Rect, count: number, s: number, f: number, lis
           drawn = true
         }
         if (mixed[low]) continue
-        if (kept[p] && (x1.top[under] || above[state][low])) top.set(filled, to)
+        if (kept[p] && (x1.top[under] || above[states[state]][low])) top.set(filled, to)
         else if (!x1.top[under] && !others[low] && front[state][p * 4 + 3]) top.set(front[state].subarray(p * 4, p * 4 + 4), to)
         if (top[to + 3]) high = true
       }

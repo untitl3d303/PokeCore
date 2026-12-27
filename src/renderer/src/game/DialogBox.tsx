@@ -7,7 +7,7 @@ import { textWidth } from '@shared/battleUi'
 import { advance, getDialogState, subscribeDialog } from './dialogBus'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
 import HudTextbox from './HudTextbox'
-import { useDsSkin } from './dsSkin'
+import { useDsSocle } from './dsSkin'
 import { DsDialogFrame } from './DsDialog'
 import PhoneCallCard from './PhoneCallCard'
 import { getPlayRegion } from './neighbors'
@@ -77,7 +77,7 @@ export function useBoxLook(): 'rom' | 'hud' {
 export function DialogFrame(p: FrameProps) {
   const look = useBoxLook()
   const frame = useSyncExternalStore(subscribeFrame, () => romFrame)
-  const ds = useDsSkin()
+  const ds = useDsSocle()
   if (ds) return <DsDialogFrame skin={ds} {...p} />
   if (look === 'rom' && frame) return <RomFrame frame={frame} {...p} />
   return <HudFrame {...p} />
@@ -253,7 +253,7 @@ function HudFrame({ text, waiting }: FrameProps) {
 
 export default function DialogBox() {
   const st = useSyncExternalStore(subscribeDialog, getDialogState)
-  const skin = useDsSkin() // habillage DS lu dès le début de la partie, avant le premier message
+  const skin = useDsSocle() // habillage DS lu dès le début de la partie, avant le premier message
   if (!st.open) return null
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-10 z-10 flex justify-center px-4">

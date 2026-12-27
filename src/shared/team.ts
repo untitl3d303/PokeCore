@@ -51,6 +51,7 @@ export interface TeamMonView {
   sinnohRibbons?: number[] // Platine : rubans de concours (même forme, à part)
   artistRibbon?: boolean // Émeraude : ruban de l'artiste
   cond?: import('./pokeblock').Conditions // Platine : qualités montées par les Poffins
+  unys?: { exp: number; toNext: number; part: number; id: string; ball: number; ability: number } // fiche de Blanc 2 : numéros du jeu
 }
 
 export const STAT_LABELS = trRecord(

@@ -30,6 +30,29 @@ export function readNanr(blob: Buffer): G4Sheet['anims'] {
   return out
 }
 
+export interface CellMove { cell: number; time: number; x: number; y: number; sx: number; sy: number }
+/** Une séquence avec les déplacements et agrandissements que la console applique à chaque image (readNanr ne garde que les poses). */
+export function readNanrMoves(blob: Buffer, seq: number): CellMove[] {
+  const raw = unpacked(blob)
+  const { frames } = readNanr(blob)[seq]
+  const base = 24
+  const e = base + raw.readUInt32LE(base + 4) + seq * 16
+  const kind = raw.readUInt16LE(e + 4) // 0 : pose seule, 1 : rotation, taille et place, 2 : place
+  const frameAt = base + raw.readUInt32LE(base + 8) + raw.readUInt32LE(e + 12)
+  const dataAt = base + raw.readUInt32LE(base + 12)
+  return frames.map((f, i) => {
+    const at = dataAt + raw.readUInt32LE(frameAt + i * 8)
+    const move = kind === 1 ? at + 12 : kind === 2 ? at + 4 : -1
+    return {
+      ...f,
+      x: move < 0 ? 0 : raw.readInt16LE(move),
+      y: move < 0 ? 0 : raw.readInt16LE(move + 2),
+      sx: kind === 1 ? raw.readInt32LE(at + 4) / 4096 : 1,
+      sy: kind === 1 ? raw.readInt32LE(at + 8) / 4096 : 1
+    }
+  })
+}
+
 /** Feuille d'images : pose par pose, plus les séquences. */
 export function sheetOf(charBlob: Buffer, plttBlob: Buffer, cellBlob: Buffer, animBlob: Buffer, bank = 0): G4Sheet {
   const pal = readPalette(plttBlob)

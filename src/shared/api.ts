@@ -8,6 +8,7 @@ import type { FieldFxMeta } from './fieldFx'
 import type { StepFxMeta } from './stepFxRules'
 import type { EndingView } from './ending'
 import type { FishTexts } from './fishing'
+import type { DsFishInfo } from './fishingDs'
 import type { DaycareTick, SpecialResult } from './daycare'
 import type { TentView } from './battleTent'
 import type { Difficulty } from './difficulty'
@@ -23,7 +24,7 @@ export interface ProfileData {
   trainerName: string
   username: string
   broker: BrokerConfig
-  look: number[] // apparence du personnage (avatar.ts)
+  skins: import('./skin/skins').Skins | null // un skin par jeu, null = aucun créé
   nameColor: number // couleur du pseudo en coop (-1 = au hasard, 0-7 = coop/nameColor.ts)
 }
 import type { TownMapData } from './townMap'
@@ -62,6 +63,7 @@ export interface BattleTransitionInfo {
   art?: { meta: TransitionMeta; pics: Record<string, string> } | null // réglages et images lus dans la ROM (PNG base64)
   mugshot?: MugshotView | null // Conseil 4 / Champion : transition « portrait »
   platine?: import('./gen4Scene').G4Transition // Sinnoh : transition et écran VS de la DS
+  unys?: import('./unysTransition').UnysEncounterArt // Blanc 2 : transition (modèle 3D, découpe ou séquence)
 }
 
 // Où commence le combat (transition de Sinnoh : terrain sous les pieds, créature imposée).
@@ -147,6 +149,7 @@ import type { ShinyHuntView } from './shinyHunt'
 import type { LinkTable } from './soulLink'
 import type { MapDataResult } from './maps'
 import type { RomEntry, RomImportResult, RomInfo } from './rom'
+import type { FolderProgress, FolderState } from './romFolder'
 import type { DsCry, DsRomView, SpriteSource } from './dsRom'
 import type { StateSpecialReply, StoryStateIn } from './stateSpecials'
 import type { RelearnInfo } from './relearner'
@@ -159,6 +162,11 @@ export type SafariStatus = { balls: number; steps: number; from?: SaveLocation; 
 export const IPC = {
   romImport: 'rom:import',
   romExtract: 'rom:extract',
+  romFolderGet: 'rom:folder-get',
+  romFolderPick: 'rom:folder-pick',
+  romFolderRescan: 'rom:folder-rescan',
+  romFolderUse: 'rom:folder-use',
+  romFolderProgress: 'rom:folder-progress',
   romList: 'rom:list',
   romEntries: 'rom:entries',
   romRemove: 'rom:remove',
@@ -180,6 +188,7 @@ export const IPC = {
   battleBackground: 'battle:background',
   battleTransition: 'battle:transition',
   battleUi: 'battle:ui',
+  gbaEvolution: 'evolution:gba-art',
   userFrames: 'ui:userFrames',
   dsUi: 'ds:ui',
   menuScreens: 'battle:menuScreens',
@@ -208,7 +217,7 @@ export const IPC = {
   badgeImage: 'badge:image',
   moveAnim: 'battle:moveanim',
   romBytes: 'battle:rombytes',
-  avatarParts: 'avatar:parts',
+  skinSheets: 'skin:sheets',
   saveStatus: 'save:status',
   trainerCard: 'save:trainer-card',
   openLogs: 'app:openlogs',
@@ -329,7 +338,13 @@ export const IPC = {
   playerBack: 'player:back',
   dexInfo: 'dex:info',
   dexRegional: 'dex:regional',
+  unysHabitats: 'dex:unysHabitats',
+  unysDexEntry: 'dex:unysEntry',
+  unysBall: 'battle:unysBall',
+  unysDexOrders: 'dex:unysOrders',
   bagUse: 'bag:use',
+  captureRecap: 'capture:recap',
+  moveDetails: 'move:details',
   moveLearnGet: 'move:learn-get',
   moveLearnDo: 'move:learn-do',
   tutorView: 'move:tutor-view',
@@ -337,6 +352,7 @@ export const IPC = {
   relearnInfo: 'move:relearn-info',
   relearnTeach: 'move:relearn-teach',
   repelTick: 'repel:tick',
+  unysSpot: 'unys:spot',
   safariFeederFront: 'safari:feederFront',
   safariFeederPlace: 'safari:feederPlace',
   safariBlocks: 'safari:blocks',
@@ -377,18 +393,33 @@ export const IPC = {
   johtoStarterCase: 'johto:starter-case',
   johtoLabBalls: 'johto:lab-balls',
   johtoPhoneCaller: 'johto:phone-caller',
+  johtoGear: 'johto:gear',
+  johtoGearCall: 'johto:gear-call',
   sinnohHealed: 'sinnoh:healed',
   sinnohFly: 'sinnoh:fly',
   sinnohTownMap: 'sinnoh:town-map',
   sinnohMoving: 'sinnoh:moving',
   sinnohSharp: 'sinnoh:sharp',
   decorPreview: 'decor:preview',
+  unysField: 'unys:field',
   sinnohGender: 'sinnoh:gender',
   shopGet: 'shop:get',
   shopAct: 'shop:act',
   windowGet: 'window:get',
   windowSet: 'window:set',
   windowMode: 'window:mode',
+  twinGet: 'twin:get', // mode 2J scindé (application -> page : twinState)
+  twinState: 'twin:state',
+  twinTyping: 'twin:typing',
+  twinSettings: 'twin:settings',
+  twinSwap: 'twin:swap',
+  twinOpen: 'twin:open',
+  twinBoot: 'twin:boot',
+  twinLeave: 'twin:leave',
+  guestList: 'guest:list',
+  guestSave: 'guest:save',
+  guestDelete: 'guest:delete',
+  guestSlots: 'guest:slots',
   nurseGet: 'nurse:get',
   storyGet: 'story:get',
   storySet: 'story:set',
@@ -420,6 +451,11 @@ export interface PreloadApi {
   onRomExtract: (cb: () => void) => () => void // ROM GBA choisie et valide : l'extraction commence
   importRom: (kind?: 'gba' | 'ds') => Promise<RomImportResult>
   listRoms: () => Promise<RomList>
+  romFolder: () => Promise<FolderState> // dossier de ROM retenu et dernier compte rendu
+  pickRomFolder: () => Promise<FolderState>
+  rescanRomFolder: () => Promise<FolderState>
+  useFoundRom: (path: string) => Promise<RomImportResult> // un autre fichier du compte rendu
+  onRomFolderProgress: (cb: (p: FolderProgress) => void) => () => void
   romEntries: () => Promise<RomEntry[]> // toutes les ROM retenues, avec leur état (panneau ROM)
   removeRom: (region: Region) => Promise<RomEntry[]>
   getDsRom: () => Promise<DsRomView> // ROM DS facultative (monstres 387 à 649) et choix des images
@@ -439,6 +475,8 @@ export interface PreloadApi {
   onBattleUpdate: (cb: (view: BattleView) => void) => () => void
   getBattleSprites: (dexNum: number, shiny: boolean, look?: import('./monLook').MonLook) => Promise<BattleSprites>
   getBattleUi: () => Promise<BattleUi | null>
+  /** Scène d'évolution de la ROM GBA en cours ; null si illisible. */
+  getGbaEvolution: () => Promise<import('./gbaEvolution').GbaEvolutionArt | null>
   /** Habillage DS (partie à Sinnoh, ROM Platine) ; null sinon. */
   getDsUi: () => Promise<DsUi | null>
   /** Cadres au choix de la ROM de cette région (images PNG), null sans ROM. */
@@ -468,7 +506,7 @@ export interface PreloadApi {
   getJohtoPlaceSign: (group: number, index: number, name: string) => Promise<string | null> // panneau d'entrée de zone de HeartGold
   johtoFollowerTalk: (uid: string) => Promise<import('./johtoFollower').PetTalk | null>
   getRomBytes: () => Promise<Uint8Array | null>
-  getAvatarParts: () => Promise<Record<number, import('./avatarRom').PartSheet> | null> // planches de marche de la ROM (personnage composé)
+  getSkinSheets: (region: import('./skin/skins').SkinRegion) => Promise<Record<number, import('./avatarSeg').PartSheet> | null> // planches de marche d'un jeu (skins)
   getSaveStatus: () => Promise<SaveStatus>
   getTrainerCard: () => Promise<TrainerCard>
   openLogs: () => Promise<void>
@@ -565,6 +603,10 @@ export interface PreloadApi {
   getDexInfo: () => Promise<{ category: string; height: number; weight: number; text: string }[] | null>
   /** dex régional : numéros nationaux dans son ordre (Kanto 1-151, Hoenn 202 en Émeraude) */
   getRegionalDex: () => Promise<number[]>
+  unysHabitats: () => Promise<import('./unysHabitat').UnysHabitat[]> // Blanc 2 : liste des habitats
+  unysBall: (ball: number) => Promise<import('./unysCapture').UnysBallData<import('./unysMenus').Placed<import('./dsImg').Img>> | null> // Blanc 2
+  unysDexEntry: (dex: number, form?: number) => Promise<import('./unysDexData').UnysDexEntry | null> // Blanc 2
+  unysDexOrders: () => Promise<Record<import('./unysDexData').UnysDexOrderKey, number[]> | null> // Blanc 2
   getDex: () => Promise<{ seen: number[]; caught: number[]; unownSeen?: number }>
   getTownMap: (here: { group: number; index: number; x: number; y: number } | null) => Promise<TownMapData | null>
   miniMapPlace: (who: { id: string; group: number; index: number; x: number; y: number }[]) => Promise<MiniMapPlace | null> // who[0] = « me »
@@ -598,7 +640,8 @@ export interface PreloadApi {
   setHotbar: (slot: number, key: string | null) => Promise<void>
   // un pas : décompte du Repousse, pension, oeufs, pas du Parc Safari (safariEnd : le dernier pas vient d'être fait)
   // steps/max : compteur du Repousse ; again : un Repousse du sac à proposer quand l'effet vient de se dissiper
-  repelTick: (pos?: { map: number; x: number; y: number }) => Promise<{ active: boolean; ended: boolean; steps: number; max: number; again?: { id: string; name: string }; rate: number; daycare?: DaycareTick; safari?: SafariStatus; safariEnd?: boolean }>
+  repelTick: (pos?: { map: number; x: number; y: number; group?: number; busy?: { x: number; y: number }[] }) => Promise<{ active: boolean; ended: boolean; steps: number; max: number; again?: { id: string; name: string }; rate: number; daycare?: DaycareTick; safari?: SafariStatus; safariEnd?: boolean; spot?: import('./unysSpots').UnysSpot | null }>
+  unysSpot: (ask: import('./unysSpots').UnysSpotAsk) => Promise<unknown>
   repelStatus: () => Promise<{ steps: number; max: number }>
   // Cherche VS : table des revanches et messages de la ROM (null = pas dans ce jeu) ; état de la batterie ; batterie vidée
   vsSeekerGet: () => Promise<VsSeekerData | null>
@@ -634,24 +677,29 @@ export interface PreloadApi {
   blockToss: (slot: number) => Promise<BlockCaseView | null> // jette le bloc
   rockSmash: (group: number, index: number, buff: number, flute: number) => Promise<boolean> // rocher cassé : rencontre tirée dans la table Éclate-Roc (après le test du taux), Repousse compris
   repelAllows: (group: number, index: number, kind?: 'land' | 'water') => Promise<boolean> // tire la rencontre (terre/eau) ; false = Repousse ou table vide
-  fish: (group: number, index: number, rod: number, roll: boolean) => Promise<{ ok: boolean; texts: FishTexts }> // pêche : ok = l'eau de la carte a des monstres ; roll : tire celui qui mord
+  fish: (group: number, index: number, rod: number, roll: boolean, front?: { x: number; y: number }) => Promise<{ ok: boolean; texts: FishTexts; sure?: boolean; ds?: DsFishInfo }> // pêche : ok = l'eau de la carte a des monstres ; roll : tire celui qui mord
   // Sinnoh, équipe vide : sans numéro, les trois monstres proposés (null = rien à choisir) ; avec, le monstre est donné
   sinnohStarter: (pick?: number) => Promise<string[] | null>
   sinnohStarterCase: () => Promise<import('./starterCase').StarterCaseData<string> | null>
   johtoPhoneCaller: (who: number) => Promise<import('./johtoPhone').PhoneCaller | null>
+  johtoGear: () => Promise<import('./johtoGear').GearOpen | null> // appareil de Johto : habillage et répertoire
+  johtoGearCall: (contact: number) => Promise<import('./johtoGear').GearCall | null>
   johtoStarterCase: () => Promise<import('./johtoStarterCase').JohtoCaseData<string> | null>
   johtoLabBalls: (group: number, index: number) => Promise<import('./johtoLabBalls').JohtoLabBalls | null>
-  sinnohGender: (pick?: 0 | 1, pronoun?: 0 | 1) => Promise<[string, string] | null> // sans choix : noms des deux héros (ROM) ; avec : retenu
+  sinnohGender: (pick?: 0 | 1, pronoun?: 0 | 1, name?: string) => Promise<[string, string] | string | null> // sans choix : noms des deux héros (ROM ; Unys : les textes du début) ; avec : retenu
   sinnohFly: () => Promise<{ name: string; group: number; index: number; x: number; y: number }[]> // villes déjà visitées
   sinnohMoving: (group: number, index: number) => Promise<{ doors: import('./doorAnim').DoorInfo | null; anim: import('./sinnohAnim').SinnohAnim | null; heal?: import('./dsHeal').DsHealArt } | null> // décor animé, après le fixe
   sinnohSharp: (group: number, index: number, at: import('./sharpDecor').PieceSpot, options: import('./sharpDecor').SharpOptions) => Promise<import('./sharpDecor').SharpImages | null> // une pièce du décor net
   decorPreview: (options: import('./sharpDecor').SharpOptions | null) => Promise<import('./sharpDecor').DecorPreview | null> // aperçu des réglages
+  unysField: (group: number, index: number, blocks: [number, number][] | null, have: string[]) => Promise<import('./ds3d/fieldPack').FieldZone | import('./ds3d/fieldPack').FieldReply | null> // Unys en 3D : la zone, ou ses blocs
   sinnohTownMap: (who: { id: string; group: number; index: number; x: number; y: number }[]) => Promise<SinnohTownData | null> // null : pas d'image
   sinnohHealed: (at: SaveLocation) => Promise<void> // soin à Sinnoh : retenu comme lieu de retour si c'est un Centre
   getBag: () => Promise<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number; field?: boolean; desc?: string; compat?: ('apte' | 'non' | 'connue')[] }[]>
   getShop: (items: number[]) => Promise<ShopView>
   shopAct: (items: number[], act: ShopAct) => Promise<ShopView>
   useBagItem: (key: string, slot: number, forget?: number) => Promise<{ ok: boolean; message: string; forget?: string[]; evo?: EvoInfo; verb?: string; learn?: PendingLearn; teleport?: { group: number; index: number; x: number; y: number } }>
+  captureRecap: () => Promise<import('./captureRecap').CaptureRecap | null> // dernière capture, une seule fois
+  moveDetails: (keys: import('./moveDetail').MoveKey[]) => Promise<(import('./moveDetail').MoveDetail | null)[]> // fiche d'attaques (chiffres, description, effet)
   moveLearnGet: (uid: string, only?: string[]) => Promise<MoveLearnView | null> // attaques de niveau (ré)apprenables
   moveLearnDo: (uid: string, moveId: string, forget?: number) => Promise<{ ok: boolean; message: string }>
   tutorView: (index: number) => Promise<TutorView | null> // donneur de capacités : attaque n° index de la table de la ROM, équipe
@@ -661,6 +709,18 @@ export interface PreloadApi {
   getWindow: () => Promise<WindowSettings>
   setWindow: (s: WindowSettings) => Promise<WindowSettings>
   setWindowMode: (mode: 'launcher' | 'game') => Promise<void>
+  getTwin: () => Promise<import('./twin').TwinState | null> // place de cette page dans le mode 2J scindé (null = jeu normal)
+  onTwin: (cb: (s: import('./twin').TwinState | null) => void) => () => void
+  twinSettings: (change?: Partial<import('./twin').TwinSettings>) => Promise<import('./twin').TwinSettings> // lit, ou change tout de suite (disposition, musique, touche)
+  twinTyping: (on: boolean) => void // un champ de texte est en cours de saisie ici
+  twinSwap: () => void // Solo x2 : passer à l'autre partie (manette)
+  twinOpen: (o: import('./twin').TwinOpen) => Promise<string | null> // ouvre les deux parties ; message si ça n'a pas marché
+  twinBoot: () => Promise<import('./twin').TwinBoot | null> // la partie que cette page doit ouvrir (null = lanceur)
+  twinLeave: () => Promise<boolean> // quitter sa partie ; false = finalement non
+  listGuests: () => Promise<import('./twin').Guest[]>
+  saveGuest: (id: string | null, g: import('./twin').GuestInput) => Promise<import('./twin').Guest | null> // null = nouvel invité
+  deleteGuest: (id: string) => Promise<boolean> // à la corbeille, avec ses sauvegardes
+  guestSlots: (id: string) => Promise<SlotSummary[]>
   getPerf: () => Promise<PerfStatus>
   setPerf: (s: PerfSettings) => Promise<PerfStatus>
   getLang: () => Promise<LangState> // langue des messages écrits par l'appli
@@ -701,6 +761,7 @@ export interface TrainerCard {
   wildBattles: number // combats sauvages (Safari compris)
   wildKos: number // sauvages mis K.O.
   gender: 0 | 1 // 0 garçon, 1 fille (portrait de l'intro)
+  trainerId?: number // N° ID (Blanc 2 l'affiche)
   gymLeaders?: string[] // Sinnoh : Champion de chaque badge, lu dans la ROM Platine
   flags: number[] // drapeaux de l'histoire (badges 0x820 + n ; dresseurs battus 0x500 + numéro)
 }

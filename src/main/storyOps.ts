@@ -46,6 +46,7 @@ import { decorRoom, giveDecor } from './secretBaseDeco'
 import { takePowder } from '@shared/berryPowder'
 import { FIRST_BERRY_ITEM, LAST_BERRY_ITEM } from '@shared/berryTree'
 import { sinnohBerryOp } from './sinnohBerries'
+import { unysStory } from './unysStory'
 
 const MAX_COINS = 9999
 const hasBerry = (save: { items: Record<string, number> }): boolean => {
@@ -205,6 +206,6 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       setSinnohAlly(a[0])
       return 1
     default:
-      return sealService(op, a, save) ?? (await poffinService(op, a, save)) ?? (await fashionService(op, a, save)) ?? (await sinnohService(op, a, save)) ?? (await sinnohExtrasService(op, a, save)) ?? (await johtoPeopleService(op, a, save)) ?? (await johtoStoryService(op, a, save)) ?? (await johtoSafariService(op, a, save)) ?? (await sinnohLegendService(op, a, save)) ?? (await sinnohVoyageService(op, a)) ?? (await sizeOp(op, a)) ?? 0
+      return (await unysStory(op, a, save)) ?? sealService(op, a, save) ?? (await poffinService(op, a, save)) ?? (await fashionService(op, a, save)) ?? (await sinnohService(op, a, save)) ?? (await sinnohExtrasService(op, a, save)) ?? (await johtoPeopleService(op, a, save)) ?? (await johtoStoryService(op, a, save)) ?? (await johtoSafariService(op, a, save)) ?? (await sinnohLegendService(op, a, save)) ?? (await sinnohVoyageService(op, a)) ?? (await sizeOp(op, a)) ?? 0
   }
 }

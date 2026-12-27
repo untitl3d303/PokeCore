@@ -5,6 +5,7 @@ import { audio } from '../audio'
 import { tr } from '@shared/lang/tr'
 import type { BattleAction } from '@shared/battle'
 import BattleScreen from '../game/BattleScreen'
+import KeyButtons from '../game/KeyButtons'
 import { battleKind } from '@shared/arena/rules'
 import { arenaBattleAct, closeArenaBattle, useArenaBattle, useArenaLost } from '../net/arenaBattle'
 import { getArena } from '../net/arenaService'
@@ -55,7 +56,7 @@ export default function ArenaBattle({ me }: { me: string }) {
           <div className="max-w-md rounded-xl border border-slate-600 bg-slate-900 p-5 text-white">
             <p className="mb-3 whitespace-pre-line">{b.result?.text ?? tr('Combat annulé.', 'Battle cancelled.')}</p>
             <div className="flex justify-end">
-              <button type="button" tabIndex={-1} className={`${btn} bg-slate-600`} onClick={closeArenaBattle}>OK</button>
+              <KeyButtons items={[{ label: 'OK', className: `${btn} bg-slate-600`, run: closeArenaBattle }]} onBack={closeArenaBattle} />
             </div>
           </div>
         </div>
@@ -64,10 +65,14 @@ export default function ArenaBattle({ me }: { me: string }) {
         <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60">
           <div className="max-w-md rounded-xl border border-slate-600 bg-slate-900 p-5 text-white">
             <p className="mb-3">{tr(`Abandonner le combat ? ${b.opponent} gagnera.`, `Forfeit the battle? ${b.opponent} will win.`)}</p>
-            <div className="flex justify-end gap-2">
-              <button type="button" tabIndex={-1} className={`${btn} bg-rose-600`} onClick={() => { setConfirmRun(false); arenaBattleAct({ type: 'run' }) }}>{tr('Abandonner', 'Forfeit')}</button>
-              <button type="button" tabIndex={-1} className={`${btn} bg-slate-600`} onClick={() => setConfirmRun(false)}>{tr('Continuer', 'Continue')}</button>
-            </div>
+            <KeyButtons
+              start={1}
+              onBack={() => setConfirmRun(false)}
+              items={[
+                { label: tr('Abandonner', 'Forfeit'), className: `${btn} bg-rose-600`, run: () => { setConfirmRun(false); arenaBattleAct({ type: 'run' }) } },
+                { label: tr('Continuer', 'Continue'), className: `${btn} bg-slate-600`, run: () => setConfirmRun(false) }
+              ]}
+            />
           </div>
         </div>
       )}
@@ -96,7 +101,7 @@ function Watch() {
               {b.result.winner ? tr(`${b.result.winner} gagne le combat !`, `${b.result.winner} wins the battle!`) : (b.result.text ?? tr('Combat annulé.', 'Battle cancelled.'))}
             </p>
             <div className="flex justify-end">
-              <button type="button" tabIndex={-1} className={`${btn} bg-slate-600`} onClick={closeArenaBattle}>OK</button>
+              <KeyButtons items={[{ label: 'OK', className: `${btn} bg-slate-600`, run: closeArenaBattle }]} onBack={closeArenaBattle} />
             </div>
           </div>
         </div>

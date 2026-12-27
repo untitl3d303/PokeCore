@@ -1,5 +1,6 @@
 // Montre de Platine : écrans, poses, textes et tableau des types des applications, lus dans la ROM.
 import type { WatchArt, WatchSprite } from '../../../shared/sinnohWatchArt'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { readArm9 } from '../ndsIcons'
 import { overlayCount, readOverlay } from '../ndsOverlay'
@@ -96,8 +97,8 @@ export function gen4WatchApps(rom: NdsRom, w: Buffer[]): { art: Omit<WatchArt, '
   const types = bank('types', (t) => t.length === TYPES && t[0] === 'NORMAL')
   // sept phrases, les paires identiques « peu efficace » et « très efficace »
   const efficacy = bank('efficacité', (t) => t.length === 7 && t[1] === t[2] && t[4] === t[5] && t[0] !== t[1])
-  const history = bank('historique', (t) => t.length === 1 && /OBTENU/i.test(t[0]))
-  const berries = bank('baies', (t) => t.length === 1 && /^\s*BAIES\s*$/.test(t[0]))
+  const history = bank('historique', (t) => t.length === 1 && dsWord(rom)(/OBTENU/i, /OBTAINED/i).test(t[0]))
+  const berries = bank('baies', (t) => t.length === 1 && dsWord(rom)(/^\s*BAIES\s*$/, /^\s*BERRIES\s*$/).test(t[0]))
   const font = readFonts(rom).system
   const say = (s: string): Img => write(font, s.trim(), color(DARK), color(MID))
 

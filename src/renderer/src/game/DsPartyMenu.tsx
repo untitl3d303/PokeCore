@@ -8,6 +8,7 @@ import { tr } from '@shared/lang/tr'
 import { moveScene, movesScene, summaryScene } from '@shared/dsSheet'
 import { audio } from '../audio'
 import { dsMonIconUrl } from './dsMonIconUrl'
+import DsMoveEffects from './DsMoveEffects'
 import DsScreen, { useDsKeys, useImages } from './DsScreen'
 import { useDsSkin } from './dsSkin'
 
@@ -181,5 +182,10 @@ function Party({ skin, party, use, sendOut, trapped, onPick, onBack }: Props & {
             : view === 'move'
               ? [...sheetNames, tr('Retour', 'Back')]
         : [0, 1, 2, 3].map((i) => moves[i]?.name ?? '').concat(tr('Retour', 'Back'))
-  return <DsScreen scene={scene} labels={notice ? [tr('Suite', 'Next')] : labels} onHover={setCursor} onPick={pick} onAny={notice ? () => setNotice(null) : undefined} />
+  return (
+    <>
+      <DsScreen scene={scene} labels={notice ? [tr('Suite', 'Next')] : labels} onHover={setCursor} onPick={pick} onAny={notice ? () => setNotice(null) : undefined} />
+      {view === 'move' && <DsMoveEffects move={sheet?.moves[slot]?.num} />}
+    </>
+  )
 }

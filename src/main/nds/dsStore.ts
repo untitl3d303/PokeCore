@@ -5,6 +5,7 @@ import { mkdir, readFile, stat, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import { tr } from '@shared/lang/tr'
 import { dsTitle, type DsCry, type DsRomView, type SpriteSource } from '@shared/dsRom'
+import { isUnys } from '../sinnohPlay'
 import { openCries, type Cries } from './cry'
 import { readNdsNames, type NdsNames } from './ndsNames'
 import { openNds, type NdsRom } from './ndsRom'
@@ -53,6 +54,12 @@ async function save(s: Stored): Promise<void> {
 function closeRom(): void {
   open?.rom.close()
   open = null
+}
+
+// Mode 2J scindé : l'autre partie a changé dsrom.json, tout est relu à la prochaine demande.
+export function rereadDs(): void {
+  closeRom()
+  stored = null
 }
 
 // La ROM retenue est-elle toujours là et identique (taille et date) ?
@@ -118,7 +125,7 @@ export function forceDsSprites(on: boolean): void {
 }
 
 export async function spriteSource(): Promise<SpriteSource> {
-  if (arenaForced) return 'ds'
+  if (arenaForced || isUnys()) return 'ds' // Unys : la ROM de la partie est Blanc 2
   return (await load()).sprites === 'oldest' ? 'oldest' : 'ds'
 }
 
@@ -134,8 +141,8 @@ export async function setSpriteSource(v: unknown): Promise<DsRomView> {
   return dsView()
 }
 
-// Vérifie le fichier choisi et le retient. Le contenu est contrôlé (noms et fiches lisibles), pas seulement l'en-tête.
-export async function importDs(path: string): Promise<{ ok: true; title: string } | { ok: false; message: string }> {
+// Le contenu est-il bien celui d'une ROM DS gérée (noms et fiches lisibles, pas seulement l'en-tête) ? Ne retient rien.
+export function checkDs(path: string): { ok: true; code: string; title: string } | { ok: false; message: string } {
   const bad = { ok: false as const, message: tr('Cette ROM DS n’est pas gérée : il faut la version Blanche 2 ou Noire 2.', 'This DS ROM is not supported: White Version 2 or Black Version 2 is needed.') }
   let rom: NdsRom
   try {
@@ -154,6 +161,14 @@ export async function importDs(path: string): Promise<{ ok: true; title: string 
   rom.close()
   if (!title) return bad
   if (!readable) return { ok: false, message: tr('ROM DS illisible ou abîmée.', 'Unreadable or damaged DS ROM.') }
+  return { ok: true, code, title }
+}
+
+// Vérifie le fichier choisi et le retient.
+export async function importDs(path: string): Promise<{ ok: true; title: string } | { ok: false; message: string }> {
+  const checked = checkDs(path)
+  if (!checked.ok) return checked
+  const { code, title } = checked
   const st = await stat(path)
   closeRom()
   await save({ ...(await load()), path, code, size: st.size, mtimeMs: st.mtimeMs })

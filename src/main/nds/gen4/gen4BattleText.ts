@@ -2,6 +2,7 @@
 // les messages sont à une place fixe dans la banque. Une phrase existe en « à moi / sauvage / ennemi » : on prend la
 // forme « à moi », le nom affiché porte déjà la précision.
 import type { AbilityMsgKey, BattleTexts } from '@shared/battleTexts'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { DS_LINES } from './gen4BattleLines'
 import { TEXT_ARCHIVE } from './gen4Names'
@@ -56,6 +57,24 @@ export function gen4Template(line: string, roles: Roles): string {
     .trimEnd()
 }
 
+// La banque des textes de combat (Platine et HeartGold : mêmes places).
+export const combatBank = (rom: NdsRom) => {
+  const said = dsWord(rom)(/veut se battre/, /You are challenged by/)
+  return (t: string[]): boolean => t.length > 1200 && said.test(t[970] ?? '')
+}
+
+/** Démonstration de capture faite par `who` (dresseur montré de dos) : les phrases du jeu, au format des autres jeux. */
+export function gen4DemoTexts(rom: NdsRom, who: string, girl: boolean): { ask: string; throwNow: string; usedItem: string; caught: string } {
+  const lines = rom.narc(TEXT_ARCHIVE).map(readGen4Text).find(combatBank(rom))
+  if (!lines) throw new Error('banque de texte introuvable : combat')
+  return {
+    ask: gen4Template(lines[921], { '101:0': '{MON}' }),
+    throwNow: gen4Template(lines[girl ? 1227 : 1226], {}),
+    usedItem: gen4Template(lines[857], { '103:0': who, '108:1': '{ITEM}' }),
+    caught: gen4Template(lines[867], { '101:0': '{MON}' })
+  }
+}
+
 export function gen4BattleTexts(rom: NdsRom): BattleTexts {
   const banks = rom.narc(TEXT_ARCHIVE).map(readGen4Text)
   const find = (what: string, ok: (t: string[]) => boolean): string[] => {
@@ -63,10 +82,11 @@ export function gen4BattleTexts(rom: NdsRom): BattleTexts {
     if (!hit) throw new Error(`banque de texte introuvable : ${what}`)
     return hit
   }
-  const lines = find('combat', (t) => t.length > 1200 && /veut se battre/.test(t[970] ?? ''))
-  const abilities = find('talents', (t) => t.length === 124 && t[1] === 'Puanteur')
-  const stats = find('stats', (t) => t.length === 9 && t[0] === 'PV' && t[1] === 'Attaque')
-  const speed = stats.find((s) => s === 'Vitesse') ?? ''
+  const w = dsWord(rom)
+  const lines = find('combat', combatBank(rom))
+  const abilities = find('talents', (t) => t.length === 124 && t[1] === w('Puanteur', 'Stench'))
+  const stats = find('stats', (t) => t.length === 9 && t[0] === w('PV', 'HP') && t[1] === w('Attaque', 'Attack'))
+  const speed = stats.find((s) => s === w('Vitesse', 'Speed')) ?? ''
   const at = (i: number, roles: Roles): string => gen4Template(lines[i], roles)
   const money: Roles = { '103:0': '{PLAYER}', '136:1': '{MONEY}' }
   const msgs: Partial<Record<AbilityMsgKey, string>> = {}

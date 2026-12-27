@@ -10,6 +10,7 @@ import { isPaused } from '../controls'
 import { sendMon, sendText, useChat, type ChatLine } from '../../net/chatService'
 import { getRoom, isSpectator, teamMode } from '../../net/coopRoom'
 import { MON_DRAG_TYPE } from './monDrag'
+import MoveInfo from '../MoveInfo'
 import { tr } from '@shared/lang/tr'
 
 let namesCache: Promise<GameNames | null> | null = null
@@ -101,7 +102,7 @@ export default function ChatBox({ hidden = false }: { hidden?: boolean }) {
           ))}
         </div>
       )}
-      <div ref={list} className="max-h-44 overflow-y-auto px-2 py-1 [text-shadow:0_1px_2px_#000]">
+      <div ref={list} className={`chat-scroll ${typing ? 'chat-scroll-on ' : ''}max-h-44 overflow-y-auto px-2 py-1 [text-shadow:0_1px_2px_#000]`}>
         {shown.slice(-40).map((l) => (
           <Line key={l.id} line={l} species={species} names={names} open={open === l.id} toggle={() => setOpen(open === l.id ? null : l.id)} />
         ))}
@@ -172,6 +173,24 @@ function Line({ line, species, names, open, toggle }: { line: ChatLine; species:
   )
 }
 
+// Attaques d'une fiche partagée : survol ou clic pour la fiche de l'attaque.
+function CardMoves({ moves, names }: { moves: number[]; names: GameNames | null }) {
+  const [at, setAt] = useState<number | null>(null)
+  return (
+    <div className="mt-1">
+      {tr('Attaques', 'Moves')}:{' '}
+      {moves.length === 0 && '—'}
+      {moves.map((n, i) => (
+        <span key={n} onMouseEnter={() => setAt(n)} onClick={() => setAt((v) => (v === n ? null : n))} className={`cursor-pointer underline decoration-dotted ${n === at ? 'text-white' : ''}`}>
+          {names?.moves[n] || tr(`n°${n}`, `No.${n}`)}
+          {i < moves.length - 1 ? ', ' : ''}
+        </span>
+      ))}
+      {at !== null && <MoveInfo move={at} className="mt-1" />}
+    </div>
+  )
+}
+
 function Card({ mon, species, names }: { mon: MonCard; species: string; names: GameNames | null }) {
   const g = mon.gender === 'M' ? ' ♂' : mon.gender === 'F' ? ' ♀' : ''
   return (
@@ -208,7 +227,7 @@ function Card({ mon, species, names }: { mon: MonCard; species: string; names: G
         </tbody>
       </table>
       {mon.hiddenPower && <div className="mt-1">{tr('Puissance Cachée', 'Hidden Power')}: {mon.hiddenPower}</div>}
-      <div className="mt-1">{tr('Attaques', 'Moves')}: {mon.moves.map((n) => names?.moves[n] || tr(`n°${n}`, `No.${n}`)).join(', ') || '—'}</div>
+      <CardMoves moves={mon.moves} names={names} />
     </div>
   )
 }

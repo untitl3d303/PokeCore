@@ -34,8 +34,8 @@ async function readGen4Info(filePath: string, johto: boolean): Promise<RomImport
   if (!johto && !SINNOH_PLAYABLE) return no(tr('Platine (Sinnoh) arrive bientôt.', 'Platinum (Sinnoh) is coming soon.'))
   const bad = no(
     johto
-      ? tr('Cette ROM HeartGold n’est pas lisible : prends la version française.', 'This HeartGold ROM could not be read: use the French version.')
-      : tr('Cette ROM Platine n’est pas lisible : prends la version française.', 'This Platinum ROM could not be read: use the French version.')
+      ? tr('Cette ROM HeartGold ou SoulSilver n’est pas lisible : prends la version française ou anglaise.', 'This HeartGold or SoulSilver ROM could not be read: use the French or English version.')
+      : tr('Cette ROM Platine n’est pas lisible : prends la version française ou anglaise.', 'This Platinum ROM could not be read: use the French or English version.')
   )
   try {
     const rom = openGen4(filePath)

@@ -9,6 +9,11 @@ import { isConfirmKey, menuDirection } from './menuNav'
 import MenuFrame from './MenuFrame'
 import MiniMapToggle from './MiniMapToggle'
 import { useMenuTabs } from './menuTabs'
+import { inUnys } from './unysTalk'
+import { useUnysKit } from './unysKit'
+import { usePixelBox } from './usePixelBox'
+import { MapBar, MapPlaceText } from './mapBar'
+import UnysRegion from './unysRegion'
 
 interface Props {
   data: SinnohTownData
@@ -25,6 +30,11 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
   const [cursor, setCursor] = useState(() => geo.clamp(me?.x ?? data.cells[0]?.[0] ?? 14, me?.z ?? data.cells[0]?.[1] ?? 17))
   const [blink, setBlink] = useState(true)
   const inTabs = !!useMenuTabs()
+  const unys = useUnysKit()
+  const [area, setArea] = useState<HTMLDivElement | null>(null)
+  const size = mapGeo(data).size
+  // pixels de la carte tous égaux : facteur entier par rapport aux points de l'écran
+  const box = usePixelBox(area, (r, dpr) => ({ k: Math.max(1, Math.floor(Math.min(r.width / size.w, r.height / size.h) * dpr)), x: 0, y: 0 }), `${size.w}x${size.h}`)
 
   useEffect(() => {
     const t = setInterval(() => setBlink((b) => !b), 450)
@@ -48,6 +58,8 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
     return () => window.removeEventListener('keydown', onKey)
   }, [data, cursor, canFly, onFly, onClose])
 
+  if (unys) return <UnysRegion kit={unys} data={data} cursor={cursor} setCursor={setCursor} canFly={canFly} onFly={onFly} onClose={onClose} />
+
   const left = (px: number): string => `${(px / geo.size.w) * 100}%`
   const top = (px: number): string => `${(px / geo.size.h) * 100}%`
   const place = placeAt(data, cursor.x, cursor.z)
@@ -66,8 +78,8 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
 
   const map = (width: string) => (
     <div
-      className="relative overflow-hidden rounded-xl border-2 border-slate-600"
-      style={{ width, aspectRatio: `${geo.size.w} / ${geo.size.h}` }}
+      className="relative box-content shrink-0 overflow-hidden rounded-xl border-2 border-slate-600"
+      style={{ width, aspectRatio: `${geo.size.w} / ${geo.size.h}`, containerType: 'inline-size' }}
       onMouseMove={(e) => {
         const c = under(e)
         setCursor(geo.clamp(c.x, c.z))
@@ -78,9 +90,14 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
         if (to) onFly(to)
       }}
     >
-      <img src={data.image} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ imageRendering: 'pixelated' }} />
-      {/* villes déjà visitées */}
-      {data.fly.flatMap((f) =>
+      <img src={canFly && data.flyImage ? data.flyImage : data.image} alt="" draggable={false} className="absolute inset-0 h-full w-full select-none" style={{ imageRendering: 'pixelated' }} />
+      {/* Vol : la ville visée s'éclaire par à-coups (icône de la ROM) */}
+      {canFly && blink && target?.lit && (
+        <img src={target.lit.image} alt="" draggable={false} className="pointer-events-none absolute" style={{ left: left(target.lit.x), top: top(target.lit.y), width: left(target.lit.w), imageRendering: 'pixelated' }} />
+      )}
+      {data.flyPrompt !== undefined && <MapBar prompt={canFly ? data.flyPrompt : null} name={name} />}
+      {/* villes déjà visitées (cartes sans icônes dessinées) */}
+      {!data.info && data.fly.flatMap((f) =>
         f.cells.map(([x, z]) => (
           <div
             key={`${x},${z}`}
@@ -98,12 +115,12 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
       {me &&
         blink &&
         (data.player ? (
-          <img src={data.player} alt="" draggable={false} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2" style={{ ...at(me.x, me.z, 16), imageRendering: 'pixelated' }} />
+          <img src={data.player} alt="" draggable={false} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2" style={{ ...at(me.x, me.z, data.marks?.player ?? 16), imageRendering: 'pixelated' }} />
         ) : (
           <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-red-600 ring-2 ring-white" style={{ ...at(me.x, me.z, 6), aspectRatio: '1' }} />
         ))}
       {data.cursor ? (
-        <img src={data.cursor} alt="" draggable={false} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2" style={{ ...at(cursor.x, cursor.z, 16), imageRendering: 'pixelated' }} />
+        <img src={data.cursor} alt="" draggable={false} className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2" style={{ ...at(cursor.x, cursor.z, data.marks?.cursor ?? 16), imageRendering: 'pixelated' }} />
       ) : (
         <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 border-2 border-red-500" style={{ ...at(cursor.x, cursor.z, 9), aspectRatio: '1' }} />
       )}
@@ -113,6 +130,7 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
   const info = (
     <>
       <span className="min-h-[1.5rem] text-base font-semibold text-yellow-200">{name}</span>
+      <MapPlaceText text={data.info?.[`${cursor.x},${cursor.z}`]} />
       {friendsHere.length > 0 && <span className="text-sm text-sky-300">{friendsHere.join(', ')}</span>}
       {canFly && (
         <p className="text-sm text-yellow-200">{target ? tr(`Voler vers ${target.name} (Interagir)`, `Fly to ${target.name} (Interact)`) : tr('Vol : choisis une ville déjà visitée.', 'Fly: pick a town you already visited.')}</p>
@@ -124,7 +142,7 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
       {tr('Fermer (Échap)', 'Close (Esc)')}
     </button>
   )
-  const title = <h2 className="text-lg font-bold text-slate-100">{data.geo ? tr('🗺 Carte de Johto', '🗺 Johto Map') : tr('🗺 Carte de Sinnoh', '🗺 Sinnoh Map')}</h2>
+  const title = <h2 className="text-lg font-bold text-slate-100">{inUnys() ? tr('🗺 Carte d’Unys', '🗺 Unova Map') : data.geo ? tr('🗺 Carte de Johto', '🗺 Johto Map') : tr('🗺 Carte de Sinnoh', '🗺 Sinnoh Map')}</h2>
 
   if (inTabs)
     return (
@@ -138,8 +156,8 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
               {close}
             </div>
           </div>
-          <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center" style={{ containerType: 'size' }}>
-            {map(`min(100cqw, calc(100cqh * ${geo.size.w} / ${geo.size.h}))`)}
+          <div ref={setArea} className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden">
+            {box && map(`${(box.k * geo.size.w) / box.dpr}px`)}
           </div>
         </div>
       </MenuFrame>

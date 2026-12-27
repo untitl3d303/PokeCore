@@ -100,8 +100,8 @@ export async function playPetActs(
     else if (a.k === 'faceAway') body.dir = playerFacing()
     else if (a.k === 'place') place(a.side)
     else if (a.k === 'walk') await slide(1, ms(a.frames))
-    else if (a.k === 'jump') await slide(a.tiles, 380 * Math.max(1, a.tiles), 6)
-    else if (a.k === 'jumpInPlace') await slide(0, 300, 6)
+    else if (a.k === 'jump') await slide(a.tiles, a.frames ? ms(a.frames) : 380 * Math.max(1, a.tiles), 6)
+    else if (a.k === 'jumpInPlace') await slide(0, a.frames ? ms(a.frames) : 300, 6)
     else if (a.k === 'inplace' || a.k === 'delay') await sleep(ms(a.frames))
     else if (a.k === 'emote') await emote(sprite, a.e)
     else if (a.k === 'visible') {

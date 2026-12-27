@@ -1,3 +1,5 @@
+import { useUnysKit } from './unysKit'
+import UnysPc from './unysPc'
 import { useEffect, useState } from 'react'
 import { isBackKey } from './controls'
 import { uniqueSeals } from '@shared/sinnohSeals'
@@ -34,6 +36,7 @@ export default function PcScreen({ onClose, onSeals }: Props) {
   const [sortKey, setSortKey] = useState<PcSortKey | null>(null)
   const [sortAll, setSortAll] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null) // nom de boîte en cours de saisie
+  const unys = useUnysKit()
 
   async function tryEvolve(uid: string): Promise<void> {
     const e = await window.api.evoCheck(uid)
@@ -149,6 +152,63 @@ export default function PcScreen({ onClose, onSeals }: Props) {
   })
 
   if (!view) return null
+  const evoLayer = evo && (
+    <EvolutionScreen
+      evo={evo}
+      onDone={(evolved, message) => {
+        setEvo(null)
+        setNote(evolved ? message : '')
+        void act({ type: 'show', box })
+      }}
+    />
+  )
+  if (unys) {
+    const spot = (s: Selection): { zone: 'party' | 'box'; i: number } | null => (!s ? null : { zone: s.kind, i: s.kind === 'party' ? s.index : s.slot })
+    const doRelease = (): void => {
+      if (selected?.kind === 'box' && chosen && window.confirm(tr(`Relâcher ${chosen.name} ? C'est définitif.`, `Release ${chosen.name}? This is permanent.`))) void act({ type: 'release', box, slot: selected.slot })
+    }
+    const mine =
+      !selected || !chosen
+        ? []
+        : [
+            ...(selected.kind === 'party'
+              ? [{ label: tr('Déposer', 'Deposit'), run: () => void act({ type: 'deposit', partyIndex: selected.index, box }) }]
+              : !chosen.dead
+                ? [{ label: tr('Retirer', 'Withdraw'), run: () => void act({ type: 'withdraw', box, slot: selected.slot }) }]
+                : (view.revivesLeft ?? 0) > 0
+                  ? [{ label: tr(`Ressusciter (${view.revivesLeft})`, `Revive (${view.revivesLeft})`), run: () => void act({ type: 'revive', box, slot: selected.slot }) }]
+                  : []),
+            { label: tr('Évoluer', 'Evolve'), run: () => void tryEvolve(chosen.uid) },
+            ...(selected.kind === 'box' ? [{ label: tr('Relâcher', 'Release'), run: doRelease }] : [])
+          ]
+    return (
+      <div className="absolute inset-0 z-20">
+        {evoLayer}
+        <UnysPc
+          kit={unys}
+          view={view}
+          cursor={cursor}
+          selected={spot(selected)}
+          shown={previewed}
+          note={note}
+          clickSlot={(slot) => clickSlot(slot)}
+          clickParty={(i) => (selected?.kind === 'box' ? void act({ type: 'deposit', partyIndex: i, box, slot: selected.slot }) : view.party[i] && setSelected({ kind: 'party', index: i }))}
+          show={(d) => void act({ type: 'show', box: (box + d + view.names.length) % view.names.length })}
+          sort={sort}
+          sortAll={sortAll}
+          toggleAll={() => setSortAll((v) => !v)}
+          rename={(name) => void act({ type: 'rename', box, name })}
+          actions={mine}
+          drop={(from, to) => {
+            if (from.zone === 'box' && to.zone === 'box') void act({ type: 'move', from: { box, slot: from.i }, to: { box, slot: to.i } })
+            else if (from.zone === 'party' && to.zone === 'box') void act({ type: 'deposit', partyIndex: from.i, box, slot: to.i })
+            else if (from.zone === 'box') void act(view.party[to.i] ? { type: 'deposit', partyIndex: to.i, box, slot: from.i } : { type: 'withdraw', box, slot: from.i })
+          }}
+          onClose={onClose}
+        />
+      </div>
+    )
+  }
   const count = slots.filter(Boolean).length
   const arrow = (delta: number, label: string) => (
     <button type="button" tabIndex={-1} className={PC_BTN} onClick={() => void act({ type: 'show', box: (box + delta + view.names.length) % view.names.length })}>

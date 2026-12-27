@@ -46,7 +46,7 @@ export function parseWild(b: Buffer, part: DayPart): WildTables {
   // Pêche : les trois cannes à la suite (voir SINNOH_ROD_FIRST_SLOT).
   const rates = RODS.map((at) => b.readUInt32LE(at))
   const rate = rates.find((r) => r > 0)
-  if (rate) out.fish = { rate, slots: RODS.flatMap((at, i): WildSlot[] => (rates[i] ? water(b, at) : Array.from({ length: 5 }, () => ({ species: 0, min: 0, max: 0 })))) }
+  if (rate) out.fish = { rate, rods: rates, slots: RODS.flatMap((at, i): WildSlot[] => (rates[i] ? water(b, at) : Array.from({ length: 5 }, () => ({ species: 0, min: 0, max: 0 })))) }
   return out
 }
 

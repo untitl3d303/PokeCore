@@ -9,13 +9,16 @@ import { sinnohZone } from '@shared/sinnoh'
 import { sinnohFlag, sinnohTrainerId } from '@shared/sinnohFlags'
 import { JOHTO_ALIAS } from '@shared/johtoSongs'
 import { createJohtoSound } from './johtoSound'
+import { renderSong } from './nds/gen4/gen4SongRender'
 import { openGen4Sound, SOUND_PATH, type Gen4Sound } from './nds/gen4/gen4Sound'
 import { isHgss } from './nds/hgss/hgssRom'
 import { readDsTrainers } from './nds/gen4/gen4TrainerData'
 import type { NdsRom } from './nds/ndsRom'
+import { romPathOf } from './romStore'
 import { loadSave } from './saveStore'
 import { platinumRom } from './sinnohData'
-import { isSinnoh } from './sinnohPlay'
+import { dsRegion, isSinnoh, isUnys } from './sinnohPlay'
+import { handleUnysSound } from './unysSound'
 
 export const PLATINE_CHANNEL = 'platine:sound'
 /** Mémoire gardée pour les musiques déjà rendues (un morceau de 2 minutes ≈ 16 Mo). */
@@ -26,19 +29,16 @@ export interface PlatineDeps {
   rom: () => Promise<NdsRom | null>
   flags: () => Promise<number[]>
   hour: () => number
+  /** Chemin de la ROM servie : les musiques sont alors rendues dans un fil à part. */
+  path?: () => Promise<string | null>
 }
 
 const DEPS: PlatineDeps = {
   active: isSinnoh,
   rom: platinumRom,
   flags: async () => (await loadSave()).story.flags,
-  hour: () => new Date().getHours()
-}
-
-const int16 = (a: Float32Array): Int16Array => {
-  const out = new Int16Array(a.length)
-  for (let i = 0; i < a.length; i++) out[i] = Math.round(a[i] * 32767)
-  return out
+  hour: () => new Date().getHours(),
+  path: () => romPathOf(dsRegion())
 }
 
 export function createPlatineSound(deps: PlatineDeps = DEPS): {
@@ -88,9 +88,8 @@ export function createPlatineSound(deps: PlatineDeps = DEPS): {
     }
     const entry = { pcm: Promise.resolve(null) as Promise<PlatinePcm | null>, bytes: 0 }
     songs.set(id, entry)
-    entry.pcm = s.song(id).then((r) => {
-      if (!r) return null
-      const pcm = { left: int16(r.left), right: int16(r.right), rate: r.sampleRate, loopStart: r.loopStart, loopEnd: r.loopEnd }
+    entry.pcm = (async () => renderSong((await deps.path?.()) ?? null, s, id))().then((pcm) => {
+      if (!pcm) return null
       entry.bytes = pcm.left.byteLength * 2
       trim()
       return pcm
@@ -175,7 +174,10 @@ export function createPlatineSound(deps: PlatineDeps = DEPS): {
   }
 }
 
+let shared: ReturnType<typeof createPlatineSound> | null = null
+/** La même réponse que l'écran reçoit, pour la préparation du premier combat (battleWarm.ts). */
+export const handlePlatineSound = (req: PlatineRequest): Promise<unknown> => (isUnys() ? handleUnysSound(req) : (shared ??= createPlatineSound()).handle(req))
+
 export function registerPlatineSound(ipc: { handle(channel: string, f: (e: unknown, req: PlatineRequest) => unknown): void }): void {
-  const platine = createPlatineSound()
-  ipc.handle(PLATINE_CHANNEL, (_e, req) => platine.handle(req))
+  ipc.handle(PLATINE_CHANNEL, (_e, req) => handlePlatineSound(req))
 }

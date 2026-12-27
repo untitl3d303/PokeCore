@@ -78,7 +78,8 @@ export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, foe
           ctx.translate(f.ball.x * S, f.ball.y * S)
           ctx.rotate((f.ball.rot * Math.PI) / 180)
           if (f.ball.dim) ctx.filter = 'brightness(0.55)'
-          ctx.drawImage(balls, (f.ball.open ? 1 : 0) * 16, row * 16, 16, 16, -8 * S, -8 * S, 16 * S, 16 * S)
+          const cell = balls.width / 3 // case de la planche : 16, ou 32 pour les Balls de Blanc 2
+          ctx.drawImage(balls, (f.ball.open ? 1 : 0) * cell, row * cell, cell, cell, (-cell / 2) * S, (-cell / 2) * S, cell * S, cell * S)
           ctx.restore()
         }
         if (particles) {

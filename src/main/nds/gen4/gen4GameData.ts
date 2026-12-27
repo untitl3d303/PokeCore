@@ -5,6 +5,7 @@ import type { GrowthData } from '@shared/growth'
 import type { GameNames } from '@shared/names'
 import type { DexEntry } from '../../gbaDex'
 import { titleCase } from '../../gbaNames'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { hgssTmMoves } from '../hgss/hgssMoves'
 import { isHgss } from '../hgss/hgssRom'
@@ -59,12 +60,13 @@ export const gen4TextLists = memo((rom): Gen4TextLists => {
   const dex: Gen4DexTexts = dexTexts(rom)
   const items = readGen4Items(rom)
   const trainers = readDsTrainers(rom)
+  const w = dsWord(rom)
   const menu = find('menu principal', (t) => t.length < 40 && /^POK.DEX$/.test(t[0]) && /^POK.MON$/.test(t[1] ?? ''))
   return {
     types: find('types', (t) => t.length === 18 && t[0] === 'NORMAL'),
     natures: dex.natures,
-    statuses: find('statuts', (t) => t.length === 7 && t[0] === 'sommeil'),
-    stats: find('stats', (t) => t.length === 9 && t[0] === 'PV' && t[1] === 'Attaque'),
+    statuses: find('statuts', (t) => t.length === 7 && t[0] === w('sommeil', 'sleep')),
+    stats: find('stats', (t) => t.length === 9 && t[0] === w('PV', 'HP') && t[1] === w('Attaque', 'Attack')),
     abilities: dex.abilities,
     abilityDescs: dex.abilityDescs,
     moveDescs: dex.moveDescs,
@@ -141,8 +143,20 @@ export const gen4ExpTables = memo((rom): number[][] =>
   rom.narc('poketool/personal/pl_growtbl.narc').map((b) => Array.from({ length: 101 }, (_, i) => b.readUInt32LE(i * 4)))
 )
 
+// HeartGold : la table va dans l'autre sens (un numéro de Johto par numéro national, 0 = absent) ; on la retourne.
+function johtoDex(rom: NdsRom): number[] {
+  const b = rom.narc('a/1/3/8')[0]
+  const out: number[] = []
+  for (let n = 1; n <= 493 && n * 2 + 2 <= b.length; n++) {
+    const j = b.readUInt16LE(n * 2)
+    if (j) out[j - 1] = n
+  }
+  return out
+}
+
 /** Dex de Sinnoh : numéros nationaux dans l'ordre régional (forme de loadRegionalDex). */
 export const gen4RegionalDex = memo((rom): number[] => {
+  if (isHgss(rom)) return johtoDex(rom)
   const b = rom.narc('poketool/shinzukan.narc')[0]
   const out: number[] = []
   for (let i = 1; i * 2 + 2 <= b.length; i++) {

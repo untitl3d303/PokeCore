@@ -2,6 +2,7 @@
 // sont remplis par le script avant le message.
 import type { VmHost } from './scriptVm'
 import { extraOp } from './sinnohRun'
+import type { UnysState } from './unysState'
 import { SINNOH_BADGE, SINNOH_TRAINER } from './sinnohFlags'
 
 export interface DsState {
@@ -10,6 +11,7 @@ export interface DsState {
   result?: number // issue du dernier combat, comme la DS : 1 gagné, 4 capturé, 5 fuite
   berryPatch?: number // plant de baies à qui l'on parle
   berryPick?: number // objet (DS) choisi dans le Sac pour le plant
+  unys?: UnysState // scripts d'Unys (shared/unysRun)
 }
 
 export const newDsState = (): DsState => ({ buffers: [], menu: null })
@@ -24,6 +26,7 @@ export interface DsContext {
   textAt: (ptr: number) => string
   decision: () => void
   show: (text: string) => Promise<void>
+  warp?: (w: Parameters<NonNullable<VmHost['warp']>>[0]) => Promise<void> // garde les drapeaux du script à travers le changement de carte
 }
 
 const RESULT = 0x800d
@@ -73,6 +76,7 @@ export async function runDsOp(op: string, a: number[], c: DsContext): Promise<bo
     case 'dsbadges': vars[a[0]] = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => c.flags.has(SINNOH_BADGE + n)).length; return true
     case 'dstime': vars[a[0]] = dsTimeOfDay(new Date().getHours()); return true
     case 'dsrandom': vars[a[0]] = Math.floor(Math.random() * Math.max(1, value(a[1]))); return true
+    case 'dslift': return true // plateforme élévatrice : le décor 2D ne la montre pas monter
     case 'dsfacing': vars[a[0]] = DS_DIR[host.facing?.() ?? 1] ?? 1; return true
     case 'dspartysize': vars[a[0]] = (await host.story?.('getpartysize', [])) ?? 1; return true
     case 'dspartymove': vars[a[0]] = (await host.story?.('checkpartymove', [value(a[1])])) ?? 6; return true

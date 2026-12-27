@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isValidUsername, normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
+import { SteadyTransport } from './steadyTransport'
 import { FriendsService } from './friendsService'
 import { PeerTransport } from './peerTransport'
 import { TransportError, type Transport } from './transport'
@@ -25,6 +26,7 @@ let snap: NetSnapshot = { status: 'offline', username: '', invites: [], inGame: 
 const subs = new Set<() => void>()
 let offInvite: (() => void) | null = null
 let offStatus: (() => void) | null = null
+let steady: SteadyTransport | null = null
 let giveUp: ReturnType<typeof setTimeout> | null = null
 
 function set(p: Partial<NetSnapshot>): void {
@@ -66,8 +68,11 @@ export async function connectNetwork(username: string, make?: () => Transport): 
     set({ status })
     return status
   }
-  transport = t
-  offInvite = t.onMessage((from, msg: NetMessage) => {
+  // même nom : on garde le même tuyau, la partie en cours reprend sur la nouvelle connexion
+  if (steady?.name !== name) steady = new SteadyTransport(name)
+  steady.attach(t)
+  transport = steady
+  offInvite = steady.onMessage((from, msg: NetMessage) => {
     if (msg.type === 'arena-invite') {
       if (!snap.arenaInvites.includes(from)) set({ arenaInvites: [...snap.arenaInvites, from] })
       return
@@ -88,14 +93,14 @@ export async function connectNetwork(username: string, make?: () => Transport): 
     else delete saves[h]
     set({ invites: snap.invites.includes(h) ? snap.invites : [...snap.invites, h], inGame, via, saves })
   })
-  friends = new FriendsService(t, {
+  friends = new FriendsService(steady, {
     me: name,
     load: () => window.api.getFriends(),
     save: (l) => window.api.setFriends(l),
     pollMs: 10000
   })
   await friends.start()
-  offStatus = t.onStatus?.((up) => onLinkChange(up)) ?? null
+  offStatus = steady.onStatus((up) => onLinkChange(up))
   set({ status: 'online' })
   return 'online'
 }

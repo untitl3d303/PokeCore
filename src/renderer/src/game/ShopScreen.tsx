@@ -1,3 +1,6 @@
+import { MoveText, useMoveDetail } from './MoveInfo'
+import { useUnysKit } from './unysKit'
+import UnysShop from './unysShop'
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { ShopView } from '@shared/shopTypes'
 import { isBackKey } from './controls'
@@ -17,6 +20,7 @@ export default function ShopScreen({ items, onClose }: Props) {
   const [tab, setTab] = useState<'buy' | 'sell'>(items.length ? 'buy' : 'sell') // sans article : vente seule (Johto)
   const [sel, setSel] = useState(0)
   const [qty, setQty] = useState(1)
+  const unys = useUnysKit()
 
   useEffect(() => {
     void window.api.getShop(items).then(setView)
@@ -79,6 +83,26 @@ export default function ShopScreen({ items, onClose }: Props) {
     </button>
   )
 
+  if (unys)
+    return (
+      <UnysShop
+        kit={unys}
+        list={list}
+        tab={tab}
+        tabs={items.length > 0 && !view?.unit}
+        sel={sel}
+        qty={qty}
+        money={view?.money ?? 0}
+        coin={coin}
+        unit={unit}
+        message={view?.message ?? ''}
+        turnTab={() => (setTab((t) => (t === 'buy' ? 'sell' : 'buy')), setSel(0), setQty(1))}
+        pick={(i) => (setSel(i), setQty(1))}
+        addQty={(d) => setQty((q) => Math.min(99, Math.max(1, q + d)))}
+        validate={() => void validate()}
+        onClose={onClose}
+      />
+    )
   return (
     <MenuFrame>
       <div className="flex items-center justify-between">
@@ -130,7 +154,14 @@ export default function ShopScreen({ items, onClose }: Props) {
           {cur.tm.learners.length > 0 ? tr(`Peut l'apprendre : ${cur.tm.learners.join(', ')}`, `Can learn it: ${cur.tm.learners.join(', ')}`) : tr('Personne dans ton équipe ne peut l’apprendre maintenant.', 'No one in your team can learn it now.')}
         </p>
       )}
+      {cur?.tm?.id && <ShopMoveText move={cur.tm.id} />}
       {view?.message && <p className="text-[var(--accent)]">{view.message}</p>}
     </MenuFrame>
   )
+}
+
+// Effet et description de la CT choisie.
+function ShopMoveText({ move }: { move: string }) {
+  const d = useMoveDetail(move)
+  return d ? <MoveText detail={d} className="text-sm" /> : null
 }

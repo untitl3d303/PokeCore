@@ -1,9 +1,9 @@
 // Effets sous les pieds de Sinnoh : images de l'archive des effets de terrain de Platine, retrouvées par le nom de leur
-// texture, recadrées aux tailles attendues par la scène (mêmes numéros d'objets que sur GBA). Cadences des séquences
-// choisies ici (celles de la DS sont des animations de modèle, non lues).
+// texture, recadrées aux tailles attendues par la scène (mêmes numéros d'objets que sur GBA). Herbes : cadences lues
+// dans l'archive ; les autres sont choisies ici (animations de modèle de la DS, non lues).
 import { encodePngRgba } from '../../pngRgba'
 import { parseTex0, type Tex0 } from '@shared/ds3d/tex0'
-import { FXO, GRASS_DISGUISE, SNOW_PRINTS, SNOW_TRACKS, type StepFxFrame, type StepFxMeta } from '@shared/stepFxRules'
+import { FXO, GRASS_DISGUISE, SNOW_PRINTS, SNOW_TRACKS, SWAMP_GRASS, type StepFxFrame, type StepFxMeta } from '@shared/stepFxRules'
 import { unpacked, type NdsRom } from '../ndsRom'
 
 const ARCHIVE = 'data/mmodel/fldeff.narc'
@@ -73,10 +73,34 @@ function crop(images: Image[], w: number, h: number, middle = false, alpha = 255
 
 const seq = (frames: number[], d: number): StepFxFrame[] => frames.map((f) => ({ f, d }))
 
+const GRASS_END = 12 // l'herbe joue jusqu'à la 12e image de terrain puis reste dessus
+const SWAMP_END = 2 // l'herbe des marais, jusqu'à la 2e
+
+/**
+ * Séquence d'une plaque debout : nombre d'entrées (u32), image de départ de chacune (u16), texture de chacune (u8),
+ * palette de chacune (u8). Retrouvée par sa forme : `textures` textures en tout, dernière entrée à l'image `end`.
+ * Le terrain tourne à 30 images par seconde : une image vaut deux images GBA. La dernière reste affichée.
+ */
+export function boardAnim(files: Buffer[], textures: number, end = GRASS_END): StepFxFrame[] | null {
+  for (const raw of files) {
+    const b = unpacked(raw)
+    const n = b.length >= 4 ? b.readUInt32LE(0) : 0
+    if (n < 2 || n > 32 || b.length !== 4 + n * 4) continue
+    const starts = Array.from({ length: n }, (_, i) => b.readUInt16LE(4 + i * 2))
+    const tex = [...b.subarray(4 + n * 2, 4 + n * 3)]
+    if (starts[0] !== 0 || starts[n - 1] !== end || starts.some((s, i) => i > 0 && s <= starts[i - 1])) continue
+    if (Math.max(...tex) !== textures - 1) continue
+    return tex.map((f, i) => ({ f, d: i < n - 1 ? (starts[i + 1] - starts[i]) * 2 : 1 }))
+  }
+  return null
+}
+
 export function sinnohStepFx(rom: NdsRom): { meta: StepFxMeta; images: Record<number, string> } {
   const files = rom.narc(ARCHIVE)
-  // personnages de 32 pixels : on cache moins que sur GBA, la tête reste visible
-  const meta: StepFxMeta = { sheets: {}, bikeTurns: null, longCover: 9 }
+  // Herbes : plaques debout posées 18 unités au sud du bord nord de la case (2 sous la case), 4 devant le
+  // personnage, lui-même dessiné 6 au sud du milieu. Elles
+  // cachent les jambes par leur seul dessin : on ne recoupe ni le personnage ni l'image.
+  const meta: StepFxMeta = { sheets: {}, bikeTurns: null, longCover: 0, billboard: { down: 2, depth: 4 }, swamp: { down: -3 } }
   const images: Record<number, string> = {}
   const add = (id: number, frames: Image[], anims: StepFxFrame[][]): void => {
     if (!frames.length) return
@@ -94,9 +118,12 @@ export function sinnohStepFx(rom: NdsRom): { meta: StepFxMeta; images: Record<nu
     add(id, f, [seq(f.map((_, k) => k), d)])
   }
 
-  once(FXO.tallGrass, 'kusaeff', 16, 16, 8)
-  const long = crop(all('lgrass_ani1'), 16, 16)
-  add(FXO.longGrass, long, [seq([1, 0, 1, 0].map((f) => Math.min(f, long.length - 1)), 5)])
+  for (const [id, name] of [[FXO.tallGrass, 'kusaeff'], [FXO.longGrass, 'lgrass_ani1']] as const) {
+    const f = crop(all(name), 16, 16)
+    add(id, f, [boardAnim(files, f.length) ?? seq(f.map((_, k) => k), 8)])
+  }
+  const swamp = crop(all('ngrass_ani1'), 16, 16)
+  add(SWAMP_GRASS, swamp, [boardAnim(files, swamp.length, SWAMP_END) ?? seq(swamp.map((_, k) => k), 4)])
   once(FXO.jumpTallGrass, 'kusaeff', 16, 8, 8)
   once(FXO.jumpLongGrass, 'lgrass_ani1', 16, 16, 8)
   once(FXO.ripple, 'ripple', 16, 16, 9, true)

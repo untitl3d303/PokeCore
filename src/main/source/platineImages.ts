@@ -76,6 +76,14 @@ export async function sinnohEnding(player: string): Promise<EndingView | null> {
   }
 }
 
+/** Pêche de Platine et HeartGold : bruit de la canne et du « ! ». */
+export async function dsFishSounds(): Promise<{ castSe: number; noticeSe: number } | null> {
+  const rom = await platinumRom()
+  if (!rom) return null
+  const names = soundNames(rom)
+  return { castSe: names.indexOf('SEQ_SE_DP_FW104'), noticeSe: names.indexOf('SEQ_SE_DP_DECIDE') }
+}
+
 /** Effets des CS à Sinnoh : bandeau et bruits de Coupe et d'Éclate-Roc de Platine (numéros = place dans son archive son). */
 export async function sinnohFieldFx(): Promise<{ meta: FieldFxMeta; band: string } | null> {
   const rom = await platinumRom()

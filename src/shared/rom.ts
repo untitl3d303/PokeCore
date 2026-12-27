@@ -2,7 +2,7 @@ import { tr } from './lang/tr'
 import { trRecord } from './trLazy'
 import type { Region } from './game'
 
-export type RomGameId = 'firered' | 'emerald' | 'platinum' | 'heartgold'
+export type RomGameId = 'firered' | 'emerald' | 'platinum' | 'heartgold' | 'white2'
 
 export interface RomSupport {
   game: RomGameId
@@ -35,7 +35,7 @@ export const ROM_STATUS_LABEL = trRecord(
 ) as Record<RomStatus, string>
 
 // Langue d'après la dernière lettre du code de jeu (BPRF -> F = français).
-const LANGS: Record<string, [string, string]> = { E: ['Anglais (USA)', 'English (USA)'], F: ['Français', 'French'], D: ['Allemand', 'German'], S: ['Espagnol', 'Spanish'], I: ['Italien', 'Italian'], J: ['Japonais', 'Japanese'] }
+const LANGS: Record<string, [string, string]> = { E: ['Anglais (USA)', 'English (USA)'], O: ['Anglais (USA, Europe)', 'English (USA, Europe)'], F: ['Français', 'French'], D: ['Allemand', 'German'], S: ['Espagnol', 'Spanish'], I: ['Italien', 'Italian'], J: ['Japonais', 'Japanese'] }
 export function romLanguage(gameCode: string): string {
   const l = LANGS[gameCode.slice(3, 4)]
   return l ? tr(l[0], l[1]) : tr('Inconnue', 'Unknown')
@@ -69,23 +69,37 @@ const GAME_NAME_EN: Record<string, string> = {
   BPEE: 'Emerald (USA)',
   BPEF: 'Emerald (FR)',
   CPUF: 'Platinum (FR)',
-  IPKF: 'HeartGold (FR)'
+  IPKF: 'HeartGold (FR)',
+  IRDF: 'White 2 (FR)',
+  CPUE: 'Platinum (EN)',
+  IPKE: 'HeartGold (EN)',
+  IPGF: 'SoulSilver (FR)',
+  IPGE: 'SoulSilver (EN)',
+  IRDO: 'White 2 (EN)'
 }
 export function romTitle(info: { gameCode: string; gameName: string }): string {
   return tr(info.gameName, GAME_NAME_EN[info.gameCode] ?? info.gameName)
 }
 
+// Nom (en français) d'une ROM DS d'après la dernière lettre de son code : française, anglaise, ou autre.
+const edition = (name: string, code: string): string => (code.endsWith('F') ? `${name} (FR)` : /[EO]$/.test(code) ? `${name} (EN)` : name)
+
 // ROM DS de Sinnoh : code de jeu CPU + langue. Les autres langues ne passent que si les lecteurs les lisent (romCheck).
 export const PLATINUM_PREFIX = 'CPU'
 export const isPlatinumCode = (code: string): boolean => code.length === 4 && code.startsWith(PLATINUM_PREFIX)
-export const platinumSupport = (code: string): RomSupport => ({ game: 'platinum', gameName: code === 'CPUF' ? 'Platine (FR)' : 'Platine', region: 'sinnoh' })
+export const platinumSupport = (code: string): RomSupport => ({ game: 'platinum', gameName: edition('Platine', code), region: 'sinnoh' })
 
 /** ROM DS qui donne une région (Sinnoh ou Johto) : les autres ROM DS sont facultatives. */
 export const isGen4Code = (code: string): boolean => isPlatinumCode(code) || isHeartGoldCode(code)
 
-// ROM DS de Johto : code de jeu IPK + langue.
-export const isHeartGoldCode = (code: string): boolean => code.length === 4 && code.startsWith('IPK')
-export const heartGoldSupport = (code: string): RomSupport => ({ game: 'heartgold', gameName: code === 'IPKF' ? 'HeartGold (FR)' : 'HeartGold', region: 'johto' })
+// ROM DS de Johto : code de jeu IPK (HeartGold) ou IPG (SoulSilver) + langue. Même région, même moteur.
+export const isHeartGoldCode = (code: string): boolean => code.length === 4 && /^IP[KG]/.test(code)
+export const isSoulSilverCode = (code: string): boolean => code.startsWith('IPG')
+export const heartGoldSupport = (code: string): RomSupport => ({ game: 'heartgold', gameName: edition(isSoulSilverCode(code) ? 'SoulSilver' : 'HeartGold', code), region: 'johto' })
+
+// ROM DS d'Unys : Blanche 2, code de jeu IRD + langue (la même ROM sert aux images et aux combats de tous les jeux).
+export const isWhite2Code = (code: string): boolean => code.length === 4 && code.startsWith('IRD')
+export const white2Support = (code: string): RomSupport => ({ game: 'white2', gameName: edition('Blanc 2', code), region: 'unys' })
 
 export type HeaderParse =
   | { ok: true; title: string; gameCode: string; version: number; support: RomSupport }

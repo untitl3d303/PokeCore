@@ -18,9 +18,12 @@ export interface BattleTexts {
   abilityLove?: string // « {ABILITY} du {HOLDER} rend {TARGET} amoureux ! » (Joli Sourire)
   abilityMsg?: Partial<Record<AbilityMsgKey, string>> // autres talents (Intimidation, Absorb Volt...) : {MOVE} = attaque, {X} = stat / statut / type
   dontLeaveBirch?: string // Émeraude : fuite refusée au 1er combat (« PROF. SEKO : Ne me laisse pas comme ça ! »)
-  wally?: { usedItem: string; caught: string; throwNow: string } // Émeraude, capture guidée : « TIMMY utilise {ITEM} ! », « Et hop ! {MON} est attrapé ! », « Tu lances une balle... »
+  // capture guidée : « TIMMY utilise {ITEM} ! », « Et hop ! {MON} est attrapé ! », « Tu lances une balle... » ; ask : DS, « Que doit faire {MON} ? »
+  wally?: { usedItem: string; caught: string; throwNow: string; ask?: string }
   ballThrow?: { used: string; fails: string[]; caught: string } // Platine : « {PLAYER} utilise {ITEM} ! », échecs selon les secousses (0 à 3), « Et hop ! {MON} est attrapé ! »
   lines?: Record<string, string> // Sinnoh et Johto : autres phrases de combat (main/nds/gen4/gen4BattleLines)
+  shifted?: string[] // Unys, combats à trois : « {MON} s'est déplacé au milieu ! » [le joueur, sauvage, ennemi]
+  rotated?: string[] // Unys, rotatifs : « {TRAINER} envoie son monstre à droite / à gauche ! » [place 1, place 2]
   noMovesLeft?: string // « {MON} n'a plus de capacité ! » (avant Lutte)
   weatherStarts?: { rain: string; sandstorm: string; sun: string; hail?: string } // météo du terrain au début du combat (« Il pleut. »...)
 }

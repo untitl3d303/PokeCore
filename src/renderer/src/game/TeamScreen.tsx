@@ -21,6 +21,9 @@ import MoveLearnPanel from './MoveLearnPanel'
 import type { PendingLearn } from '@shared/moveLearn'
 import type { EvoInfo } from '@shared/evolution'
 import { tr } from '@shared/lang/tr'
+import UnysTeam from './unysTeam'
+import { MoveText, useMoveDetail } from './MoveInfo'
+import { useUnysKit } from './unysKit'
 import { followerIndex } from '@shared/follower'
 import { followerOff, setFollowerOff } from './follower'
 
@@ -73,6 +76,12 @@ function hpTint(hp: number, max: number): { backgroundColor?: string; borderColo
 const typeColorFr = (): Record<string, string> =>
   Object.fromEntries(Object.entries(BATTLE_TYPE_FR).map(([en, fr]) => [fr, TYPE_COLOR[en]]))
 
+// l'effet se voit toujours ; la description seulement sur l'attaque choisie
+function CardMoveText({ move, full }: { move: string; full: boolean }) {
+  const d = useMoveDetail(move)
+  return d ? <MoveText detail={full ? d : { ...d, desc: '' }} className="mt-2 text-[12.5px] leading-snug" /> : null
+}
+
 function TypeBadge({ type }: { type: string }) {
   const c = TYPE_COLOR[type] ?? typeColorFr()[type] ?? '#64748b' // nom anglais (= id) ou français
   return (
@@ -85,6 +94,9 @@ function TypeBadge({ type }: { type: string }) {
 export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onPick }: Props) {
   const [team, setTeam] = useState<TeamMonView[] | null>(null)
   const [sel, setSel] = useState(0)
+  const [moveSel, setMoveSel] = useState(0) // attaque dont la fiche est dépliée
+  const [inMoves, setInMoves] = useState(false) // le clavier parcourt les attaques
+  useEffect(() => setMoveSel(0), [sel])
   const [swapFrom, setSwapFrom] = useState<number | null>(null) // mode « échanger » : place choisie en premier
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [panel, setPanel] = useState<'use' | 'give' | null>(null) // liste d'objets du sac
@@ -97,6 +109,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
 
   const [evoByUid, setEvoByUid] = useState<Record<string, EvoInfo | null>>({}) // évolution possible de chaque équipier
   const [dragMove, setDragMove] = useState<number | null>(null) // attaque qu'on fait glisser
+  const unys = useUnysKit() // écrans de Blanc 2 : ils ont leur propre clavier
 
   const reload = useCallback(async () => {
     const [t, b] = await Promise.all([window.api.getTeam(), window.api.getBag()])
@@ -206,7 +219,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (learn || evo) return
+      if (learn || evo || unys) return
       if (menu) {
         e.preventDefault()
         if (isBackKey(e)) {
@@ -226,6 +239,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
         return
       }
       if (isBackKey(e)) {
+        if (inMoves) return setInMoves(false)
         onClose()
         return
       }
@@ -239,13 +253,21 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
       const dir = menuDirection(e.keyCode)
       if (!dir || !team) return
       e.preventDefault()
+      // droite : entrer dans la colonne des attaques (haut / bas y choisissent), gauche : revenir aux monstres
+      const nMoves = team[sel]?.egg ? 0 : (team[sel]?.moves.length ?? 0)
+      if (dir === 'right' && nMoves > 0) return setInMoves(true)
+      if (inMoves) {
+        if (dir === 'left') setInMoves(false)
+        else if (nMoves > 0) setMoveSel((i) => Math.min(nMoves - 1, Math.max(0, i + (dir === 'up' ? -1 : 1))))
+        return
+      }
       const step = dir === 'up' || dir === 'left' ? -1 : 1
       setSel((s) => Math.min(team.length - 1, Math.max(0, s + step)))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onClose, team, menu, sel, openMenu, learn, evo, selEvo])
+  }, [onClose, team, menu, sel, openMenu, learn, evo, selEvo, unys, inMoves])
 
   const mon = team?.[sel]
   const [sprite, setSprite] = useState<string | null>(null)
@@ -268,8 +290,8 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
   const statMax = mon && !mon.egg ? Math.max(...STAT_IDS.map((id) => mon.stats[id])) * 1.08 : 1 // la plus haute statistique remplit presque la barre
   const btn = 'rounded-xl bg-slate-700 px-3 py-1 text-sm text-slate-100 hover:bg-slate-600'
 
-  return (
-    <MenuFrame fit className="team2 relative">
+  const overlays = (
+    <>
       {learn && (
         <MoveLearnPanel
           uid={learn.uid}
@@ -291,6 +313,46 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
           }}
         />
       )}
+    </>
+  )
+
+  if (unys)
+    return (
+      <>
+        <UnysTeam
+          kit={unys}
+          sprite={sprite}
+          anim={spriteAnim}
+          team={team}
+          sel={sel}
+          setSel={setSel}
+          busy={Boolean(learn || evo)}
+          actions={menuItems}
+          run={(a) => runMenu(a as MenuAction)}
+          panel={panel}
+          closePanel={() => (forget ? setForget(null) : setPanel(null))}
+          bag={bag}
+          forget={forget}
+          useItem={(key, i) => void useItem(key, i)}
+          giveItem={(key) => void giveItem(key)}
+          msg={msg}
+          swapFrom={swapFrom}
+          swap={(a, b) => void swap(a, b)}
+          endSwap={() => setSwapFrom(null)}
+          swapMoves={(a, b) => void moveSwap(a, b)}
+          fieldMoves={(m) => m.moves.filter((v) => FIELD_MOVES.has(v.id) || extraMoves?.includes(v.id))}
+          onFieldMove={onFieldMove}
+          picking={Boolean(pick)}
+          choose={choose}
+          onClose={onClose}
+        />
+        {(learn || evo) && <div className="absolute inset-0 z-40">{overlays}</div>}
+      </>
+    )
+
+  return (
+    <MenuFrame fit className="team2 relative">
+      {overlays}
       <button type="button" tabIndex={-1} onClick={onClose} className="tm-x absolute right-3 top-3 z-10" title={tr('Fermer (Échap) · ↑↓ : changer de {#Mon}', 'Close (Esc) · ↑↓: switch {#Mon}')}>
         ✕
       </button>
@@ -543,6 +605,10 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                 <div
                   key={m.name}
                   draggable
+                  data-move-card={k === moveSel || undefined}
+                  onMouseEnter={() => setMoveSel(k)}
+                  onClick={() => setMoveSel(k)}
+                  ref={k === moveSel && inMoves ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
                   onDragStart={() => setDragMove(k)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -551,7 +617,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                   }}
                   onDragEnd={() => setDragMove(null)}
                   title={tr('Glisse une attaque sur une autre pour changer leur ordre', 'Drag a move onto another to change their order')}
-                  className={`tm-move shrink-0 ${dragMove === k ? 'opacity-50' : ''}`}
+                  className={`tm-move shrink-0 ${dragMove === k ? 'opacity-50' : ''} ${k === moveSel && inMoves ? 'brightness-150' : ''}`}
                   style={{ '--c': typeColorFr()[m.type] ?? TYPE_COLOR[m.type] } as React.CSSProperties}
                 >
                   <div className="n">{m.name}</div>
@@ -567,6 +633,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                       </button>
                     )}
                   </div>
+                  <CardMoveText move={m.id} full={k === moveSel} />
                 </div>
               ))}
               {!pick && (
@@ -587,7 +654,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                 {tr('Puissance Cachée', 'Hidden Power')} <TypeBadge type={mon.hiddenPower.type} /> <b className="text-white">{mon.hiddenPower.power}</b>
               </div>
               <div className="flex-1" />
-              <div className="tm-hint">{tr("Glisse une attaque sur une autre pour changer l'ordre", 'Drag a move onto another to reorder')}</div>
+              <div className="tm-hint">{tr("→ : détail des attaques · glisse pour changer l'ordre", '→: move details · drag to reorder')}</div>
             </div>
           )}
         </div>

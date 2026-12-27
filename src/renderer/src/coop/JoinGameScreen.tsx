@@ -15,10 +15,11 @@ interface Props {
   me: string
   prepare: (s: GameRoomState) => Promise<string | null> // active / crée ma sauvegarde pour ce groupe (texte = raison du refus)
   onReady: (s: GameRoomState) => void
+  onRetry?: () => void // l’hôte n’a pas répondu : chercher à nouveau qui joue
   onBack: () => void
 }
 
-export default function JoinGameScreen({ host, groupId, me, prepare, onReady, onBack }: Props) {
+export default function JoinGameScreen({ host, groupId, me, prepare, onReady, onRetry, onBack }: Props) {
   const [error, setError] = useState('')
   const [inside, setInside] = useState(false)
   const room = useGameRoom()
@@ -81,9 +82,16 @@ export default function JoinGameScreen({ host, groupId, me, prepare, onReady, on
             </div>
           </>
         )}
-        <button type="button" onClick={onBack} className="self-start rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700">
-          {tr('← Retour', '← Back')}
-        </button>
+        <div className="flex gap-3">
+          <button type="button" onClick={onBack} className="self-start rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700">
+            {tr('← Retour', '← Back')}
+          </button>
+          {error && onRetry && (
+            <button type="button" onClick={onRetry} className="self-start rounded-xl bg-slate-800 px-4 py-2 text-sm hover:bg-slate-700">
+              {tr('Réessayer', 'Try again')}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

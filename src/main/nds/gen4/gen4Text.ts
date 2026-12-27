@@ -61,8 +61,18 @@ export function decodeChars(codes: number[]): string {
   return out
 }
 
+// Une banque n’est déchiffrée qu’une fois : beaucoup de lecteurs les passent toutes en revue pour trouver la leur
+// (250 ms et plus à chaque fois, en plein combat). Les octets viennent de l’archive gardée en mémoire par la ROM.
+const decoded = new WeakMap<Buffer, string[]>()
+
 /** Toutes les lignes d'une banque ; liste vide si le fichier n'a pas la forme d'une banque. */
 export function readGen4Text(b: Buffer): string[] {
+  let lines = decoded.get(b)
+  if (!lines) decoded.set(b, (lines = decodeBank(b)))
+  return lines.slice()
+}
+
+function decodeBank(b: Buffer): string[] {
   if (b.length < 4) return []
   const count = b.readUInt16LE(0)
   const seed = b.readUInt16LE(2)

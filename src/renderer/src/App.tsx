@@ -26,6 +26,14 @@ import FpsCounter from './game/FpsCounter'
 import type { RomEntry } from '@shared/rom'
 import { DEV_MOVE_KEYS, toggleDevMove } from './dev/devMove'
 import { tr } from '@shared/lang/tr'
+import Popup from './Popup'
+import { getTwin } from './twin/twinState'
+import { twinBoot } from './twin/twinBoot'
+
+let twinOpened = false // la partie du mode 2J scindé ne s'ouvre qu'une fois par page
+
+// Message d'une demande refusée, sans l'en-tête technique qu'Electron ajoute devant.
+const cleanError = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '')
 
 export default function App() {
   useSyncExternalStore(subscribeLang, getLangState) // change de langue : tout l'écran se redessine
@@ -56,12 +64,29 @@ export default function App() {
   }
   const upsert = (m: MultiSave): void => setMulti([...multiRef.current.filter((x) => x.id !== m.id), m])
   // ROM : demandée au premier lancement, puis seulement si le fichier retenu a disparu ou changé.
-  const [romGate, setRomGate] = useState<'checking' | 'done' | RomEntry[]>('checking')
+  // Mode 2J scindé : cette page ouvre directement sa partie, sans lanceur ni écran de premier lancement.
+  const [twin] = useState(twinBoot)
+  const [twinError, setTwinError] = useState<string | null>(null)
+  const [twinWait, setTwinWait] = useState(twin !== null)
+  const [romGate, setRomGate] = useState<'checking' | 'done' | RomEntry[]>(twin ? 'done' : 'checking')
   // Premier lancement : assistant (ROM, contrôles, graphismes, nom en ligne, personnage, interface).
-  const [setup, setSetup] = useState(isSetupDone)
+  const [setup, setSetup] = useState(() => twin !== null || isSetupDone())
   // Version 0.7 : Émeraude et Blanc 2 demandées une fois à ceux qui jouaient déjà, si elles manquent (les nouveaux les choisissent dans l'assistant).
-  const [romsAsked, setRomsAsked] = useState(isRomsAsked)
+  const [romsAsked, setRomsAsked] = useState(() => twin !== null || isRomsAsked())
   useEffect(() => {
+    if (!twin || twinOpened) return
+    twinOpened = true
+    const { slot, region, rules } = twin.start
+    void (async () => {
+      if (rules) await window.api.setRun(rules)
+      const st = await window.api.selectSlot(slot, region)
+      if (slot && st.slotId !== slot) throw new Error(tr('Cette sauvegarde est introuvable.', 'This save is missing.'))
+      setPlaying(true)
+      setTwinWait(false)
+    })().catch((e) => setTwinError(cleanError(e)))
+  }, [twin])
+  useEffect(() => {
+    if (twin) return
     window.api
       .romEntries()
       .then((list) => {
@@ -69,7 +94,7 @@ export default function App() {
         setRomGate(REGIONS.some((r) => canPlayRegion(usable, r.id)) ? 'done' : list) // il faut au moins une région jouable
       })
       .catch(() => setRomGate('done'))
-  }, [])
+  }, [twin])
   useEffect(() => {
     // salons jamais lancés restés d'une fermeture brutale (ou d'une ancienne version) : effacés
     void window.api.getMulti().then((l) => {
@@ -96,8 +121,8 @@ export default function App() {
 
   // Petite fenêtre pour le lanceur ; taille / plein écran choisis dans les réglages seulement pour le jeu.
   useEffect(() => {
-    void window.api.setWindowMode(playing ? 'game' : 'launcher')
-  }, [playing])
+    if (!twinWait) void window.api.setWindowMode(playing ? 'game' : 'launcher')
+  }, [playing, twinWait])
 
   // Le nom en ligne est figé une fois créé ; le nom de dresseur se choisit dans le jeu (discours du Prof.).
   // En ligne sans rien demander : le nom est créé au premier lancement, la connexion se refait toute seule.
@@ -121,6 +146,12 @@ export default function App() {
       if (JSON.stringify(next) !== JSON.stringify(m)) upsert(next)
     })
   }, [coop])
+
+  // En pleine partie, un membre qui rouvre cette même sauvegarde m'invite à son salon : il va nous rejoindre, rien à afficher.
+  useEffect(() => {
+    const g = playing ? getGameRoom()?.state?.groupId : undefined
+    if (g) for (const h of net.invites) if (net.saves[h] === g) dismissInvite(h)
+  }, [playing, net.invites, net.saves])
 
   // Active l'emplacement choisi (ou crée une nouvelle partie) avant d'entrer dans le jeu.
   async function launch(slot: string, region: Region): Promise<void> {
@@ -161,6 +192,8 @@ export default function App() {
     if (REGIONS.some((r) => r.id === region) && canPlayRegion(await window.api.listRoms(), region)) return null
     if (region === 'johto')
       return tr('Cette partie se joue à Johto : il te faut la ROM HeartGold (bouton ROM du lanceur).', 'This game takes place in Johto: you need the HeartGold ROM (ROM button in the launcher).')
+    if (region === 'unys')
+      return tr('Cette partie se joue à Unys : il te faut la ROM Blanc 2 (bouton ROM du lanceur).', 'This game takes place in Unova: you need the White 2 ROM (ROM button in the launcher).')
     if (region === 'sinnoh')
       return tr('Cette partie se joue à Sinnoh : il te faut la ROM Platine (bouton ROM du lanceur).', 'This game takes place in Sinnoh: you need the Platinum ROM (ROM button in the launcher).')
     return region === 'hoenn'
@@ -202,7 +235,12 @@ export default function App() {
     if (coop) setCoop({ ...coop, keepRun: true })
     setGameKey((k) => k + 1)
   }
+  // 2J scindé : quitter ma partie ferme aussi l'autre (partie 1), ou ma moitié d'écran (partie 2). Non = on continue.
   function exitGame(): void {
+    if (!getTwin()) return leaveGame()
+    void window.api.twinLeave().then((ok) => (ok ? leaveGame() : setQuitFor(null)))
+  }
+  function leaveGame(): void {
     leaveRoom()
     setCoop(null)
     setPlaying(false)
@@ -296,6 +334,8 @@ export default function App() {
     setMulti(multiRef.current.map((m) => (m.id === groupId ? { ...m, kicked: true } : m)))
   }
 
+  if (twinError) return <Popup title={tr('Partie pas ouverte', 'Game not opened')} text={twinError} onConfirm={() => void window.api.twinLeave().then(() => { setTwinError(null); setTwinWait(false) })} />
+  if (twinWait) return <div className="h-full w-full bg-slate-900" />
   if (!setup) return <FirstRunWizard onDone={() => { setSetup(true); setRomGate('done'); setRomsAsked(true) }} />
   if (romGate === 'checking') return <div className="h-full w-full bg-slate-900" />
   if (romGate !== 'done') return <RomWelcome broken={romGate} onDone={() => setRomGate('done')} />
@@ -312,7 +352,7 @@ export default function App() {
           onCancelQuitFor={() => setQuitFor(null)}
           onInvite={net.status === 'online' ? inviteInGame : undefined}
         />
-        <InviteBanner inGame onJoin={joinInvite} />
+        {getTwin()?.part !== 1 && <InviteBanner inGame onJoin={joinInvite} />}
         <FpsCounter />
       </>
     )
@@ -336,6 +376,7 @@ export default function App() {
     )
   }
   if (joining) {
+    const known = multi.find((m) => m.id === joining.groupId)
     return (
       <JoinGameScreen
         host={joining.host}
@@ -343,6 +384,11 @@ export default function App() {
         me={username}
         prepare={prepareJoin}
         onReady={enterJoined}
+        onRetry={known && (() => {
+          leaveRoom()
+          setJoining(null)
+          void openMulti(known)
+        })}
         onBack={() => {
           leaveRoom()
           pendingSlot.current = undefined
@@ -362,6 +408,12 @@ export default function App() {
         onGuestGroup={guestGroup}
         onKicked={kicked}
         onRegion={changeRegion}
+        onRunning={(h, groupId) => {
+          dismissInvite(h)
+          setLobbyOpen(false)
+          setRoom(null)
+          setJoining({ host: h, groupId })
+        }}
         onBack={() => { pendingSlot.current = undefined; setLobbyOpen(false); setRoom(null); setMulti(onlyStarted(multiRef.current)) }}
         onLaunch={(lobby, me) => {
           const g = lobby && multiRef.current.find((m) => m.id === lobby.groupId)

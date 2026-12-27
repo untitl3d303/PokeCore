@@ -35,7 +35,8 @@ export function readNpcTrades(rom: NdsRom): NpcTrade[] {
   const langs = ['fra', 'eng', 'ita', 'spa', 'ger']
   let files: Buffer[] = isHgss(rom) ? rom.narc('a/1/1/2') : [] // HeartGold : archive sans nom, même disposition
   for (const l of isHgss(rom) ? [] : langs) {
-    const path = [...rom.files.keys()].find((k) => k.startsWith(`resource/${l}/`) && k.endsWith('_trade/fld_trade.narc'))
+    // ROM française : resource/fra ; ROM anglaise : fielddata
+    const path = [...rom.files.keys()].find((k) => (k.startsWith(`resource/${l}/`) || k.startsWith('fielddata/')) && k.endsWith('_trade/fld_trade.narc'))
     if (path) { files = rom.narc(path); break }
   }
   // les noms : la banque d'une ligne courte par surnom puis par dresseur

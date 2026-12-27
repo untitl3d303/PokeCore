@@ -13,13 +13,14 @@ import { berryTextsOf } from './berryTexts'
 import { normalizePockets } from './gbaNames'
 import { withSinnohItems } from './sinnohItemData'
 import { platineNames } from './source/platine'
+import { unysNames } from './unysSource'
 import { withTmNames } from './tmNames'
 import type { RomWords } from '@shared/lang/words'
 
 let loaded: { key: string; names: GameNames; words: RomWords } | null = null
 
 export async function loadGameNames(): Promise<GameNames | null> {
-  const sinnoh = await platineNames() // à Sinnoh, tout vient de la ROM Platine
+  const sinnoh = (await platineNames()) ?? (await unysNames()) // à Sinnoh, tout vient de la ROM Platine ; à Unys, de Blanc 2
   if (sinnoh) return withTmNames(sinnoh)
   const rom = await activeRom()
   if (!rom) return null

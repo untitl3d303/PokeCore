@@ -38,6 +38,7 @@ import { hoennSpecial } from './hoennSpecials'
 import { berrySpecial } from './berries'
 import { activeRom } from './romStore'
 import { platineDaycare } from './source/platine'
+import { unysDaycare } from './unysSource'
 import { loadSave, writeSave } from './saveStore'
 import { noteShinyGift } from './shinyHunt'
 import { getRun, shinyOddsFor } from './runStore'
@@ -56,7 +57,7 @@ const LAX_INCENSE = 221
 
 let texts: { sha1: string; data: DaycareTexts | null } | null = null
 async function loadTexts(): Promise<DaycareTexts | null> {
-  const sinnoh = await platineDaycare()
+  const sinnoh = (await platineDaycare()) ?? (await unysDaycare())
   if (sinnoh) return sinnoh
   const rom = await activeRom()
   if (!rom) return null

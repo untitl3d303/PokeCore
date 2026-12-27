@@ -43,6 +43,6 @@ const plain = (s: string): string => s.replace(/\{[^}]*\}/g, '')
 
 /** Banques des noms d'accessoires (suivis des mêmes en couleur) et des fonds (deux plus loin) ; -1 si absentes. */
 export function findFashionBanks(banks: string[][]): { accessories: number; backdrops: number } {
-  const acc = banks.findIndex((t, i) => t.length === 100 && new Set(t).size === 100 && banks[i + 1]?.length === 100 && banks[i + 1].every((s, k) => plain(s) === t[k]))
+  const acc = banks.findIndex((t, i) => t.length === 100 && new Set(t).size === 100 && banks[i + 1]?.length === 100 && banks[i + 1].every((s, k) => plain(s).endsWith(t[k]))) // l'anglais ajoute l'article
   return { accessories: acc, backdrops: acc >= 0 && banks[acc + 2]?.length === 18 ? acc + 2 : -1 }
 }

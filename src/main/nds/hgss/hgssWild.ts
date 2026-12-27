@@ -3,7 +3,10 @@
 import type { WildArea, WildSlot, WildTables } from '@shared/wild'
 import type { NdsRom } from '../ndsRom'
 
-export const HGSS_WILD = 'a/0/3/7' // HeartGold ; l'autre version est dans a/1/3/6
+export const HGSS_WILD = 'a/0/3/7' // HeartGold
+const SS_WILD = 'a/1/3/6'
+/** Les deux cartouches portent les deux archives ; chacune lit la sienne. */
+export const hgssWildPath = (rom: { code: string }): string => (rom.code.startsWith('IPG') ? SS_WILD : HGSS_WILD)
 export const HGSS_HEADBUTT = 'a/2/5/2' // un fichier par zone
 export const HGSS_WILD_SIZE = 196
 const EVOLUTIONS = 'a/0/3/4'
@@ -34,7 +37,7 @@ export function parseHgssWild(b: Buffer, part: HgssDayPart): HgssWild {
   if (surf) tables.water = area(surf, 100, 5)
   if (rock) tables.rock = area(rock, 120, 2)
   const rate = rods.find((r) => r > 0)
-  if (rate) tables.fish = { rate, slots: rods.flatMap((r, i) => (r ? water(b, 128 + i * 20, 5) : Array.from({ length: 5 }, () => ({ species: 0, min: 0, max: 0 })))) }
+  if (rate) tables.fish = { rate, rods, slots: rods.flatMap((r, i) => (r ? water(b, 128 + i * 20, 5) : Array.from({ length: 5 }, () => ({ species: 0, min: 0, max: 0 })))) }
   return {
     tables,
     radio: { hoenn: [u16(92), u16(94)], sinnoh: [u16(96), u16(98)] },

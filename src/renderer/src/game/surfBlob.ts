@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { liftOf } from './liftSprite'
+import { liftOf, nudgeOf } from './liftSprite'
 import { BLOB_DIR_INDEX, SURF_BLOB_ID, surfBobAt, type BlobDir } from '@shared/fieldFx'
 
 type Dir = keyof typeof BLOB_DIR_INDEX
@@ -70,7 +70,8 @@ export class SurfBlob {
     this.img.setVisible(true).setFrame(d.frame).setFlipX(d.flip)
     this.img.setAlpha(this.rider.alpha)
     this.img.setPosition(this.rider.x, this.rider.y - 8 + bob - liftOf(this.rider)).setDepth(this.rider.depth - 0.000001)
-    this.rider.setOrigin(0.5, 1 - (bob - liftOf(this.rider)) / this.rider.height)
+    const [dx, dy] = nudgeOf(this.rider)
+    this.rider.setOrigin(0.5 - dx / this.rider.width, 1 - (bob + dy - liftOf(this.rider)) / this.rider.height)
   }
 
   destroy(): void {

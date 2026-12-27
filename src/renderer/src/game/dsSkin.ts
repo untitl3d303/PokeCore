@@ -68,7 +68,7 @@ function load(): void {
   }
   void Promise.resolve(window.api.getDsUi?.() ?? null)
     .then(async (ui: DsUi | null) => {
-      const key = ui && ui.action.screen + ui.frames.messages[0]
+      const key = ui && ui.action?.screen + ui.frames.messages[0]
       if (mine !== turn || (skin !== undefined && key === skinKey)) return
       set(key, ui ? ((await decode(ui)) as DsSkin) : null)
     })
@@ -95,6 +95,16 @@ onRomRegionChange(() => {
 
 /** Habillage DS à utiliser ici : null en HUD moderne, ou hors Sinnoh ; undefined pendant la lecture. */
 export function useDsSkin(): DsSkin | null | undefined {
+  const modern = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
+  const read = useSyncExternalStore(subscribe, () => skin)
+  return modern || read?.socle ? null : read // Unys : ni combat ni écrans de menu dans son habillage
+}
+
+/** Police et fenêtres déjà lues, hors de React (phrases des cinématiques d'Unys) ; null en HUD moderne. */
+export const dsSocleNow = (): DsSkin | null | undefined => (getDisplay().modernHud ? null : skin)
+
+/** Police et fenêtres seulement (dialogue, choix, argent) : celles d'Unys comprises. */
+export function useDsSocle(): DsSkin | null | undefined {
   const modern = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
   const read = useSyncExternalStore(subscribe, () => skin)
   return modern ? null : read

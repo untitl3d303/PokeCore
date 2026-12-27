@@ -19,6 +19,7 @@ const UNIT = 1 / 16 // un pixel d'image, en unités du terrain
 export interface Place {
   pos: V3
   scale: number
+  cam?: DsCamFrame // autre caméra au repos (combats à trois)
 }
 const at = (x: number, z: number, scale: number): Place => ({ pos: [fx(x), fx(0x666), fx(z)], scale: fx(scale) })
 const SINGLE: [Place, Place] = [at(0x800, 0x7000, 0x1030), at(0x4cd, -0xa000, 0x11bf)]
@@ -26,7 +27,37 @@ const DOUBLE: [[Place, Place], [Place, Place]] = [
   [at(-0x1b00, 0x6600, 0x11b8), at(0x2800, 0x7a00, 0xe6a)],
   [at(0x26cd, -0xa600, 0x118e), at(-0x2333, -0xb900, 0x1320)]
 ]
-export const dsPlace = (side: 0 | 1, slot: 0 | 1, doubles: boolean): Place => (doubles ? DOUBLE[side][slot] : SINGLE[side])
+// Blanc 2, combats à trois : même caméra, autres places et tailles (rotatif : devant, puis les deux en retrait).
+const TRIPLE: [Place[], Place[]] = [
+  [at(-0x4000, 0x7000, 0x11f0), at(0xc00, 0x4c00, 0x1270), at(0x5300, 0x6300, 0xec4)],
+  [at(0x4800, -0xc000, 0x11f0), at(0xbcd, -0x9000, 0x110e), at(-0x4633, -0xc000, 0x13f0)]
+]
+const ROTATION: [Place[], Place[]] = [
+  [at(0, 0x7000, 0x1040), at(-0x454c, 0xe801, 0xd80), at(0x454a, 0xe801, 0xc00)],
+  [at(0, -0x8000, 0x109c), at(0x454a, -0xf801, 0x1440), at(-0x454c, -0xf801, 0x1610)]
+]
+/** Simple (false), double (true), triple ou rotatif. */
+export type DsShape = boolean | 'triple' | 'rotation'
+export const dsPlace = (side: 0 | 1, slot: 0 | 1 | 2, shape: DsShape): Place => {
+  if (shape === 'triple' || shape === 'rotation') {
+    const p = (shape === 'triple' ? TRIPLE : ROTATION)[side][slot]
+    return { ...p, scale: p.scale * SHAPE_SPRITE[side], cam: dsShapeCam(shape) }
+  }
+  return shape ? DOUBLE[side][slot as 0 | 1] : SINGLE[side]
+}
+
+// La caméra ordinaire laisse des monstres hors de l'écran à trois : au repos on prend des vues que le jeu a en
+// réserve, lues telles quelles dans le module de combat de la ROM (vue large en triple, vue du banc en rotatif).
+const SHAPE_CAMS = { triple: [[8.7, 7.7, 23.8], [2, 3.6, 6.5]], rotation: [[6.7, 7.7, 30.8], [0, 3.6, 13.5]] } as const
+// En prenant ces vues le jeu rétrécit aussi les images (joueur, adversaire).
+const SHAPE_SPRITE = [0xa66 / 4096, 0xb9a / 4096]
+let shapeCams: { triple: DsCamFrame; rotation: DsCamFrame } | null = null
+export function dsShapeCam(shape: DsShape): DsCamFrame | undefined {
+  if (shape !== 'triple' && shape !== 'rotation') return undefined
+  const cam = (k: 'triple' | 'rotation'): DsCamFrame => dsCamFrame([...SHAPE_CAMS[k][0]], [...SHAPE_CAMS[k][1]])
+  shapeCams ??= { triple: cam('triple'), rotation: cam('rotation') }
+  return shapeCams[shape]
+}
 
 const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -48,7 +79,7 @@ const view = (p: V3): V3 => {
 
 /** Écran DS (256x192) : pixel où se trouve le sol sous le monstre. */
 export function dsGround(p: Place): { x: number; y: number } {
-  const [x, y, z] = view(p.pos)
+  const [x, y, z] = dsViewPoint(p.pos, p.cam)
   return { x: 128 + (KX * x) / z, y: 96 - (KY * y) / z }
 }
 
@@ -95,7 +126,7 @@ export function dsSceneYScale(z: number): number {
 export const DS_SCENE_WARP = { zFoe: Z_FOE, zPlayer: Z_PLAYER, foe: SCENE_SCALE[1], player: SCENE_SCALE[0] } as const
 
 /** Sol d'un monstre dans la scène de combat 240x112. */
-export function dsSceneGround(side: 0 | 1, slot: 0 | 1, doubles: boolean): { x: number; y: number } {
+export function dsSceneGround(side: 0 | 1, slot: 0 | 1 | 2, doubles: DsShape): { x: number; y: number } {
   const g = dsGround(dsPlace(side, slot, doubles))
   return { x: (g.x * 240) / 256, y: side === 0 ? 112 + (g.y - 192) * SCENE_SCALE[0] : g.y * SCENE_SCALE[1] }
 }
@@ -104,7 +135,7 @@ export type Affine = [number, number, number, number, number, number]
 
 /** Matrice (façon setTransform) d'une pièce, en pixels DS autour du sol du monstre. */
 export function dsQuadMatrix(p: Place, q: PuppetQuad): Affine {
-  const [x, y, z0] = view(p.pos)
+  const [x, y, z0] = dsViewPoint(p.pos, p.cam)
   const z = z0 + q.z * DEPTH
   const kx = (KX * UNIT * p.scale) / z
   const ky = (KY * UNIT * p.scale) / z
@@ -129,13 +160,13 @@ export function dsShadowMatrix(p: Place, s: DsShadow, q: PuppetQuad): Homography
   const g = dsGround(p)
   const r = (s.rot / 65536) * 2 * Math.PI
   const k = UNIT * p.scale
-  const o = view([p.pos[0] + s.x, p.pos[1], p.pos[2] + s.z])
+  const o = dsViewPoint([p.pos[0] + s.x, p.pos[1], p.pos[2] + s.z], p.cam)
   // image (x à droite, y vers le bas) -> terrain : rotation dans le plan, puis plan couché vers l'arrière
   const dir = (x: number, y: number): V3 => {
     const px = k * (x * Math.cos(r) - y * Math.sin(r))
     const py = k * (-x * Math.sin(r) - y * Math.cos(r))
     const d: V3 = [px, py * Math.cos(TILT), py * Math.sin(TILT)]
-    return [dot(d, R), dot(d, U), dot(d, F)]
+    return [dot(d, p.cam?.r ?? R), dot(d, p.cam?.u ?? U), dot(d, p.cam?.f ?? F)]
   }
   const [a, b, c, d, e, f] = q.m
   const cols = [dir(a, b), dir(c, d), dir(e, f).map((v, i) => v + o[i]) as V3]
@@ -191,11 +222,11 @@ export function rasterShadow(
 
 /** Taille d'un pixel de l'image du monstre, en pixels de l'écran DS. */
 export function dsArtScale(p: Place): number {
-  return (KX * UNIT * p.scale) / view(p.pos)[2]
+  return (KX * UNIT * p.scale) / dsViewPoint(p.pos, p.cam)[2]
 }
 
 /** La même, en pixels de la scène 240x112. */
-export const dsSceneScale = (side: 0 | 1, slot: 0 | 1, doubles: boolean): number => dsArtScale(dsPlace(side, slot, doubles)) * SCENE_SCALE[side]
+export const dsSceneScale = (side: 0 | 1, slot: 0 | 1 | 2, doubles: DsShape): number => dsArtScale(dsPlace(side, slot, doubles)) * SCENE_SCALE[side]
 
 export interface DsBox {
   x0: number

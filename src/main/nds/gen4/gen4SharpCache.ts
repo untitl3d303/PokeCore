@@ -11,7 +11,7 @@ import { BLOCK_PX, renderBlock, type BlockImage } from './gen4Render'
 import { renderPiece } from './gen4Sharp'
 
 /** À augmenter quand le dessin net change : les anciens dossiers ne sont plus relus. */
-export const SHARP_VERSION = 2
+export const SHARP_VERSION = 3
 const KEPT = 4 // réglages gardés par dossier de cache
 
 export interface SharpPiece extends SharpImages<Buffer> {

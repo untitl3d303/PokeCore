@@ -10,6 +10,7 @@ export interface ModernItem extends GbaMenuItem {
   icon?: number // numéro d'objet de la ROM (Sac)
   note?: string // petit texte à droite : quantité, nombre d'objets
   center?: boolean // case « page » ou « retour »
+  side?: 1 | 2 // Blanc 2 rotatif : boutons de rotation, dans une colonne à part
   accuracy?: number // précision en % (0 = ne rate jamais : « — »)
 }
 

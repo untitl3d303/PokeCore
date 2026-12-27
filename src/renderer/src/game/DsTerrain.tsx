@@ -15,6 +15,7 @@ interface Props {
   style?: React.CSSProperties
   onFail?: (why: string) => void // WebGL absent ou modèle illisible : l'écran revient au décor de Rouge Feu
   onReady?: () => void // premier dessin fait
+  rest?: DsCamFrame // caméra au repos si ce n'est pas l'ordinaire (Blanc 2, combats à trois)
 }
 
 export interface DsTerrainHandle {
@@ -25,11 +26,11 @@ const REST = dsCamFrame()
 const DS_X = 256 / 240 // points DS par pixel de scène
 const DS_Y = 144 / 112
 
-const DsTerrain = forwardRef<DsTerrainHandle, Props>(function DsTerrain({ scene, view, fx, className, style, onFail, onReady }, ref) {
+const DsTerrain = forwardRef<DsTerrainHandle, Props>(function DsTerrain({ scene, view, fx, className, style, onFail, onReady, rest }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const renderer = useRef<TerrainRenderer | null>(null)
-  const latest = useRef({ view, fx, cam: REST, onReady, told: false })
-  latest.current = { ...latest.current, view, fx, onReady }
+  const latest = useRef({ view, fx, cam: REST, rest, onReady, told: false })
+  latest.current = { ...latest.current, view, fx, rest, onReady }
   const paint = useRef((): void => {
     const c = canvas.current
     const r = renderer.current
@@ -41,7 +42,7 @@ const DsTerrain = forwardRef<DsTerrainHandle, Props>(function DsTerrain({ scene,
       c.width = w
       c.height = h
     }
-    r.cam = cam
+    r.cam = cam === REST ? (latest.current.rest ?? REST) : cam
     r.draw({ sceneW: v.sceneW, sceneH: v.sceneH, originX: v.originX }, w, h, f ?? undefined)
     if (!latest.current.told) {
       latest.current.told = true
@@ -73,7 +74,7 @@ const DsTerrain = forwardRef<DsTerrainHandle, Props>(function DsTerrain({ scene,
     }
   }, [scene, onFail])
   const { sceneW, sceneH, originX } = view
-  useEffect(() => paint.current(), [sceneW, sceneH, originX, fx])
+  useEffect(() => paint.current(), [sceneW, sceneH, originX, fx, rest])
   return <canvas ref={canvas} className={className} style={{ imageRendering: 'pixelated', ...style }} />
 })
 export default DsTerrain

@@ -29,7 +29,7 @@ export function logPath(): string {
   return file
 }
 
-export function startLog(): void {
+export function startLog(name = 'pokecore'): void {
   try {
     home = homedir()
     user = userInfo().username
@@ -39,8 +39,8 @@ export function startLog(): void {
   try {
     const dir = app.getPath('logs')
     mkdirSync(dir, { recursive: true })
-    file = join(dir, 'pokecore.log')
-    const prev = join(dir, 'pokecore-prev.log')
+    file = join(dir, `${name}.log`)
+    const prev = join(dir, `${name}-prev.log`)
     if (existsSync(file)) {
       rmSync(prev, { force: true })
       renameSync(file, prev)

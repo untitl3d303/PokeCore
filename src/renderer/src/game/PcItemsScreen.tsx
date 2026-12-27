@@ -1,3 +1,5 @@
+import { useUnysKit } from './unysKit'
+import UnysShop from './unysShop'
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { PcItemsView } from '@shared/pcItems'
 import { isBackKey } from './controls'
@@ -20,6 +22,7 @@ export default function PcItemsScreen({ onClose }: Props) {
   const [tab, setTab] = useState<Tab>('withdraw')
   const [sel, setSel] = useState(0)
   const [qty, setQty] = useState(1)
+  const unys = useUnysKit()
 
   useEffect(() => {
     void window.api.getPcItems().then(setView)
@@ -79,6 +82,29 @@ export default function PcItemsScreen({ onClose }: Props) {
   )
 
   const done = view?.message
+  if (unys) {
+    const titles: Record<Tab, string> = { withdraw: tr('Retirer', 'Withdraw'), deposit: tr('Déposer', 'Deposit'), toss: tr('Jeter', 'Toss') }
+    return (
+      <UnysShop
+        kit={unys}
+        list={list.map((l) => ({ key: l.id, num: l.num, name: l.name, price: l.count, owned: l.count }))}
+        tab="buy"
+        tabs
+        sel={sel}
+        qty={qty}
+        money={0}
+        coin=""
+        unit={0}
+        message={done === 'full' ? tr('Le PC est plein.', 'The PC is full.') : (done ?? '')}
+        turnTab={() => pick(TABS[(TABS.indexOf(tab) + 1) % TABS.length])}
+        pick={(i) => (setSel(i), setQty(1))}
+        addQty={(d) => setQty((q) => Math.min(cur?.count ?? 1, Math.max(1, q + d)))}
+        validate={() => void validate()}
+        onClose={onClose}
+        words={{ title: titles[TABS[(TABS.indexOf(tab) + 1) % TABS.length]], moneyLabel: titles[tab], money: `${view?.pc.length ?? 0}/${view?.capacity ?? 0}`, price: (l) => `x${l.price}`, bag: '', total: '' }}
+      />
+    )
+  }
   return (
     <MenuFrame>
       <div className="flex items-center justify-between">

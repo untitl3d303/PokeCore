@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { BattleEvent, BattleMon, BattleView } from '@shared/battle'
 import { audio, SE } from '../audio'
 import { eventTimings, hpDrainMs } from '@shared/battleFx'
+import { inUnys } from './unysTalk'
 import { STATS_ANIM, STATUS_ANIM } from '@shared/battleAnims'
 
 // Ce que l'écran montre pour un côté pendant que les événements du tour sont rejoués.
@@ -23,13 +24,13 @@ export interface EntryCue {
 // Animations de changement de monstre jouées par l'écran de combat (null = pas d'animation, on enchaîne).
 export interface SwitchHooks {
   recall: (side: 0 | 1, slot: 0 | 1) => Promise<void> | null // retour dans la balle du monstre affiché
-  sendOut: (side: 0 | 1, reveal: () => void, slot: 0 | 1) => Promise<void> | null // lancer de balle ; reveal() quand elle s'ouvre
+  sendOut: (side: 0 | 1, reveal: () => void, slot: 0 | 1 | 2) => Promise<void> | null // lancer de balle ; reveal() quand elle s'ouvre
   levelStats?: (stats: NonNullable<BattleEvent['levelStats']>) => Promise<void> | null // tableau de montée de niveau
 }
 
 // Place à l'écran : 0 = joueur, 1 = adversaire, 2 et 3 = leurs seconds monstre en combat double.
-export type Shown4 = [ShownSide, ShownSide, ShownSide, ShownSide]
-export const posOf = (side: 0 | 1, slot: 0 | 1 = 0): 0 | 1 | 2 | 3 => (side + 2 * slot) as 0 | 1 | 2 | 3
+export type Shown4 = ShownSide[] // 4 et 5 : troisième monstre des combats à trois de Blanc 2
+export const posOf = (side: 0 | 1, slot: 0 | 1 | 2 = 0): 0 | 1 | 2 | 3 => (side + 2 * slot) as 0 | 1 | 2 | 3 // 4 et 5 à trois
 
 // Animation de la ROM jouée sur un seul monstre (statut, changement de stats) : numéro dans la table des animations.
 export interface ExtraAnim {
@@ -46,6 +47,8 @@ export interface MoveHook {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
+export type ShownAbility = NonNullable<BattleEvent['ability']> & { key: number }
+
 const fresh = (): ShownSide => ({ mon: null, hidden: false, fx: null, fxKey: 0 })
 
 // Rejoue les événements d'un combat un par un, dans l'ordre du jeu :
@@ -55,10 +58,10 @@ export function useBattlePlayback(
   playMove?: MoveHook,
   switchHooks?: SwitchHooks,
   gate = true // faux : les événements attendent (entrée des dresseurs et résumé d'équipe pas encore finis)
-): { shown: Shown4; text: string | null; busy: boolean } {
+): { shown: Shown4; text: string | null; busy: boolean; ability: ShownAbility | null } {
   const [handled, setHandled] = useState(0)
   const [, setTick] = useState(0)
-  const st = useRef<{ shown: Shown4; text: string | null }>({ shown: [fresh(), fresh(), fresh(), fresh()], text: null })
+  const st = useRef<{ shown: Shown4; text: string | null; ability?: ShownAbility }>({ shown: [fresh(), fresh(), fresh(), fresh(), fresh(), fresh()], text: null })
   const running = useRef(false)
   const viewRef = useRef(view)
   viewRef.current = view
@@ -90,12 +93,14 @@ export function useBattlePlayback(
       const to = Math.max(0, Math.min(m.maxHp, Math.round(frac * m.maxHp)))
       if (from === to) return
       // durée proportionnelle aux dégâts ; une image par rafraîchissement d'écran, freinage en fin de course
-      const ms = hpDrainMs(from / m.maxHp, to / m.maxHp)
+      // Unys : au pas de la console, 1 PV par image (ou 1 point de barre si moins de 48 PV), à vitesse égale
+      const unys = inUnys()
+      const ms = unys ? (Math.abs(to - from) * Math.min(1, 48 / m.maxHp) * 1000) / 60 : hpDrainMs(from / m.maxHp, to / m.maxHp)
       const t0 = performance.now()
       await new Promise<void>((done) => {
         const step = (): void => {
           const k = Math.min(1, (performance.now() - t0) / ms)
-          const e = 1 - Math.pow(1 - k, 2) // ease-out
+          const e = unys ? k : 1 - Math.pow(1 - k, 2) // ease-out
           const v = from + (to - from) * e
           const cur = st.current.shown[side].mon
           if (cur) patch(side, { mon: { ...cur, hp: Math.round(v), hpBar: k < 1 ? v : undefined } })
@@ -109,6 +114,7 @@ export function useBattlePlayback(
     const play = async (ev: BattleEvent): Promise<void> => {
       const t = eventTimings(ev)
       if (ev.text) st.current.text = ev.text
+      if (ev.ability) st.current.ability = { ...ev.ability, key: ev.seq } // Blanc 2 : fenêtre de talent
       // montée de niveau : fanfare de la ROM (MUS_LEVEL_UP, 257, appelée par le code du combat)
       if (ev.text && / monte au niveau \d+/.test(ev.text)) void audio.fanfare(SE.levelUp)
       const team = ev.side // 0 = joueur, 1 = adversaire
@@ -132,6 +138,21 @@ export function useBattlePlayback(
         refresh()
       }
       switch (ev.fx) {
+        case 'swap': {
+          // combat triple : les deux monstres échangent leur place
+          const to = posOf(team, ev.targetSlot ?? 1)
+          const [a, b] = [st.current.shown[side], st.current.shown[to]]
+          st.current.shown[side] = { ...b, fx: null }
+          st.current.shown[to] = { ...a, fx: null }
+          refresh()
+          if (ev.text) await sleep(t.fxMs)
+          break
+        }
+        case 'rotate':
+          // combat rotatif : le devant puis les deux en retrait
+          ev.trio?.forEach((mon, k) => patch(posOf(team, k as 0 | 1 | 2), { mon, hidden: !mon || mon.hp <= 0, boxHidden: false, fx: null }))
+          if (ev.text) await sleep(450)
+          break
         case 'enter': {
           const cur = st.current.shown[side]
           // cri du monstre (cri lu dans la ROM) : avec son mouvement d'entrée quand il en a un (l'image le lance alors),
@@ -153,7 +174,7 @@ export function useBattlePlayback(
           const sw = switchRef.current
           if (!cur.hidden && sw) {
             patch(side, { boxHidden: true })
-            const r = sw.recall(team, slot)
+            const r = sw.recall(team, slot as 0 | 1)
             if (r) {
               st.current.text = ev.recallText ?? (team === 0 ? `${cur.mon.name}, reviens !` : `L'adversaire retire ${cur.mon.name} !`)
               refresh()
@@ -172,7 +193,7 @@ export function useBattlePlayback(
             patch(side, { hidden: false })
             fx(side, 'enter-ball')
           }
-          const s = sw?.sendOut(team, reveal, slot) ?? null
+          const s = sw?.sendOut(team, reveal, slot as 0 | 1 | 2) ?? null
           if (s) await s
           reveal()
           break
@@ -269,5 +290,5 @@ export function useBattlePlayback(
     })()
   }, [busy, gate])
 
-  return { shown: st.current.shown, text: st.current.text, busy }
+  return { shown: st.current.shown, text: st.current.text, busy, ability: st.current.ability ?? null }
 }

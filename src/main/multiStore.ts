@@ -1,11 +1,11 @@
-import { app } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
+import { playerDir } from './twin/playerDir'
 import { cleanMulti, type MultiSave } from '../shared/coop/multiSave'
 
 // Sauvegardes multi (multi.json dans userData) : noms d'utilisateur et identifiants seulement.
 function file(): string {
-  return join(app.getPath('userData'), 'multi.json')
+  return join(playerDir(), 'multi.json')
 }
 
 export function getMulti(): MultiSave[] {
@@ -18,7 +18,7 @@ export function getMulti(): MultiSave[] {
 
 export function setMulti(list: unknown): MultiSave[] {
   const clean = cleanMulti(list)
-  mkdirSync(app.getPath('userData'), { recursive: true })
+  mkdirSync(playerDir(), { recursive: true })
   writeFileSync(file(), JSON.stringify(clean, null, 2), 'utf-8')
   return clean
 }

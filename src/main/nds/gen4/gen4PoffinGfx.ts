@@ -4,6 +4,7 @@ import { canvas } from '../../../shared/dsImg'
 import { POFFIN_TYPES } from '../../../shared/sinnohPoffin'
 import type { PoffinArt, PoffinTexts } from '../../../shared/sinnohPoffinBox'
 import { dsPng } from '../dsSprites'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { TEXT_ARCHIVE } from './gen4Names'
 import { poffinNames } from './gen4PoffinNames'
@@ -15,11 +16,13 @@ const named = (s: string, hole: string): string => s.replace(/\{1[0-9a-f]{2}:[^}
 
 export function poffinTexts(rom: NdsRom): PoffinTexts {
   const banks = rom.narc(TEXT_ARCHIVE).map(readGen4Text)
-  const menu = banks.find((t) => t.length === 23 && t[6] === 'FERMER' && t[16] === 'TOUT')
+  const w = dsWord(rom)
+  const done = w(/ne mangera plus/, /won’t eat any more/)
+  const menu = banks.find((t) => t.length === 23 && t[6] === w('FERMER', 'CLOSE') && t[16] === w('TOUT', 'ALL'))
   const eating = banks.find((t) => t.length === 3 && t.every((s) => s.includes('Poffin') && s.startsWith('{')))
-  const summary = banks.find((t) => t.some((s) => /ne mangera plus/.test(s)))
+  const summary = banks.find((t) => t.some((s) => done.test(s)))
   if (!menu || !eating || !summary) throw new Error('textes de la Boîte à Poffins introuvables')
-  const at = summary.findIndex((s) => /ne mangera plus/.test(s))
+  const at = summary.findIndex((s) => done.test(s))
   // dans la ROM : sang-froid, robustesse, beauté, grâce, intelligence, puis « rien n'a changé », puis le refus
   const [cool, tough, beauty, cute, smart, nothing] = summary.slice(at - 6, at).map(flat)
   const eat = (i: number): string => flat(named(eating[i], '{m}'))

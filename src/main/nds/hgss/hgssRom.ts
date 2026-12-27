@@ -4,6 +4,7 @@
 import { openNds, type NdsRom } from '../ndsRom'
 import { unpackBackwards } from '../ndsOverlay'
 import { toPlatinumLand } from './hgssLand'
+import { hgssWildPath } from './hgssWild'
 import { PLAIN_AREAS, placeAreas, SAFARI_MATRIX, splitSafariPath } from './johtoSafariLayout'
 
 export const HGSS_PATHS: Readonly<Record<string, string>> = {
@@ -83,15 +84,18 @@ export function readMainCode(rom: NdsRom): Buffer {
 const CODE_AT = 0x20000000
 
 const LAND = 'fielddata/land_data/land_data.narc'
+const ENCOUNTERS = 'fielddata/encountdata/pl_enc_data.narc'
 
 export function asGen4(rom: NdsRom, safari: readonly number[] = PLAIN_AREAS): NdsRom {
   const files = new Map(rom.files)
-  for (const [as, real] of Object.entries(HGSS_PATHS)) {
+  // rencontres : la cartouche porte les tables des deux versions, chacune lit la sienne
+  const paths: Record<string, string> = { ...HGSS_PATHS, [ENCOUNTERS]: hgssWildPath(rom) }
+  for (const [as, real] of Object.entries(paths)) {
     const at = rom.files.get(real)
     if (at) files.set(as, at)
   }
   const code = readMainCode(rom)
-  const real = (p: string): string => HGSS_PATHS[p] ?? p
+  const real = (p: string): string => paths[p] ?? p
   const read = (start: number, length: number): Buffer => {
     if (start >= CODE_AT) return Buffer.from(code.subarray(start - CODE_AT, start - CODE_AT + length))
     const b = rom.read(start, length)

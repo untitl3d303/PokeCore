@@ -1,6 +1,7 @@
 // Effets de terrain sous les personnages (herbes, sable, eau...) : numéros des images (table des objets d'effets de la
 // ROM), séquences, et « quel comportement de case déclenche quoi » (numéros communs, shared/gameProfile).
 import { EM_ONLY } from './gameProfile'
+import { DS_SWAMP_GRASS } from './sinnohField'
 
 export const FXO = {
   shadowM: 1, shadowL: 2, tallGrass: 4, ripple: 5, ash: 6, dust: 9, jumpTallGrass: 10, sandPrints: 11, bigSplash: 12,
@@ -11,6 +12,7 @@ export const FXO = {
 export const SNOW_PRINTS = 101 // Sinnoh : traces de pas et de vélo dans la neige
 export const SNOW_TRACKS = 102
 export const GRASS_DISGUISE = 100 // Sinnoh seulement : butte d'herbe
+export const SWAMP_GRASS = 103 // Sinnoh et Johto : herbe des marais
 
 export interface StepFxFrame {
   f: number // image de la planche
@@ -37,6 +39,11 @@ export interface StepFxMeta {
   reflect?: StepFxReflect
   puddleSe?: number | null // bruit des flaques
   longCover?: number // pixels du bas cachés dans les très hautes herbes (absent : 16)
+  // DS : l'herbe est une plaque debout au sud de la case, donc toujours devant qui s'y tient. `down` : pixels dont
+  // l'image descend sous la case ; `depth` : jusqu'où (sous la case) on reste derrière elle.
+  billboard?: { down: number; depth: number }
+  // DS, herbe des marais : sa plaque est posée juste derrière le personnage ; `down` peut être négatif
+  swamp?: { down: number }
   sheets: Record<number, StepFxSheet>
   bikeTurns: number[] | null // [sens d'avant][sens] (bas, haut, gauche, droite) -> séquence des traces de vélo (lue dans la ROM)
 }
@@ -61,6 +68,7 @@ const FOOTPRINTS = EM_ONLY | 0x25
 
 export const isTallGrass = (b: number): boolean => b === 0x02 || b === 0xd1 // 0xd1 : herbes de la Piste Cyclable (Rouge Feu)
 export const isLongGrass = (b: number): boolean => b === LONG_GRASS
+export const isSwampGrass = (b: number): boolean => b === DS_SWAMP_GRASS
 export const isDeepSand = (b: number): boolean => b === DEEP_SAND
 export const isSand = (b: number): boolean => b === 0x21 || b === 0x2b || b === FOOTPRINTS // 0x2b : sable de grotte (Rouge Feu)
 export const isShortGrass = (b: number): boolean => b === SHORT_GRASS
@@ -77,10 +85,10 @@ const isSurfable = (b: number): boolean => b === 0x10 || b === 0x12 || b === 0x1
 
 // Cases qui ont un effet sous les pieds : leurs comportements doivent être gardés dans la carte.
 export const hasStepFx = (b: number): boolean =>
-  isTallGrass(b) || isLongGrass(b) || isSand(b) || isDeepSand(b) || isShortGrass(b) || isShallow(b) || isHotSprings(b) || isSeaweed(b) || isAshGrass(b) || isPuddle(b) || isReflective(b)
+  isTallGrass(b) || isSwampGrass(b) || isLongGrass(b) || isSand(b) || isDeepSand(b) || isShortGrass(b) || isShallow(b) || isHotSprings(b) || isSeaweed(b) || isAshGrass(b) || isPuddle(b) || isReflective(b)
 
 // Pas d'ombre au saut sur les herbes, l'eau et la glace (on voit le reflet).
-export const hidesShadow = (b: number): boolean => isTallGrass(b) || isLongGrass(b) || isSurfable(b) || isReflective(b)
+export const hidesShadow = (b: number): boolean => isTallGrass(b) || isSwampGrass(b) || isLongGrass(b) || isSurfable(b) || isReflective(b)
 
 // Ce qui jaillit à la réception d'un saut : la première règle qui s'applique.
 export function landingFx(b: number): 'jumpTallGrass' | 'jumpLongGrass' | 'smallSplash' | 'bigSplash' | 'dust' {

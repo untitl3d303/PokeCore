@@ -1,8 +1,10 @@
 // Places du combat DS pour la machine d'effets (logique pure, virgule fixe 1 = 4096).
 // Positions : 0 joueur / 1 adversaire en simple ; 2 J1, 3 A1, 4 J2, 5 A2 en double ; 8-13 dresseurs.
 // Côté = pos & 1 (0 = joueur) ; partenaire = pos ^ 2. Codes des scripts : 0-13 tels quels, puis ci-dessous.
+import { dsPlace } from '../dsStage'
 import type { V3 } from './vmTween'
 
+export type DsStyle = 0 | 1 | 2 | 3
 export const NONE = 0xff
 export const CODE = { attacker: 14, attackerPartner: 15, defender: 16, defenderPartner: 17, all: 18, playerSide: 19, enemySide: 20 } as const
 // Cible de l'attaque (MOVE_TARGET du jeu)
@@ -11,9 +13,9 @@ export const TARGET = {
   randomFoe: 9, field: 10, foeSide: 11, userSide: 12, depends: 13
 } as const
 
-/** Ce que la machine sait du combat. style : 0 simple, 1 double. */
+/** Ce que la machine sait du combat. style : 0 simple, 1 double, 2 triple, 3 rotatif. */
 export interface Scene {
-  style: 0 | 1
+  style: DsStyle
   attacker: number
   defender: number // NONE : attaque sans cible unique
   moveTarget: number
@@ -29,8 +31,14 @@ const SCALE_SINGLE = [0x1030, 0x11bf]
 const SCALE_DOUBLE = [0x11b8, 0x118e, 0xe6a, 0x1320]
 const SCALE_TRAINER = [0x1030, 0x1300, 0xf00, 0x1300, 0xd00, 0x1300]
 
+// Triple et rotatif : places 2-7 (2 + côté + 2 x rang), celles de l'écran de combat (shared/dsStage).
+const multi = (pos: number, style: DsStyle): ReturnType<typeof dsPlace> | null =>
+  style > 1 && pos >= 2 && pos < 8 ? dsPlace((pos & 1) as 0 | 1, ((pos - 2) >> 1) as 0 | 1 | 2, style === 2 ? 'triple' : 'rotation') : null
+
 /** Place de repos d'une position (copie). */
-export function defaultPos(pos: number): V3 {
+export function defaultPos(pos: number, style: DsStyle = 1): V3 {
+  const m = multi(pos, style)
+  if (m) return [Math.round(m.pos[0] * 4096), Math.round(m.pos[1] * 4096), Math.round(m.pos[2] * 4096)]
   const src = pos < 2 ? SINGLE[pos] : pos < 6 ? DOUBLE[pos - 2] : pos >= 8 && pos < 14 ? TRAINER[pos - 8] : SINGLE[pos & 1]
   return [...src]
 }

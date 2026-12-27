@@ -1,6 +1,7 @@
-import { app } from 'electron'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
+import { savesDir } from './twin/playerDir'
+import { withShared } from './twin/shared'
 import type { StoredMon } from '@shared/mon'
 import { syncSlot, type VaultFile, type VaultMonView } from '@shared/vault'
 import type { GameNames } from '@shared/names'
@@ -10,7 +11,7 @@ import { formOf } from '@shared/unown'
 import { teamMonView } from './teamView'
 import { eggTeamView } from './eggView'
 
-const vaultFile = (): string => join(app.getPath('userData'), 'pokecoop-save', 'vault.json')
+const vaultFile = (): string => join(savesDir(), 'vault.json')
 
 async function readVault(): Promise<VaultFile> {
   try {
@@ -23,15 +24,17 @@ async function readVault(): Promise<VaultFile> {
 }
 
 async function writeVault(file: VaultFile): Promise<void> {
-  await mkdir(join(app.getPath('userData'), 'pokecoop-save'), { recursive: true })
+  await mkdir(savesDir(), { recursive: true })
   await writeFile(vaultFile(), JSON.stringify(file), 'utf-8')
 }
 
 // Recopie les monstres d'une sauvegarde dans le PC général.
 export async function vaultSyncSlot(slotId: string, trainerName: string, mons: StoredMon[]): Promise<void> {
-  const file = await readVault()
-  syncSlot(file, slotId, trainerName, mons)
-  await writeVault(file)
+  await withShared(vaultFile(), async () => {
+    const file = await readVault()
+    syncSlot(file, slotId, trainerName, mons)
+    await writeVault(file)
+  })
 }
 
 export const vaultEntries = async (): Promise<VaultFile['entries']> => (await readVault()).entries

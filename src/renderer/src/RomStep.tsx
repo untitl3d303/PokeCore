@@ -6,8 +6,10 @@ import { SoonTag } from './ui/SoonRegion'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { JOHTO_PLAYABLE } from '@shared/johtoGate'
+import { UNYS_PLAYABLE } from '@shared/unysGate'
 import { tr } from '@shared/lang/tr'
 import ExtractLog from './ExtractLog'
+import RomFolder from './RomFolder'
 import { NoticeLine, pickRom, type Notice } from './LauncherRoms'
 import { useDsRom } from './settings/DsWarning'
 
@@ -68,7 +70,7 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
   }
   useEffect(refresh, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function choose(kind: 'gba' | 'ds'): Promise<void> {
+  async function choose(kind?: 'gba' | 'ds'): Promise<void> {
     setBusy(true)
     onBusy(true)
     setNotice(null)
@@ -95,6 +97,15 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
           </>
         )}
       </p>
+      <RomFolder
+        busy={busy}
+        onBusy={(b) => {
+          setBusy(b)
+          onBusy(b)
+        }}
+        onAdd={() => void choose()}
+        onChange={refresh}
+      />
       {show('kanto') && <RomCard
         title={tr('Rouge Feu ou Vert Feuille (.gba)', 'FireRed or LeafGreen (.gba)')}
         tag={tr('Région de Kanto', 'Kanto region')}
@@ -139,7 +150,7 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
       </RomCard>}
       {show('ds') && <RomCard
         title={tr('Blanc 2 ou Noir 2 (.nds)', 'White 2 or Black 2 (.nds)')}
-        tag={tr('Random et Arène', 'Random and Arena')}
+        tag={UNYS_PLAYABLE ? tr('Région d’Unys (Blanc 2), Random et Arène', 'Unova region (White 2), Random and Arena') : tr('Random et Arène', 'Random and Arena')}
         picked={ds?.status === 'ok' ? ds.title : undefined}
         busy={busy}
         onPick={() => void choose('ds')}

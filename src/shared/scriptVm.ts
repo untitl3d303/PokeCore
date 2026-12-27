@@ -5,6 +5,7 @@ import { fillDs, newDsState, runDsOp } from './sinnohOps'
 import { agreePlayer, pronounOf } from './pronoun'
 import { genderSite } from './pronounBranch'
 import { isSinnohLocalFlag, SINNOH_HIGH_LOCAL_VARS } from './sinnohFlags'
+import { isUnysLocalFlag } from './unysFlags'
 import type { RotArrows, RotSpots } from './rotatingTiles'
 import type { RotGateSpots } from './rotatingGate'
 import { EM_CABLE_CAR } from './hoennScenes'
@@ -42,12 +43,13 @@ export interface ScriptState {
   rematch?: RematchState // Émeraude : revanches en attente, pas comptés, appels (shared/emRematch) ; absent dans les anciennes parties
   rotSpots?: RotSpots // Émeraude : statues déplacées par les flèches tournantes de la carte du moment (shared/rotatingTiles)
   rotGates?: RotGateSpots // Émeraude : portes tournantes de la carte du moment (shared/rotatingGate)
+  savedMusic?: number // musique retenue par un script (Rouge Feu, Émeraude) : joue à la place de celle de la carte jusqu'au prochain changement de carte
 }
 
 // Comme ClearTempFieldEventData du jeu à chaque changement de carte : drapeaux 0x00-0x1F et variables 0x4000-0x400F remis à zéro
 // (ex. « premier verrou levé » de l'Arène de Carmin, qui se retire en sortant).
 export function clearTempFieldData(state: ScriptState): void {
-  state.flags = state.flags.filter((f) => f >= 0x20 && !isSinnohLocalFlag(f))
+  state.flags = state.flags.filter((f) => f >= 0x20 && !isSinnohLocalFlag(f) && !isUnysLocalFlag(f))
   for (let v = SINNOH_HIGH_LOCAL_VARS[0]; v <= SINNOH_HIGH_LOCAL_VARS[1]; v++) delete state.vars[v] // Sinnoh : suite des variables locales
   for (let v = 0x4000; v < 0x4010; v++) delete state.vars[v]
 }
@@ -107,7 +109,7 @@ export interface VmHost {
   showText?: (text: string) => Promise<void> // affiche le texte, résolu quand tout est écrit (message + waitmessage)
   waitButton?: () => Promise<void> // attend une touche puis ferme la boîte (waitbuttonpress)
   closeText?: () => void // ferme la boîte (closemessage)
-  waitSound?: (kind: 'se' | 'fanfare') => Promise<void> // waitse / waitfanfare : résolu à la fin du son
+  waitSound?: (kind: 'se' | 'fanfare' | 'cry') => Promise<void> // waitse / waitfanfare / waitmoncry : résolu à la fin du son
   moveObject?: (target: number, acts: MoveAct[]) => void // applymovement (255 = joueur) : démarre sans attendre
   waitMovement?: (target: number) => Promise<void> // waitmovement (0 = tous)
   petOut?: () => Promise<boolean> // Johto : une créature suit le joueur ici
@@ -125,7 +127,7 @@ export interface VmHost {
   ferry?: (port: number) => Promise<{ group: number; map: number; x: number; y: number } | null> // special 379 : port d'arrivée du bateau
   setDynamicWarp?: (w:{ group: number; map: number; warpId: number; x: number; y: number }) => void // sortie d'ascenseur
   pause?: (ms: number) => Promise<void> // attente (trajet du téléphérique)
-  fade?:(mode: number) => Promise<void> // fadescreen
+  fade?:(mode: number, ticks?: number) => Promise<void> // fadescreen (ticks : durée de la ROM DS, 30 par seconde)
   door?: (open: boolean, x: number, y: number) => Promise<void>
   wildBattle?: (species: number, level: number, heldItem: number, legendary: boolean, noCatch?: boolean) => Promise<number> // combat sauvage scripté ; renvoie 1 gagné, 4 fuite, 7 capturé
   rockSmash?: () => Promise<boolean> // special RockSmashWildEncounter : true = un monstre sauvage sortait du rocher (combat joué)
@@ -138,7 +140,9 @@ export interface VmHost {
   stepCallback?: (id: number) => void // setstepcallback (Émeraude : sols fendus, cendre...)
   flash?: (op: 'set' | 'animate', level: number) => Promise<void> | void // setflashlevel n (immédiat), animateflash n (cercle animé, attendu)
   weather?: (op: 'set' | 'do' | 'reset', n: number) => void // setweather n (choisie), doweather (affichée), resetweather (celle de la carte)
-  sound?: (kind: 'se' | 'bgm' | 'fanfare' | 'fadeout' | 'fadein' | 'default', id: number) => void // fadeout/fadein : volume seulement (la chanson continue) ; default = musique de la carte
+  sound?: (kind: 'se' | 'bgm' | 'fanfare' | 'fadeout' | 'fadein' | 'default' | 'save', id: number) => void // fadeout/fadein : volume seulement (la chanson continue) ; default = musique de la carte ; save = musique retenue (0 : oubliée)
+  cry?: (species: number, mode: number) => void // playmoncry : espèce au numéro interne de la ROM
+  musicFade?: (volume: number, frames: number, fromZero: boolean) => Promise<void> // DS : fondu (volume 0..127), résolu à la fin
   textColor?: (n: number) => void
   today?: () => number // numéro du jour (tests) ; absent = date du PC
   story?: (op: string, args: number[]) => Promise<number> // givemon, additem... : agit sur la partie et renvoie VAR_RESULT
@@ -146,7 +150,7 @@ export interface VmHost {
   monPic?: (species: number) => void // showmonpic (0 = hidemonpic)
   nationalOf?: (internal: number) => number // numéro d'espèce des scripts (interne ROM) -> numéro national du reste du jeu
   trainerSight?: (trainerId: number) => void // le dresseur vous repère : musique de rencontre
-  trainerBattle?: (trainerId: number, second?: number) => Promise<boolean> // combat de dresseur ; vrai = victoire ; second = 2e dresseur (combat double à deux adversaires)
+  trainerBattle?: (trainerId: number, second?: number, canLose?: boolean) => Promise<boolean> // combat de dresseur ; vrai = victoire ; second = 2e dresseur (combat double à deux adversaires) ; canLose = la défaite ne renvoie pas au Centre
   hillBattle?: () => Promise<boolean> // Butte d'entraînement (trainerbattle de type 12) : texte, combat, suite ; faux = défi perdu, le script s'arrête
   pyramidBattle?: () => Promise<number | null> // Pyramide de Combat (trainerbattle de type 9) : null = gagné (ou déjà battu) ; sinon script à suivre (défi perdu)
   pairWith?: (trainerId: number) => number[] | null // Émeraude : arguments du trainerbattle de l'autre dresseur qui voit le joueur en même temps (null = combat seul)
@@ -297,6 +301,11 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
   }
 
   const getVar = (id: number): number => (id >= VAR_BASE ? vars[id] ?? 0 : id)
+  const keepMusic = (song: number): void => {
+    if (song > 0 && song < 0xffff) state.savedMusic = song
+    else delete state.savedMusic
+    host.sound?.('save', song)
+  }
   const textAt = (ptr: number): string => ir.texts[String(ptr - ROM_BASE)] ?? ''
   const at = (ptr: number): Frame => ({ script: String(ptr - ROM_BASE), index: 0 })
   const call = (target: Frame): void => {
@@ -327,11 +336,10 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
       const [op, ...a] = ins
       switch (op) {
         case 'nop': case 'nop1': case 'waitstate': case 'waitmessage': case 'setmysteryeventstatus':
-        case 'savebgm':
         // sans effet ici : destinations de warp mémorisées pour les câbles/trous, cadres de texte, compteur de jetons
         case 'setescapewarp':
         case 'drawbox': case 'drawboxtext': case 'erasebox': case 'op_d3':
-        case 'op_c0': case 'op_c1': case 'op_c2': case 'waitmoncry':
+        case 'op_c0': case 'op_c1': case 'op_c2':
         case 'setobjectsubpriority': case 'resetobjectsubpriority': // ordre d'affichage (bateau de M. Marcel) : nos sprites se trient seuls
         case 'incrementgamestat': // statistiques du jeu (baies plantées...) : pas gardées
         case 'op_ca': case 'op_cb': case 'op_c3': case 'op_c6': case 'execram': // style de boîte de texte (panneau / normal) : sans effet ici
@@ -376,11 +384,17 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'op_c7': host.textColor?.(a[0]); break
         case 'playse': host.sound?.('se', a[0]); break
         case 'playfanfare': host.sound?.('fanfare', a[0]); break
-        case 'playbgm': host.sound?.('bgm', a[0]); break
+        case 'savebgm': keepMusic(a[0]); break
+        case 'playbgm':
+          if (a[1] === 1) keepMusic(a[0])
+          host.sound?.('bgm', a[0])
+          break
+        case 'dssound': host.sound?.((['se', 'fanfare', 'bgm'] as const)[a[0]], a[2] + getVar(a[1])); break // DS : numéro donné par une variable
         case 'fadeoutbgm': host.sound?.('fadeout', a[0]); break
         case 'fadeinbgm': host.sound?.('fadein', a[0]); break
         case 'fadenewbgm': host.sound?.('bgm', a[0]); break
         case 'fadedefaultbgm': host.sound?.('default', 0); break
+        case 'dsfade': await host.musicFade?.(a[0], a[1], a[2] === 1); break
         case 'applymovement': case 'applymovementat': {
           const bytes = ir.moves?.[String(a[1] - ROM_BASE)]
           const target = getVar(a[0]) // souvent VAR_LAST_TALKED (0x800F) : le PNJ à qui l'on parle
@@ -402,7 +416,8 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'setobjectmovementtype': host.setObjectMovement?.(a[0], a[1]); break
         case 'setobjectxy': case 'setobjectxyperm': host.setObjectPos?.(a[0], a[1], a[2]); break
         case 'turnobject': host.turnObject?.(a[0], FACING[a[1]] ?? 'down'); break
-        case 'fadescreen': case 'fadescreenspeed': case 'fadescreenswapbuffers': await host.fade?.(a[0]); break
+        case 'fadescreen': await host.fade?.(a[0], a[1]); break
+        case 'fadescreenspeed': case 'fadescreenswapbuffers': await host.fade?.(a[0]); break
         case 'setmetatile': host.setMetatile?.(getVar(a[0]), getVar(a[1]), getVar(a[2]), getVar(a[3]) !== 0); break
         case 'opendoor': await host.door?.(true, a[0], a[1]); break
         case 'closedoor': await host.door?.(false, a[0], a[1]); break
@@ -587,7 +602,9 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'adddecoration': vars[VAR_RESULT] = (await host.story?.('adddecoration', [getVar(a[0])])) ?? 0; break
         case 'bufferdecorationname': buffers[a[0] % 3] = (await host.name?.('decoration', getVar(a[1]))) ?? '...'; break
         case 'hidemoneybox': case 'showmoneybox': case 'updatemoneybox':
-        case 'playmoncry': case 'copyobjectxytoperm': case 'waitmoncry': break
+        case 'copyobjectxytoperm': break
+        case 'playmoncry': host.cry?.(getVar(a[0]), getVar(a[1])); break
+        case 'waitmoncry': await host.waitSound?.('cry'); break
         case 'setmaplayoutindex': host.setLayout?.(getVar(a[0])); break
         case 'random': vars[VAR_RESULT] = Math.floor(Math.random() * Math.max(1, a[0])); break
         case 'setrespawn': await host.story?.('setrespawn', [a[0]]); break
@@ -780,7 +797,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
             const text = withWords(fillDs(t, ds))
             await (host.showText ?? host.message)(agreeTalk ? agreePlayer(text, pronounOf(host)) : text)
           }
-          const done = await runDsOp(op, a, { vars, host, state: ds, flags, textAt, show, decision: () => loop.decision() })
+          const done = await runDsOp(op, a, { vars, host, state: ds, flags, textAt, show, decision: () => loop.decision(), warp: warpTo })
           if (done === 'end') return
           if (!done) host.unsupported?.(op)
         }

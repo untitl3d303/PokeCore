@@ -4,12 +4,13 @@ import type { Img } from '@shared/dsImg'
 // Une image composée en pixels de la console, affichée avec k points d'écran par pixel : rien d'étiré ni de lissé.
 export default function DsCanvas({ img, k, dpr, style }: { img: Img; k: number; dpr: number; style?: CSSProperties }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const small = useRef<HTMLCanvasElement | null>(null) // l'image à sa taille d'origine, réutilisée à chaque dessin
   useLayoutEffect(() => {
     const g = ref.current?.getContext('2d')
     if (!g) return
-    const source = document.createElement('canvas')
-    source.width = img.width
-    source.height = img.height
+    const source = (small.current ??= document.createElement('canvas'))
+    if (source.width !== img.width) source.width = img.width
+    if (source.height !== img.height) source.height = img.height
     source.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.rgba), img.width, img.height), 0, 0)
     g.imageSmoothingEnabled = false
     g.clearRect(0, 0, img.width * k, img.height * k)
@@ -23,6 +24,20 @@ export default function DsCanvas({ img, k, dpr, style }: { img: Img; k: number; 
       style={{ display: 'block', maxWidth: 'none', width: (img.width * k) / dpr, height: (img.height * k) / dpr, imageRendering: 'pixelated', ...style }}
     />
   )
+}
+
+/** Rang dans une suite d'images jouée en boucle ; `times` : durée de chacune en 1/60 s. */
+export function useLoop(times: number[] | undefined, on: boolean): number {
+  const [n, setN] = useState(0)
+  useLayoutEffect(() => {
+    if (on) setN(0)
+  }, [on])
+  useLayoutEffect(() => {
+    if (!on || !times?.length) return
+    const t = setTimeout(() => setN((n + 1) % times.length), (times[n] * 1000) / 60)
+    return () => clearTimeout(t)
+  }, [on, n, times])
+  return on ? n : 0
 }
 
 // Flèche « suite » : ses trois images en aller-retour, comme sur la console.

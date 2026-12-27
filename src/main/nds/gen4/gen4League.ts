@@ -1,6 +1,7 @@
 // Ligue et arènes retrouvées dans les scripts : qui se bat pour quel badge, et quels drapeaux le hall de la Ligue
 // remet à zéro (Conseil 4 de nouveau à battre).
 import { sinnohFlag } from '../../../shared/sinnohFlags'
+import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
 import { isHgss } from '../hgss/hgssRom'
 import { readHgssCommand } from '../hgss/hgssScripts'
@@ -61,8 +62,10 @@ export function readLeague(rom: NdsRom): League {
   const data = readDsTrainers(rom)
   const read = isHgss(rom) ? readHgssCommand : readCommand
   const ofClass = (name: string): number[] => data.trainers.filter((t) => t.party.length > 0 && data.classes[t.cls] === name).map((t) => t.id)
-  const elite = ofClass('Conseil 4')
-  const champion = ofClass('Maître')
+  const w = dsWord(rom)
+  const elite = ofClass(w('Conseil 4', 'Elite Four'))
+  const champion = ofClass(w('Maître', 'Champion'))
+  const leader = w('Champion', 'Leader')
   const files = rom.narc(ARCHIVES.scripts)
   const leaders: number[] = []
   const beaten = new Set<number>() // drapeaux posés après une victoire sur le Conseil 4
@@ -75,7 +78,7 @@ export function readLeague(rom: NdsRom): League {
       const badge = list.find((c) => c.cmd === GIVE_BADGE)
       if (battle && badge) {
         leaders[badge.args[0]] = battle.args[0]
-      } else if (battle && data.classes[data.trainers[battle.args[0]]?.cls] === 'Champion' && list.some((c) => c.cmd === SET_TRAINER)) unbadged.add(battle.args[0])
+      } else if (battle && data.classes[data.trainers[battle.args[0]]?.cls] === leader && list.some((c) => c.cmd === SET_TRAINER)) unbadged.add(battle.args[0])
       if (battle && elite.includes(battle.args[0])) for (const c of list) if (c.cmd === SET_FLAG) beaten.add(sinnohFlag(c.args[0]))
       const prefix = flagPrefix(files[n], start, read)
       if (prefix.length) prefixes.push(prefix)

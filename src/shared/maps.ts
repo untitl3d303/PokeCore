@@ -4,7 +4,7 @@ import type { DsHealArt } from './dsHeal'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 165
+export const CACHE_VERSION = 166
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -53,6 +53,7 @@ export interface ObjectEvent {
   pushable?: boolean // rocher que FORCE peut pousser (son script teste l'attaque FORCE)
   reveal?: number // rocher : drapeau à effacer quand il tombe dans un trou (son double apparaît à l'étage du dessous)
   text?: string
+  mute?: boolean // Unys : barre le passage sans qu'on lui parle (script 2000 du jeu)
 }
 
 export interface MapEntry {
@@ -81,6 +82,7 @@ export interface SpriteMeta {
   height: number
   frames: number
   still?: boolean // objet inanimé (Poké Ball, poupée...) : image 0 quelle que soit la direction, comme le jeu
+  drop?: number // pixels de l'image sous les pieds (grand plateau plat d'Unys)
 }
 
 export interface SpriteSheet extends SpriteMeta {
@@ -115,6 +117,7 @@ export interface ViewBox {
 
 export interface MapData {
   heroGirl?: boolean // Sinnoh : héros de la partie (le partenaire des scènes est l'autre)
+  heroPronoun?: 0 | 1 // Unys : pronom choisi, à part du héros dessiné
   owned?: number[] // ROM DS, zones non rectangulaires : 0 = case du cadre qui appartient à une voisine (comme hors de la carte)
   lift?: number[] // ROM DS : pixels dont les personnages sont remontés à l écran, par case (hauteur du terrain)
   liftOver?: number[] // idem pour qui passe AU-DESSUS (pont, elevations = 15) ; ailleurs, même valeur que lift
@@ -122,10 +125,17 @@ export interface MapData {
   sinnohAnim?: SinnohAnim // Sinnoh : eau, fleurs, cascades, éoliennes (vignettes par-dessus l'image)
   johtoDecor?: import('./johtoDecor').JohtoDecor // Johto : retouches de décor des arènes
   dsHeal?: DsHealArt // Centres DS : images de la machine de soin du Centre
+  unysWind?: import('./unysWind').UnysWind // Unys : vent de la 6e arène
+  unysWild?: import('./unysWild').UnysClimbs // Unys : chance de rencontre, pas à pas
+  unysSpotScript?: number // Unys : script du jeu qui donne l'objet d'une tache
+  unysPlace?: import('./unysPlace').UnysPlace // Unys : annonce du lieu
+  unysRuins?: import('./unysRuins').UnysRuins // Unys : Ruines des Abysses (compte des pas, dalles)
+  unysPartners?: import('./unysPartner').UnysPartner[] // Unys : personnages qui peuvent suivre le joueur jusqu'ici
   sinnohAnimPending?: boolean // Sinnoh : portes et vignettes encore en calcul, à demander ensuite (sinnohMoving)
   scenery?: SceneryPiece[]
   view?: ViewBox // ROM DS, intérieurs : partie dessinée du cadre (la caméra se borne à elle, la pièce est centrée)
   dark?: boolean // grotte sombre : on n'y voit qu'autour du joueur, Flash agrandit le cercle
+  darkRadii?: number[] // Unys : rayons de ce cercle en pixels de la carte [avec Flash, sans] ; absent = ceux des jeux GBA
   bikeOk?: boolean // vélo permis (octet 0x18 de l'en-tête de carte) ; absent = permis
   flyOk?: boolean // Sinnoh : VOL permis d'ici
   runOk?: boolean // course permise (octet 0x19 bit 1 de l'en-tête) ; absent = permise

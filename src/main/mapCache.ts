@@ -8,6 +8,7 @@ import { join } from 'path'
 import { Worker } from 'worker_threads'
 import { CACHE_VERSION, type CacheResult, type MapCacheInfo } from '@shared/maps'
 import { bumpCacheGen } from './cacheGen'
+import { withShared } from './twin/shared'
 import type { BuildResult } from './mapCacheBuild'
 
 export function cacheDirFor(sha1: string): string {
@@ -35,7 +36,7 @@ const running = new Map<string, Promise<CacheResult>>() // une seule constructio
 export function buildMapCache(romPath: string, sha1: string): Promise<CacheResult> {
   const cur = running.get(sha1)
   if (cur) return cur
-  const p = build(romPath, sha1).finally(() => running.delete(sha1))
+  const p = withShared(`cache:${sha1}`, () => build(romPath, sha1)).finally(() => running.delete(sha1))
   running.set(sha1, p)
   return p
 }

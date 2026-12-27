@@ -63,6 +63,7 @@ export function sceneFiles(t: BgTables, bgType: number, terrain: number, variant
 export interface DsBattleScene {
   field: DsModel | null
   stages: [DsModel | null, DsModel | null]
+  turn?: DsModel | null // Blanc 2 : sol des combats rotatifs, le même des deux côtés
 }
 
 // Terrain de combat de Rouge Feu -> [type de décor, terrain de combat] de Blanc 2, choisis à l'œil sur les planches

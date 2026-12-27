@@ -21,10 +21,11 @@ import { sinnohPoffinHost } from './sinnohPoffin'
 import { sinnohContestHost } from './sinnohContest'
 import { sinnohFrontierHost } from './sinnohFrontier'
 import { storyHost } from './story'
+import { unysHost } from '../unysHost'
 import type { HostDeps } from './types'
 
 export const sinnohHost = (d: HostDeps) => async (op: string, ...args: unknown[]): Promise<number> => {
-  for (const f of [berriesHost, extrasHost, itemsHost, scenesHost, storyHost, fieldHost, johtoStartHost, johtoPhoneHost, johtoTreesHost, johtoPersonHost, johtoFxHost, dsDoorHost, johtoPuzzleHost, johtoVoltorbHost, johtoUnownHost, johtoRadioHost, legendsHost, signHost, sinnohSealsHost, sinnohPoffinHost, sinnohContestHost, sinnohFrontierHost]) {
+  for (const f of [berriesHost, extrasHost, itemsHost, scenesHost, storyHost, fieldHost, johtoStartHost, johtoPhoneHost, johtoTreesHost, johtoPersonHost, johtoFxHost, dsDoorHost, johtoPuzzleHost, johtoVoltorbHost, johtoUnownHost, johtoRadioHost, legendsHost, signHost, sinnohSealsHost, sinnohPoffinHost, sinnohContestHost, sinnohFrontierHost, unysHost]) {
     const r = f(op, args, d)
     if (r !== null) return r
   }

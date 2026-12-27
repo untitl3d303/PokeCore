@@ -1,5 +1,6 @@
+import { pcmFloats } from './pcm'
 import { legendaryKind } from '@shared/battleBg'
-import { NATIONAL_COUNT } from '@shared/dexOrder'
+import { NATIONAL_COUNT, nationalOf } from '@shared/dexOrder'
 import { cryIndex, type AudioIndex } from '@shared/m4a/index'
 import { TRAY_SE, TRAY_SE_EMERALD } from '@shared/battleIntro'
 import { BALL_SE, BALL_SE_EMERALD, ballSeOf, type BallSe } from '@shared/ballAnim'
@@ -7,7 +8,7 @@ import { M4aRom } from '@shared/m4a/rom'
 import { SongRender, renderSample, type RenderedSong } from '@shared/m4a/render'
 import { readCry } from '@shared/m4a/voice'
 import type { DsSe } from '@shared/dsEffect/bundle'
-import { GEN4_CRY_ID, GEN4_EYES_ID, GEN4_SPECIAL_ID } from '@shared/gen4Songs'
+import { GEN4_CRY_ID, GEN4_EYES_ID, GEN4_FIRST_SEQ, GEN4_SPECIAL_ID } from '@shared/gen4Songs'
 import { Ambient } from './ambient'
 import { Platine } from './platine'
 
@@ -29,6 +30,7 @@ const RATE = 48000
 
 // Numéros de chanson (table de la ROM) des effets utiles du jeu.
 export const SE = {
+  healFanfareEmerald: 368, // Émeraude : même fanfare, autre numéro (MUS_HEAL de la décompilation)
   healFanfare: 256, // fanfare de soin (vérifiée : script de Maman « playfanfare 256 » puis soin, et code de la machine du Centre)
   // Sons d'interface vérifiés dans le code ROM FR (appels de PlaySE 0x80722F0, liste : scripts/secalls.mjs) :
   // 5 = page de texte suivante (attente ▼ 0x80055A0), parler / lire (0x80582BC), curseur, valider et fermer du menu Start (0x806F2A4) ;
@@ -139,6 +141,7 @@ class GameAudio {
   private fxGain: GainNode | null = null
   private masterGain: GainNode | null = null
   private vol = loadVolumes()
+  private musicOn = true // mode 2J scindé : une seule des deux parties joue sa musique
   private rom: M4aRom | null = null
   private index: AudioIndex | null = null
   private loading: Promise<boolean> | null = null
@@ -207,14 +210,23 @@ class GameAudio {
   private surfProbe: (() => boolean) | null = null
   private surfTimer: ReturnType<typeof setInterval> | null = null
   private surfed = false
+  private gbaSurf: boolean | null = null
   setSurfProbe(probe: (() => boolean) | null): void {
     this.surfProbe = probe
     if (this.surfTimer) clearInterval(this.surfTimer)
+    this.gbaSurf = null
     this.surfTimer = null
     if (!probe) return
     this.surfTimer = setInterval(() => {
       const at = this.dsMap
-      if (!this.ds.on || !at || probe() === this.surfed) return
+      if (!this.ds.on) {
+        // Rouge Feu, Émeraude : se mettre à l'eau ou en sortir oublie la musique retenue
+        const on = probe()
+        if (this.gbaSurf !== null && on !== this.gbaSurf) this.saved = null
+        this.gbaSurf = on
+        return
+      }
+      if (!at || probe() === this.surfed) return
       if (this.current && BATTLE_SONGS.has(this.current.id)) return
       void this.enterMap(at.group, at.index)
     }, 250)
@@ -247,7 +259,7 @@ class GameAudio {
       this.ctx = new AudioContext()
       this.musicGain = this.ctx.createGain()
       this.fxGain = this.ctx.createGain()
-      this.musicGain.gain.value = this.vol.music
+      this.musicGain.gain.value = this.musicLevel()
       this.fxGain.gain.value = this.vol.effects
       // Sortie : adoucit les aigus durs de la console, puis limiteur pour que rien ne sature quand tout joue ensemble.
       const lp = this.ctx.createBiquadFilter()
@@ -339,6 +351,7 @@ class GameAudio {
     await this.syncDs()
     if (this.ds.on) {
       const m = await this.ds.battle(trainerId, legendaryDex)
+      this.pinch = m?.pinch === undefined ? null : { alarm: m.pinch, battle: m.battle, on: false }
       if (m) await this.playSong(m.battle, { loop: true, fadeMs: 150 })
       return
     }
@@ -354,9 +367,20 @@ class GameAudio {
     await this.playSong(id, { loop: true, fadeMs: 150 })
   }
 
+  // Unys : musiques du combat en cours, pour l'alerte des PV bas
+  private pinch: { alarm: number; battle: number; on: boolean } | null = null
+
+  async lowHpMusic(on: boolean): Promise<void> {
+    const p = this.pinch
+    if (!p || p.on === on) return
+    p.on = on
+    await this.playSong(on ? p.alarm : p.battle, { loop: true })
+  }
+
   /** Musique de victoire (jouée une fois, la carte reprend à la fermeture du combat). */
   async victoryMusic(trainerId?: number): Promise<void> {
     this.battleToken++
+    this.pinch = null
     if (this.ds.on) {
       const m = await this.ds.battle(trainerId)
       if (m) await this.playSong(m.victory, { loop: true, fadeMs: 150 })
@@ -373,6 +397,7 @@ class GameAudio {
   /** Capture réussie : jingle puis musique de capture (la carte reprend à la fermeture du combat). */
   async caughtMusic(): Promise<void> {
     this.battleToken++
+    this.pinch = null
     if (this.ds.on) {
       // Platine : pas de jingle à part, la musique de victoire sur un sauvage le contient
       const m = await this.ds.battle()
@@ -401,12 +426,14 @@ class GameAudio {
   /** Après un combat : la musique de la carte revient (sauf si une autre carte l'a déjà remplacée). */
   async restoreMapMusic(group: number, index: number): Promise<void> {
     const token = this.battleToken
+    const asked = this.asked
     const id = await this.mapMusic(group, index)
     if (id === null) return
     await new Promise((r) => setTimeout(r, 250))
     if (token !== this.battleToken) return // un combat a (re)démarré entre-temps : on garde sa musique
+    if (asked !== this.asked) return // un script a demandé sa musique entre-temps, peut-être pas encore prête
     if (this.current && !BATTLE_SONGS.has(this.current.id)) return
-    await this.playSong(id, { loop: true, fadeMs: 400 })
+    await this.playSong(id, { loop: true, fadeMs: 400 }, true)
   }
 
   /** Prépare les effets courts à l'avance : sinon le premier « porte » arrive en retard (le rendu se fait à la demande). */
@@ -471,7 +498,7 @@ class GameAudio {
   }
 
   /** Numéro de la musique d'une carte (null si inconnu). */
-  async mapMusic(group: number, index: number): Promise<number | null> {
+  async mapMusic(group: number, index: number, plain = false): Promise<number | null> {
     await this.syncDs()
     if (this.ds.on) {
       this.dsMap = { group, index }
@@ -483,13 +510,20 @@ class GameAudio {
       return this.ds.map(group, index, this.surfed, this.mapOverride !== null)
     }
     if (!(await this.init()) || !this.index) return null
-    return this.mapOverride ?? this.index.mapMusic[`${group}-${index}`] ?? null
+    return (plain ? null : this.saved) ?? this.mapOverride ?? this.index.mapMusic[`${group}-${index}`] ?? null
   }
 
   /** Chanson qui remplace celle des cartes (vélo : comme la « musique sauvegardée » de la ROM) ; null = musique de la carte. */
   private mapOverride: number | null = null
+  /** Musique retenue par un script (Rouge Feu, Émeraude) ; 0 ou 0xFFFF : aucune. Elle n'en change pas la chanson en cours. */
+  private saved: number | null = null
+  setSavedMusic(id: number | null): void {
+    this.saved = id !== null && id > 0 && id < 0xffff ? id : null
+  }
+
   setMapMusicOverride(id: number | null): boolean {
     const changed = this.mapOverride !== id
+    if (changed) this.saved = null // monter à vélo ou en descendre remplace la musique retenue
     this.mapOverride = id
     return changed
   }
@@ -507,7 +541,9 @@ class GameAudio {
     })
   }
 
-  async playSong(id: number, opts: { loop?: boolean; fadeMs?: number } = {}): Promise<void> {
+  /** Demandes de musique hors musique de carte : celle d'une carte, demandée avant, ne passe pas par-dessus. */
+  private asked = 0
+  async playSong(id: number, opts: { loop?: boolean; fadeMs?: number } = {}, fromMap = false): Promise<void> {
     // scripts de Sinnoh : rencontre d'un dresseur, ou musique imposée qui remplace celle des cartes
     if (this.ds.on && id >= GEN4_EYES_ID) return this.trainerEncounter(id - GEN4_EYES_ID)
     if (this.ds.on && id >= GEN4_SPECIAL_ID) {
@@ -516,6 +552,7 @@ class GameAudio {
       return
     }
     this.songSeq++
+    if (!fromMap) this.asked++
     if (this.current?.id === id) {
       // même chanson déjà en cours : elle continue (annule une autre chanson demandée entre-temps), volume rétabli si un script l'avait baissé
       this.wanted = id
@@ -524,7 +561,12 @@ class GameAudio {
     }
     this.wanted = id
     const song = await this.renderSong(id)
-    if (!song || this.wanted !== id) return
+    if (this.wanted !== id) return
+    if (!song) {
+      // séquence vide de la ROM DS (silence d'une carte ou d'un script) : la musique d'avant s'arrête
+      if (this.ds.on && id >= GEN4_FIRST_SEQ) this.fadeOut(opts.fadeMs ?? 300)
+      return
+    }
     const ctx = this.context()
     // fondu de l'ancienne chanson sans toucher à `wanted` (avant : stopSong le remettait à -1, et la même musique repartait du début à chaque carte)
     this.fadeOut(opts.fadeMs ?? 300)
@@ -574,9 +616,30 @@ class GameAudio {
   }
 
   /** Musique d'une carte, comme le jeu : rien ne change si c'est la chanson en cours, sinon fondu puis nouvelle chanson. */
-  async enterMap(group: number, index: number): Promise<void> {
-    const id = await this.mapMusic(group, index)
-    if (id !== null) await this.playSong(id, { loop: true, fadeMs: 400 })
+  async enterMap(group: number, index: number, plain = false): Promise<void> {
+    const asked = this.asked
+    const id = await this.mapMusic(group, index, plain)
+    if (id !== null && asked === this.asked) await this.playSong(id, { loop: true, fadeMs: 400 }, true)
+  }
+
+  /** Fondu des scripts DS : volume 0..127 de la console (gain au carré), en `frames` tours à 30/s ; résolu à la fin. */
+  async scriptFade(volume: number, frames: number, fromZero: boolean): Promise<void> {
+    const sec = frames / 30 // la DS compte en tours de 30 par seconde
+    const cur = this.current
+    if (cur && this.ctx) {
+      const g = cur.gain.gain
+      const t = this.ctx.currentTime
+      const from = fromZero ? 0 : Math.sqrt(Math.max(0, g.value))
+      const to = volume / 127
+      g.cancelScheduledValues(t)
+      g.setValueAtTime(from * from, t)
+      // la console déplace le volume en ligne droite : huit segments suivent le carré
+      for (let i = 1; i <= 8; i++) {
+        const v = from + ((to - from) * i) / 8
+        g.linearRampToValueAtTime(v * v, t + Math.max(0.01, (sec * i) / 8))
+      }
+    }
+    if (frames > 0) await new Promise((r) => setTimeout(r, sec * 1000))
   }
 
   /** fadeoutbgm / fadeinbgm des scripts : baisse ou remonte le volume de la chanson en cours sans l'arrêter. */
@@ -602,7 +665,7 @@ class GameAudio {
   }
 
   /** Effet sonore ou jingle : une chanson de la table, jouée une fois. Renvoie sa durée en secondes. */
-  async playSe(id: number, pan = 0): Promise<number> {
+  async playSe(id: number, pan = 0, volume = 1): Promise<number> {
     if (this.ds.on && id >= GEN4_CRY_ID && id < GEN4_SPECIAL_ID) {
       await this.playCry(id - GEN4_CRY_ID, { pan })
       return 0
@@ -613,7 +676,7 @@ class GameAudio {
     const src = ctx.createBufferSource()
     src.buffer = song.buf
     const g = ctx.createGain()
-    g.gain.value = 1.2 // les effets de la ROM sont rendus bas : on les remonte au niveau de la musique
+    g.gain.value = 1.2 * volume // les effets de la ROM sont rendus bas : on les remonte au niveau de la musique
     src.connect(g)
     this.out(g, pan)
     src.start()
@@ -648,8 +711,8 @@ class GameAudio {
     let buf = this.pcmBuffers.get(se)
     if (!buf) {
       buf = ctx.createBuffer(2, se.left.length, se.rate)
-      buf.copyToChannel(Float32Array.from(se.left, (v) => v / 32768), 0)
-      buf.copyToChannel(Float32Array.from(se.right, (v) => v / 32768), 1)
+      buf.copyToChannel(pcmFloats(se.left), 0)
+      buf.copyToChannel(pcmFloats(se.right), 1)
       this.pcmBuffers.set(se, buf)
     }
     const src = ctx.createBufferSource()
@@ -726,9 +789,9 @@ class GameAudio {
     const t = this.ctx.currentTime
     g.cancelScheduledValues(t)
     g.setValueAtTime(g.value, t)
-    g.linearRampToValueAtTime(this.vol.music * 0.12, t + 0.1)
-    g.setValueAtTime(this.vol.music * 0.12, t + dur)
-    g.linearRampToValueAtTime(this.vol.music, t + dur + 0.6)
+    g.linearRampToValueAtTime(this.musicLevel() * 0.12, t + 0.1)
+    g.setValueAtTime(this.musicLevel() * 0.12, t + dur)
+    g.linearRampToValueAtTime(this.musicLevel(), t + dur + 0.6)
     return dur // secondes
   }
 
@@ -751,21 +814,27 @@ class GameAudio {
     void this.playSe(SE[name])
   }
 
-  /** Cri d'un monstre (numéro national). mode = mode de cri du jeu (CRY_MODES), pan de -1 à 1. */
-  async playCry(species: number, opts: { mode?: number; pan?: number } = {}): Promise<void> {
-    if (this.ds.on && (await this.ds.cry(species, opts.mode ?? 0, (n) => this.out(n, opts.pan ?? 0)))) return
-    if (!(await this.init()) || !this.rom || !this.index || this.index.cryTable < 0) return
+  /** playmoncry des scripts : l'espèce est au numéro interne de la ROM. Renvoie la durée du cri en secondes. */
+  async scriptCry(internal: number, mode: number): Promise<number> {
+    if (!(await this.init())) return 0
+    return this.playCry(nationalOf(this.index?.dexOrder, internal), { mode })
+  }
+
+  /** Cri d'un monstre (numéro national). mode = mode de cri du jeu (CRY_MODES), pan de -1 à 1. Renvoie sa durée (s). */
+  async playCry(species: number, opts: { mode?: number; pan?: number } = {}): Promise<number> {
+    if (this.ds.on && (await this.ds.cry(species, opts.mode ?? 0, (n) => this.out(n, opts.pan ?? 0)))) return 0
+    if (!(await this.init()) || !this.rom || !this.index || this.index.cryTable < 0) return 0
     const ds = species > NATIONAL_COUNT // monstre récent : cri de la ROM DS
     const i = ds ? species : cryIndex(species, this.index.dexOrder, this.index.cryIds)
-    if (!ds && (i < 0 || i >= this.index.cryCount)) return
+    if (!ds && (i < 0 || i >= this.index.cryCount)) return 0
     const key = (ds ? 'd' : 'c') + i
     let buf = this.cache.get(key)
     if (!buf) {
       const raw = ds ? await window.api.getDsCry(species).catch(() => null) : null
       const cry = ds ? null : readCry(this.rom, this.index.cryTable, i)
-      if (!raw && !cry) return
+      if (!raw && !cry) return 0
       const rate = raw ? raw.rate : RATE
-      const pcm = raw ? Float32Array.from(raw.pcm, (v) => v / 32768) : renderSample(cry!.sample, RATE)
+      const pcm = raw ? pcmFloats(raw.pcm) : renderSample(cry!.sample, RATE)
       // les cris sont enregistrés à pleine puissance (crête 1.0) : on les ramène au niveau de la musique, avec un fondu aux deux bouts contre les claquements
       let pk = 0
       for (const v of pcm) pk = Math.max(pk, Math.abs(v))
@@ -812,6 +881,23 @@ class GameAudio {
     this.out(g, opts.pan ?? 0)
     src.start()
     src.stop(t + hold + tau * 6 + 0.05)
+    return Math.min(buf.duration / src.playbackRate.value, hold + tau * 6)
+  }
+
+  private musicLevel(): number {
+    return this.musicOn ? this.vol.music : 0
+  }
+
+  /** Coupe ou rend la musique en fondu ; elle continue d'avancer, les effets et les cris restent. */
+  setMusicOn(on: boolean): void {
+    if (this.musicOn === on) return
+    this.musicOn = on
+    if (!this.ctx || !this.musicGain) return
+    const g = this.musicGain.gain
+    const t = this.ctx.currentTime
+    g.cancelScheduledValues(t)
+    g.setValueAtTime(g.value, t)
+    g.linearRampToValueAtTime(this.musicLevel(), t + 0.25)
   }
 
   setVolume(music: number, effects: number, master = this.vol.master): void {
@@ -821,7 +907,7 @@ class GameAudio {
     } catch {
       // réglage non gardé
     }
-    if (this.musicGain) this.musicGain.gain.value = this.vol.music
+    if (this.musicGain) this.musicGain.gain.value = this.musicLevel()
     if (this.fxGain) this.fxGain.gain.value = this.vol.effects
     if (this.masterGain) this.masterGain.gain.value = this.vol.master * MASTER_MAX
   }

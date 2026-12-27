@@ -5,6 +5,9 @@ export interface MoveLearnMove {
   type: string // type anglais de Showdown (couleur : TYPE_COLOR)
   power: number
   pp: number
+  num?: number // numéro de l'attaque (texte de la ROM)
+  category?: number // 0 physique, 1 spéciale, 2 statut
+  accuracy?: number // 0 : ne rate jamais
   level?: number // niveau d'apprentissage (attaques proposées)
 }
 

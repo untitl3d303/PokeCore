@@ -207,6 +207,7 @@ export interface DsUi<I = string> {
     message: FontData
     subscreen: FontData // garde les pixels de valeur 3
     dialog: DsText
+    ancient?: FontData // Unys : écriture des inscriptions anciennes
   }
   frames: {
     messages: I[] // 20 boîtes 256x48 ; la première est celle par défaut
@@ -247,4 +248,9 @@ export interface DsUi<I = string> {
     amount: DsText
   }
   menus: DsBattleMenus<I>
+  // Unys (main/nds/gen5/gen5Ui). `socle` : pas d'écrans au format de Platine (ceux d'Unys sont à part, champ `unys`).
+  socle?: true
+  dialogAt?: { text: Point; textWidth: number; arrow: Point } // place du texte dans la boîte, si elle diffère
+  signs?: { image: I; ink: string; shadow: string }[] // panneaux, par style
+  dark?: { fill: string; text: DsText } // fenêtres sombres (argent)
 }

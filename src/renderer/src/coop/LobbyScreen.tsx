@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { TEAM_COLORS, TEAM_NAMES } from '@shared/coop/teams'
 import { dismissInvite, getFriends, getTransport, useNet } from '../net/session'
 import { LobbyClient, LobbyHost } from '../net/lobbyService'
+import { watchRoom } from '../net/gameRoomService'
 import { shinyLabel } from '@shared/rules'
 import RulesPanel from '../settings/RulesPanel'
 import DsWarning, { readGenCap, useGenCap } from '../settings/DsWarning'
@@ -115,6 +116,7 @@ interface Props {
   onGuestGroup?: (state: LobbyState, host: string) => Promise<string | null> // invité : enregistre la sauvegarde multi
   onKicked?: (groupId: string) => void
   onRegion?: (groupId: string, region: Region) => Promise<string | null> // région changée (partie jamais lancée) : nouvelle histoire dans cette région, ou raison du refus
+  onRunning?: (host: string, groupId: string) => void // la partie tourne déjà chez un autre joueur : on la rejoint
   onBack: () => void
   onLaunch: (lobby?: LobbyState, me?: string) => void
 }
@@ -125,7 +127,7 @@ function lobbyInviter(m: MultiSave, invites: string[], inGame: Record<string, st
   return invites.find((h) => !inGame[h] && (saves[h] ? saves[h] === m.id : !isHost(m, me) && (h === m.hostName || m.players.includes(h))))
 }
 
-export default function LobbyScreen({ playerName, multi, join, autoInvite, onMulti, onGuestGroup, onKicked, onRegion, onBack, onLaunch }: Props) {
+export default function LobbyScreen({ playerName, multi, join, autoInvite, onMulti, onGuestGroup, onKicked, onRegion, onRunning, onBack, onLaunch }: Props) {
   const placeName = useMapLabels()
   const net = useNet()
   const [lobby, setLobby] = useState<LobbyState | null>(null)
@@ -272,6 +274,19 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
     setNetError('')
     createOnline()
   }
+  // Sauvegarde déjà lancée : tant que le salon est ouvert, on cherche ceux qui y jouent encore (réponse lente,
+  // connexion arrivée après le clic) et on les rejoint au lieu de les attendre ici.
+  const runGroup = multi?.started ? multi.id : lobby?.required.length ? lobby.groupId : ''
+  const runNames = (multi?.started ? [...multi.players, multi.hostName] : (lobby?.required ?? [])).join()
+  const onRunningRef = useRef(onRunning)
+  onRunningRef.current = onRunning
+  useEffect(() => {
+    const t = net.status === 'online' && runGroup ? getTransport() : null
+    if (!t) return
+    return watchRoom(t, runGroup, runNames.split(','), net.username, (h) => {
+      if (!launched.current) onRunningRef.current?.(h, runGroup)
+    })
+  }, [net.status, net.username, runGroup, runNames])
   // Fermeture différée : en mode dev, React démonte/remonte une fois l'écran (StrictMode) ;
   // fermer tout de suite tuait le salon et l'invité restait bloqué sur « Connexion au salon ».
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)

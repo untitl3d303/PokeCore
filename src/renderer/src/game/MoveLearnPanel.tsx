@@ -4,6 +4,9 @@ import type { MoveLearnMove, MoveLearnView } from '@shared/moveLearn'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
 import { tr } from '@shared/lang/tr'
+import { useUnysKit } from './unysKit'
+import UnysLearn from './unysLearn'
+import MoveInfo from './MoveInfo'
 
 interface Props {
   uid: string
@@ -18,6 +21,7 @@ export default function MoveLearnPanel({ uid, only, onDone }: Props) {
   const [move, setMove] = useState<MoveLearnMove | null>(null) // attaque choisie : on demande quoi oublier
   const [cursor, setCursor] = useState(0)
   const [log, setLog] = useState<string[]>([])
+  const unys = useUnysKit()
 
   useEffect(() => {
     void window.api.moveLearnGet(uid, only).then(setView)
@@ -101,6 +105,8 @@ export default function MoveLearnPanel({ uid, only, onDone }: Props) {
     : view.moves.length > 0
       ? tr(`Quelle attaque ${view.monName} doit-il réapprendre ?`, `Which move should ${view.monName} relearn?`)
       : tr(`${view.monName} n'a aucune attaque à réapprendre.`, `${view.monName} has no moves to relearn.`)
+  if (unys)
+    return <UnysLearn kit={unys} title={title} asking={asking} known={view.known} options={options} cursor={Math.min(cursor, Math.max(0, options.length - 1))} onClose={() => onDone(log.join(' '))} />
   return (
     <div data-menu-lock className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70">
       <div className="flex max-h-[80vh] w-[28rem] flex-col gap-2 rounded-2xl border-2 border-[var(--accent)] bg-slate-900 p-4 text-slate-100">
@@ -113,6 +119,7 @@ export default function MoveLearnPanel({ uid, only, onDone }: Props) {
             <MoveRow key={o.label + i} m={o.m} label={o.label} active={i === cursor} onClick={o.run} onHover={() => setCursor(i)} />
           ))}
         </div>
+        <MoveInfo move={options[Math.min(cursor, options.length - 1)]?.m?.id ?? asking?.id} />
         <p className="text-xs text-slate-400">{tr('↑↓ : choisir · Entrée : valider · Échap : ', '↑↓: choose · Enter: confirm · Esc: ')}{asking && queue ? tr('ne pas apprendre', "don't learn") : tr('retour', 'back')}</p>
       </div>
     </div>

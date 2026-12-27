@@ -60,7 +60,7 @@ import { extractNames } from './gbaNames'
 import { extractSprites } from './gbaSprites'
 import { extractWild } from './gbaWild'
 import { extractNurse } from './gbaNurse'
-import { extractHealFx } from './gbaHealFx'
+import { extractHealFx, extractHealMeta } from './gbaHealFx'
 import { extractFieldFx } from './gbaFieldFx'
 import { extractStepFx } from './gbaStepFx'
 import { writeStepFx } from './gbaStepFxCache'
@@ -308,6 +308,8 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
     try {
       const fx = extractHealFx(reader)
       if (fx) await writeFile(join(dir, 'healfx.png'), encodePngRgba(fx.width, fx.height, fx.pixels))
+      const fxMeta = extractHealMeta(reader)
+      if (fxMeta) await writeFile(join(dir, 'healfx.json'), JSON.stringify(fxMeta))
     } catch {
       // images de la machine de soin illisibles : le soin reste sans animation
     }

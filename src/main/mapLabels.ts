@@ -4,7 +4,8 @@ import { buildMapLabels, type HealSpot, type LabelMap } from '@shared/mapLabel'
 import type { ScriptIR } from '@shared/scriptIr'
 import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
-import { isSinnoh } from './sinnohPlay'
+import { isSinnoh, isUnys } from './sinnohPlay'
+import { unysPlaces } from './unysData'
 import { sinnohPlaces } from './sinnohData'
 import { trLang } from '@shared/lang/tr'
 
@@ -48,6 +49,7 @@ export async function loadMapLabels(sha1: string): Promise<Record<string, string
 let zoneMemo: { sha1: string; zones: Record<string, number> } | null = null
 export async function getMapZones(): Promise<Record<string, number>> {
   if (isSinnoh()) return (await sinnohPlaces()).zones
+  if (isUnys()) return (await unysPlaces()).zones
   const rom = await activeRom()
   if (!rom) return {}
   if (zoneMemo?.sha1 !== rom.sha1) {
@@ -60,6 +62,7 @@ export async function getMapZones(): Promise<Record<string, number>> {
 
 export async function getMapLabels(): Promise<Record<string, string>> {
   if (isSinnoh()) return (await sinnohPlaces()).labels
+  if (isUnys()) return (await unysPlaces()).labels
   const rom = await activeRom()
   if (!rom) return {}
   const lang = trLang() // les libellés écrits par l'appli suivent la langue

@@ -11,7 +11,9 @@ const GROUND = 'data/fldtanime.narc'
 const LIST = 'arc/bm_anime_list.narc'
 const BUILD = 'fielddata/build_model/build_model.narc'
 const ANIMS = 'arc/bm_anime.narc'
-const STATES = 16 // au plus, pour un mouvement continu (défilement, rotation)
+// Images d'un mouvement continu (défilement, rotation), au plus : la cadence de la console (30 par seconde) jusqu'à
+// cette durée, un tour sur deux, trois... au-delà. 16 pour toute durée faisait tourner les éoliennes à 4 par seconde.
+const STATES = 61
 
 /** Déroulé d'une animation : [état, durée en trentièmes de seconde], en boucle. */
 export type Steps = [state: number, ticks: number][]
@@ -24,6 +26,8 @@ function shared(steps: Steps): Steps {
   if (!s) known.set(key, (s = steps))
   return s
 }
+
+type Pose = (NodePose | undefined)[]
 
 /** Ce qu'un morceau de modèle montre à l'état s. */
 export interface PartAnim {
@@ -95,11 +99,24 @@ export function propLoops(rom: NdsRom, model: number, build = BUILD): ModelAnim[
   return out
 }
 
-const sample = (frames: number): { steps: Steps; frame: (s: number) => number } => {
-  const n = Math.min(STATES, frames)
-  const at = (s: number): number => Math.floor((s * frames) / n)
-  return { steps: shared(Array.from({ length: n }, (_, s) => [s, at(s + 1) - at(s)] as [number, number])), frame: at }
+export const sample = (frames: number): { steps: Steps; frame: (s: number) => number } => {
+  const every = Math.ceil(frames / STATES)
+  const n = Math.ceil(frames / every)
+  return { steps: shared(Array.from({ length: n }, (_, s) => [s, Math.min(every, frames - s * every)] as [number, number])), frame: (s) => s * every }
 }
+
+/** Durée après laquelle le mouvement se répète à l'œil (éolienne à trois pales : un tiers de tour). */
+export function loopSpan(frames: number, same: (f: number, g: number) => boolean): number {
+  for (let n = 12; n > 1; n--)
+    for (const whole of [frames, frames - 1]) {
+      const span = whole / n
+      if (!Number.isInteger(span) || span < 2) continue
+      if ([0, 1, span >> 1].every((f) => same(f, f + span)) && same(0, span * (n - 1))) return span
+    }
+  return frames
+}
+
+const sameShift = (a: UvShift, b: UvShift): boolean => a.every((v, k) => Math.abs(k < 2 ? v - b[k] : v - b[k] - Math.round(v - b[k])) < 1e-3)
 
 /** Texture d'un jeu de textures, par ses noms. */
 function namedTexture(tex: Tex0 | null, name: string, pal: string): DsTextureImage | null {
@@ -134,7 +151,7 @@ export function propPartAnim(anims: ModelAnim[], material: string, propTex: Tex0
   for (const a of anims) {
     if (a.kind === 'uv') {
       if (!a.at(0).has(material)) continue
-      const { steps, frame } = sample(a.frames)
+      const { steps, frame } = sample(loopSpan(a.frames, (f, g) => sameShift(a.at(f).get(material)!, a.at(g).get(material)!)))
       const states = steps.map((_, s) => a.at(frame(s)).get(material)!)
       if (states.every((v) => v.every((x, k) => x === states[0][k]))) continue
       return { steps, uv: (s) => states[s] }
@@ -152,11 +169,14 @@ export function propPartAnim(anims: ModelAnim[], material: string, propTex: Tex0
   return undefined
 }
 
-/** Mouvement des morceaux d'un objet : déroulé et pose à chaque état ; null si l'objet ne remue pas. */
-export function propMotion(anims: ModelAnim[]): { steps: Steps; pose: (s: number) => (NodePose | undefined)[] } | null {
+/**
+ * Mouvement des morceaux d'un objet : déroulé et pose à chaque état ; null si l'objet ne remue pas.
+ * `same` : deux images de l'animation donnent-elles le même objet ?
+ */
+export function propMotion(anims: ModelAnim[], same?: (a: Pose, b: Pose) => boolean): { steps: Steps; pose: (s: number) => (NodePose | undefined)[] } | null {
   const a = anims.find((x) => x.kind === 'joint')
   if (!a || a.kind !== 'joint' || a.frames < 2) return null
-  const { steps, frame } = sample(a.frames)
+  const { steps, frame } = sample(same ? loopSpan(a.frames, (f, g) => same(a.at(f), a.at(g))) : a.frames)
   return { steps, pose: (s) => a.at(frame(s)) }
 }
 

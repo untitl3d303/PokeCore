@@ -1,13 +1,13 @@
-import { app } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
+import { playerDir } from './twin/playerDir'
 import { isValidUsername, normalizeUsername, type FriendEntry } from '../shared/coop/netProtocol'
 
 // Liste d'amis persistante (friends.json dans userData). Seuls des noms d'utilisateur y sont écrits.
 const STATUSES = new Set(['friend', 'pending-out', 'pending-in'])
 
 function file(): string {
-  return join(app.getPath('userData'), 'friends.json')
+  return join(playerDir(), 'friends.json')
 }
 
 export function cleanFriends(raw: unknown): FriendEntry[] {
@@ -33,7 +33,7 @@ export function getFriends(): FriendEntry[] {
 
 export function setFriends(list: unknown): FriendEntry[] {
   const clean = cleanFriends(list)
-  mkdirSync(app.getPath('userData'), { recursive: true })
+  mkdirSync(playerDir(), { recursive: true })
   writeFileSync(file(), JSON.stringify(clean, null, 2), 'utf-8')
   return clean
 }

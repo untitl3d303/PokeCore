@@ -20,6 +20,7 @@ export interface Sources {
   read?: (buf: Buffer, at: number) => Command | null // lecteur d'une commande (HeartGold : le sien)
   friendPair?: (bank: number, boy: number, girl: number) => boolean // HeartGold : ces deux phrases changent avec l'ami
   stdMsg?: () => number[] // HeartGold : banques de texte communes, par rang
+  version?: number // HeartGold : 7, SoulSilver : 8 (la valeur que les scripts demandent)
   file: (n: number) => Buffer
   texts: (bank: number) => string[]
   ranges: ScriptRange[]
@@ -132,6 +133,7 @@ export class Compiler {
       movement: () => this.movement(b, c, buf),
       items: () => this.src.items?.(),
       stdMsg: this.src.stdMsg,
+      version: this.src.version,
       friendPair: this.src.friendPair,
     })
     if (extra !== null) return extra

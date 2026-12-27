@@ -293,7 +293,7 @@ const add = (p: V3, q: V3): V3 => [p[0] + q[0], p[1] + q[1], p[2] + q[2]]
 // Place à l'écran (pixels DS, virgule fixe) d'un acteur 2D posé sur un monstre.
 function actorAt(vm: DsEffectVm, code: number, ox: number, oy: number): V3 {
   const pos = targetPosition(vm.scene, code)
-  const p = defaultPos(pos)
+  const p = defaultPos(pos, vm.scene.style)
   const q = projectPixel(add(p, [ox, oy, 0]), vm)
   return [q[0], q[1], 0]
 }

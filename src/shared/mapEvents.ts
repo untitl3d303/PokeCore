@@ -7,6 +7,7 @@ export interface CoordEvent {
   trigger: number
   value: number
   script: number // pointeur de la ROM
+  push?: 'up' | 'down' | 'left' | 'right' // Unys : seulement en poussant dans ce sens (shared/unysPush)
 }
 
 // Panneau ou objet caché. kind : 0 = lisible de n'importe quel côté, 1 = face au nord, 2 = sud, 3 = est, 4 = ouest,

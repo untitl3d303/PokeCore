@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { tr } from '@shared/lang/tr'
+import { isBackKey } from './controls'
+import { isConfirmKey } from './menuNav'
 
 interface Props {
   species: string // nom de l'espèce (affiché)
@@ -34,7 +36,15 @@ export default function NicknameDialog({ species, initial, title, onDone }: Prop
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
             e.stopPropagation()
-            if (e.key === 'Enter') onDone(value.trim() || null)
+            // la manette envoie des touches fabriquées (isTrusted faux) : retour et valider n'y sont pas des lettres tapées
+            const pad = !e.nativeEvent.isTrusted
+            if (e.key === 'Escape' || (pad && isBackKey(e.nativeEvent))) {
+              e.preventDefault()
+              if (!e.repeat) onDone(null)
+            } else if (e.key === 'Enter' || (pad && isConfirmKey(e.keyCode))) {
+              e.preventDefault()
+              if (!e.repeat) onDone(value.trim() || null)
+            }
           }}
           className="w-full rounded border-2 border-slate-400 px-2 py-1 text-lg font-bold outline-none focus:border-[var(--accent)]"
         />

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { APP_NAME } from '@shared/constants'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { tr } from '@shared/lang/tr'
 import { missingRoms, type RomKind } from '@shared/romKinds'
 import RomStep from './RomStep'
 import HudFrame from './ui/HudFrame'
+import { useMenuNav } from './ui/useMenuNav'
 
 // Version 0.7 : Émeraude est jouable. À l'ouverture du lanceur, on demande une fois à ceux qui jouaient déjà les ROM
 // qui leur manquent, et seulement celles-là (Émeraude, Blanc 2, ou les deux). « Plus tard » ne redemande pas.
@@ -31,6 +32,8 @@ export default function RomsWelcome({ onDone }: { onDone: () => void }) {
   const [missing, setMissing] = useState<RomKind[] | null>(null) // figé à l'ouverture : une ROM choisie reste affichée avec sa coche
   const [left, setLeft] = useState<RomKind[]>([])
   const [busy, setBusy] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  useMenuNav(rootRef)
   const done = (): void => {
     markRomsAsked()
     onDone()
@@ -47,10 +50,10 @@ export default function RomsWelcome({ onDone }: { onDone: () => void }) {
     })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!missing) return <div className="h-full w-full bg-slate-900" />
+  if (!missing) return <div ref={rootRef} className="h-full w-full bg-slate-900" />
   const complete = left.length === 0
   return (
-    <div className="hud-bg relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-900 p-6 text-slate-100">
+    <div ref={rootRef} className="hud-bg relative flex h-full w-full items-center justify-center overflow-hidden bg-slate-900 p-6 text-slate-100">
       <HudFrame />
       <div className="hud-menu relative flex max-h-full w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-2xl border-2 border-slate-700 bg-slate-950/60 p-6">
         <h1 className="text-xl font-semibold tracking-wide text-[var(--accent)]">

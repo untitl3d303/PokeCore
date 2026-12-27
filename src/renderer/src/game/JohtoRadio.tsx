@@ -1,4 +1,4 @@
-// Radio de Johto : onglet en bas à droite (place de la montre de Sinnoh), puis les deux écrans de la ROM.
+// Radio de Johto (onglet de l’appareil de poche) : les deux écrans de la ROM.
 // Souris : tourner le cadran. Clavier : flèches, Entrée (préréglages), Échap.
 import { useEffect, useRef, useState } from 'react'
 import { radioAt, radioBands, radioInDial, radioStatic, type RadioOpen, type RadioShowData } from '@shared/johtoRadio'
@@ -8,15 +8,13 @@ import { tr } from '@shared/lang/tr'
 import { audio } from '../audio'
 import { isBackKey } from './controls'
 import { isConfirmKey, menuDirection } from './menuNav'
-import { getPlayRegion } from './neighbors'
 import { radioMusic, setRadioMusic } from './johtoRadioState'
 
-const RADIO_CARD = 0x8a
 const HEARD_BUENA = 0xab6 // drapeau du jour : le mot de passe a été entendu
 const LINE_MS = 1100
 
 interface Props {
-  hidden: boolean
+  close: () => void
   story: () => ScriptState | null
   at: () => { group: number; index: number } | null
 }
@@ -24,40 +22,7 @@ interface Props {
 // réglage gardé d'une ouverture à l'autre, comme le jeu
 let needle = { x: 128, y: 92 }
 
-export default function JohtoRadio({ hidden, story, at }: Props) {
-  const [owned, setOwned] = useState(false)
-  const [open, setOpen] = useState(false)
-  const read = useRef(story)
-  read.current = story
-
-  useEffect(() => {
-    const id = window.setInterval(() => setOwned((getPlayRegion() as string) === 'johto' && !!read.current()?.flags.includes(sinnohFlag(RADIO_CARD))), 500)
-    return () => window.clearInterval(id)
-  }, [])
-  useEffect(() => {
-    if (hidden) setOpen(false)
-  }, [hidden])
-
-  if (hidden || !owned) return null
-  return open ? (
-    <Radio story={story} at={at} close={() => setOpen(false)} />
-  ) : (
-    <button
-      type="button"
-      tabIndex={-1}
-      onClick={(e) => {
-        e.currentTarget.blur()
-        audio.se('select')
-        setOpen(true)
-      }}
-      className="absolute bottom-0 right-0 z-10 cursor-pointer rounded-tl-lg border-2 border-b-0 border-r-0 border-slate-500 bg-slate-800/90 px-4 py-2 text-sm text-slate-100 hover:bg-slate-700"
-    >
-      {tr('Radio', 'Radio')}
-    </button>
-  )
-}
-
-function Radio({ story, at, close }: Omit<Props, 'hidden'> & { close: () => void }) {
+export default function JohtoRadio({ story, at, close }: Props) {
   const [data, setData] = useState<RadioOpen | null>(null)
   const [failed, setFailed] = useState(false)
   const [pos, setPos] = useState(needle)

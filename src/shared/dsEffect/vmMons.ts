@@ -2,7 +2,7 @@
 // (logique pure, virgule fixe 1 = 4096). Une nouvelle tâche sur le même canal remplace l'ancienne.
 import { cosIdx, sinIdx } from './fx'
 import { fxDiv, fxMul, MOVE, newMove, runMove, type Move, type V3 } from './vmTween'
-import { defaultPos } from './vmPlace'
+import { defaultPos, type DsStyle } from './vmPlace'
 
 export interface MonFade {
   shown: number // force affichée, 0-16
@@ -46,8 +46,8 @@ interface Task {
 }
 
 const one = (): V3 => [4096, 4096, 4096]
-const fresh = (pos: number): DsMonState => ({
-  pos: defaultPos(pos), offset: [0, 0, 0], scaleOff: one(), scale: one(), shadowScale: one(), rot: 0, alpha: 31,
+const fresh = (pos: number, style: DsStyle): DsMonState => ({
+  pos: defaultPos(pos, style), offset: [0, 0, 0], scaleOff: one(), scale: one(), shadowScale: one(), rot: 0, alpha: 31,
   mosaic: 0, eyesClosed: false, eyesLocked: false, hidden: false, savedHidden: false, noShadow: false, pause: 0,
   fade: null, anim: null, substitute: false, transform: null, trainer: null, removed: false
 })
@@ -56,8 +56,11 @@ export class VmMons {
   readonly mons = new Map<number, DsMonState>()
   private tasks: Task[] = []
 
-  constructor(present: number[]) {
-    for (const p of present) this.mons.set(p, fresh(p))
+  constructor(
+    present: number[],
+    private readonly style: DsStyle = 0
+  ) {
+    for (const p of present) this.mons.set(p, fresh(p, style))
   }
 
   exists = (pos: number): boolean => {
@@ -67,7 +70,7 @@ export class VmMons {
 
   /** SetTrainer : dresseur posé à la place 8-13. */
   addTrainer(pos: number, type: number, at: V3): void {
-    this.mons.set(pos, { ...fresh(pos), pos: [...at], trainer: type })
+    this.mons.set(pos, { ...fresh(pos, this.style), pos: [...at], trainer: type })
   }
 
   get(pos: number): DsMonState | null {
@@ -107,7 +110,7 @@ export class VmMons {
       dest[2] += start[2]
     }
     if (type === 5 || type === 6) {
-      dest = defaultPos(pos)
+      dest = defaultPos(pos, this.style)
       type = type === 5 ? MOVE.step : MOVE.jump
     }
     if (type === MOVE.jump) {
@@ -301,7 +304,7 @@ export class VmMons {
     this.tasks = []
     for (const [p, m] of this.mons) {
       if (m.trainer !== null) this.mons.delete(p)
-      else if (!m.removed) this.mons.set(p, { ...fresh(p), hidden: m.hidden, substitute: m.substitute })
+      else if (!m.removed) this.mons.set(p, { ...fresh(p, this.style), hidden: m.hidden, substitute: m.substitute })
     }
   }
 }

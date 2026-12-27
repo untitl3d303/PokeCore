@@ -28,7 +28,7 @@ const known = new Map<string, string[]>()
 
 /** null : pas de ROM pour cette région, ou illisible (l'écran garde alors le cadre habituel). */
 export async function userFrames(region: unknown): Promise<string[] | null> {
-  if (!isRegion(region)) return null
+  if (!isRegion(region) || region === 'unys') return null // Unys : pas de cadre au choix dans ce jeu
   try {
     const path = await romPathOf(region as Region)
     if (!path) return null

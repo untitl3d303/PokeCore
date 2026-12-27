@@ -7,25 +7,29 @@ import type { NdsRom } from '../ndsRom'
 import { isHgss } from '../hgss/hgssRom'
 import { overworldImages, spriteTable, type Image } from './gen4Overworld'
 import { propSheet } from './gen4PropSheet'
+import { DS_FISH_SHEET, DS_NOTICE_SHEET } from '../../../shared/fishingDs'
+import { g3dBlocks } from '../../../shared/ds3d/g3d'
+import { parseTex0 } from '../../../shared/ds3d/tex0'
 import { drawMount, surfMountModel } from './gen4SurfMount'
 
 // Apparences du héros et de l'héroïne (numéros des personnages du jeu) : à pied, à vélo, assis en Surf.
 const HEROES = [
-  { walk: 0, bike: 21, surf: 178 },
-  { walk: 97, bike: 98, surf: 179 }
+  { walk: 0, bike: 21, surf: 178, fish: 188 },
+  { walk: 97, bike: 98, surf: 179, fish: 189 }
 ]
 const OTHER_HERO = 1100
+const EFFECTS = 'data/mmodel/fldeff.narc'
 
 // Planches de 16 images : dos 0-3, face 4-7, gauche 8-11, droite 12-15 (debout, pas, debout, autre pas).
 // Héros à pied : 16 images de course en plus, dans le même ordre.
-const WALK_ORDER = [4, 0, 8, 5, 7, 1, 3, 9, 11]
-const RUN_ORDER = [20, 21, 23, 16, 17, 19, 24, 25, 27]
+export const WALK_ORDER = [4, 0, 8, 5, 7, 1, 3, 9, 11]
+export const RUN_ORDER = [20, 21, 23, 16, 17, 19, 24, 25, 27]
 
 // Surf : dans la planche, la monture est centrée au-dessus du bas de l'image et le personnage est assis dessus.
 const SURF = { w: 32, h: 40, centre: 12, seat: 9, front: 5 }
 
 /** Première ligne vide sous le dessin le plus bas de toutes les images. */
-function feet(images: Image[]): number {
+export function feet(images: Image[]): number {
   let bottom = 0
   for (const { w, h, rgba } of images)
     for (let y = h - 1; y >= bottom; y--)
@@ -37,9 +41,9 @@ function feet(images: Image[]): number {
 }
 
 /** Range les images côte à côte, en coupant le vide sous les pieds (même coupe pour toutes). */
-export function toSheet(images: Image[], still?: boolean): SpriteSheet {
+export function toSheet(images: Image[], still?: boolean, bottom = feet(images)): SpriteSheet {
   const width = images[0].w
-  const height = feet(images)
+  const height = bottom
   const line = width * images.length * 4
   const out = Buffer.alloc(line * height)
   images.forEach((im, i) => {
@@ -89,6 +93,37 @@ function heroSheets(rom: NdsRom, hero: (typeof HEROES)[number]): SpriteSheet[] {
   return [toSheet(pick(walk, [...WALK_ORDER, ...RUN_ORDER])), toSheet(pick(imagesOf(rom, hero.bike), WALK_ORDER)), surfSheet(rom, hero.surf)]
 }
 
+const fishCache = new WeakMap<NdsRom, Map<number, Record<number, SpriteSheet>>>()
+
+/** Héros qui pêche (16 images : dos, face, gauche, droite) coupé à la même hauteur qu'à pied, et bulle « ! » des dresseurs. */
+function fishSheets(rom: NdsRom, hero: (typeof HEROES)[number]): Record<number, SpriteSheet> {
+  let cache = fishCache.get(rom)
+  if (!cache) fishCache.set(rom, (cache = new Map()))
+  let out = cache.get(hero.fish)
+  if (!out) {
+    out = {}
+    const images = imagesOf(rom, hero.fish)
+    if (images.length === 16) out[DS_FISH_SHEET] = toSheet(images, undefined, feet(pick(imagesOf(rom, hero.walk), [...WALK_ORDER, ...RUN_ORDER])))
+    const notice = noticeImage(rom)
+    if (notice) out[DS_NOTICE_SHEET] = toSheet([notice], undefined, notice.h)
+    cache.set(hero.fish, out)
+  }
+  return out
+}
+
+/** Bulle « ! » (texture « sisen_ef » des effets du monde). */
+function noticeImage(rom: NdsRom): Image | null {
+  for (const b of rom.narc(EFFECTS)) {
+    if (b.toString('latin1', 0, 4) !== 'BTX0') continue
+    const at = g3dBlocks(b).get('TEX0')
+    const t = at === undefined ? null : parseTex0(b, at)
+    const i = t ? t.textures.findIndex((x) => x.name === 'sisen_ef') : -1
+    const rgba = t && i >= 0 ? t.decode(i, 0) : null
+    if (t && rgba) return { w: t.textures[i].w, h: t.textures[i].h, rgba }
+  }
+  return null
+}
+
 const heroCache = new WeakMap<NdsRom, SpriteSheet[][]>()
 
 /** Planches du héros choisi (0 à pied, 1 vélo, 2 Surf) et de l'autre (1100 + 0/1/2). */
@@ -97,6 +132,7 @@ export function sinnohSheets(rom: NdsRom, girl: boolean): Record<number, SpriteS
   if (!both) heroCache.set(rom, (both = HEROES.map((h) => heroSheets(rom, h))))
   const out: Record<number, SpriteSheet> = {}
   both[girl ? 1 : 0].forEach((s, i) => (out[i] = s))
+  Object.assign(out, fishSheets(rom, HEROES[girl ? 1 : 0]))
   both[girl ? 0 : 1].forEach((s, i) => (out[OTHER_HERO + i] = s))
   return out
 }

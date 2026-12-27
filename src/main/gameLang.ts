@@ -35,7 +35,7 @@ export async function refreshLang(): Promise<LangState> {
   try {
     const roms = await listRoms() // ROM de la partie active, sinon n'importe laquelle
     // à Sinnoh et Johto, la langue est celle de la ROM DS (ses textes) ; sans ROM GBA, elle sert aussi hors partie
-    code = (roms[getPlayRegion()] ?? roms[getActiveRegion()] ?? roms.kanto ?? roms.hoenn ?? roms.sinnoh ?? roms.johto)?.gameCode
+    code = (roms[getPlayRegion()] ?? roms[getActiveRegion()] ?? roms.kanto ?? roms.hoenn ?? roms.sinnoh ?? roms.johto ?? roms.unys)?.gameCode
   } catch {
     code = undefined
   }

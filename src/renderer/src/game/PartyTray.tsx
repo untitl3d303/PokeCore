@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { trayAt, type TrayPose } from '@shared/battleIntro'
 import { useDsSkin } from './dsSkin'
 import DsTray from './DsTray'
+import { useUnysKit } from './unysKit'
+import { UnysTray } from './unysBattleView'
 import type { TrayBall } from '@shared/battle'
 import { audio } from '../audio'
 import { usePixelBox } from './usePixelBox'
@@ -56,6 +58,8 @@ export function useTrayPose(side: 'player' | 'foe', balls: TrayBall[]): TrayPose
 
 export default function PartyTray(p: Props) {
   const ds = useDsSkin()
+  const unys = useUnysKit() // combat de Blanc 2
+  if (unys) return <UnysTray kit={unys} side={p.side} balls={p.balls} leaving={p.leaving} />
   if (ds) return <DsTray skin={ds} side={p.side} balls={p.balls} leaving={p.leaving} />
   return <RomTray {...p} />
 }

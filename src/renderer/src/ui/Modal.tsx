@@ -25,7 +25,7 @@ export default function Modal({ title, onClose, wide, bare, children }: { title:
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className={`hud-menu flex max-h-full w-full flex-col gap-3 rounded-2xl border-2 border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl ${wide ? 'max-w-5xl' : 'max-w-2xl'}`}>
+      <div className={`hud-menu flex max-h-full w-full flex-col gap-3 rounded-2xl border-2 border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl ${wide ? 'max-w-[1700px]' : 'max-w-2xl'}`}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-[var(--accent)]">{title}</h2>
           <button type="button" tabIndex={-1} onClick={onClose} className="hud-btn rounded-xl bg-slate-800 px-3 py-1 text-sm hover:bg-slate-700">

@@ -52,7 +52,7 @@ export interface DisplaySettings extends DecorSettings {
 
 export type UserFrames = Record<Region, number>
 /** Cadres proposés par chaque jeu : Rouge Feu / Vert Feuille, Émeraude, Platine, HeartGold. */
-export const USER_FRAME_COUNTS: UserFrames = { kanto: 10, hoenn: 20, sinnoh: 20, johto: 20 }
+export const USER_FRAME_COUNTS: UserFrames = { kanto: 10, hoenn: 20, sinnoh: 20, johto: 20, unys: 1 }
 
 export function normalizeFrames(raw: unknown): UserFrames {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
@@ -60,7 +60,7 @@ export function normalizeFrames(raw: unknown): UserFrames {
     const v = r[k]
     return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < USER_FRAME_COUNTS[k] ? v : 0
   }
-  return { kanto: one('kanto'), hoenn: one('hoenn'), sinnoh: one('sinnoh'), johto: one('johto') }
+  return { kanto: one('kanto'), hoenn: one('hoenn'), sinnoh: one('sinnoh'), johto: one('johto'), unys: one('unys') }
 }
 
 

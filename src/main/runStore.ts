@@ -1,6 +1,5 @@
-import { app } from 'electron'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { playerDir, runFile } from './twin/playerDir'
 import { difficultyInfo, type DifficultyInfo } from '@shared/difficulty'
 import { cleanRules, cleanRulesPatch, DEFAULT_RULES, type GameRules } from '@shared/rules'
 
@@ -10,14 +9,10 @@ export type RunSettings = GameRules
 
 let cached: RunSettings | null = null
 
-function file(): string {
-  return join(app.getPath('userData'), 'run.json')
-}
-
 export function getRun(): RunSettings {
   if (cached) return cached
   try {
-    cached = cleanRules(JSON.parse(readFileSync(file(), 'utf-8')))
+    cached = cleanRules(JSON.parse(readFileSync(runFile(), 'utf-8')))
   } catch {
     cached = { ...DEFAULT_RULES }
   }
@@ -27,8 +22,8 @@ export function getRun(): RunSettings {
 export function setRun(r: unknown): RunSettings {
   const next: RunSettings = { ...getRun(), ...cleanRulesPatch(r) }
   cached = next
-  mkdirSync(app.getPath('userData'), { recursive: true })
-  writeFileSync(file(), JSON.stringify(next, null, 2), 'utf-8')
+  mkdirSync(playerDir(), { recursive: true })
+  writeFileSync(runFile(), JSON.stringify(next, null, 2), 'utf-8')
   return next
 }
 

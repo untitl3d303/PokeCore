@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef } from 'react'
 import type { BattleMon, BattleSprites, PuppetSprite } from '@shared/battle'
-import { dsBounds, dsPlace, dsArtScale } from '@shared/dsStage'
+import { dsBounds, dsPlace, dsArtScale, type DsShape } from '@shared/dsStage'
 import { puppetQuads } from '@shared/mcss'
 import { PuppetPlayer, type PuppetMood } from '@shared/puppetPlayer'
 import { dsPos } from '@shared/dsEffect/bundle'
@@ -15,8 +15,8 @@ import { drawPuppet, paintSheet, readSheet, type PartSheet } from './puppetCanva
 interface Props {
   sprites: BattleSprites
   side: 0 | 1 // 0 = de dos (joueur), 1 = de face (adversaire)
-  slot?: 0 | 1
-  doubles?: boolean
+  slot?: 0 | 1 | 2
+  doubles?: DsShape
   mon: BattleMon
   // pendant une animation d'attaque : image recoloriée, ou couleurs à changer pour un monstre animé
   override?: () => string
@@ -36,7 +36,7 @@ const MonPicture = forwardRef<HTMLDivElement, Props>(function MonPicture({ sprit
   const picture = <img src={override?.() ?? still} alt={mon.name} draggable={false} className="h-full w-full" style={{ imageRendering: 'pixelated' }} />
   const mood: PuppetMood = { status: mon.status, low: (mon.hpBar ?? mon.hp) * 2 <= mon.maxHp }
   return (
-    <div ref={ref} className="absolute" style={{ ...style, aspectRatio: '1' }} {...dsTagAttrs(dsPos(side, slot, doubles), picSize(sprites, side, slot, doubles), groundOrigin(sprites, side))}>
+    <div ref={ref} className="absolute" style={{ ...style, aspectRatio: '1' }} {...dsTagAttrs(dsPos(side, slot, doubles !== false), picSize(sprites, side, slot, doubles), groundOrigin(sprites, side))}>
       {art4 ? (
         <Gen4Mon art={art4} enter={enter} override={mon.sub ? art4.doll.src : override?.()} down={mon.sub ? art4.doll.dy - art4.dy : 0} alt={mon.name} />
       ) : puppet ? (
@@ -57,8 +57,8 @@ interface PuppetProps {
   sprite: PuppetSprite
   size: number // côté de l'image fixe, en pixels d'origine : c'est la taille du cadre
   side: 0 | 1
-  slot: 0 | 1
-  doubles: boolean
+  slot: 0 | 1 | 2
+  doubles: DsShape
   mood: PuppetMood
   colors?: [number[], number[]]
   alt: string

@@ -1,4 +1,4 @@
-import { HEAL_CELL, VARIANTS, GLOW_COLORS, glowLevel } from '@shared/healAnim'
+import { HEAL_CELL, VARIANTS, GLOW_COLORS, glowLevel, type HealFxMeta } from '@shared/healAnim'
 import type { Reader } from './gbaMaps'
 
 // Images de la machine de soin (Ball 8x8 et écran 32x16, 4 images), retrouvées par leur structure :
@@ -17,7 +17,7 @@ interface Found {
   monitorPalette: number[] | null // Émeraude : palette propre à l'écran (qui ne clignote pas)
 }
 
-function findTemplates(r: Reader): { ball: number; monitor: number; monitorTag: number } | null {
+function findTemplates(r: Reader): { ball: number; monitor: number; monitorTag: number; anims: number } | null {
   for (let o = 0; o + 48 <= r.rom.length; o += 4) {
     if (r.u16(o) !== 0xffff || r.u16(o + 2) !== PAL_TAG || r.u16(o + 24) !== 0xffff || (r.u16(o + 26) !== PAL_TAG && r.u16(o + 26) !== GENERAL_TAG)) continue
     let ok = true
@@ -25,7 +25,7 @@ function findTemplates(r: Reader): { ball: number; monitor: number; monitorTag: 
     if (!ok) continue
     const bi = r.off(r.u32(o + 12))
     const mi = r.off(r.u32(o + 36))
-    if (r.isPtr(r.u32(bi)) && r.u16(bi + 4) === 0x20 && (r.u16(mi + 4) === 0x100 || r.u16(mi + 4) === 0xc0)) return { ball: bi, monitor: mi, monitorTag: r.u16(o + 26) }
+    if (r.isPtr(r.u32(bi)) && r.u16(bi + 4) === 0x20 && (r.u16(mi + 4) === 0x100 || r.u16(mi + 4) === 0xc0)) return { ball: bi, monitor: mi, monitorTag: r.u16(o + 26), anims: r.off(r.u32(o + 32)) }
   }
   return null
 }
@@ -68,6 +68,51 @@ function glowed(pal: number[], variant: number): number[] {
     out[ci] = lift(c & 31) | (lift((c >> 5) & 31) << 5) | ((c >> 10) & 31) << 10 // rouge et vert montent vers le blanc, bleu inchangé
   })
   return out
+}
+
+// Place de l'écran : la fonction de la machine range 93, 36 (1re balle), x de l'écran puis 24 (instructions « movs rN, #v »
+// à la suite) ; suite unique dans les quatre ROM (Rouge Feu : x = 128 ; Émeraude : x = 124).
+function monitorX(r: Reader): number | null {
+  const imm = (o: number, values: number[]): boolean => (r.u8(o + 1) & 0xf8) === 0x20 && values.includes(r.u8(o))
+  for (let o = 0; o + 64 <= r.rom.length; o += 2) {
+    if (!imm(o, [93])) continue
+    let at = o
+    let x = 0
+    let found = 0
+    for (const values of [[36], [124, 128], [24]]) {
+      let q = at + 2
+      while (q < at + 16 && !imm(q, values)) q += 2
+      if (q >= at + 16) break
+      if (found === 1) x = r.u8(q)
+      at = q
+      found++
+    }
+    if (found === 3) return x
+  }
+  return null
+}
+
+// Animation n°1 de l'écran (celle que la machine lance) : couples (image, durée) ; 0xFFFD = rejouer n fois, 0xFFFF = fin.
+function monitorSeq(r: Reader, anims: number): [number, number][] {
+  if (!r.isPtr(r.u32(anims + 4))) return []
+  const p = r.off(r.u32(anims + 4))
+  const seq: [number, number][] = []
+  for (let k = 0; k < 32; k++) {
+    const img = r.u16(p + k * 4)
+    const arg = r.u16(p + k * 4 + 2)
+    if (img === 0xfffd) return Array.from({ length: (arg & 0x3f) + 1 }, () => seq).flat()
+    if (img >= 0xfffe) break
+    seq.push([img, arg & 0x3f])
+  }
+  return seq
+}
+
+export function extractHealMeta(r: Reader): HealFxMeta | null {
+  const t = findTemplates(r)
+  const x = monitorX(r)
+  if (!t || x === null) return null
+  const seq = monitorSeq(r, t.anims)
+  return seq.length > 0 ? { monitorX: x, seq } : null
 }
 
 // Feuille RGBA : VARIANTS cellules de HEAL_CELL x 16 px (balle puis 4 images d'écran), transparent là où l'indice vaut 0.

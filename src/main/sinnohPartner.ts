@@ -10,6 +10,7 @@ import { STARTER_VAR, starterFor } from '@shared/sinnohRun/story'
 import { createMon } from './dex'
 import { gameDex } from './gameData'
 import { readDsTrainers } from './nds/gen4/gen4TrainerData'
+import { gen4DemoTexts } from './nds/gen4/gen4BattleText'
 import { loadGameNames, speciesName } from './frNames'
 import { loadSave } from './saveStore'
 import { platinumRom } from './sinnohData'
@@ -51,7 +52,7 @@ async function joined(trainer: number, rivalName?: string): Promise<{ name: stri
 }
 
 // Démonstration de capture : le compagnon (l'autre personnage), son monstre niveau 5 contre un Keunotor niveau 2.
-export interface WallyTexts { usedItem: string; caught: string; throwNow: string }
+export interface WallyTexts { usedItem: string; caught: string; throwNow: string; ask: string }
 const DEMO_TRAINER = [613, 616] // compagnon garçon / fille
 const DEMO_MOVE: Record<number, string> = { 387: 'tackle', 390: 'scratch', 393: 'pound' }
 
@@ -71,11 +72,7 @@ export async function loadSinnohDemo(): Promise<{ ally: StoredMon; foe: { specie
     ally: { ...ally, nickname: speciesName(names, ally.species) ?? undefined },
     foe: johto ? HGSS_DEMO.foe : { species: 'bidoof', level: 2 },
     attackTurns: 1, // un seul coup : le monstre sauvage doit rester debout
-    texts: {
-      usedItem: tr(`${name} lance une {ITEM} !`, `${name} threw a {ITEM}!`),
-      caught: tr('Et voilà ! {MON} est attrapé !', 'There! {MON} was caught!'),
-      throwNow: tr('Il est affaibli : c\'est le moment !', "It's weakened: now's the time!")
-    }
+    texts: gen4DemoTexts(rom, name, !sinnohGirl()) // l'ami est l'autre héros : une fille si le joueur est un garçon
   }
 }
 

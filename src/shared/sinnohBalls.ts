@@ -21,6 +21,7 @@ export interface BallContext {
   dark: boolean // nuit ou grotte
   water: boolean // rencontre sur l'eau ou à la canne
   caught: boolean // espèce déjà capturée
+  gen5?: import('./unysBattle').Gen5Catch // Unys : règles de la 5e génération
 }
 
 export interface BallTarget {

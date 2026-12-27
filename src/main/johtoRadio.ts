@@ -13,7 +13,7 @@ import { readGen4Names } from './nds/gen4/gen4Names'
 import { openGen4Sound } from './nds/gen4/gen4Sound'
 import { readGen4Text } from './nds/gen4/gen4Text'
 import { hgssKantoZones } from './nds/hgss/hgssMaps'
-import { HGSS_WILD, parseHgssWild } from './nds/hgss/hgssWild'
+import { hgssWildPath, parseHgssWild } from './nds/hgss/hgssWild'
 import { radioArt, radioTables, radioTexts } from './nds/hgss/johtoRadioRom'
 import type { NdsRom } from './nds/ndsRom'
 import { itemKey } from './storyOps'
@@ -82,7 +82,7 @@ const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i)
 
 /** Cinq endroits de la région avec une créature qu'on y croise. */
 function sightings(d: Data, rom: NdsRom, zone: number, rnd: () => number): [string, string][] {
-  const wild = rom.narc(HGSS_WILD)
+  const wild = rom.narc(hgssWildPath(rom))
   const found = d.zones.flatMap((z, i) => (d.kanto[i] === d.kanto[zone] && wild[z.wild] && z.place ? [z] : []))
   const out: [string, string][] = []
   for (const z of some(found, found.length, rnd)) {
@@ -187,7 +187,7 @@ export function radioShow(rom: NdsRom, save: SaveData, zone: number, station: nu
 /** Sons de Hoenn ou de Sinnoh : les emplacements 3 à 6 des hautes herbes changent d'espèce. */
 export function radioWild(rom: NdsRom, zone: number, tables: WildTables | undefined): WildTables | undefined {
   if ((playing !== 'hoenn' && playing !== 'sinnoh') || !tables?.land) return tables
-  const file = rom.narc(HGSS_WILD)[readZoneHeaders(rom)[zone]?.wild ?? -1]
+  const file = rom.narc(hgssWildPath(rom))[readZoneHeaders(rom)[zone]?.wild ?? -1]
   if (!file) return tables
   const [a, b] = parseHgssWild(file, 'jour').radio[playing]
   const species = [a, a, b, b]

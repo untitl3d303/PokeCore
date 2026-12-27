@@ -92,7 +92,7 @@ export function petLines(rom: NdsRom): string[] | null {
     const count = b.readUInt16LE(0)
     if (count < 500 || count > 1000) return []
     const t = readGen4Text(b)
-    return all.every((i) => t[i]?.startsWith(NAME)) ? [t] : []
+    return all.every((i) => t[i]?.includes(NAME)) ? [t] : []
   })
   banks.set(rom, (lines = found.length === 1 ? found[0] : null))
   return lines

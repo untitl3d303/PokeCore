@@ -20,7 +20,7 @@ import { startPvpAuto } from '../net/pvpAuto'
 import type { TeamMap } from '@shared/coop/teams'
 import { getMyLook, getMyNameColor } from './avatarTexture'
 import { bikeGirl } from './bikeState'
-import { getMapRegion } from './neighbors'
+import { getMapRegion, getPlayRegion } from './neighbors'
 import { followerDex, followerForm, onFollowerChange } from './follower'
 
 // Ce que le salon transmet au jeu quand l'hôte lance.
@@ -138,7 +138,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     sync: getCoop(),
     moved: (group, map, x, y, dir, flags, surf, bike, run) => {
       const badges = (getMapRegion() as string) === 'sinnoh' ? countBadges((f) => flags.includes(f), 'sinnoh') : countBadges((f) => flags.includes(f - 0x820 + badgeBase()))
-      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook() ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(isDiving() ? { dive: true } : {}), ...(run ? { run: true } : {}), ...((getMapRegion() as string) === 'sinnoh' ? { girl: bikeGirl() } : {}), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined, petForm: followerForm(), ...(baseOwnerHere() ? { base: baseOwnerHere() } : {}) })
+      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook(getPlayRegion()) ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(isDiving() ? { dive: true } : {}), ...(run ? { run: true } : {}), girl: bikeGirl(), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined, petForm: followerForm(), ...(baseOwnerHere() ? { base: baseOwnerHere() } : {}) })
     }
   }
 }

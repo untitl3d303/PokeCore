@@ -5,6 +5,7 @@ export interface SignBoard extends Img {
   x: number // coin du texte
   y: number
   textWidth: number
+  ancient?: boolean // Unys : écriture ancienne
   ink: string
   shadow: string
 }

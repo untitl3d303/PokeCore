@@ -3,6 +3,7 @@
 // 179 Poudreclaire ... 225 Baton) ; les noms français correspondent un à un aux objets anglais.
 import { Dex } from '@pkmn/dex'
 import { isDsItem, itemToDs } from './sinnohItems'
+import { isUnysItem, itemToUnys } from './unysItems'
 
 const BERRIES = [
   'cheri', 'chesto', 'pecha', 'rawst', 'aspear', 'leppa', 'oran', 'persim', 'lum', 'sitrus', 'figy', 'wiki', 'mago', 'aguav', 'iapapa'
@@ -27,6 +28,7 @@ export function showdownItem(key: string | undefined): string {
   if (!m) return key
   const n = Number(m[1])
   if (isDsItem(n)) return dsHeld(n)
+  if (isUnysItem(n)) return Dex.items.all().find((i) => i.num === itemToUnys(n))?.id ?? '' // le simulateur numérote comme la ROM
   if (n >= 133 && n < 133 + BERRIES.length) return `${BERRIES[n - 133]}berry`
   if (LATE_BERRIES[n]) return `${LATE_BERRIES[n]}berry`
   return FIXED[n] ?? ''

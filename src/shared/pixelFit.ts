@@ -27,3 +27,10 @@ export function nearFit(width: number, max: number, dpr: number, w: number): num
   const top = Math.max(1, Math.floor((max * dpr) / w + 0.001))
   return Math.min(top, Math.max(1, Math.round((width * dpr) / w)))
 }
+
+// Scène qui couvre toute la fenêtre : k points d'écran (entier) par point de console, le plus grand qui laisse voir
+// tout l'écran w x h ; cols x rows = points de console à dessiner pour couvrir la fenêtre (jamais étirés).
+export function coverFit(width: number, height: number, dpr: number, w: number, h: number): { k: number; cols: number; rows: number } {
+  const k = Math.max(1, Math.floor(Math.min((width * dpr) / w, (height * dpr) / h) + 0.001))
+  return { k, cols: Math.ceil((width * dpr) / k - 0.01), rows: Math.ceil((height * dpr) / k - 0.01) }
+}

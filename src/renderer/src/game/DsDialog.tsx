@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react'
 import { dialog, menuBox } from '@shared/dsBoxes'
 import { blit, canvas, textW, wrapDs, write } from '@shared/dsImg'
 import { useSignBoard } from './signStore'
+import { useUnysBox, useUnysTail } from './unysBox'
+import { unysDialog, unysTail, UNYS_TAIL } from '@shared/unysWindow'
 import { dockFit } from '@shared/dsDock'
 import { DS_DIALOG, DS_MENU } from '@shared/dsUi'
 import { nearFit, snapTo } from '@shared/pixelFit'
@@ -30,26 +32,37 @@ export function DsDialogFrame({ skin, text, waiting }: { skin: DsSkin; text: str
   const fit = useFit(slot)
   const arrow = useArrowFrame(waiting)
   const sign = useSignBoard()
+  const bubble = useUnysBox() // Unys : cri, pensée ou message système ; 0 ailleurs
+  const tailAt = useUnysTail() // Unys : queue de la bulle ; null ailleurs
   const img = useMemo(() => {
     const out = canvas(W, H)
     if (sign) {
       // panneau de Sinnoh : cadre de la ROM, texte à sa place, sans flèche
       blit(out, sign, 0, 0)
       const ink = { ink: sign.ink, shadow: sign.shadow, paper: '' }
-      wrapDs(skin.fonts.message, text.replace(/\v/g, '\n'), sign.textWidth)
+      const font = (sign.ancient && skin.fonts.ancient) || skin.fonts.message
+      wrapDs(font, text.replace(/\v/g, '\n'), sign.textWidth)
         .slice(-2)
-        .forEach((l, i) => write(out, skin.fonts.message, l, sign.x, sign.y + i * DS_DIALOG.lineHeight, ink))
+        .forEach((l, i) => write(out, font, l, sign.x, sign.y + i * DS_DIALOG.lineHeight, ink))
       return out
     }
-    dialog(skin, out, wrapDs(skin.fonts.message, text.replace(/\v/g, ' '), DS_DIALOG.textWidth).slice(-2), 0, 0, arrow)
+    const lines = wrapDs(skin.fonts.message, text.replace(/\v/g, ' '), (skin.dialogAt ?? DS_DIALOG).textWidth).slice(-2)
+    if (bubble) return unysDialog(skin, out, lines, bubble, arrow)
+    dialog(skin, out, lines, 0, 0, arrow)
     return out
-  }, [skin, text, arrow, sign])
+  }, [skin, text, arrow, sign, bubble])
+  const tail = tailAt === null || sign || bubble === 3 ? null : unysTail(img, tailAt)
   return (
     <div ref={setSlot} style={{ containerType: 'inline-size' }}>
       <div style={{ height: fit ? (H * fit.k) / fit.dpr : `${(H * 100) / W}cqw` }}>
         {fit && (
           <div style={{ position: 'relative', left: fit.x, top: fit.y, width: (W * fit.k) / fit.dpr }}>
             <DsCanvas img={img} k={fit.k} dpr={fit.dpr} />
+            {tail && tailAt !== null && (
+              <div style={{ position: 'absolute', left: ((tailAt - UNYS_TAIL.w / 2) * fit.k) / fit.dpr, top: ((tail.top + UNYS_TAIL.join - UNYS_TAIL.h) * fit.k) / fit.dpr }}>
+                <DsCanvas img={tail.img} k={fit.k} dpr={fit.dpr} />
+              </div>
+            )}
           </div>
         )}
       </div>

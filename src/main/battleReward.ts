@@ -33,6 +33,11 @@ export class ExpLedger {
     }
   }
 
+  // Changement de place sans entrée (Dépl. en combat triple)
+  placed(place: string, uid: string): void {
+    ;(place.startsWith('p1') ? this.activePlayer : this.activeFoe).set(place, uid)
+  }
+
   playerFainted(uid: string): void {
     this.down.add(uid)
   }

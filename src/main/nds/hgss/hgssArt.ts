@@ -50,7 +50,8 @@ export const HGSS_ART_PATHS: Readonly<Record<string, string>> = {
   'battle/graphic/pl_plist_gra.narc': 'a/0/2/1',
   'battle/graphic/pl_pst_gra.narc': 'a/0/3/9',
   'demo/egg/data/egg_data.narc': 'a/1/1/5',
-  'demo/egg/data/particle/egg_demo_particle.narc': 'a/1/1/6'
+  'demo/egg/data/particle/egg_demo_particle.narc': 'a/1/1/6',
+  'demo/shinka/data/particle/shinka_demo_particle.narc': 'a/1/1/9'
 }
 
 /** Range les fichiers d'une archive HeartGold aux numéros de Platine. */

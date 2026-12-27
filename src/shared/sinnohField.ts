@@ -8,6 +8,7 @@ export const DS_RAMP_WEST = 0x1e4
 export const DS_BIKE_BRIDGE = 0x1e2 // pont étroit : à vélo seulement
 export const DS_SURF_UNDER = 1 << 16 // pont au-dessus de l'eau : en Surf, on passe dessous (hors des 9 bits du comportement)
 export const DS_SNOW = 0x1e5 // neige : on y laisse des traces
+export const DS_SWAMP_GRASS = 0x1e7 // herbe des marais : rencontres comme l'herbe, sa propre touffe
 
 export const isClimb = (beh: number): boolean => beh === DS_CLIMB_NS || beh === DS_CLIMB_EW
 /** Le mur se gravit-il dans ce sens ? */

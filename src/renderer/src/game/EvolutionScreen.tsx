@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useUnysKit } from './unysKit'
+import UnysEvolution from './unysEvolution'
+import { useCallback, useEffect, useState } from 'react'
 import type { EvoInfo } from '@shared/evolution'
 import { tr } from '@shared/lang/tr'
 import { audio, SCENE_BGM, SE } from '../audio'
@@ -6,7 +8,9 @@ import { isBackKey } from './controls'
 import { isConfirmKey } from './menuNav'
 import MoveLearnPanel from './MoveLearnPanel'
 import DsEvolutionScreen from './DsEvolutionScreen'
-import { useDsSkin } from './dsSkin'
+import GbaEvolutionScreen from './GbaEvolutionScreen'
+import type { GbaEvolutionArt } from '@shared/gbaEvolution'
+import { useDsSkinAlways } from './dsSkin'
 import { MonFrontOnce } from './gbaMonAnimCanvas'
 import type { MonAnims } from '@shared/monAnim'
 import type { PendingLearn } from '@shared/moveLearn'
@@ -18,13 +22,31 @@ interface Props {
 
 type Phase = 'anim' | 'done' | 'cancelled'
 
-// Écran d'évolution : le sprite alterne entre l'ancienne et la nouvelle forme, de plus en plus vite.
+// Écran d'évolution : la scène de la ROM de la partie (Rouge Feu, Émeraude, Platine, HeartGold, Blanc 2).
+// L'écran ordinaire (les deux formes alternent) ne sert que de secours : scène illisible ou monstre sans image.
 // B (ou Échap) arrête l'évolution ; le monstre pourra évoluer plus tard (menu Équipe / PC).
-// Sinnoh en mode « comme la ROM » : la scène de la console ; sinon l'écran ordinaire.
 export default function EvolutionScreen(props: Props) {
-  const ds = useDsSkin()
-  if (ds === undefined) return <div data-menu-lock className="fixed inset-0 z-[80] bg-black" />
-  return ds?.menus?.evolution ? <DsEvolutionScreen skin={ds} {...props} /> : <PlainEvolution {...props} />
+  const ds = useDsSkinAlways() // la scène se joue quel que soit le style : seule la boîte de texte suit le choix
+  const unys = useUnysKit()
+  const [gba, setGba] = useState<GbaEvolutionArt | null | undefined>(undefined)
+  const [failed, setFailed] = useState(false)
+  const fail = useCallback(() => setFailed(true), [])
+  useEffect(() => {
+    if (ds !== null || unys) return
+    let alive = true
+    void window.api.getGbaEvolution().then(
+      (a) => alive && setGba(a),
+      () => alive && setGba(null)
+    )
+    return () => {
+      alive = false
+    }
+  }, [ds, unys])
+  if (unys) return <UnysEvolution kit={unys} {...props} />
+  if (failed) return <PlainEvolution {...props} />
+  if (ds === undefined || (ds === null && gba === undefined)) return <div data-menu-lock className="fixed inset-0 z-[80] bg-black" />
+  if (ds?.menus?.evolution) return <DsEvolutionScreen skin={ds} onFail={fail} {...props} />
+  return !ds && gba ? <GbaEvolutionScreen art={gba} onFail={fail} {...props} /> : <PlainEvolution {...props} />
 }
 
 function PlainEvolution({ evo, onDone }: Props) {

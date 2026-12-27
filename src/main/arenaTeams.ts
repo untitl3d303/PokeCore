@@ -1,6 +1,5 @@
 // Équipes de l'Arène côté main : monstres capturés (PC général, lecture seule), équipes « build » de l'éditeur
 // (arenaTeams.json), listes de l'éditeur (espèces, attaques apprenables, talents, objets, natures) et vérification.
-import { app } from 'electron'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { Dex } from '@pkmn/dex'
@@ -16,6 +15,7 @@ import { LAST_GEN } from './gameData'
 import { arenaProblems, type ArenaEntry } from './arenaLegal'
 import { arenaVault } from './saveStore'
 import { learnable } from './teamLegal'
+import { ownSavesDir } from './twin/playerDir'
 
 const OFF_GAME = new Set(['CAP', 'LGPE', 'Custom', 'Pokestar', 'Gigantamax', 'Future', 'Past', 'Unobtainable'])
 const BANNED_TIERS = new Set(['Uber', '(Uber)', 'AG'])
@@ -32,7 +32,7 @@ function spName(names: GameNames | null, species: string): string {
 const monName = (m: StoredMon, names: GameNames | null): string => m.nickname || spName(names, m.species)
 
 // ---------- Équipes « build » (éditeur) ----------
-const teamsFile = (): string => join(app.getPath('userData'), 'pokecoop-save', 'arenaTeams.json')
+const teamsFile = (): string => join(ownSavesDir(), 'arenaTeams.json')
 
 export async function arenaTeamsGet(): Promise<ArenaBuildTeam[]> {
   try {
@@ -43,7 +43,7 @@ export async function arenaTeamsGet(): Promise<ArenaBuildTeam[]> {
 }
 
 export async function arenaTeamsSet(teams: unknown): Promise<void> {
-  await mkdir(join(app.getPath('userData'), 'pokecoop-save'), { recursive: true })
+  await mkdir(ownSavesDir(), { recursive: true })
   await writeFile(teamsFile(), JSON.stringify({ teams: cleanTeams(teams) }), 'utf-8')
 }
 

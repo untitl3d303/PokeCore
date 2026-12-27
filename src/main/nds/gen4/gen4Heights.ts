@@ -10,6 +10,7 @@ export interface Plate {
   z1: number
   normal: [number, number, number]
   d: number
+  fond?: true // fond caché sous le sol d une pièce : personne n y marche
 }
 
 const FX = 4096
@@ -21,7 +22,7 @@ export function parsePlates(b: Buffer): Plate[] {
   const cAt = nAt + normals * 12
   const pAt = cAt + constants * 4
   const fx = (o: number): number => b.readInt32LE(o) / FX
-  return Array.from({ length: plates }, (_, i) => {
+  return markFloor(Array.from({ length: plates }, (_, i) => {
     const [a, c, n, k] = [0, 2, 4, 6].map((o) => b.readUInt16LE(pAt + i * 8 + o))
     const xs = [fx(16 + a * 8), fx(16 + c * 8)]
     const zs = [fx(20 + a * 8), fx(20 + c * 8)]
@@ -33,7 +34,26 @@ export function parsePlates(b: Buffer): Plate[] {
       normal: [fx(nAt + n * 12), fx(nAt + n * 12 + 4), fx(nAt + n * 12 + 8)],
       d: fx(cAt + k * 4)
     }
-  })
+  }))
+}
+
+const BLOCK = 512 * 512
+const flatAt = (p: Plate): number | null => (p.normal[0] || p.normal[2] || !p.normal[1] ? null : -p.d / p.normal[1])
+
+/**
+ * Certaines pièces (maison de l'ami à Littorella) ont, deux cases sous leur plancher, une nappe plate qui couvre
+ * tout le terrain. Le jeu prend la plaque la plus proche de la hauteur du personnage, parti de 0 : il n'y descend
+ * jamais. La garder ferait dessiner les personnages trop bas et le plancher par-dessus eux.
+ */
+function markFloor(plates: Plate[]): Plate[] {
+  const area = new Map<number, number>()
+  for (const p of plates) {
+    const h = flatAt(p)
+    if (h !== null && h <= -16) area.set(h, (area.get(h) ?? 0) + (p.x1 - p.x0) * (p.z1 - p.z0))
+  }
+  for (const [low, covered] of area)
+    if (covered >= BLOCK && plates.some((p) => flatAt(p) === 0)) for (const p of plates) if (flatAt(p) === low) p.fond = true
+  return plates
 }
 
 const cache = new WeakMap<NdsRom, Map<number, Plate[]>>()
@@ -53,12 +73,14 @@ export function readPlates(rom: NdsRom, land: number): Plate[] {
 /** Hauteurs possibles au point (x, z), en unités du jeu, de la plus basse à la plus haute (altitude du bloc non comprise). */
 export function heightsAt(plates: Plate[], x: number, z: number): number[] {
   const out: number[] = []
+  const under: number[] = []
   for (const p of plates) {
     if (x < p.x0 || x > p.x1 || z < p.z0 || z > p.z1 || p.normal[1] === 0) continue
     const h = -(p.normal[0] * x + p.normal[2] * z + p.d) / p.normal[1]
-    if (!out.some((o) => Math.abs(o - h) < 0.5)) out.push(h)
+    const list = p.fond ? under : out
+    if (!list.some((o) => Math.abs(o - h) < 0.5)) list.push(h)
   }
-  return out.sort((a, b) => a - b)
+  return (out.length ? out : under).sort((a, b) => a - b)
 }
 
 /** Hauteurs au centre d'une case (0-31, 0-31) d'un terrain. */

@@ -1,7 +1,7 @@
 // Place et taille d'un monstre dans la scène de combat 240x112 : positions de la GBA, ou celles de la DS
 // quand les images de Blanc 2 sont choisies pour tous.
 import type { BattleSprites } from '@shared/battle'
-import { dsSceneGround, dsSceneScale } from '@shared/dsStage'
+import { dsSceneGround, dsSceneScale, type DsShape } from '@shared/dsStage'
 import { g4Place } from '@shared/gen4Scene'
 
 export const SINGLE_POS = { player: { x: 72, y: 80 }, foe: { x: 176, y: 40 } } as const
@@ -26,14 +26,14 @@ export function groundOrigin(s: BattleSprites, side: Side): string | undefined {
 }
 
 // Côté de l'image, en pixels de la scène.
-export function picSize(s: BattleSprites, side: Side, slot: Side = 0, doubles = false): number {
+export function picSize(s: BattleSprites, side: Side, slot: Side | 2 = 0, doubles: DsShape = false): number {
   return artSize(s, side) * (puppetOf(s, side) ? dsSceneScale(side, slot, doubles) : 1)
 }
 
 // Centre de l'image.
-export function monCenter(s: BattleSprites, side: Side, slot: Side = 0, doubles = false): { x: number; y: number } {
+export function monCenter(s: BattleSprites, side: Side, slot: Side | 2 = 0, doubles: DsShape = false): { x: number; y: number } {
   if (s.gen4) {
-    const at = g4Place(side, slot, doubles)
+    const at = g4Place(side, slot as Side, doubles === true)
     return { x: at.x, y: at.y + (side === 0 ? s.gen4.back : s.gen4.front).dy }
   }
   const ds = puppetOf(s, side)
@@ -43,8 +43,12 @@ export function monCenter(s: BattleSprites, side: Side, slot: Side = 0, doubles 
     const half = artSize(s, side) / 2
     return { x: g.x + (half - ds.x) * k, y: g.y + (half - ds.y) * k }
   }
+  if (doubles === 'triple' || doubles === 'rotation') {
+    const g = dsSceneGround(side, slot, doubles)
+    return { x: g.x, y: g.y - 32 }
+  }
   const key = side === 0 ? 'player' : 'foe'
-  const p = doubles ? DOUBLE_POS[key][slot] : SINGLE_POS[key]
+  const p = doubles ? DOUBLE_POS[key][slot === 1 ? 1 : 0] : SINGLE_POS[key]
   return { x: p.x, y: p.y + (side === 0 ? s.backY ?? DEFAULT_BACK_Y : s.frontY ?? DEFAULT_FRONT_Y) }
 }
 

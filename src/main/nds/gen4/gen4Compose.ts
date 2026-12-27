@@ -14,7 +14,7 @@ import { BLOCK_PX, renderBlock, type BlockImage } from './gen4Render'
 import { zoneBlocks } from './gen4Zone'
 
 /** À augmenter quand le dessin change : les anciens fichiers ne sont plus relus. */
-export const SINNOH_IMAGES_VERSION = 6
+export const SINNOH_IMAGES_VERSION = 9
 
 export interface SinnohImages {
   png: Buffer

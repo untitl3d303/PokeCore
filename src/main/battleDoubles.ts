@@ -59,19 +59,20 @@ export function orderPartyDoubles(party: StoredMon[]): StoredMon[] {
 // Choix du joueur, place par place ; les places sans choix (K.O., pas de remplaçant) « passent ».
 export class ChoiceQueue {
   private cmds: (string | undefined)[] = [undefined, undefined]
-  private need: Slot[] = []
+  size = 2 // places de chaque côté (3 en combat triple)
+  private need: number[] = []
   private pos = 0
   readonly switched = new Set<number>() // monstre déjà choisis pour entrer (pas deux fois le même)
 
-  reset(need: Slot[]): void {
+  reset(need: number[]): void {
     this.need = need
     this.pos = 0
-    this.cmds = [undefined, undefined]
+    this.cmds = new Array(this.size).fill(undefined)
     this.switched.clear()
   }
 
   current(): Slot | null {
-    return this.need[this.pos] ?? null
+    return (this.need[this.pos] ?? null) as Slot | null
   }
 
   // Enregistre le choix de la place courante ; vrai quand toutes les places ont choisi.
@@ -84,16 +85,16 @@ export class ChoiceQueue {
   }
 
   // monstre du partenaire piloté par l'IA : sa commande est posée d'avance (après reset)
-  preset(slot: Slot, cmd: string): void {
+  preset(slot: number, cmd: string): void {
     this.cmds[slot] = cmd
   }
 
   command(): string {
-    return this.cmds.map((c) => c ?? 'pass').join(', ')
+    return Array.from(this.cmds, (c) => c ?? 'pass').join(', ')
   }
 
   // 2 contre 2 : chaque joueur ne commande qu'une place
-  commandFor(slot: Slot): string {
+  commandFor(slot: number): string {
     return this.cmds[slot] ?? 'pass'
   }
 }

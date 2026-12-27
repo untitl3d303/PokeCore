@@ -1,6 +1,5 @@
 import { conditionsOf } from '@shared/pokeblock'
 import { isJohto, isSinnoh } from './sinnohPlay'
-import { SINNOH_BALLS } from '@shared/sinnohBalls'
 import type { SaveData, StatId, StoredMon } from '@shared/mon'
 import type { GameNames } from '@shared/names'
 import { CATEGORY_FR, hiddenPower, NATURE_FR, TYPE_FR, type TeamMonView } from '@shared/team'
@@ -71,7 +70,7 @@ export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView 
           maxPp
         }
       }),
-      ball: p.ball in SINNOH_BALLS ? itemLabel(p.ball, names) : p.ball,
+      ball: itemLabel(p.ball, names),
       originTrainer: p.originTrainer,
       metLocation: p.metLocation,
       hmOnly: p.hmOnly

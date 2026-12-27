@@ -2,7 +2,7 @@
 // pose immédiate, glissement à pas fixe (frein possible), rotation autour de la cible, secousse.
 import { cosIdx, sinIdx } from './fx'
 import { calcStep, fxMul, MOVE, runMove, stepTo, type Move, type V3 } from './vmTween'
-import { NONE, TARGET, type Scene } from './vmPlace'
+import { NONE, TARGET, type DsStyle, type Scene } from './vmPlace'
 
 const fx = (v: number): number => Math.round(v * 4096)
 export const CAM_DEFAULT: { pos: V3; target: V3 } = { pos: [fx(6.7), fx(6.7), fx(17.3)], target: [0, fx(2.6), 0] }
@@ -20,6 +20,18 @@ const WIDE: [V3, V3] = [[fx(8.7), fx(7.7), fx(23.8)], [fx(2), fx(3.6), fx(6.5)]]
 const BENCH: [V3, V3] = [[fx(6.7), fx(7.7), fx(30.8)], [0, fx(3.6), fx(13.5)]]
 const TRIPLE3: [V3, V3] = [[fx(9.7), fx(6.7), fx(17.3)], [fx(3), fx(2.6), 0]]
 
+// Combats à trois : vue de repos (celle de l'écran de combat) et, en triple, une vue par place (positions 2-7).
+const restOf = (style: DsStyle): { pos: V3; target: V3 } =>
+  style === 2 ? { pos: WIDE[0], target: WIDE[1] } : style === 3 ? { pos: BENCH[0], target: BENCH[1] } : CAM_DEFAULT
+const TRIPLE: [V3, V3][] = [
+  [[fx(1.7), fx(6.2), fx(20.3)], [fx(-5), fx(2.1), fx(3)]],
+  [[0xb994, fx(6.95), 0x6e79], [0x519f, fx(2.85), -0xa654]],
+  [[0x5ca6, fx(5.95), 0x13cc3], [-0xe8d, fx(1.85), 0x27f6]],
+  [[0x6994, fx(6.95), 0x6e79], [-0x19f, fx(2.85), -0xa654]],
+  [[fx(6.7), fx(6.2), fx(20.3)], [fx(5), fx(2.1), fx(3)]],
+  [[0x2994, fx(6.95), 0x6e79], [-0x419f, fx(2.85), -0xa654]]
+]
+
 export const PRESET = { default: 8, attacker: 9, attackerAlt: 10, defender: 11, defenderAlt: 12, saved: 13, wide: 14, attackerSlot: 15, defenderSlot: 16, defaultAlt: 17, triple3: 18, bench: 19, wideOrFlat: 20, attackerSide: 21 } as const
 
 /** Résultat d'un préréglage : null = rien à faire. scaleAll : taille de tous les monstres à viser (vue large). */
@@ -33,6 +45,11 @@ export function presetPose(s: Scene, type: number, saved: { pos: V3; target: V3 
     case PRESET.defenderSlot: {
       if (s.style === 0) return null
       const b = type === PRESET.attackerSlot ? s.attacker : s.defender
+      if (s.style > 1) {
+        if (b < 2 || b > 7) return null
+        type = b
+        break
+      }
       if (b === 2) type = 2
       else if (b === 3 || b === 5) type = PRESET.default
       else if (b === 4) type = 4
@@ -63,12 +80,15 @@ export function presetPose(s: Scene, type: number, saved: { pos: V3; target: V3 
   }
   const pose = (p: [V3, V3], kind: PresetPose['kind'] = 'other'): PresetPose => ({ pos: [...p[0]], target: [...p[1]], kind })
   if (type === 0 || type === 1) return pose(SINGLE[type])
+  if (s.style === 2 && type >= 2 && type <= 7) return pose(TRIPLE[type - 2])
+  if (s.style === 3 && type >= 2 && type <= 7) return type <= 3 ? pose(SINGLE[type - 2]) : pose(BENCH, 'wide')
   if (type >= 2 && type <= 5) return pose(DOUBLE[type - 2])
   if (type === PRESET.saved && saved) return { pos: [...saved.pos], target: [...saved.target], kind: 'other' }
   if (type === PRESET.wide) return pose(WIDE, 'wide')
   if (type === PRESET.bench) return pose(BENCH, 'wide')
   if (type === PRESET.triple3) return pose(TRIPLE3)
-  return pose([CAM_DEFAULT.pos, CAM_DEFAULT.target], 'default')
+  const rest = restOf(s.style)
+  return pose([rest.pos, rest.target], 'default')
 }
 
 function defenderPreset(s: Scene): number {
@@ -126,10 +146,17 @@ export class VmCamera {
   }
 
   fixed = false // vue toujours au repos (le rythme des mouvements est gardé) : combat sans caméra mobile
+  private home = CAM_DEFAULT
+
+  /** Pose la vue de repos du genre de combat (avant toute animation). */
+  rest(style: DsStyle): void {
+    this.home = restOf(style)
+    this.set(this.home.pos, this.home.target)
+  }
 
   /** Œil et cible vus à l'écran (secousse comprise). */
   view(): { eye: V3; target: V3 } {
-    if (this.fixed) return { eye: [...CAM_DEFAULT.pos], target: [...CAM_DEFAULT.target] }
+    if (this.fixed) return { eye: [...this.home.pos], target: [...this.home.target] }
     return this.real()
   }
 

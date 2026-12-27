@@ -59,7 +59,7 @@ export function dsMoveAnim(rom: NdsRom, r: DsAnimRequest): DsAnimBundle | null {
   const moveTarget = effect ? 0 : dsMoveTarget(showdownTarget(r.move))
   const spread = SPREAD.has(moveTarget)
   return collectBundle(dsVmFiles(rom), r.move, {
-    style: r.doubles ? 1 : 0, present: r.present, attacker: r.attacker, defender: !effect && r.doubles && spread ? NONE : r.defender,
+    style: r.shape === 'triple' ? 2 : r.shape === 'rotation' ? 3 : r.doubles ? 1 : 0, present: r.present, attacker: r.attacker, defender: !effect && r.doubles && spread ? NONE : r.defender,
     moveTarget, critical: r.critical
   }, {
     bg: (n) => dsEffectBg(rom, n), palColors: (n) => dsPalAnimColors(rom, n),

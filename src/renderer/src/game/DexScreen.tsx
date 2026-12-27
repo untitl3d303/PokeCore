@@ -6,10 +6,14 @@ import MenuFrame from './MenuFrame'
 import MonIcon from './MonIcon'
 import { UNOWN_NUM } from '@shared/unown'
 import { word } from '@shared/lang/words'
+import type { UnysDexOrderKey } from '@shared/unysDexData'
+import { useUnysKit } from './unysKit'
+import UnysDex from './unysDex'
 import './dex.css'
 
 interface Props {
   onClose: () => void
+  focus?: number // numéro national à montrer à l'ouverture (page d'une espèce juste capturée)
 }
 
 const KANTO_DEX = Array.from({ length: 151 }, (_, i) => i + 1) // en attendant la liste de la ROM
@@ -34,7 +38,7 @@ const OFFSETS = Array.from({ length: 2 * SPAN + 1 }, (_, i) => i - SPAN)
 // dex : fenêtre large, monstre sans fond à gauche avec sa fiche dessous, liste du dex régional à droite
 // (Kanto 151, Hoenn 202 en Émeraude) en onglets penchés et en boucle (au-dessus du premier vient le dernier).
 // ● = capturé. Numéro affiché = place dans le dex régional ; sprites, noms et descriptions par numéro national.
-export default function DexScreen({ onClose }: Props) {
+export default function DexScreen({ onClose, focus }: Props) {
   const [seen, setSeen] = useState<number[]>([])
   const [caught, setCaught] = useState<number[]>([])
   const [unown, setUnown] = useState(0) // lettre de Zarbi montrée
@@ -43,16 +47,22 @@ export default function DexScreen({ onClose }: Props) {
   const [order, setOrder] = useState<'regional' | 'national'>('regional') // tri : dex régional ou national
   // régional : à la suite du dex régional, les autres monstres déjà vus (Random, échanges), par numéro national ;
   // national : 1 à 386 (ou plus si un monstre plus loin a été vu)
+  // Blanc 2 : un ordre de la recherche (lu dans sa ROM) remplace la liste, avec les seuls {#Mon} vus
+  const [orders, setOrders] = useState<Record<UnysDexOrderKey, number[]> | null>(null)
+  const [by, setBy] = useState<UnysDexOrderKey | null>(null)
+  const [choosing, setChoosing] = useState(false)
   const dexList = useMemo(() => {
+    const sorted = by && orders ? orders[by].filter((n) => seen.includes(n)) : []
+    if (sorted.length) return sorted
     if (order === 'national') return Array.from({ length: Math.max(386, ...seen) }, (_, i) => i + 1)
     const own = new Set(regional)
     return [...regional, ...[...new Set(seen)].filter((n) => n > 0 && !own.has(n)).sort((a, b) => a - b)]
-  }, [order, regional, seen])
+  }, [order, regional, seen, by, orders])
   const noOf = (p: number): string => String(order === 'regional' && p <= regional.length ? p : dexList[p - 1]).padStart(3, '0')
   const [pos, setPos] = useState(1)
   const sel = dexList[pos - 1] ?? 1
   // changement de tri : on reste sur la même espèce
-  const [keep, setKeep] = useState<number | null>(null)
+  const [keep, setKeep] = useState<number | null>(focus ?? null)
   const changeOrder = (o: 'regional' | 'national'): void => {
     if (o === order) return
     setKeep(sel)
@@ -69,12 +79,23 @@ export default function DexScreen({ onClose }: Props) {
     setPos(1 + Math.round(f * (dexList.length - 1)))
   }
   useEffect(() => {
-    if (keep === null) return
+    // à l'ouverture sur une espèce (focus), on attend que la liste des vus soit lue
+    if (keep === null || (keep === focus && !seen.includes(keep))) return
     setPos(Math.max(1, dexList.indexOf(keep) + 1))
     setKeep(null)
-  }, [dexList, keep])
+  }, [dexList, keep, seen, focus])
   const [info, setInfo] = useState<{ category: string; height: number; weight: number; text: string }[] | null>(null)
   const [sprite, setSprite] = useState<string | null>(null)
+  const unys = useUnysKit()
+  useEffect(() => {
+    if (unys) void window.api.unysDexOrders().then(setOrders, () => null)
+  }, [Boolean(unys)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pickOrder = (key: UnysDexOrderKey | null, base?: 'regional' | 'national'): void => {
+    setChoosing(false)
+    setBy(key)
+    if (base) setOrder(base)
+    setPos(1)
+  }
   const seenSet = useMemo(() => new Set(seen), [seen])
   const caughtSet = useMemo(() => new Set(caught), [caught])
   // place p décalée de d, en boucle sur toute la liste (1..L)
@@ -126,6 +147,41 @@ export default function DexScreen({ onClose }: Props) {
   const inDex = new Set(dexList)
   const inKanto = (list: number[]): number => new Set(list.filter((n) => inDex.has(n))).size
   const state = caughtSet.has(sel) ? tr('Capturé', 'Caught') : seenSet.has(sel) ? tr('Vu', 'Seen') : tr('Jamais vu', 'Never seen')
+
+  if (unys)
+    return (
+      <UnysDex
+        kit={unys}
+        list={dexList}
+        pos={pos}
+        setPos={setPos}
+        noOf={noOf}
+        nameOf={nameOf}
+        seen={seenSet}
+        caught={caughtSet}
+        info={info}
+        sprite={sprite}
+        sort={() => setChoosing(true)}
+        sorting={
+          choosing
+            ? {
+                close: () => setChoosing(false),
+                rows: [
+                  { label: tr('N° régional', 'Regional No.'), run: () => pickOrder(null, 'regional') },
+                  { label: tr('N° national', 'National No.'), run: () => pickOrder(null, 'national') },
+                  { label: tr('De A à Z', 'A to Z'), run: () => pickOrder('alphabetical') },
+                  { label: tr('Plus lourds', 'Heaviest'), run: () => pickOrder('heaviest') },
+                  { label: tr('Plus légers', 'Lightest'), run: () => pickOrder('lightest') },
+                  { label: tr('Plus grands', 'Tallest'), run: () => pickOrder('tallest') },
+                  { label: tr('Plus petits', 'Shortest'), run: () => pickOrder('shortest') }
+                ]
+              }
+            : null
+        }
+        counts={`${tr('Vus', 'Seen')} ${inKanto(seen)}   ${tr('Pris', 'Caught')} ${inKanto(caught)}`}
+        onClose={onClose}
+      />
+    )
 
   return (
     <MenuFrame wide className="dex">

@@ -22,7 +22,7 @@ export interface MonCoords {
 export interface BattleUi {
   player: string // cadre de PV du joueur (128x64)
   foe: string // cadre de PV de l'adversaire (128x32)
-  balls: string | null // 48x192 : 12 balles x 3 images de 16x16 (fermée, ouverte, couvercle)
+  balls: string | null // 48x192 : 12 balles x 3 images de 16x16 (fermée, ouverte, couvercle) ; Unys : cases de 32x32
   particles: string | null // 32x16 : traits, étoile, cercle, cœur, étincelles
   status: string // 120x8 : icônes de statut (poison, paralysie, sommeil, gel, brûlure)
   elements: string // 72x40 : étiquette PV, barres verte/jaune/rouge, barre d'expérience
