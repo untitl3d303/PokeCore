@@ -1,5 +1,9 @@
 # Notes de version
 
+## 0.8.14
+- Remontée en Plongée corrigée
+- Barre de vie corrigée
+
 ## 0.8.13
 - Bateau de Marco corrigé
 - Pêche d'Émeraude améliorée

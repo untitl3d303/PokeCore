@@ -699,10 +699,10 @@ export class BattleSession {
     } else if (kind === '-prepare') {
       const last = this.view.events[this.view.events.length - 1]
       if (last?.fx === 'move') last.charge = true
-    } else if (kind === '-damage' || kind === '-heal') {
+    } else if (kind === '-damage' || kind === '-heal' || kind === '-sethp') {
       const m = /^(\d+)\/(\d+)/.exec(parts[3] ?? '')
       const frac = m ? Number(m[1]) / Math.max(1, Number(m[2])) : parts[3]?.startsWith('0') ? 0 : undefined
-      if (frac !== undefined) ev = { fx: kind === '-damage' ? 'hit' : 'heal', side, frac, text: text ?? undefined }
+      if (frac !== undefined) ev = { fx: kind === '-damage' ? 'hit' : kind === '-heal' ? 'heal' : 'hp', side, frac, text: text ?? undefined }
     } else if (kind === 'faint') ev = { fx: 'faint', side, text: text ?? undefined }
     else if (kind === '-status') ev = { fx: 'status', side, status: parts[3] as StatusId, text: text ?? undefined }
     // guérison (réveil, dégel, Baie...) du monstre au combat : l'icône SOM/PAR... disparaît du cadre tout de suite
@@ -980,7 +980,8 @@ export class BattleSession {
       else if (boost && sim) sim.boost({ [boost]: 1 }, foe, foe)
       if (item.heal > 0) {
         foe.hp = Math.min(foe.maxhp, foe.hp + item.heal)
-        this.view.events.push({ seq: ++this.eventSeq, fx: 'heal', side: 1, frac: foe.hp / Math.max(1, foe.maxhp) })
+        const at = this.core.battle?.sides[1].active.indexOf(foe) ?? 0
+        this.view.events.push({ seq: ++this.eventSeq, fx: 'heal', side: 1, slot: at > 0 ? (at as TriSlot) : 0, frac: foe.hp / Math.max(1, foe.maxhp) })
       }
       if (itemCures(item, foe.status ? String(foe.status) : null)) {
         foe.clearStatus()

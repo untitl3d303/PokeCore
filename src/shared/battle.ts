@@ -81,7 +81,7 @@ export interface PartyMember {
 }
 
 // Un événement de combat à jouer dans l'ordre : texte + effet visuel.
-export type BattleFx = 'text' | 'enter' | 'move' | 'hit' | 'heal' | 'faint' | 'status' | 'stat' | 'swap' | 'rotate'
+export type BattleFx = 'text' | 'enter' | 'move' | 'hit' | 'heal' | 'hp' | 'faint' | 'status' | 'stat' | 'swap' | 'rotate'
 export type TriSlot = 0 | 1 | 2 // place d'un monstre de son côté (2 : combats triples et rotatifs de Blanc 2)
 export interface BattleEvent {
   seq: number // numéro croissant : sert à ne jouer chaque événement qu'une fois
@@ -92,7 +92,7 @@ export interface BattleEvent {
   targetSide?: 0 | 1 // move : côté de la cible (absent = l'autre côté)
   targetSlot?: TriSlot // move : place de la cible en double ; swap : nouvelle place
   text?: string
-  frac?: number // PV restants (0 à 1) après l'événement (hit, heal)
+  frac?: number // PV restants (0 à 1) après l'événement (hit, heal, hp = la barre glisse sans coup ni soin : Balance)
   moveName?: string // nom de l'attaque (fx = move)
   moveType?: string
   failed?: boolean // move : attaque ratée / sans effet / protégée : pas d'animation

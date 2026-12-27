@@ -225,8 +225,13 @@ export function useBattlePlayback(
           if (!statusPlayed) await hookRef.current?.(ev, { id: 0, heal: true })
           await drain(side, ev.frac ?? 1)
           break
+        case 'hp':
+          // PV fixés d'un coup (Balance) : la barre glisse, sans coup ni soin
+          await drain(side, ev.frac ?? 0)
+          break
         case 'faint':
           refresh()
+          await drain(side, 0) // K.O. sans dégâts affichés (Explosion, Souvenir, Requiem...) : la barre se vide avant la chute
           audio.se('faint')
           // cri de K.O. (mode 5 de la ROM : plus grave, relâché)
           if (st.current.shown[side].mon?.dexNum) void audio.playCry(st.current.shown[side].mon!.dexNum, { mode: 5, pan: team === 0 ? -0.75 : 0.75 })

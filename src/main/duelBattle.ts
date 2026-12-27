@@ -505,10 +505,10 @@ export class PvpSession {
         ev.targetSide = tgt.startsWith('p1') ? 0 : 1
         ev.targetSlot = tgt[2] === 'b' ? 1 : 0
       }
-    } else if (kind === '-damage' || kind === '-heal') {
+    } else if (kind === '-damage' || kind === '-heal' || kind === '-sethp') {
       const m = /^(\d+)\/(\d+)/.exec(parts[3] ?? '')
       const frac = m ? Number(m[1]) / Math.max(1, Number(m[2])) : parts[3]?.startsWith('0') ? 0 : undefined
-      if (frac !== undefined) ev = { fx: kind === '-damage' ? 'hit' : 'heal', side, frac, text: text ?? undefined }
+      if (frac !== undefined) ev = { fx: kind === '-damage' ? 'hit' : kind === '-heal' ? 'heal' : 'hp', side, frac, text: text ?? undefined }
     } else if (kind === 'faint') ev = { fx: 'faint', side, text: text ?? undefined }
     else if (kind === '-status') ev = { fx: 'status', side, status: parts[3] as StatusId, text: text ?? undefined }
     else if (kind === '-boost' || kind === '-unboost') {

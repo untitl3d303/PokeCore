@@ -25,6 +25,9 @@ export function isDiveable(b: number): boolean {
 export function isUnableToEmerge(b: number): boolean {
   return b === NO_SURFACING || b === SEAWEED_NO_SURFACING
 }
+// Carte du fond : on y marche partout sauf dans les murs. Les grottes sous-marines ont des cases « eau profonde » (0x12), que la carte
+// marque « Surf » (2) : sans cela le plongeur, qui ne surfe pas, reste bloqué sur la case d'arrivée.
+export const underwaterCollision = (v: number): number => (v === 2 ? 0 : v)
 export const isWaterfall = (b: number): boolean => b === WATERFALL
 
 export interface DiveLinks {

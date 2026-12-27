@@ -35,7 +35,7 @@ import { PC_FLASH_STATES, PC_FLASH_TICKS, pcBlocks, pcFlashBlock, pcPairs, pcScr
 import { advance, closeDialog, closeScriptDialog, getDialogState, isDialogOpen, openDialog, openDialogAuto, showDialogNow } from './dialogBus'
 import { runFishing } from './fishingRun'
 import { ARROW_WARP, SPIN_STOP, spinDir } from '@shared/spinTiles'
-import { diveKind, forcedSlide, ICE, isWaterfall, waterfallBlocksStep, type SlideKind } from '@shared/dive'
+import { diveKind, forcedSlide, ICE, isWaterfall, underwaterCollision, waterfallBlocksStep, type SlideKind } from '@shared/dive'
 import { rotatedFacing, rotatingMoves, type Dir as RotDir, type RotArrows } from '@shared/rotatingTiles'
 import { FALL_WARP, STRENGTH_BUTTON, doorEnterable, isStepWarp } from '@shared/warpTiles'
 import { moveIntent, newTurnState, releaseTurn, TURN_HOLD_MS } from '@shared/turnInPlace'
@@ -468,7 +468,7 @@ export default class MapScene extends Phaser.Scene {
     const objects = data.objects ?? []
     // un PNJ dont le drapeau est posé n'est pas là (mais un script peut le faire apparaître : addobject)
     this.hiddenIds = new Set(objects.filter((o) => o.flag !== 0 && set.has(o.flag)).map((o) => o.localId))
-    this.mapData = { ...data, objects, sprites: data.sprites ?? {} }
+    this.mapData = { ...data, objects, sprites: data.sprites ?? {}, ...(data.underwater ? { collision: data.collision.map(underwaterCollision) } : null) }
     unysWildReset(this.wildState)
     resetWildStep(this.wildState) // chargement de carte : bonus et attente des rencontres remis à zéro (comme la ROM)
   }
@@ -1699,6 +1699,7 @@ export default class MapScene extends Phaser.Scene {
     this.mapCv.refresh()
     this.topCv.refresh()
     swapTile(this.mapData, meta, y * this.mapData.width + x, id, impassable, attr, coll)
+    if (this.mapData.underwater) this.mapData.collision[y * this.mapData.width + x] = underwaterCollision(this.mapData.collision[y * this.mapData.width + x])
     const a = this.animSprites.get(y * this.mapData.width + x)
     if (a) a.setVisible(false) // l'ancien bloc animé laisse la place au nouveau
   }
