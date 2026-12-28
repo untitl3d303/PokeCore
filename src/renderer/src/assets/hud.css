@@ -385,10 +385,6 @@ html.hud[data-hud-color='green'] {
 .hud .hud-bar .hud-key-ok svg { color: #86efac; }
 .hud .hud-bar button.hud-key:not(:disabled):hover { background: rgb(0 0 0 / 0.28); }
 .hud .hud-bar button.hud-key:hover svg { opacity: 1; }
-.hud .hud-bar .hud-slot { background: transparent; box-shadow: none; }
-.hud .hud-bar button.hud-slot:not(:disabled):hover { background: rgb(0 0 0 / 0.28); }
-.hud .hud-bar .hud-slot span { color: #fff; text-shadow: 0 0 2px #000, 0 1px 2px #000; }
-.hud .hud-bar .hud-slot-empty { display: none; }
 
 /* Nom du lieu à l'arrivée : glisse depuis le haut, reste, puis remonte (2,6 s) */
 @keyframes place-popup {

@@ -47,9 +47,12 @@ function offsetsOf(rom: NdsRom): Vec[] | null {
 const BALL_TICKS = { platine: 17, hgss: 14 }
 
 // les vues différentes d'un objet posé pendant son animation, et leur déroulé
-function sheetOf(rom: NdsRom, i: Instance): (DsHealSheet & { x: number; y: number }) | null {
-  const anim = propAnim(rom, i.p.prop!, areaOf(rom, i.area).build, 0)
+export function sheetOf(rom: NdsRom, i: Instance, k = 0): (DsHealSheet & { x: number; y: number }) | null {
+  const anim = propAnim(rom, i.p.prop!, areaOf(rom, i.area).build, k)
   if (!anim) return null
+  // images changées (écran du PC) : seules les parties animées sont dessinées, le reste est déjà sur la carte (ombre comprise)
+  const moving = anim.kind === 'pattern' ? i.p.model.parts.filter((p) => anim.at(0).has(p.material)) : []
+  if (moving.length) i = { ...i, p: { ...i.p, model: { ...i.p.model, parts: moving } } }
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
   for (const part of i.p.model.parts)
     for (let k = 0; k < part.pos.length; k += 3) {

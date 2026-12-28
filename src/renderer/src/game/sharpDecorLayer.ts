@@ -164,6 +164,9 @@ export function startSharpDecor(scene: Phaser.Scene, map: SharpMap): void {
       ask()
     }
     for (let n = performance.now() - born < RUSH_MS ? RUSH : 1; n > 0; n--) place()
+    // Phaser a déjà trié cette image : sans nouveau tri, les pièces posées ici passeraient une fois devant tout (voile de
+    // nuit et personnages compris) : carrés clairs à chaque changement de carte
+    scene.children.depthSort()
     const ms = animClock()
     for (const piece of shown.values())
       for (const m of piece.moving) {

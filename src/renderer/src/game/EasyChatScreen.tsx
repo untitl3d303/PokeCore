@@ -98,7 +98,7 @@ export default function EasyChatScreen({ request, onDone }: Props) {
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   })
-  useEffect(() => active.current?.scrollIntoView({ block: 'nearest' }), [cursor, view])
+  useEffect(() => void active.current?.scrollIntoView({ block: 'nearest' }), [cursor, view])
 
   const button = (i: number, text: string, extra = '', key: string | number = i) => (
     <button

@@ -407,6 +407,7 @@ export const IPC = {
   sinnohTownMap: 'sinnoh:town-map',
   sinnohMoving: 'sinnoh:moving',
   sinnohSharp: 'sinnoh:sharp',
+  sinnohRelief: 'sinnoh:relief',
   decorPreview: 'decor:preview',
   unysField: 'unys:field',
   sinnohGender: 'sinnoh:gender',
@@ -703,7 +704,8 @@ export interface PreloadApi {
   johtoLabBalls: (group: number, index: number) => Promise<import('./johtoLabBalls').JohtoLabBalls | null>
   sinnohGender: (pick?: 0 | 1, pronoun?: 0 | 1, name?: string) => Promise<[string, string] | string | null> // sans choix : noms des deux héros (ROM ; Unys : les textes du début) ; avec : retenu
   sinnohFly: () => Promise<{ name: string; group: number; index: number; x: number; y: number }[]> // villes déjà visitées
-  sinnohMoving: (group: number, index: number) => Promise<{ doors: import('./doorAnim').DoorInfo | null; anim: import('./sinnohAnim').SinnohAnim | null; heal?: import('./dsHeal').DsHealArt } | null> // décor animé, après le fixe
+  sinnohMoving: (group: number, index: number) => Promise<{ doors: import('./doorAnim').DoorInfo | null; anim: import('./sinnohAnim').SinnohAnim | null } | null> // décor animé, après le fixe
+  sinnohRelief: (group: number, index: number, at: import('./sharpDecor').PieceSpot, options: import('./sharpDecor').SharpOptions | null) => Promise<Uint8Array | null> // hauteurs d'une pièce, pour le brouillard
   sinnohSharp: (group: number, index: number, at: import('./sharpDecor').PieceSpot, options: import('./sharpDecor').SharpOptions) => Promise<import('./sharpDecor').SharpImages | null> // une pièce du décor net
   decorPreview: (options: import('./sharpDecor').SharpOptions | null) => Promise<import('./sharpDecor').DecorPreview | null> // aperçu des réglages
   unysField: (group: number, index: number, blocks: [number, number][] | null, have: string[]) => Promise<import('./ds3d/fieldPack').FieldZone | import('./ds3d/fieldPack').FieldReply | null> // Unys en 3D : la zone, ou ses blocs

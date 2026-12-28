@@ -109,7 +109,7 @@ export async function dsBpShop(kind: number, act?: ShopAct): Promise<ShopView> {
   }
   const buy = ids.map((id): ShopLine => {
     const key = itemKey(id)
-    return { key, num: itemNumberOf(key), name: itemLabel(key, names), price: data?.prices.get(id) ?? 0, owned: save.items[key] ?? 0 }
+    return { key, num: itemNumberOf(key), name: itemLabel(key, names), price: data?.prices.get(id) ?? 0, owned: save.items[key] ?? 0, desc: names?.itemDescs?.[itemNumberOf(key)] || undefined }
   })
   return { money: dsFrontier(save).points, unit: 'PCo', buy, sell: [], message }
 }

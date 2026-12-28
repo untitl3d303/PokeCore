@@ -7,9 +7,9 @@ import { Worker } from 'worker_threads'
 import { sharpWorkers, type DecorPreview, type PieceSpot, type SharpOptions } from '../../../shared/sharpDecor'
 import type { SharpPiece } from './gen4SharpCache'
 
-type Ask = { romPath: string; cacheDir: string } & ({ preview?: false; zone: number; at: PieceSpot; options: SharpOptions } | { preview: true; options: SharpOptions | null })
+type Ask = { romPath: string; cacheDir: string } & ({ preview?: false; relief?: boolean; zone: number; at: PieceSpot; options: SharpOptions } | { preview: true; options: SharpOptions | null })
 export type SharpRequest = Ask & { id: number }
-type Result = SharpPiece | DecorPreview<Buffer>
+type Result = SharpPiece | DecorPreview<Buffer> | Uint8Array
 export type SharpReply = { id: number; piece: Result | null } | { id: number; error: string }
 
 const WORKER_FILE = join(__dirname, 'sinnohSharpWorker.js') // entrée de electron.vite.config.ts
@@ -88,6 +88,10 @@ function ask(request: Ask): Promise<Result | null> {
 /** Une pièce nette ; null : rien à dessiner là, ou échec (sans le fil, en test, rien non plus). */
 export const getSharpPiece = (romPath: string, cacheDir: string, zone: number, at: PieceSpot, options: SharpOptions): Promise<SharpPiece | null> =>
   ask({ romPath, cacheDir, zone, at, options }) as Promise<SharpPiece | null>
+
+/** Le relief d'une pièce, pour le brouillard. */
+export const getSharpRelief = (romPath: string, cacheDir: string, zone: number, at: PieceSpot, options: SharpOptions): Promise<Uint8Array | null> =>
+  ask({ romPath, cacheDir, zone, at, options, relief: true }) as Promise<Uint8Array | null>
 
 /** L'aperçu des réglages (même fils, mêmes pièces). */
 export const getDecorPreview = (romPath: string, cacheDir: string, options: SharpOptions | null): Promise<DecorPreview<Buffer> | null> =>

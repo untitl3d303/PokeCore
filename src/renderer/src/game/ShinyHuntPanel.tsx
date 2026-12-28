@@ -86,7 +86,7 @@ export default function ShinyHuntPanel({ hidden }: { hidden: boolean }) {
           e.currentTarget.blur()
           setOpen((o) => !o)
         }}
-        className={`absolute top-1/2 z-20 -translate-y-1/2 rounded-l-lg border border-r-0 border-emerald-500/60 bg-slate-900/90 px-1.5 py-3 text-xs font-semibold text-emerald-300 hover:bg-slate-800 [writing-mode:vertical-rl] ${open ? 'right-80' : 'right-0'}`}
+        className={`absolute top-[72%] z-20 -translate-y-1/2 rounded-l-lg border border-r-0 border-emerald-500/60 bg-slate-900/90 px-1.5 py-3 text-xs font-semibold text-emerald-300 hover:bg-slate-800 [writing-mode:vertical-rl] ${open ? 'right-80' : 'right-0'}`}
         title={tr('Shiny Hunt', 'Shiny Hunt')}
       >
         ✨ Shiny {mineCount}/{hunt.length}

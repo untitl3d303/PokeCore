@@ -1,7 +1,7 @@
 import { PYRAMID_MAPS } from '@shared/frontierPyramid'
 import type { MapData, MapDataResult } from '@shared/maps'
 import type { Region } from '@shared/game'
-import { neighborOrigin } from '@shared/transition'
+import { neighborOrigin, stepsToNeighbor, type Spawn } from '@shared/transition'
 import { coveredBy } from '@shared/mapFrame'
 import { sinnohMapId } from '@shared/sinnoh'
 import { SAFARI_ZONE } from '@shared/johtoSafari'
@@ -144,16 +144,32 @@ function mapImages(m: MapData): string[] {
   return out
 }
 
+// Sort de `left` la connexion dont la carte est la plus proche du joueur (il passera sans doute ce bord-là en premier).
+async function takeNearest(cur: MapData, left: MapData['connections'], at: Spawn | null): Promise<MapData['connections'][number]> {
+  if (!at || left.length < 2) return left.shift()!
+  const steps = await Promise.all(left.map(async (c) => {
+    const r = await getMapCached(c.group, c.index).catch(() => null) // déjà en mémoire : elle est affichée à côté
+    if (r?.status !== 'ok') return Infinity
+    const { width, height } = r.map
+    return stepsToNeighbor({ ...(c.at ? { ox: c.at.x, oy: c.at.y } : neighborOrigin(c.dir, c.offset, cur.width, cur.height, width, height)), width, height }, at)
+  }))
+  return left.splice(steps.indexOf(Math.min(...steps)), 1)[0]
+}
+
 const pause = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 // Prépare en fond ce que demandera le prochain passage de bord : pour chaque voisine, toutes ses images,
 // et les cartes reliées à cette voisine (elles seront ses voisines à elle). Un morceau à la fois : le jeu reste fluide.
+// Le bord le plus proche du joueur d'abord : une carte DS jamais vue se dessine en 1 à 4 s, et le joueur restait bloqué au
+// bord pendant qu'on préparait l'autre bout de la carte.
 let prefetchSeq = 0
 // `warm` : envoie à la carte graphique une image de décor (cell = taille des images d'une planche animée, 0 = image entière).
-export async function prefetchAround(cur: MapData, warm?: (img: HTMLImageElement, cell: number) => void): Promise<void> {
+export async function prefetchAround(cur: MapData, warm?: (img: HTMLImageElement, cell: number) => void, player?: () => Spawn | null): Promise<void> {
   const seq = ++prefetchSeq
   const alive = (): boolean => seq === prefetchSeq // une nouvelle carte annule l'ancien préchargement
-  for (const c of cur.connections) {
+  const left = [...cur.connections]
+  while (left.length) {
+    const c = await takeNearest(cur, left, player?.() ?? null)
     if (!alive()) return
     try {
       const r = await getMapCached(c.group, c.index)

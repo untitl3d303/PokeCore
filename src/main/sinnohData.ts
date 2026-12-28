@@ -30,12 +30,14 @@ import { johtoSafariMap } from './johtoSafariMap'
 import { marshData } from './nds/gen4/gen4Marsh'
 import { soundPlates } from './nds/gen4/dsSoundPlates'
 import { getSinnohImages, sinnohAnimOf } from './nds/gen4/sinnohImages'
+import { dsCentreArt } from './nds/gen4/gen4PcArt'
 import { gen4Daylight } from './nds/gen4/gen4Daylight'
 import { sinnohDoors } from './nds/gen4/sinnohDoors'
 import { closeVoid } from './nds/gen4/roomEdge'
 import { sinnohNewStart, sinnohRivalName } from './nds/gen4/sinnohNewGame'
 import { sinnohHome, sinnohMap, type SinnohMap } from './nds/gen4/sinnohMap'
 import { gymData, gymPresses } from './nds/gen4/gen4GymData'
+import { gymRelief, hasGymWater } from './nds/gen4/gen4GymWater'
 import { sinnohPeople, type SinnohPeople } from './nds/gen4/sinnohPeople'
 import { villaRoom } from './nds/gen4/gen4Gifts'
 import { VILLA_FLAG, VILLA_ZONE } from '@shared/dsGifts'
@@ -140,6 +142,8 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
     const header = readZoneHeaders(rom)[zone]
     const dsWeather = johto ? header.weather : dailyWeather(rom, header.weather, new Date()) // 32 à 36 : météo du jour
     const sky = DS_FOG.includes(dsWeather) ? WEATHER.fogHorizontal : DS_SKY[dsWeather]
+    const gym = johto ? undefined : gymData(rom, zone)
+    if (gym?.art && hasGymWater(rom, zone)) gym.art.relief = gymRelief(rom, zone, gym, base)
     const map: MapData = {
       ...base,
       // météo : numéros du moteur (brouillard, pluie, neige, cendres, sable) ; les grottes noires gardent `dark`
@@ -148,7 +152,7 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       dsAmbience: johto ? undefined : zoneAmbience(rom, header, dsWeather),
       dsFollow: johto ? (header.follow ?? 0) | (header.name.startsWith('D17R') ? PET_NO_BURROW : 0) : undefined,
       dsField: people?.fieldScripts, // Johto : vide tant que sinnohPeople n'y met rien
-      dsGym: ((g) => g && { ...g, presses: gymPresses(people) })(johto ? undefined : gymData(rom, zone)),
+      dsGym: gym && { ...gym, presses: gymPresses(people) },
       dsMarsh: marshData(rom, zone),
       dsPlates: soundPlates(rom, zone),
       wildRates: sinnohWildRates(rom, zone),
@@ -163,6 +167,7 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       headbuttTrees: people?.headbuttTrees,
       anim: null,
       pcs: base.pcs,
+      ...dsCentreArt(rom, zone),
       // Monde Distorsion : les murs dépliés sortent du décor dessiné, la caméra suit toute la carte
       view: base.dw ? undefined : images.view,
       collision: closeVoid(base, base.dw ? undefined : images.view),
@@ -173,7 +178,8 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       sinnohAnim: sinnohAnimOf(images.anim),
       sinnohAnimPending: images.pending,
       daylight: gen4Daylight(rom, header.area),
-      topPngBase64: images.top && !base.dw ? images.top.toString('base64') : null, // plat : rien ne passe devant le héros
+      // plat : rien ne passe devant le héros ; Verchamps : ce qui passe devant change avec l'eau (dsGym.art.relief)
+      topPngBase64: images.top && !base.dw && !gym?.art?.relief ? images.top.toString('base64') : null,
       scenery: images.scenery.map((s) => ({ x: s.x, y: s.y, pngBase64: s.png.toString('base64'), topPngBase64: s.top ? s.top.toString('base64') : null }))
     }
     if (!johto && header.name === DIPLOMA_ZONE) map.dsDiploma = diplomaImages(rom, (await loadSave()).trainerName)

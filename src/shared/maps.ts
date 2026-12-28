@@ -1,6 +1,6 @@
 import type { DoorInfo } from './doorAnim'
 import type { SinnohAnim } from './sinnohAnim'
-import type { DsHealArt } from './dsHeal'
+import type { DsHealArt, DsPcArt } from './dsHeal'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
@@ -125,6 +125,7 @@ export interface MapData {
   sinnohAnim?: SinnohAnim // Sinnoh : eau, fleurs, cascades, éoliennes (vignettes par-dessus l'image)
   johtoDecor?: import('./johtoDecor').JohtoDecor // Johto : retouches de décor des arènes
   dsHeal?: DsHealArt // Centres DS : images de la machine de soin du Centre
+  dsPcs?: DsPcArt[] // ordinateurs DS : images de l'écran qui s'allume et s'éteint
   unysWind?: import('./unysWind').UnysWind // Unys : vent de la 6e arène
   unysWild?: import('./unysWild').UnysClimbs // Unys : chance de rencontre, pas à pas
   unysSpotScript?: number // Unys : script du jeu qui donne l'objet d'une tache
@@ -137,6 +138,7 @@ export interface MapData {
   dark?: boolean // grotte sombre : on n'y voit qu'autour du joueur, Flash agrandit le cercle
   darkRadii?: number[] // Unys : rayons de ce cercle en pixels de la carte [avec Flash, sans] ; absent = ceux des jeux GBA
   bikeOk?: boolean // vélo permis (octet 0x18 de l'en-tête de carte) ; absent = permis
+  bikeRoad?: number[] // Platine : cases de la Piste Cyclable (1), à vélo seulement ; dessous, le sol reste libre
   flyOk?: boolean // Sinnoh : VOL permis d'ici
   runOk?: boolean // course permise (octet 0x19 bit 1 de l'en-tête) ; absent = permise
   mapsec?: number // section de la carte (lieu) : certaines gardent leur musique même à vélo

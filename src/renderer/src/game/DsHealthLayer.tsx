@@ -1,6 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BattleMon } from '@shared/battle'
 import { healthBox } from '@shared/dsBoxes'
+import { boxLift } from '@shared/dsDock'
+import { inkBox } from '@shared/dsImg'
 import { G4_BOX_SLIDE, G4_TICK_MS } from '@shared/gen4Scene'
 import { DS_BOXES, DS_EXP_TILES, type DsBoxKind, type DsStatus } from '@shared/dsUi'
 import { snapTo } from '@shared/pixelFit'
@@ -49,11 +51,18 @@ interface Props {
   caught: boolean // adversaire sauvage déjà capturé
   edge: number // marge de chaque côté de la scène (écran large), en pixels de la console GBA
   sceneW: number
+  over: number // ce que la bande du bas recouvre de la scène (pixels CSS)
 }
 
-export default function DsHealthLayer({ skin, mons, visible, doubles, caught, edge, sceneW }: Props) {
+export default function DsHealthLayer({ skin, mons, visible, doubles, caught, edge, sceneW, over }: Props) {
   const [el, setEl] = useState<HTMLDivElement | null>(null)
   const box = usePixelBox(el, (r, dpr) => ({ k: battleScale(r.width, dpr), x: r.left, y: r.top }), String(edge))
+  // en double, le second cadre du joueur descend sous 144 : les deux remontent ensemble, jamais cachés par la bande
+  const low: DsBoxKind = doubles ? 'playerDouble2' : 'player'
+  const bottom = useMemo(() => {
+    const ink = inkBox(skin.health.boxes[low])
+    return DS_BOXES[low].screen.y + ink.y + ink.h - SCREEN.h
+  }, [skin, low])
   // créature déjà montrée à cette place : son cadre revient sans glisser
   const seen = useRef<string[]>([])
   return (
@@ -67,7 +76,7 @@ export default function DsHealthLayer({ skin, mons, visible, doubles, caught, ed
           const u = box.k / box.dpr // pixels CSS d'un pixel DS
           const side = (edge * box.width) / sceneW
           const x = player ? box.width + side - (SCREEN.w - screen.x) * u : Math.max(0, screen.x) * u - side
-          const y = player ? box.height - (SCREEN.h - screen.y) * u : screen.y * u
+          const y = player ? box.height - (SCREEN.h - screen.y) * u - boxLift(bottom, over, u) : screen.y * u
           const at: Place = { left: x + snapTo(box.x + x, box.dpr), top: y + snapTo(box.y + y, box.dpr), k: box.k, dpr: box.dpr }
           const who = `${mon.dexNum}:${mon.name}`
           const fresh = seen.current[pos] !== who

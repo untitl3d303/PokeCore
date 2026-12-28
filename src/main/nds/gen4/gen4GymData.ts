@@ -1,11 +1,12 @@
 // Données des mécanismes d'arène : évènements de la zone et tables du module de code des arènes, retrouvées
 // par leur forme (jamais par adresse).
-import type { GymData, GymGear, GymMechanism } from '../../../shared/sinnohGym'
+import { GYM_GATES, type GymData, type GymGear, type GymMechanism } from '../../../shared/sinnohGym'
 import { g3dBlocks } from '../../../shared/ds3d/g3d'
 import { parseBmd } from '../../../shared/ds3d/mdl0'
 import { parseTex0 } from '../../../shared/ds3d/tex0'
 import { overlayCount, readOverlay } from '../ndsOverlay'
 import { unpacked, type NdsRom } from '../ndsRom'
+import { zoneCamera } from './gen4Ambience'
 import { readEvents, type Person } from './gen4Events'
 import { buttonSpecs, swingSpecs } from './gen4GymAnim'
 import { BUILD, EFFECTS, gymArt, gymModel, modelNamed, spinX, type Frame, type PieceSpec } from './gen4GymArt'
@@ -252,7 +253,11 @@ export const personFloor = (p: Person): number => Math.max(0, Math.min(3, Math.r
 /** Mécanisme de la zone ; undefined hors des arènes. */
 export function gymData(rom: NdsRom, zone: number): GymData | undefined {
   const data = gymMechanism(rom, zone)
-  return data && { ...data, art: artFor(rom, data) }
+  const art = data && artFor(rom, data)
+  // étages vus d'en haut : la caméra de la salle donne leur taille
+  const cam = data?.kind === 'canalave' ? zoneCamera(rom, readZoneHeaders(rom)[zone]) : undefined
+  if (art && cam && !cam.ortho) art.camera = { distance: cam.distance, pitch: cam.pitch }
+  return data && { ...data, art }
 }
 
 function gymMechanism(rom: NdsRom, zone: number): GymMechanism | undefined {
@@ -282,9 +287,12 @@ function gymMechanism(rom: NdsRom, zone: number): GymMechanism | undefined {
       const X = area.originX + (i % area.width)
       const Z = area.originZ + Math.floor(i / area.width)
       const block = (Z >> 5) * matrix.width + (X >> 5)
-      if (!area.tiles[i]) return 0
-      const h = tileHeights(readPlates(rom, matrix.lands[block]), X & 31, Z & 31)
-      return Math.round(Math.min(...h) + blockAltitude(matrix.altitudes?.[block]))
+      const tile = area.tiles[i]
+      if (!tile) return 0
+      const h = tileHeights(readPlates(rom, matrix.lands[block]), X & 31, Z & 31).map((v) => Math.round(v + blockAltitude(matrix.altitudes?.[block])))
+      // passage à deux étages : celui par où l'on passe
+      const gate = GYM_GATES[tile.kind]
+      return h.includes(gate) ? gate : Math.min(...h)
     })
     return { kind: 'pastoria', buttons: events.triggers.map((t) => [...local(t), Math.max(0, 2 - (t.script - first))]), heights, kinds: area.tiles.map((c) => c?.kind ?? 0) }
   }

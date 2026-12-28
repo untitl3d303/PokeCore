@@ -8,7 +8,8 @@ import { itemKey } from './storyOps'
 import { nzBuyRefusal, nzNoteBuy, nzSellRefusal } from './nuzlocke'
 
 function line(save: SaveData, names: GameNames | null, key: string): ShopLine {
-  return { key, num: itemNumberOf(key), name: itemLabel(key, names), price: names?.itemPrices?.[itemNumberOf(key)] ?? 0, owned: save.items[key] ?? 0 }
+  const num = itemNumberOf(key)
+  return { key, num, name: itemLabel(key, names), price: names?.itemPrices?.[num] ?? 0, owned: save.items[key] ?? 0, desc: names?.itemDescs?.[num] || undefined }
 }
 
 export function buildShop(save: SaveData, names: GameNames | null, items: number[], message?: string): ShopView {

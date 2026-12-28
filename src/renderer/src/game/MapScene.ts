@@ -16,7 +16,7 @@ import type { Spawn, TransitionRequest } from '@shared/transition'
 import { getBindings, isPaused, isRunHeld, runKeyPressed } from './controls'
 import { onInputReset } from '../input/inputReset'
 import { EMOTE_GLYPHS } from './emoteGlyphs'
-import { pcGlow } from './pcGlow'
+import { playDsPc, type DsPcHandle } from './dsPcFx'
 import { DoorFx } from './doorFx'
 import { startSinnohAnim } from './sinnohAnimLayer'
 import { johtoCostumeOn, startJohtoDecor } from './johtoDecor'
@@ -98,7 +98,7 @@ import { ACRO_BIKE_SHEET, ACRO_BIKE_SHEET_GIRL, ACRO_SHEET_FRAMES, type BikeKind
 import { ACRO_ARC, ACRO_FRAMES, acroAnimFrame, acroDecide, acroHistory, acroResolve, colOfBehavior, COL, isAcroOnlyTile, isBumpySlope, newAcroState, type AcroAnim, type AcroDo } from '@shared/acroBike'
 import { EM_MUDDY_SLOPE, EM_ONLY } from '@shared/gameProfile'
 import type { MapData } from '@shared/maps'
-import { SinnohGym, type SinnohGymMap } from './sinnohGym'
+import { SinnohGym, type GymRide, type SinnohGymMap } from './sinnohGym'
 import { MarshTram } from './marshTram'
 import { GymLamps, LAMP_VEIL } from './gymLamps'
 import { drawVilla } from './villaRoom'
@@ -107,7 +107,7 @@ import { DistortionScene, type DistortionState } from './distortionScene'
 import { JohtoDenScene } from './johtoDenScene'
 import { DS_WHIRLPOOL, whirlpoolSlide } from '@shared/johtoField'
 import { slideIceBlock } from '@shared/johtoGymIce'
-import { dsRoadText, onDsRoad } from './dsRoad'
+import { dsRoadText, onDsRoad, onRoadTile } from './dsRoad'
 import { DS_BIKE_BRIDGE, DS_SURF_UNDER, DS_RAMP_EAST, DS_RAMP_WEST, climbsToward, isClimb } from '@shared/sinnohField'
 import { canRun, gaitOf, GBA_FRAME_MS, poseFrame, stepMs, stepPose, type Gait } from '@shared/gait'
 import { atMachTopSpeed, bikeBump, bikeGirl, bikeKind, dsBikeStep, dsFullSpeed, inHighGear, isCycling, machCoasting, machStep, machStop, setCycling, setHighGear } from './bikeState'
@@ -323,6 +323,7 @@ export interface MapSceneData {
   reflect?: import('@shared/stepFxRules').ReflectMask // cases qui reflètent : pixels où le reflet se voit
   dark?: boolean
   bikeOk?: boolean // vélo permis sur cette carte (en-tête ROM) ; absent = permis
+  bikeRoad?: number[] // Platine : cases de la Piste Cyclable
   counters?: number[]
   tide?: true // HeartGold : terrain qui change selon le jour (Lac Colère)
   headbuttTrees?: number[] // HeartGold : cases des arbres à Coup d'Boule
@@ -391,6 +392,7 @@ export interface MapSceneData {
   dsFollow?: number // Johto : la créature suit-elle ici
   boulderHoles?: MapData['boulderHoles'] // Johto : trous à rochers
   gymClock?: () => number // Sinnoh : heure de l'horloge de Vestigion
+  gymWater?: { get: () => number | undefined; set: (level: number) => void } // Sinnoh : niveau d'eau de Verchamps
   dsMarsh?: MapData['dsMarsh'] // Platine : tramway du Grand Marais, télé, jumelles
   tramStop?: () => number // arrêt où attend le tramway
   gymWon?: () => boolean // Sinnoh : badge d'Unionpolis obtenu (ses salles sont moins noires)
@@ -666,7 +668,8 @@ export default class MapScene extends Phaser.Scene {
     this.elev = startElevation(elevationAt(this.mapData, start.x, start.y))
     const z0 = elevationAt(this.mapData, start.x, start.y)
     if (z0 !== 0 && z0 !== 15) this.zPrev = z0
-    else if (arrived && this.lifted()) this.zPrev = carryZ // pont traversé d'une carte à l'autre : on reste dessus
+    else if (arrived && this.lifted()) this.zPrev = lastElevation(carryZ, z0, 0, !!this.mapData.liftOver) // pont traversé d'une carte à l'autre : on reste dessus
+    else if (z0 === 15 && onRoadTile(this.mapData, start.x, start.y, 0)) this.elev = this.zPrev = 4 // partie reprise sur la Piste Cyclable : dessus, pas dessous
     this.playerSheet = this.mapData.sprites[0] !== undefined && this.textures.exists('spr-0')
     const startFeetY = start.y * TILE + TILE
     this.player = this.add
@@ -711,7 +714,7 @@ export default class MapScene extends Phaser.Scene {
       console.error('[coop] position', e)
     }
     const { dsGym } = this.mapData
-    this.gym = dsGym ? new SinnohGym(this, this.mapData as SinnohGymMap, dsGym, (id, on) => this.showObject(id, on), (id) => !this.hiddenIds.has(id), this.mapData.gymClock?.() ?? 0, this.ty, (x, y) => !!this.objectAt(x, y) || (x === this.tx && y === this.ty)) : null
+    this.gym = dsGym ? new SinnohGym(this, this.mapData as SinnohGymMap, dsGym, (id, on) => this.showObject(id, on), (id) => !this.hiddenIds.has(id), this.mapData.gymClock?.() ?? 0, this.ty, (x, y) => !!this.objectAt(x, y) || (x === this.tx && y === this.ty), this.mapData.gymWater && { ...this.mapData.gymWater, start: [this.tx, this.ty] }, { player: () => this.player, person: (id) => this.npcOf(id)?.sprite }) : null
     this.marshTram = this.mapData.dsMarsh?.tram ? new MarshTram(this, this.mapData.dsMarsh.tram, this.mapData.tramStop?.() ?? 2) : null
     this.startLamps()
     drawVilla(this, this.mapData.dsVilla)
@@ -829,7 +832,7 @@ export default class MapScene extends Phaser.Scene {
     this.lightR = radiusOf(radii(), flashLevel)
 
     // météo du terrain (ombre, brouillard) ; les sprites des joueurs ne sont pas assombris (palette « alt » du jeu)
-    this.weatherFx = new WeatherFx(this, (o) => o === this.player || o.getData?.('player') === true, () => this.player)
+    this.weatherFx = new WeatherFx(this, (o) => o === this.player || o.getData?.('player') === true, () => this.player, this.mapData.sharp && { ...this.mapData, ...this.mapData.sharp })
     if (this.mapData.gates) this.gateFx = new RotGateFx(this, this.mapData.gates.pay, this.mapData.gates.puzzle, TILE, this.mapData.gates.orient, this.mapData.gates.onTurn)
     trackKeys()
     window.addEventListener('keydown', this.onKeyDown)
@@ -912,13 +915,13 @@ export default class MapScene extends Phaser.Scene {
   }
 
   private litPc: { x: number; y: number; id: number } | null = null
-  private glowPc: Phaser.GameObjects.Rectangle | null = null
+  private dsPc: DsPcHandle | null = null
 
   // PC qui s'allume : 5 changements d'écran espacés de 6 images (voir shared/pcAnim.ts).
   private pcTurnOn(pc: { x: number; y: number; id?: number }): Promise<void> {
     const id = pc.id ?? -1
     if ((getMapRegion() as string) === 'sinnoh') {
-      return new Promise((resolve) => (this.glowPc = pcGlow(this, pc.x, pc.y, TICK_MS, resolve)))
+      return new Promise((resolve) => (this.dsPc = playDsPc(this, pc.x, pc.y, resolve)))
     }
     const pairs = pcPairs(this.mapData.pcFx)
     if (pcBlocks(pairs, id).length === 0) return Promise.resolve()
@@ -950,9 +953,9 @@ export default class MapScene extends Phaser.Scene {
 
   // Fermeture du menu du PC : l'écran s'éteint tout de suite.
   pcTurnOff(): void {
-    if (this.glowPc) {
-      this.glowPc.destroy()
-      this.glowPc = null
+    if (this.dsPc) {
+      this.dsPc.close()
+      this.dsPc = null
       audio.se('pcOff')
     }
     const p = this.litPc
@@ -1332,7 +1335,7 @@ export default class MapScene extends Phaser.Scene {
 
   // Hauteur précédente d'un PNJ après un pas depuis (px, py) (ObjectEventUpdateElevation).
   private trackNpcZ(n: Npc, px: number, py: number): void {
-    n.z = lastElevation(n.z, elevationAt(this.mapData, n.o.x, n.o.y), this.isOutside(px, py) ? 0 : elevationAt(this.mapData, px, py))
+    n.z = lastElevation(n.z, elevationAt(this.mapData, n.o.x, n.o.y), this.isOutside(px, py) ? 0 : elevationAt(this.mapData, px, py), !!this.mapData.liftOver)
   }
 
   // Hauteur de départ d'un objet : celle de sa case, ou celle de la ROM sur une case 0 / 15 (tablier au-dessus de l'eau...).
@@ -1680,6 +1683,7 @@ export default class MapScene extends Phaser.Scene {
       at: () => [this.tx, this.ty],
       idle: () => !this.moving && !this.locked && !this.scriptHold,
       carry: (x, y) => this.moveTo(x, y, false),
+      ride: (r) => this.rideGym(r),
       settle: () => { this.elev = startElevation(elevationAt(this.mapData, this.tx, this.ty)) },
       home: [door.x, door.y - 1],
       presses: new Map(this.mapData.dsGym?.presses)
@@ -2223,6 +2227,8 @@ export default class MapScene extends Phaser.Scene {
     for (const n of this.npcs) if (n.sprite.active) raise(n.sprite, this.liftBetween(n.sprite, n.sprite, 0, n.z))
     this.ghosts?.applyLift((from, to, p, z) => this.liftBetween(from, to, p, z))
     this.cameras.main.setFollowOffset(-this.pan.x, TILE / 2 - this.pan.y + liftOf(this.followed ?? this.player))
+    const rise = this.gym?.rise // ascenseur de Joliberges : le joueur part, la vue le rattrape
+    if (rise) raise(this.player, liftOf(this.player) + rise)
   }
 
   // Carte voisine qui contient la case (x, y) de notre repère, avec la case dans son propre repère.
@@ -2316,7 +2322,7 @@ export default class MapScene extends Phaser.Scene {
     const prev = this.isOutside(px, py) ? 0 : elevationAt(this.mapData, px, py)
     const cur = elevationAt(this.mapData, this.tx, this.ty)
     this.elev = nextElevation(this.elev, cur, prev)
-    if (cur !== 15 && prev !== 15 && cur !== 0) this.zPrev = cur // previousElevation du jeu : dernière hauteur « vraie »
+    this.zPrev = lastElevation(this.zPrev, cur, prev, !!this.mapData.liftOver) // previousElevation du jeu : dernière hauteur « vraie »
   }
 
   private warpAt(x: number, y: number): WarpEvent | undefined {
@@ -2645,8 +2651,10 @@ export default class MapScene extends Phaser.Scene {
   }
 
   /** Sinnoh : un script presse un bouton d'arène ou avance l'horloge. */
-  gymCommand(kind: number, arg: number): void {
-    if (this.gym) this.elev = this.gym.command(kind, arg, this.tx, this.ty)
+  async gymCommand(kind: number, arg: number): Promise<void> {
+    if (!this.gym) return
+    this.elev = this.gym.command(kind, arg, this.tx, this.ty)
+    await this.gym.settled()
   }
 
   private interact(): void {
@@ -2992,7 +3000,7 @@ export default class MapScene extends Phaser.Scene {
     }
     this.coast = false
     this.stepFx = null
-    if (this.rampLeap() || this.mudSlide()) return
+    if (this.rampLeap() || this.mudSlide() || this.roadRoll()) return
     let dx = 0
     let dy = 0
     const hd = inUnys() ? unysRailKey(this, this.heldDir(), this.tx, this.ty, this.unysProbe) : this.heldDir()
@@ -3406,6 +3414,29 @@ export default class MapScene extends Phaser.Scene {
     return true
   }
 
+  // Piste Cyclable de Platine : toujours en selle, et le vélo dévale vers le bas dès qu'aucune flèche n'est tenue
+  // (à fond, même au petit braquet) ; un obstacle l'arrête, tourné vers le bas.
+  private roadRoll(): boolean {
+    if (getDevMove().noclip || !onRoadTile(this.mapData, this.tx, this.ty, this.elev)) return false
+    if (!isCycling()) {
+      setHighGear(!!this.mapData.dsGear?.())
+      setCycling(true, 'ds')
+      this.refreshPose()
+    }
+    if (this.heldDir()) return false
+    this.facing = 'down'
+    const ny = this.ty + 1
+    if (this.isOutside(this.tx, ny) || this.wallBetween(this.tx, this.ty, this.tx, ny) || !this.isFree(this.tx, ny)) {
+      machStop()
+      this.setPose('down', null)
+      return true
+    }
+    dsFullSpeed()
+    this.stepFx = { dur: DS_SLOPE.ride, arc: 0 }
+    this.moveTo(this.tx, ny, false)
+    return true
+  }
+
   private doorAt(x: number, y: number): boolean {
     return !!this.warpAt(x, y) && !this.objectAt(x, y) && doorEnterable(this.mapData.wildAttr?.[y * this.mapData.width + x], this.facing)
   }
@@ -3477,7 +3508,7 @@ export default class MapScene extends Phaser.Scene {
   toggleBike(cyclingRoad: boolean, kind: BikeKind = 'plain'): string | null {
     const riding = isCycling()
     if (riding && this.behaviorAt(this.tx, this.ty) === DS_BIKE_BRIDGE) return BIKE_TEXT.dismount
-    if (riding && this.mapData.dsBike && (onDsRoad() || cyclingRoad)) return dsRoadText() ?? BIKE_TEXT.dismount // Platine : piste cyclable
+    if (riding && this.mapData.dsBike && (onDsRoad() || cyclingRoad || onRoadTile(this.mapData, this.tx, this.ty, this.elev))) return dsRoadText() ?? BIKE_TEXT.dismount // Platine : piste cyclable
     const no = bikeRefusal({ riding, bikeOk: this.mapData.bikeOk !== false, surfing, cyclingRoad })
     if (no) return BIKE_TEXT[no]
     if (this.mapData.dsBike) setHighGear(this.mapData.dsBike === 'fast' || !!this.mapData.dsGear?.())
@@ -3645,6 +3676,15 @@ export default class MapScene extends Phaser.Scene {
   }
 
   // Avance le joueur sur la case (nx, ny) ; `jump` : saut de corniche (arc, plus long).
+  // Plateforme de Joliberges : le joueur, immobile, est porté jusqu'à la case (la même quand elle monte ou descend)
+  private rideGym(r: GymRide): void {
+    this.stepFx = { dur: r.ms / GBA_FRAME_MS, arc: 0, pose: () => undefined }
+    const [x, y] = [this.tx, this.ty]
+    this.moveTo(r.to[0], r.to[1], false)
+    this.setPose(this.facing, null)
+    this.follower?.snapUnder(x, y, true)
+  }
+
   private moveTo(nx: number, ny: number, jump: boolean, doorEnter = false): void {
 
     this.moving = true
@@ -3711,7 +3751,7 @@ export default class MapScene extends Phaser.Scene {
         this.mapData.onMoved?.(this.tx, this.ty, this.facing, this.gait === 'run')
         this.matStep(this.tx, this.ty)
         const ride = this.gym?.arrived(this.tx, this.ty)
-        if (ride) return this.moveTo(ride[0], ride[1], false) // plateforme d'arène : elle emporte le joueur
+        if (ride) return this.rideGym(ride) // plateforme d'arène : elle emporte le joueur
         // tapis : pas en marchant dessus ; case d'arrivée ordinaire (sous un trou...) : inerte comme dans la ROM
         const w = this.arrowAt(this.tx, this.ty) || !isStepWarp(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx]) ? undefined : this.warpAt(this.tx, this.ty)
         if (w) {

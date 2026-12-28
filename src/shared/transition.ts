@@ -27,6 +27,12 @@ export interface Spawn {
   y: number
 }
 
+/** Nombre de pas (sans obstacle) entre une case et une carte voisine placée en (ox, oy) ; 0 : dedans. */
+export function stepsToNeighbor(n: { ox: number; oy: number; width: number; height: number }, at: Spawn): number {
+  const gap = (v: number, start: number, size: number): number => Math.max(start - v, v - (start + size - 1), 0)
+  return gap(at.x, n.ox, n.width) + gap(at.y, n.oy, n.height)
+}
+
 function inside(map: MapData, x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < map.width && y < map.height
 }

@@ -10,6 +10,13 @@ export function setDsRoad(on: boolean, refusal: string): void {
 }
 
 export const onDsRoad = (): boolean => road
+
+/** Le joueur est-il sur le tablier de la piste (et pas dessous) ? `elev` = sa hauteur ; 0 sur un pont = partie reprise là. */
+export function onRoadTile(map: { width: number; elevations?: number[]; bikeRoad?: number[] }, x: number, y: number, elev: number): boolean {
+  const i = y * map.width + x
+  if (!map.bikeRoad?.[i]) return false
+  return map.elevations?.[i] !== 15 || elev === 4 || (elev === 0 && road)
+}
 export const dsRoadText = (): string | null => text
 
 /** Carte chargée : `changed` = on vient d'une autre carte (porte, Vol, défaite), la ROM éteint alors les deux drapeaux. */

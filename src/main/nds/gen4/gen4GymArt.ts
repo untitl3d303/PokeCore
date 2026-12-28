@@ -29,8 +29,8 @@ export interface Frame {
   model?: DsModel // autre habillage du même modèle (animation de texture)
 }
 
-/** Une image par vue demandée, toutes au même cadrage. */
-export function drawPiece(model: DsModel, frames: Frame[] = [{}]): GymPiece | null {
+/** Une image par vue demandée, toutes au même cadrage. `edit` : retouche des pixels avant de les ranger. */
+export function drawPiece(model: DsModel, frames: Frame[] = [{}], edit?: (rgba: Uint8Array) => void): GymPiece | null {
   const views = frames.map((f) => (f.model ?? model).parts.map((p) => turned(p, f.spin ?? still)))
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
   for (const view of views)
@@ -58,6 +58,7 @@ export function drawPiece(model: DsModel, frames: Frame[] = [{}]): GymPiece | nu
     for (let y = 0; y < h; y++) strip.set(c.color.subarray(y * w * 4, (y + 1) * w * 4), (y * w * frames.length + k * w) * 4)
   })
   if (!seen) return null
+  edit?.(strip)
   return { png: encodePngRgba(w * frames.length, h, Buffer.from(strip.buffer)).toString('base64'), w, h, ax: -x0, ay: -y0, frames: frames.length }
 }
 

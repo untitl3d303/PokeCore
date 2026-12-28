@@ -290,6 +290,7 @@ const api: PreloadApi = {
   sinnohTownMap: (who) => ipcRenderer.invoke(IPC.sinnohTownMap, who),
   sinnohMoving: (group, index) => ipcRenderer.invoke(IPC.sinnohMoving, group, index),
   sinnohSharp: (group, index, at, options) => ipcRenderer.invoke(IPC.sinnohSharp, group, index, at, options),
+  sinnohRelief: (group, index, at, options) => ipcRenderer.invoke(IPC.sinnohRelief, group, index, at, options),
   decorPreview: (options) => ipcRenderer.invoke(IPC.decorPreview, options),
   unysField: (group, index, blocks, have) => ipcRenderer.invoke(IPC.unysField, group, index, blocks, have),
   sinnohGender: (pick, pronoun, name) => ipcRenderer.invoke(IPC.sinnohGender, pick, pronoun, name),

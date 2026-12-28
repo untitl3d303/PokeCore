@@ -102,7 +102,7 @@ import { sinnohTownMap, type TownMapWho } from './sinnohTownMapData'
 import { unysFly, unysHabitats, unysTownMap } from './unysTownMap'
 import { unysDexEntry, unysDexOrders } from './unysDexData'
 import { sinnohMoving } from './sinnohMovingData'
-import { sinnohSharp } from './sinnohSharpData'
+import { sinnohRelief, sinnohSharp } from './sinnohSharpData'
 import { decorPreview } from './decorPreview'
 import { activeRom, activeRomPath, getActiveRegion, getPlayRegion, listRomEntries, listRoms, removeRom, romPathOf } from './romStore'
 import { loadGrowth } from './growthStore'
@@ -1470,6 +1470,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.sinnohMoving, (_e, group: unknown, index: unknown) => (Number.isInteger(group) && Number.isInteger(index) ? (isUnys() ? unysMoving : sinnohMoving)(group as number, index as number) : null))
   ipcMain.handle(IPC.unysField, (_e, group: unknown, index: unknown, blocks: unknown, have: unknown) => (isUnys() ? unysField(group, index, blocks, have) : null))
   ipcMain.handle(IPC.sinnohSharp, (_e, group: unknown, index: unknown, at: unknown, options: unknown) => sinnohSharp(group, index, at, options))
+  ipcMain.handle(IPC.sinnohRelief, (_e, group: unknown, index: unknown, at: unknown, options: unknown) => sinnohRelief(group, index, at, options))
   ipcMain.handle(IPC.decorPreview, (_e, options: unknown) => decorPreview(options))
   ipcMain.handle(IPC.sinnohTownMap, (_e, who: unknown) => {
     const list = Array.isArray(who) ? (who as TownMapWho[]) : []

@@ -1,13 +1,27 @@
 import { readFile } from 'fs/promises'
 import { join } from 'path'
-import { buildMapLabels, type HealSpot, type LabelMap } from '@shared/mapLabel'
+import { buildMapLabels, isOutdoorType, type HealSpot, type LabelMap } from '@shared/mapLabel'
+import { badgeFlag, BADGE_COUNT } from '@shared/coop/levelCap'
 import type { ScriptIR } from '@shared/scriptIr'
 import { cacheDirFor } from './mapCache'
-import { activeRom } from './romStore'
+import { activeRom, getActiveRegion } from './romStore'
 import { isSinnoh, isUnys } from './sinnohPlay'
 import { unysPlaces } from './unysData'
 import { sinnohPlaces } from './sinnohData'
 import { trLang } from '@shared/lang/tr'
+
+// Ce que les scripts d'une carte disent d'elle : badge donné, cartes où ils emmènent.
+export function scriptHints(ir: ScriptIR | null | undefined, region: 'kanto' | 'hoenn'): Pick<LabelMap, 'badge' | 'leads'> {
+  const first = badgeFlag(0, region)
+  const leads: NonNullable<LabelMap['leads']> = []
+  let badge = false
+  for (const ins of Object.values(ir?.scripts ?? {}).flat()) {
+    const [op, a, b] = ins as unknown as [string, unknown, unknown]
+    if (op === 'setflag' && typeof a === 'number' && a >= first && a < first + BADGE_COUNT) badge = true
+    if (/^(set)?warp/.test(op) && typeof a === 'number' && typeof b === 'number') leads.push({ group: a, index: b })
+  }
+  return { badge, leads }
+}
 
 let memo: { sha1: string; lang: string; labels: Record<string, string> } | null = null
 
@@ -20,7 +34,7 @@ async function readJson<T>(path: string): Promise<T | null> {
 }
 
 // Calcule les noms de toutes les cartes depuis le cache de l'utilisateur (index, noms de sections, cartes, cases de soin).
-export async function loadMapLabels(sha1: string): Promise<Record<string, string>> {
+export async function loadMapLabels(sha1: string, region: 'kanto' | 'hoenn' = getActiveRegion()): Promise<Record<string, string>> {
   const dir = cacheDirFor(sha1)
   const index = await readJson<{ maps: { group: number; index: number; mapsec: number; width: number; height: number }[] }>(join(dir, 'index.json'))
   const sections = (await readJson<Record<string, string>>(join(dir, 'mapnames.json'))) ?? {}
@@ -28,7 +42,7 @@ export async function loadMapLabels(sha1: string): Promise<Record<string, string
   const heal = (await readJson<{ heal: HealSpot[] }>(join(dir, 'heal.json')))?.heal ?? []
   const maps: LabelMap[] = []
   for (const e of index.maps) {
-    const m = await readJson<{ warps?: LabelMap['warps']; connections?: unknown[]; script?: ScriptIR | null; events?: { signs?: { text?: string }[] } }>(join(dir, `${e.group}-${e.index}.json`))
+    const m = await readJson<{ warps?: LabelMap['warps']; mapType?: number; script?: ScriptIR | null; events?: { signs?: { text?: string }[] } }>(join(dir, `${e.group}-${e.index}.json`))
     const ir = m?.script
     maps.push({
       group: e.group,
@@ -36,8 +50,10 @@ export async function loadMapLabels(sha1: string): Promise<Record<string, string
       mapsec: e.mapsec,
       width: e.width,
       height: e.height,
-      outdoor: e.group === 3 || (m?.connections?.length ?? 0) > 0,
+      outdoor: isOutdoorType(m?.mapType ?? 0),
+      type: m?.mapType,
       warps: m?.warps ?? [],
+      ...scriptHints(ir, region),
       hasMart: Object.keys(ir?.marts ?? {}).length > 0,
       texts: Object.values(ir?.texts ?? {})
     })

@@ -12,6 +12,12 @@ export function sellPrice(price: number): number {
   return Math.floor(price / 2)
 }
 
+/** Le plus qu'on puisse acheter (argent, place dans le Sac) ou vendre d'un coup ; 1 au moins, le refus vient ensuite. */
+export function maxQty(type: 'buy' | 'sell', price: number, money: number, owned: number): number {
+  const n = type === 'sell' ? owned : Math.min(MAX_STACK - owned, price > 0 ? Math.floor(money / price) : MAX_STACK)
+  return Math.max(1, Math.min(MAX_STACK, n))
+}
+
 export function buy(save: { money: number; items: Record<string, number> }, key: string, price: number, qty: number): ShopResult {
   if (qty < 1 || price <= 0) return { ok: false, reason: tr("Cet objet n'est pas en vente.", "This item isn't for sale.") }
   if (save.money < price * qty) return { ok: false, reason: tr("Tu n'as pas assez d'argent !", "You don't have enough money!") }

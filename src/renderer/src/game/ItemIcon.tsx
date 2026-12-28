@@ -17,10 +17,12 @@ function loadIcon(n: number): Promise<string | null> {
 interface Props {
   n: number // numéro d'objet de la ROM (0 = pas d'icône)
   size?: number // côté affiché en pixels (l'image fait 24x24, on l'agrandit par multiples)
+  scale?: number // sinon : agrandissement de l'image selon sa propre taille (24x24 GBA, 32x32 DS)
 }
 
-export default function ItemIcon({ n, size = 24 }: Props) {
+export default function ItemIcon({ n, size = 24, scale }: Props) {
   const [src, setSrc] = useState<string | null>(null)
+  const [own, setOwn] = useState(0) // côté de l'image, une fois chargée
   useEffect(() => {
     let alive = true
     setSrc(null)
@@ -30,7 +32,7 @@ export default function ItemIcon({ n, size = 24 }: Props) {
     }
   }, [n])
   return src ? (
-    <img src={src} width={size} height={size} alt="" draggable={false} style={{ imageRendering: 'pixelated' }} />
+    <img src={src} width={scale && own ? own * scale : size} height={scale && own ? own * scale : size} onLoad={scale ? (e) => setOwn(e.currentTarget.naturalWidth) : undefined} alt="" draggable={false} style={{ imageRendering: 'pixelated' }} />
   ) : (
     <span style={{ width: size, height: size }} className="inline-block shrink-0" />
   )

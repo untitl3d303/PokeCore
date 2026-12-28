@@ -22,6 +22,14 @@ export function createClock(start: number): { at: (real: number) => number; setR
   }
 }
 
+// Les appuis (event.timeStamp) à l'heure du jeu : sans ça, après un passage en x2, l'horloge du jeu reste en avance et les
+// dialogues prennent chaque appui pour un appui fait avant la page : ils ne se ferment plus.
+export function shiftEvents(proto: Event, at: (real: number) => number): void {
+  const real = Object.getOwnPropertyDescriptor(proto, 'timeStamp')?.get
+  if (!real) return
+  Object.defineProperty(proto, 'timeStamp', { configurable: true, enumerable: true, get(this: Event) { return at(real.call(this) as number) } })
+}
+
 const load = (): boolean => {
   if (!import.meta.env.DEV) return false
   try {
@@ -63,6 +71,13 @@ export function installDevSpeed(): void {
   const clock = createClock(realNow())
   const wait = (ms?: number): number => (ms ?? 0) / (on ? DEV_SPEED : 1)
   performance.now = () => clock.at(realNow())
+  shiftEvents(Event.prototype, clock.at)
+  // instant du son entendu (danse des concours) : comparé à performance.now, donc à la même heure
+  const heard = AudioContext.prototype.getOutputTimestamp
+  AudioContext.prototype.getOutputTimestamp = function () {
+    const t = heard.call(this)
+    return { contextTime: t.contextTime, performanceTime: t.performanceTime && clock.at(t.performanceTime) }
+  }
   window.requestAnimationFrame = (f) => raf((t) => f(clock.at(t)))
   window.setTimeout = ((f: TimerHandler, ms?: number, ...a: unknown[]) => timeout(f, wait(ms), ...a)) as typeof window.setTimeout
   window.setInterval = ((f: TimerHandler, ms?: number, ...a: unknown[]) => interval(f, wait(ms), ...a)) as typeof window.setInterval

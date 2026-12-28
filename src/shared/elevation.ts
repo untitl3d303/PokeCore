@@ -29,8 +29,11 @@ export function startElevation(tile: number): number {
 
 // « Hauteur précédente » du jeu (previousElevation) : dernière hauteur vraie, hors cases 0 et 15 ; un pas qui part
 // d'une case 15 ou y arrive ne change rien (ObjectEventUpdateElevation).
-export function lastElevation(prev: number, curTile: number, prevTile: number): number {
-  if (curTile === 15 || prevTile === 15 || curTile === 0) return prev
+// `ds` : les cartes DS n'ont de hauteur qu'autour des ponts, tout le reste vaut 0. Loin du pont on est revenu au sol (3) :
+// sans cela, qui a traversé un pont restait dessiné par-dessus les arbres et les toits.
+export function lastElevation(prev: number, curTile: number, prevTile: number, ds = false): number {
+  if (curTile === 15 || prevTile === 15) return prev
+  if (curTile === 0) return ds ? 3 : prev
   return curTile
 }
 

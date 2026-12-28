@@ -1,5 +1,6 @@
 // Ambiances de terrain de Platine : brouillard matériel de la DS (selon la profondeur) et voile d'image par-dessus.
-// La DS voit un sol plat d'une caméra fixe : la profondeur ne dépend que de la distance au nord ou au sud du joueur.
+// La profondeur d'un point dépend de sa distance au nord ou au sud du joueur, et de sa hauteur : un arbre, plus proche
+// de la caméra que le sol à ses pieds, sort du brouillard.
 
 /** Réglage de caméra lu dans la ROM (distances en unités du monde : 16 = une case). */
 export interface DsFieldCamera {
@@ -11,9 +12,16 @@ export interface DsFieldCamera {
   far: number
 }
 
+export interface DsFog {
+  cam: DsFieldCamera
+  offset: number
+  slope: number
+  color: [number, number, number] // 0 à 1
+}
+
 export interface DsAmbience {
   when?: number // montrée seulement si la météo affichée est celle-ci (brouillard : Anti-Brume l'enlève)
-  fog?: { png: string; top: number; height: number } // dégradé 1 px de large ; top = px au nord du joueur
+  fog?: DsFog
   veil?: {
     png: string // 256 px de large
     w: number
@@ -24,8 +32,8 @@ export interface DsAmbience {
   }
 }
 
-/** Profondeur (le long du regard) du sol situé `north` unités au nord du joueur. */
-export const viewDepth = (cam: DsFieldCamera, north: number): number => cam.distance + north * Math.cos(cam.pitch)
+/** Profondeur (le long du regard) d'un point situé `north` unités au nord du joueur et `rise` au-dessus de ses pieds. */
+export const viewDepth = (cam: DsFieldCamera, north: number, rise = 0): number => cam.distance + north * Math.cos(cam.pitch) - rise * Math.sin(cam.pitch)
 
 /** Valeur du tampon Z de la DS (15 bits, celle que compare le brouillard). */
 export function zBuffer(cam: DsFieldCamera, d: number): number {
@@ -39,6 +47,23 @@ export function fogAlpha(z: number, offset: number, slope: number): number {
   const t = Math.min(31, Math.max(0, (z - offset) / (0x400 >> slope) - 1))
   return (t * 4) / 128
 }
+
+// Les panneaux des personnages sont dessinés 4 unités plus près que leur place (la matrice de projection est décalée).
+const NEARER = 4
+/** Densité (0 à 1) sur un personnage, la même sur toute son image. */
+export function spriteFog({ cam, offset, slope }: DsFog, north: number, rise: number): number {
+  const d = viewDepth(cam, north, rise)
+  const span = cam.far - cam.near
+  const pull = NEARER * 0x4000 * (cam.ortho ? 2 / span : (cam.far + cam.near) / span / d)
+  return fogAlpha(zBuffer(cam, d) - pull, offset, slope)
+}
+
+// Relief d'une pièce de carte, une image : rouge et vert = hauteur (0 : rien de dessiné, donc pas de brouillard),
+// bleu = part du pixel qui passe devant les personnages.
+export const DS_LIFT = 0.6 // un point haut de h est dessiné 0,6 h plus haut dans l'image
+export const RELIEF_ZERO = 1024
+export const RELIEF_UNIT = 16
+export const packHeight = (h: number): number => Math.max(1, Math.min(0xffff, Math.round((h + RELIEF_ZERO) * RELIEF_UNIT)))
 
 /** Bande de sol que montre l'écran DS : px au nord (haut) et au sud (bas, négatif) du joueur. */
 export function screenExtent(cam: DsFieldCamera): { top: number; bottom: number } {

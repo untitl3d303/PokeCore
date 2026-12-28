@@ -166,7 +166,7 @@ import { DEWFORD_SPECIALS } from '@shared/dewfordTrend'
 import { EM_NAME_RATER_SHOW, PARTY_SPECIALS } from '@shared/partySpecials'
 import { isConfirmKey, menuDirection, yesNoCursor } from './menuNav'
 import BadgeScreen, { BADGES } from './BadgeScreen'
-import { SINNOH_BADGE, SINNOH_FORCE_BIKE_GATE, SINNOH_GYM_CLOCK, SINNOH_STRENGTH } from '@shared/sinnohFlags'
+import { SINNOH_BADGE, SINNOH_FORCE_BIKE_GATE, SINNOH_GYM_CLOCK, SINNOH_GYM_WATER, SINNOH_STRENGTH } from '@shared/sinnohFlags'
 import { sinnohHost } from './sinnohHost'
 import { inUnys, unysMissing, unysTurnBack } from './unysTalk'
 import { unysCastCell, unysSpotShow, unysSpotTake } from './unysSpots'
@@ -227,7 +227,7 @@ import { bindFps } from './fpsControl'
 import { useCoopGame, type CoopLaunch } from './useCoopGame'
 import { onMap, onMapAround } from '@shared/coop/presence'
 import type { HotbarSlot, SafariStatus } from '@shared/api'
-import ItemIcon from './ItemIcon'
+import { FieldMenu, FieldRail, HotbarBand } from './FieldMenu'
 import { SAFARI_ENTER, SAFARI_EXIT } from '@shared/safari'
 import { isSafariFeederSpecial, safariFeederSpecial } from './safariHost'
 import { runSafariScript, type SafariScript } from './safariRun'
@@ -815,7 +815,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           gym: (kind, arg) => {
             const vars = story.current?.vars
             if (kind === 1 && vars) vars[SINNOH_GYM_CLOCK] = Math.min(4, (vars[SINNOH_GYM_CLOCK] ?? 0) + 1)
-            sceneRef.current?.gymCommand(kind, arg)
+            return sceneRef.current?.gymCommand(kind, arg)
           }
         }
       }),
@@ -2850,6 +2850,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           unysWild: res.map.unysWild,
           dark: res.map.dark,
           bikeOk: res.map.bikeOk,
+          bikeRoad: res.map.bikeRoad,
           runOk: res.map.runOk,
           runShoes: () => story.current?.flags.includes(sys.current.runShoes) ?? false,
           counters: res.map.counters,
@@ -2858,6 +2859,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           askHeadbutt: (x, y) => headbutt(sinnohMoves(), x, y), // HeartGold : sans effet sans arbres
           gymWon: () => story.current?.flags.includes(SINNOH_BADGE + 4) ?? false,
           gymClock: () => story.current?.vars[SINNOH_GYM_CLOCK] ?? 0,
+          gymWater: {
+            get: () => { const v = story.current?.vars[SINNOH_GYM_WATER]; return v ? v - 1 : undefined },
+            set: (level) => { if (story.current) story.current.vars[SINNOH_GYM_WATER] = level + 1 }
+          },
           dsMarsh: res.map.dsMarsh,
           tramStop: () => tramStop(story.current?.vars[SINNOH_TRAM_VAR]),
           dwState: () => story.current, // Monde Distorsion
@@ -3062,7 +3067,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         console.info(`[carte] ${here.group}-${here.index} prête en ${Math.round(performance.now() - t0)} ms`)
         // pendant qu'on marche : prépare les cartes voisines du prochain passage de bord
         window.setTimeout(() => {
-          if (!cancelled) void prefetchAround(m, (img, cell) => void (gameRef.current && mapTexture(gameRef.current.textures, img, cell, false)))
+          if (!cancelled) void prefetchAround(m, (img, cell) => void (gameRef.current && mapTexture(gameRef.current.textures, img, cell, false)), () => sceneRef.current?.getTile() ?? null)
         }, 400)
       } catch (e) {
         console.error("Carte impossible à afficher", e)
@@ -3178,30 +3183,6 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             <HudIcon name="invite" />
           </button>
         )}
-        <button
-          type="button"
-          tabIndex={-1}
-          title={tr('Équipe', 'Team')}
-          onClick={(e) => {
-            e.currentTarget.blur()
-            setTeamOpen(true)
-          }}
-          className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
-        >
-          <HudIcon name="team" />
-        </button>
-        <button
-          type="button"
-          tabIndex={-1}
-          title={tr('Sac', 'Bag')}
-          onClick={(e) => {
-            e.currentTarget.blur()
-            setBagOpen(true)
-          }}
-          className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
-        >
-          <HudIcon name="bag" />
-        </button>
         {sceneOk && res0.current?.pyramid && (
           <PyramidMenu
             info={res0.current.pyramid}
@@ -3230,18 +3211,6 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             </button>
           </>
         )}
-        <button
-          type="button"
-          tabIndex={-1}
-          title={tr('Dresseur', 'Trainer')}
-          onClick={(e) => {
-            e.currentTarget.blur()
-            openBadges()
-          }}
-          className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
-        >
-          <HudIcon name="badges" />
-        </button>
         {quick && (
           <button
             type="button"
@@ -3256,63 +3225,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             <HudIcon name="star" plain />
           </button>
         )}
-        {hasDex && (
-          <button
-            type="button"
-            tabIndex={-1}
-            title={word('Dex')}
-            onClick={(e) => {
-              e.currentTarget.blur()
-              setDexOpen(true)
-            }}
-            className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
-          >
-            <HudIcon name="dex" />
-          </button>
-        )}
-        {hasMap && (
-          <button
-            type="button"
-            tabIndex={-1}
-            title={tr('Carte', 'Map')}
-            onClick={(e) => {
-              e.currentTarget.blur()
-              openMap()
-            }}
-            className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100 hover:bg-slate-700"
-          >
-            <HudIcon name="map" />
-          </button>
-        )}
-        {hotbar.some((h) => h) && (
-          <div className="hud-key flex gap-1 rounded-lg bg-slate-900/70 p-1" title={tr('Raccourcis : touches 1 à 0 (assigner depuis le Sac)', 'Shortcuts: keys 1 to 0 (assign from the Bag)')}>
-            {hotbar.map((h, i) => (
-              <button
-                key={i}
-                type="button"
-                tabIndex={-1}
-                disabled={!h || h.count < 1}
-                onClick={(e) => {
-                  e.currentTarget.blur()
-                  fireHotbar(i)
-                }}
-                title={h ? `${h.name} ×${h.count}` : tr('Vide', 'Empty')}
-                className={`hud-slot ${h ? '' : 'hud-slot-empty'} relative h-9 w-9 rounded bg-slate-800/80 ${h && h.count > 0 ? 'hover:bg-slate-700' : 'opacity-40'}`}
-              >
-                {h && <ItemIcon n={h.num} size={32} />}
-                <span className="absolute left-0.5 top-0 text-[9px] font-bold text-slate-300">{(i + 1) % 10}</span>
-                {h && <span className="absolute bottom-0 right-0.5 text-[9px] font-bold text-white">{h.count}</span>}
-              </button>
-            ))}
-          </div>
-        )}
         {repel && (
           <span className="hud-key inline-flex items-center gap-1.5 rounded-lg bg-slate-800/80 px-3 py-1 text-sm text-slate-100" title={tr("Pas restants de l'effet Repousse", 'Steps left on the Repel effect')}>
             <HudIcon name="repel" />{repel.steps}
           </span>
         )}
       </div>
-      <div className={`pointer-events-none absolute right-3 top-3 flex-col items-end gap-2 [&>*]:pointer-events-auto ${bareScreen ? 'hidden' : 'flex'}`}>
+      <FieldRail hidden={bareScreen} top={<>
       {coopRt.active && dest && (
         <CoopPanel
           here={dest}
@@ -3345,7 +3264,20 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         />
       )}
       <ChainBadge />
-      </div>
+      </>}>
+      {!spectating && (
+        <FieldMenu
+          entries={[
+            { icon: 'team', label: tr('Équipe', 'Team'), open: () => setTeamOpen(true) },
+            { icon: 'bag', label: tr('Sac', 'Bag'), open: () => setBagOpen(true) },
+            { icon: 'card', label: tr('Dresseur', 'Trainer'), open: openBadges },
+            ...(hasDex ? [{ icon: 'dex' as const, label: word('Dex'), open: () => setDexOpen(true) }] : []),
+            ...(hasMap ? [{ icon: 'map' as const, label: tr('Carte', 'Map'), open: () => openMap() }] : [])
+          ]}
+        />
+      )}
+      </FieldRail>
+      <HotbarBand slots={hotbar} fire={fireHotbar} hidden={bareScreen || spectating || fieldCovered || screenOpen || scriptScreen || settingsOpen || duelOpen || menu !== null || choice !== null || ending !== null} />
       <SinnohWatch hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} story={() => story.current} here={currentLocation} />
       <JohtoGear idle={() => !!sceneRef.current?.isIdle()} apply={applyCall} hasMap={hasMap} openMap={() => openMap()} hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} story={() => story.current} at={() => destRef.current} />
       <ShinyHuntPanel hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />

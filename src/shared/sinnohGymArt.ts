@@ -8,8 +8,34 @@ export interface GymPiece {
   frames: number
 }
 
+/** Salle dont le niveau d'eau change (Verchamps) : cadre en pixels de la carte, images en base64. */
+export interface GymRelief {
+  x: number
+  y: number
+  w: number
+  h: number
+  heights: string // hauteur de chaque pixel du décor, en gris (shared/sinnohGymWater)
+  fronts: GymFront[] // par niveau d'eau : ce qui passe devant les personnages
+  flow?: GymFlow
+}
+
+/** Surface de l'eau qui défile (animation du modèle dans la ROM). */
+export interface GymFlow {
+  map: string // image de la pièce « water » : rouge et vert = point de la texture, là où l'eau se voit
+  tile: string // la texture
+  shifts: [number, number][] // glissement en points de texture, une entrée par trentième de seconde, en boucle
+}
+
+/** Décor qui cache les personnages, une bande par rangée de cases, empilées dans une seule image. */
+export interface GymFront {
+  png: string
+  bands: { row: number; x: number; y: number; w: number; h: number; at: number }[] // place sur la carte ; at = ligne dans l'image
+}
+
 export interface GymArt {
+  relief?: GymRelief
   pieces: Record<string, GymPiece>
+  camera?: { distance: number; pitch: number } // Joliberges : caméra de la salle, pour les étages vus d'en haut
   se: Record<string, number> // bruitage -> numéro de séquence de la ROM
 }
 

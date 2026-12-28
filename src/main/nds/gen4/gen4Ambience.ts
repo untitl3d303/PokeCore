@@ -192,20 +192,12 @@ const FOREST = 23
 const SCRIPT_EFFECT = 26
 const BEHIND_H = 1024
 
-const rgb = (c: number): number[] => [0, 5, 10].map((s) => Math.round((((c >> s) & 31) * 255) / 31))
+const rgb = (c: number): [number, number, number] => [(c & 31) / 31, ((c >> 5) & 31) / 31, ((c >> 10) & 31) / 31]
 
-function fogImage(cam: DsFieldCamera, f: NonNullable<EffectParams['fog']>): DsAmbience['fog'] {
-  const { top, bottom } = screenExtent(cam)
-  const height = Math.round(top - bottom)
-  const img = canvas(1, height)
-  const [r, g, b] = rgb(f.color)
-  let any = false
-  for (let y = 0; y < height; y++) {
-    const a = Math.round(fogAlpha(zBuffer(cam, viewDepth(cam, top - y - 0.5)), f.offset, f.slope) * 255)
-    any ||= a > 0
-    img.rgba.set([r, g, b, a], y * 4)
-  }
-  return any ? { png: pngUrl(img), top: Math.round(top), height } : undefined
+// rien si l'écran de la DS n'en montre nulle part
+function fogOf(cam: DsFieldCamera, f: NonNullable<EffectParams['fog']>): DsAmbience['fog'] {
+  const far = fogAlpha(zBuffer(cam, viewDepth(cam, screenExtent(cam).top)), f.offset, f.slope)
+  return far > 0 ? { cam, offset: f.offset, slope: f.slope, color: rgb(f.color) } : undefined
 }
 
 function veilImage(rom: NdsRom, [pal, chr, scr]: number[], behind: boolean): { png: string; w: number; h: number } {
@@ -232,6 +224,15 @@ export function scriptForcesEffect(rom: NdsRom, header: ZoneHeader): boolean {
 const cache = new WeakMap<NdsRom, Map<string, DsAmbience | undefined>>()
 
 /** Ambiance d'une zone pour son numéro de météo (déjà celui du jour) ; undefined = rien à ajouter. */
+/** Caméra de la zone, lue dans la table du jeu ; undefined si elle n'est pas trouvée. */
+export function zoneCamera(rom: NdsRom, header: ZoneHeader): DsFieldCamera | undefined {
+  try {
+    return weatherCode(rom).cameras[header.camera]
+  } catch {
+    return undefined
+  }
+}
+
 export function zoneAmbience(rom: NdsRom, header: ZoneHeader, weather: number): DsAmbience | undefined {
   try {
     return readAmbience(rom, header, weather)
@@ -253,7 +254,7 @@ function readAmbience(rom: NdsRom, header: ZoneHeader, weather: number): DsAmbie
   const p = effectParams(rom, w)
   const out: DsAmbience = {}
   if (w === 14 || w === 15) out.when = WEATHER.fogHorizontal
-  if (p.fog) out.fog = fogImage(cam, p.fog)
+  if (p.fog) out.fog = fogOf(cam, p.fog)
   const set = c.images[c.effects[w].bg]
   if (set && p.eva) {
     const behind = BEHIND.includes(w)

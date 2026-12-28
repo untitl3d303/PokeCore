@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.8.16
+- Boutique refaite
+- Nouvelles icônes de menu
+- Raccourcis en bas
+- Noms de lieux corrigés
+- Réapprendre une attaque corrigé
+
 ## 0.8.15
 - Accès à Atalanopolis corrigé
 - Écran scindé à deux

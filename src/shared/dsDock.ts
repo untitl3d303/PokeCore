@@ -24,6 +24,18 @@ export const PANEL = { x: 187, w: 69, icon: 1, pp: 15, back: { x: 189, y: 31, w:
  */
 export const dockFit = (width: number, height: number, dpr: number): { k: number; cols: number; rows: number } => fillFit(width, height, dpr, BAND.w, BAND.h, width)
 
+/** Ce que la bande dépasse de son emplacement, en pixels CSS : elle est calée en bas, donc elle mange le bas de la scène. */
+export function dockOver(width: number, height: number, dpr: number): number {
+  const f = dockFit(width, height, dpr)
+  return Math.max(0, (f.rows * f.k) / dpr - height)
+}
+
+/**
+ * De combien remonter les cadres du joueur (pixels CSS) pour que le plus bas reste entier au-dessus de la bande.
+ * bottom : sous le bas de la scène de la console (négatif = au-dessus), en pixels de console ; u : pixels CSS par pixel de console.
+ */
+export const boxLift = (bottom: number, over: number, u: number): number => Math.max(0, bottom * u + over)
+
 /** Où tombe la bande de 256x48 dans une image plus grande : au centre. */
 export const dockOrigin = (dst: { width: number; height: number }): { x: number; y: number } => ({ x: Math.floor((dst.width - BAND.w) / 2), y: Math.floor((dst.height - BAND.h) / 2) })
 

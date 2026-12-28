@@ -34,7 +34,7 @@ export interface FieldHostDeps {
   flashOn: () => boolean
   defog: () => void
   onBike: () => boolean
-  gym: (kind: number, arg: number) => void
+  gym: (kind: number, arg: number) => Promise<void> | void // fini quand la main revient au joueur
   setBike: (on: boolean) => void
 }
 

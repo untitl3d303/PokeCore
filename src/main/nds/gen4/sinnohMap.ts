@@ -3,7 +3,7 @@ import { EMPTY_EVENTS } from '@shared/mapEvents'
 import type { MapConnection, MapData, WarpEvent } from '@shared/maps'
 import { DYNAMIC_MAP } from '../../../shared/dynamicWarp'
 import { SINNOH_HOME_ZONE, sinnohMapId } from '@shared/sinnoh'
-import { isGen4Distortion } from '../../../shared/gen4Songs'
+import { GEN4_CYCLING_ROAD_ZONE, isGen4Distortion } from '../../../shared/gen4Songs'
 import type { NdsRom } from '../ndsRom'
 import { distortionLayout, type Layout } from './gen4DistortionMap'
 import { distortionArt } from './gen4DistortionArt'
@@ -153,6 +153,7 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
     connections: layout ? [] : connectionsOf(w, zone, m, map),
     dw: layout ? distortionData(rom, layout) : undefined,
     bikeOk: (flags & 0x1000) !== 0,
+    bikeRoad: zoneId === GEN4_CYCLING_ROAD_ZONE && !isHgss(rom) ? map.tiles.map((t) => (t?.kind === ROAD_KIND ? 1 : 0)) : undefined,
     flyOk: (flags & 0x8000) !== 0, // VOL : dehors seulement, comme sur DS
     runOk: (flags & 0x2000) !== 0,
     dark: zone.weather === WEATHER_DARK || undefined,
@@ -165,6 +166,8 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
     pcs: map.tiles.flatMap((t, i) => (t?.kind === PC_KIND ? [{ x: i % width, y: Math.floor(i / width), id: 0 }] : []))
   }
 }
+
+const ROAD_KIND = 0x71 // tablier de pont : dans cette zone, seule la piste en est faite
 
 const HERO_HOUSE = 414
 

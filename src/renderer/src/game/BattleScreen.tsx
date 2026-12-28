@@ -19,6 +19,7 @@ import ModernHealthBox from './ModernHealthBox'
 import GbaTextbox from './GbaTextbox'
 import DsBattleBand from './DsBattleBand'
 import DsHealthLayer from './DsHealthLayer'
+import { dockOver } from '@shared/dsDock'
 import DsLevelUpLayer from './DsLevelUpLayer'
 import type { LevelStats } from '@shared/levelStats'
 import { useDsSkin } from './dsSkin'
@@ -1455,6 +1456,7 @@ export default function BattleScreen({ group, index, onTallGrass, onWater, tileB
             caught={Boolean(foeCaught)}
             edge={edge}
             sceneW={SCENE_W}
+            over={gen4 && pixelW && frameW ? dockOver(frameW, (pixelW * STRIP_H) / SCENE_W, window.devicePixelRatio || 1) : 0}
           />
         )}
         {unys && (

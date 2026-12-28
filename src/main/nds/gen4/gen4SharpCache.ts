@@ -8,7 +8,7 @@ import { SHARP_PIECE, SHARP_TILES, sharpName, type PieceSpot, type SharpImages, 
 import type { NdsRom } from '../ndsRom'
 import { blockKey, planOf, readFixed, type Ctx } from './gen4Compose'
 import { BLOCK_PX, renderBlock, type BlockImage } from './gen4Render'
-import { renderPiece } from './gen4Sharp'
+import { renderPiece, renderRelief } from './gen4Sharp'
 
 /** À augmenter quand le dessin net change : les anciens dossiers ne sont plus relus. */
 export const SHARP_VERSION = 3
@@ -73,7 +73,7 @@ export function sharpDir(versionDir: string, o: SharpOptions): string {
   mkdirSync(dir, { recursive: true })
   const now = new Date()
   utimesSync(dir, now, now)
-  const ours = new RegExp(`^k[2-8]-aa[01]-s[012]-r${SHARP_VERSION}$`)
+  const ours = new RegExp(`^k[1-8]-aa[01]-s[012]-r${SHARP_VERSION}$`)
   const others = readdirSync(net, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== name)
   const age = (n: string): number => {
     try {
@@ -149,4 +149,20 @@ export function composeSharp(rom: NdsRom, cacheDir: string, zone: number, at: Pi
   save(file + '.top.png', out?.top ?? Buffer.alloc(0))
   save(file + '.png', out?.png ?? Buffer.alloc(0))
   return out
+}
+
+/** Relief d'une pièce (cartes à brouillard), rangé à côté d'elle ; null : rien à cet endroit. */
+export function composeRelief(rom: NdsRom, cacheDir: string, zone: number, at: PieceSpot, o: SharpOptions): Buffer | null {
+  const p = planOf(rom, cacheDir, zone)
+  const spot = pieceAt(p, at)
+  if (!spot) return null
+  const { bx, bz, n } = spot
+  const key = blockKey(p.c, bx, bz)
+  const file = join(sharpDir(p.c.dir, o), `${key}-${n}.relief.png`)
+  const kept = read(file)
+  if (kept !== undefined) return kept
+  const img = renderRelief(p.c.rom, p.c.m, bx, bz, p.c.areaAt, n, o, x1Block(p.c, bx, bz, key))
+  const png = img && encodePngRgba(img.size, img.size, Buffer.from(img.data.buffer))
+  save(file, png ?? Buffer.alloc(0))
+  return png
 }

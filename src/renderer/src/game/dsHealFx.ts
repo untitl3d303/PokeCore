@@ -14,7 +14,7 @@ export function setDsHeal(scene: MapScene, art: DsHealArt | undefined): void {
   else arts.delete(scene)
 }
 
-async function texture(scene: MapScene, key: string, s: DsHealSheet): Promise<boolean> {
+export async function dsSheetTexture(scene: MapScene, key: string, s: DsHealSheet): Promise<boolean> {
   const image = new Image()
   image.src = `data:image/png;base64,${s.pngBase64}`
   await image.decode()
@@ -34,8 +34,8 @@ function viewAt(s: DsHealSheet, ms: number): number {
 export async function playDsHeal(scene: MapScene, count: number): Promise<void> {
   const art = arts.get(scene)
   if (!art) return
-  if (!(await texture(scene, 'ds-heal-ball', art.ball))) return
-  const tv = art.screen && (await texture(scene, 'ds-heal-screen', art.screen)) ? art.screen : null
+  if (!(await dsSheetTexture(scene, 'ds-heal-ball', art.ball))) return
+  const tv = art.screen && (await dsSheetTexture(scene, 'ds-heal-screen', art.screen)) ? art.screen : null
   const shown: Phaser.GameObjects.Image[] = []
   const add = (x: number, y: number, key: string, view: number): Phaser.GameObjects.Image => {
     const img = scene.add.image(x, y, key, view).setOrigin(0, 0).setDepth(101)

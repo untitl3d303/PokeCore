@@ -41,7 +41,7 @@ export async function unysBpShop(kind: number, act?: ShopAct): Promise<ShopView>
   }
   const buy = rows.map(({ id, price }): ShopLine => {
     const key = itemKey(id)
-    return { key, num: itemNumberOf(key), name: itemLabel(key, names), price, owned: save.items[key] ?? 0 }
+    return { key, num: itemNumberOf(key), name: itemLabel(key, names), price, owned: save.items[key] ?? 0, desc: names?.itemDescs?.[itemNumberOf(key)] || undefined }
   })
   return { money: points(), unit: 'PCo', buy, sell: [], message }
 }

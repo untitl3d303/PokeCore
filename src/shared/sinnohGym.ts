@@ -35,9 +35,14 @@ const SIZE = 32
 const CLOCK_X = 5 // coin du cadran dans la salle
 const CLOCK_Y = 7
 const FOUNTAIN_Y = 19
-// Verchamps : dalles à hauteur fixe (comportement -> niveau) ; partout ailleurs on flotte dès que l'eau dépasse
-// le sol. Une hauteur d'étage (0, 32, 64) devient l'« élévation » 3, 5 ou 7 de la carte ; 0 = rampe.
-const TILE_LEVEL: Record<number, number> = { 0x56: 0, 0x57: 1, 0x58: 2 }
+// Verchamps, règles de la console. L'eau arrête le joueur dès qu'elle dépasse le sol d'une case de bassin (0x59) ;
+// ailleurs (ponts de bois flottants) elle le porte. Un passage (0x56 à 0x58) ne se prend que depuis sa propre hauteur.
+// Un pas est refusé à partir de 20 unités de dénivelé. Une hauteur d'étage (0, 32, 64) devient l'« élévation »
+// 3, 5 ou 7 de la carte ; 0 = rampe.
+const POOL = 0x59
+export const GYM_GATES: Record<number, number> = { 0x56: 0, 0x57: 32, 0x58: 64 }
+export const GYM_WATER = 32 // montée de l'eau par niveau
+const CLIFF = 20
 const ELEVATION = [3, 5, 7]
 
 const same = (p: Cell, x: number, y: number): boolean => p[0] === x && p[1] === y
@@ -118,18 +123,34 @@ export function gymBlocked(data: GymData, s: GymState, x: number, y: number): bo
         const [rx, ry, w, h] = data.regions[i]
         return x >= rx && x < rx + w && y >= ry && y < ry + h
       }) ? true : undefined
+    case 'pastoria': {
+      const i = y * SIZE + x
+      const water = s.level * GYM_WATER
+      if (data.kinds[i] === POOL) return data.heights[i] < water ? true : undefined
+      const gate = GYM_GATES[data.kinds[i]]
+      return gate !== undefined && Math.max(data.heights[i], water) !== gate ? true : undefined
+    }
     default: return undefined
   }
 }
 
+/** Verchamps : hauteur où l'on se tient sur chaque case, portée par l'eau (`water`, en unités du jeu). */
+export function gymHeights(data: GymData, water: number): number[] | undefined {
+  return data.kind === 'pastoria' ? data.heights.map((h) => Math.max(h, water)) : undefined
+}
+
 /** Hauteurs de la salle selon l'eau ; undefined : celles de la carte. */
 export function gymElevations(data: GymData, s: GymState): number[] | undefined {
-  if (data.kind !== 'pastoria') return undefined
-  return data.heights.map((h, i) => {
-    const tile = TILE_LEVEL[data.kinds[i]]
-    if (tile !== undefined) return ELEVATION[tile]
-    const at = Math.max(h, s.level * 32)
-    return at % 32 ? 0 : ELEVATION[at / 32] ?? 0
+  return gymHeights(data, s.level * GYM_WATER)?.map((h) => (h % 32 ? 0 : ELEVATION[h / 32] ?? 0))
+}
+
+/** Bords infranchissables selon l'eau (codes de shared/tileWalls) ; undefined : ceux de la carte. */
+export function gymWalls(data: GymData, s: GymState, width = SIZE): number[] | undefined {
+  const at = gymHeights(data, s.level * GYM_WATER)
+  return at?.map((h, i) => {
+    const east = i % width < width - 1 && Math.abs(h - at[i + 1]) >= CLIFF
+    const south = i + width < at.length && Math.abs(h - at[i + width]) >= CLIFF
+    return east && south ? 7 : east ? 1 : south ? 4 : 0
   })
 }
 
@@ -172,7 +193,7 @@ export function gymPush(data: GymData, s: GymState, x: number, y: number, dir: s
 }
 
 /** Arrivée sur une case : une plateforme de Joliberges emporte le joueur vers son autre position. */
-export function gymStep(data: GymData, s: GymState, x: number, y: number): { state: GymState; to: Cell } | null {
+export function gymStep(data: GymData, s: GymState, x: number, y: number): { state: GymState; to: Cell; plate: number } | null {
   if (data.kind !== 'canalave') return null
   const k = data.platforms.findIndex((p, i) => {
     const at = s.inB[i] ? p.b : p.a
@@ -180,7 +201,7 @@ export function gymStep(data: GymData, s: GymState, x: number, y: number): { sta
   })
   if (k < 0) return null
   const to = s.inB[k] ? data.platforms[k].a : data.platforms[k].b
-  return { state: { ...s, level: to[2], inB: s.inB.map((v, i) => (i === k ? !v : v)) }, to: [to[0], to[1]] }
+  return { state: { ...s, level: to[2], inB: s.inB.map((v, i) => (i === k ? !v : v)) }, to: [to[0], to[1]], plate: k }
 }
 
 /** Bouton : couleur de la case (Verchamps), quart de tour (Rivamar : 0 = +1, 1 = -1, 2 = +2), horloge (Vestigion). */
@@ -220,8 +241,9 @@ export function gymMarks(data: GymData, s: GymState, width = SIZE, height = SIZE
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
         const kind = data.kinds[y * width + x]
-        if (kind && data.heights[y * width + x] < s.level * 32) one(x, y, 'eau')
-        if (TILE_LEVEL[kind] === s.level) one(x, y, 'plateforme') // dalle à la hauteur de l'eau
+        if (data.heights[y * width + x] >= s.level * GYM_WATER) continue
+        if (kind === POOL) one(x, y, 'eau')
+        else if (kind === 0) one(x, y, 'plateforme') // pont flottant
       }
   }
   return out

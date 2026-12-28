@@ -11,7 +11,7 @@ export const fieldHost: HostPart = (op, args, d) => {
     case 'flashOn': return f.flashOn() ? 1 : 0
     case 'defog': f.defog(); return 0
     case 'onBike': return f.onBike() ? 1 : 0
-    case 'gym': f.gym(Number(args[0]), Number(args[1])); return 0
+    case 'gym': return Promise.resolve(f.gym(Number(args[0]), Number(args[1]))).then(() => 0)
     case 'setBike': f.setBike(Number(args[0]) !== 0); return 0
   }
   return null

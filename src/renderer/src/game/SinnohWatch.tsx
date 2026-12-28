@@ -36,11 +36,19 @@ function keep(key: string, value: string): void {
   }
 }
 
+/** Agrandissement de la montre ouverte, en pixels d'écran. */
+const openScale = (dpr: number): number => Math.max(1, Math.round((window.innerHeight * dpr * 0.33) / WATCH_H))
+/** Place prise en bas à droite par la montre ouverte et son bouton, en pixels de la page. */
+export function watchRoom(): number {
+  const dpr = window.devicePixelRatio || 1
+  return (WATCH_H * openScale(dpr)) / dpr + 40
+}
+
 function useScale(): { open: number; tab: number; dpr: number } {
   const read = (): { open: number; tab: number; dpr: number } => {
     const dpr = window.devicePixelRatio || 1
-    const open = Math.max(1, Math.round((window.innerHeight * dpr * 0.33) / WATCH_H))
-    return { open, tab: Math.max(1, Math.floor(open / 2)), dpr }
+    const open = openScale(dpr)
+    return { open, tab: Math.max(2, Math.ceil(open * 0.75)), dpr } // rangée : jamais sous le double, sinon trop petite
   }
   const [s, set] = useState(read)
   useEffect(() => {

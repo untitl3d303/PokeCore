@@ -135,6 +135,9 @@ const CLIFF = 20
 const SHAFT = 400
 
 const DECK = 16 // écart de hauteur (une case) à partir duquel deux plaques font deux étages
+// Case de pont en pente : la Piste Cyclable (Route 206) descend jusqu'à 15,5 au-dessus du sol, c'est encore un pont.
+const LOW_DECK = 15
+const TALL = 32 // hauteur à l'écran du plus grand personnage de terrain
 
 /**
  * Hauteurs d'une zone. `heights[i]` = hauteurs possibles de la case (unités du jeu). Ponts : 15 sur les cases à deux
@@ -144,8 +147,9 @@ export function relief(heights: number[][], tiles: (Tile | null)[], colls: numbe
   const n = heights.length
   const around = (i: number): number[] =>
     [i % width > 0 ? i - 1 : -1, i % width < width - 1 ? i + 1 : -1, i - width, i + width].filter((j) => j >= 0 && j < n)
-  const two = heights.map((h, i) => h.length > 1 && h[h.length - 1] - h[0] >= DECK && !!tiles[i] && !tiles[i]!.blocked && tileKind(tiles[i]!.kind).type !== 'arene')
-  const deck = two.map((v, i) => v && tileKind(tiles[i]!.kind).type.startsWith('pont'))
+  const bridge = (i: number): boolean => !!tiles[i] && tileKind(tiles[i]!.kind).type.startsWith('pont')
+  const two = heights.map((h, i) => h.length > 1 && h[h.length - 1] - h[0] >= (plates && bridge(i) ? LOW_DECK : DECK) && !!tiles[i] && !tiles[i]!.blocked && tileKind(tiles[i]!.kind).type !== 'arene')
+  const deck = two.map((v, i) => v && bridge(i))
   const queue = deck.flatMap((v, i) => (v ? [i] : []))
   for (let q = 0; q < queue.length; q++)
     for (const j of around(queue[q]))
@@ -178,7 +182,9 @@ export function relief(heights: number[][], tiles: (Tile | null)[], colls: numbe
         if (Math.abs(heights[j][0] - h[h.length - 1]) < DECK / 2) top.add(j - strip[q])
         else if (Math.abs(heights[j][0] - h[0]) < DECK / 2) under.add(j - strip[q])
       }
-    if (top.size > 1 && under.size > 1) for (const j of strip) deck[j] = true
+    // Une simple marche (moins de CLIFF) se monte et se descend sur la console : ce n'est pas un pont.
+    const step = plates && strip.every((j) => heights[j][heights[j].length - 1] - heights[j][0] < CLIFF)
+    if (!step && top.size > 1 && under.size > 1) for (const j of strip) deck[j] = true
   }
 
   // Hauteur unique de chaque autre case, en partant des cases sûres et de proche en proche.
@@ -227,6 +233,19 @@ export function relief(heights: number[][], tiles: (Tile | null)[], colls: numbe
           elev[j] = 4
         }
     })
+  // Au bout sud d'un pont, la route est dessinée par-dessus ceux qui passent dessous : sur cette longueur aussi on est en
+  // haut (4), sinon la couche haute ne saurait pas qui cacher. On s'arrête où la route rejoint le sol.
+  deck.forEach((v, i) => {
+    if (!v || !plates) return
+    const [low, high] = [heights[i][0], heights[i][heights[i].length - 1]]
+    let last = high
+    for (let k = 1; k <= Math.ceil((LIFT * (high - low) + TALL) / 16); k++) {
+      const j = i + k * width
+      if (j >= n || deck[j] || !onFoot(j) || elev[j] === 3 || Math.abs(one[j]! - last) >= CLIFF || Math.abs(one[j]! - high) >= Math.abs(one[j]! - low)) return
+      last = one[j]!
+      if (around(j).every((a) => elev[a] !== 3 || Math.abs(one[a]! - last) >= CLIFF)) elev[j] = 4
+    }
+  })
   // Une case d'en haut et une d'en bas au même niveau et côte à côte se bloqueraient : on les libère.
   const level = elev.slice()
   level.forEach((e, i) => {

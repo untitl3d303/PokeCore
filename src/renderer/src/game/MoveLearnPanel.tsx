@@ -119,7 +119,12 @@ export default function MoveLearnPanel({ uid, only, onDone }: Props) {
             <MoveRow key={o.label + i} m={o.m} label={o.label} active={i === cursor} onClick={o.run} onHover={() => setCursor(i)} />
           ))}
         </div>
-        <MoveInfo move={options[Math.min(cursor, options.length - 1)]?.m?.id ?? asking?.id} />
+        {/* place fixe : une fiche plus ou moins haute ferait bouger la liste sous la souris, qui changerait de ligne sans fin */}
+        {options.length > 0 && (
+          <div className="h-40 shrink-0 overflow-auto">
+            <MoveInfo move={options[Math.min(cursor, options.length - 1)]?.m?.id ?? asking?.id} />
+          </div>
+        )}
         <p className="text-xs text-slate-400">{tr('↑↓ : choisir · Entrée : valider · Échap : ', '↑↓: choose · Enter: confirm · Esc: ')}{asking && queue ? tr('ne pas apprendre', "don't learn") : tr('retour', 'back')}</p>
       </div>
     </div>

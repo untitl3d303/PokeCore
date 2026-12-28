@@ -6,7 +6,8 @@ import { doorShots, type DoorShot } from './gen4Doors'
 import { CELL, CellSet, Recorder, type AnimCell } from './gen4AnimCells'
 import { readTiles, type MapMatrix } from './gen4Maps'
 import { makeCanvas, type Canvas } from './gen4Raster'
-import { tileKind } from './gen4Tiles'
+import { cellOf, relief } from './sinnohTiles'
+import { tileKind, type Tile } from './gen4Tiles'
 import type { NdsRom } from '../ndsRom'
 import { fillGaps } from '../hgss/hgssGaps'
 import { gappyArea } from './gen4Area'
@@ -28,9 +29,11 @@ export interface Stand {
   tz: number
   h: number // hauteur de ses pieds
   deck: number | null // hauteur du tablier au-dessus de lui
+  over?: boolean // au bout d'un pont, en haut : dessiné par-dessus la couche haute, elle ne le concerne pas
 }
 
 const PANEL = 28 // hauteur d'un personnage à l'écran, en pixels
+const WIDE = 32 // un compagnon, un vélo : deux cases de large, une demi-case de chaque côté de la sienne
 const DEPTH = 12 // place du personnage dans sa case, depuis le bord nord
 // Une surface au ras du sol ne cache personne. 12 : les fleurs sont des plaques à plat posées 12 unités au-dessus
 // du sol ; en masque 2D elles ne coupaient que le milieu du corps, pieds visibles dessous.
@@ -42,6 +45,7 @@ const OVER = 16 // sous un pont, tout ce qui est nettement plus haut que les pie
  * personnages qui le couvriraient, le plus proche en profondeur ; il est caché si la surface est devant lui
  * (plus au sud et au-dessus du sol). Tablier : un pixel d'une case à deux niveaux, au-dessus de quelqu'un qui
  * passe dessous, va toujours dans la couche haute (ceux du tablier sont dessinés par-dessus elle).
+ * Ce qui déborde de la case d'un personnage large est caché de même, si personne à cette place n'en serait gêné.
  */
 export function topMask(c: Canvas, stands: Stand[], k = 1): Uint8Array {
   // k : image dessinée à k pixels par pixel du jeu (décor net), hauteurs comprises
@@ -50,38 +54,66 @@ export function topMask(c: Canvas, stands: Stand[], k = 1): Uint8Array {
   const cols = Math.ceil(c.w / tile)
   const col0 = c.x0 / tile
   const rows: (Stand[] | undefined)[] = new Array(cols * c.h)
+  const sides: (Stand[] | undefined)[] = new Array(cols * 2 * c.h) // par demi-case : personnages larges voisins, ou grands
   const bridges = new Set(stands.filter((s) => s.deck !== null).map((s) => `${s.tx},${s.tz}`))
   for (const s of stands) {
     const x = s.tx - col0
-    if (x < 0 || x >= cols) continue
+    if (s.over || x < -1 || x > cols) continue
     const feet = Math.round(((s.tz + 1) * TILE - LIFT * s.h) * k) - c.y0
-    for (let y = Math.max(0, feet - PANEL * k); y < Math.min(c.h, feet); y++) (rows[y * cols + x] ??= []).push(s)
+    for (let y = Math.max(0, feet - WIDE * k); y < Math.min(c.h, feet); y++) {
+      const body = y >= feet - PANEL * k
+      if (body && x >= 0 && x < cols) (rows[y * cols + x] ??= []).push(s)
+      for (let half = x * 2 - 1; half < x * 2 + 3; half++)
+        if (half >= 0 && half < cols * 2 && (!body || half >> 1 !== x)) (sides[y * cols * 2 + half] ??= []).push(s)
+    }
   }
   for (let y = 0; y < c.h; y++)
     for (let x = 0; x < c.w; x++) {
       const i = y * c.w + x
       const h = c.height[i]
       const list = rows[y * cols + Math.floor(x / tile)]
-      if (!list || h === -Infinity) continue
+      const side = sides[y * cols * 2 + Math.floor((x * 2) / tile)]
+      if ((!list && !side) || h === -Infinity) continue
       const z = c.y0 + y + 0.5 + LIFT * h
-      let near = list[0]
-      let best = Infinity
-      for (const s of list) {
-        const d = Math.abs(z - (s.tz * TILE + DEPTH) * k)
-        if (d < best) {
-          best = d
-          near = s
+      const front = (s: Stand): boolean => z > (s.tz * TILE + DEPTH) * k && h > (s.h + ABOVE) * k
+      const under = (s: Stand): boolean => s.deck !== null && h >= (s.h + OVER) * k
+      const hides = (some: Stand[]): boolean => {
+        let near = some[0]
+        let best = Infinity
+        for (const s of some) {
+          const d = Math.abs(z - (s.tz * TILE + DEPTH) * k)
+          if (d < best) {
+            best = d
+            near = s
+          }
         }
+        return front(near) || (some.some(under) && bridges.has(`${Math.floor((c.x0 + x) / tile)},${Math.floor(z / tile)}`))
       }
-      const front = z > (near.tz * TILE + DEPTH) * k && h > (near.h + ABOVE) * k
-      const deck = bridges.has(`${Math.floor((c.x0 + x) / tile)},${Math.floor(z / tile)}`) && list.some((s) => s.deck !== null && h >= (s.h + OVER) * k)
-      if (front || deck) out[i] = 1
+      if (list && hides(list)) out[i] = 1
+      else if (side && hides(side) && (!list || list.every((s) => front(s) || under(s)))) out[i] = 1
     }
   return out
 }
 
-/** Cases occupables d'un bloc (portes comprises). */
-export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, altitude: number | undefined): Stand[] {
+/** Marque ceux qui sont en haut au bout d'un pont : mêmes hauteurs que la carte jouée (sinnohTiles). */
+export function markOver(stands: Stand[], tiles: Map<string, Tile>): Stand[] {
+  if (!stands.some((s) => s.deck !== null)) return stands
+  const [x0, z0] = [Math.min(...stands.map((s) => s.tx)), Math.min(...stands.map((s) => s.tz))]
+  const width = Math.max(...stands.map((s) => s.tx)) - x0 + 1
+  const n = (Math.max(...stands.map((s) => s.tz)) - z0 + 1) * width
+  const heights: number[][] = Array.from({ length: n }, () => [])
+  const cells: (Tile | null)[] = new Array(n).fill(null)
+  for (const s of stands) {
+    const i = (s.tz - z0) * width + s.tx - x0
+    heights[i] = s.deck === null ? [s.h] : [s.h, s.deck]
+    cells[i] = tiles.get(`${s.tx},${s.tz}`) ?? null
+  }
+  const { elevations } = relief(heights, cells, cells.map((t) => cellOf(t, false).coll), width, true)
+  return elevations ? stands.map((s) => (s.deck === null && elevations[(s.tz - z0) * width + s.tx - x0] === 4 ? { ...s, over: true } : s)) : stands
+}
+
+/** Cases occupables d'un bloc (portes comprises) ; `tiles` reçoit ce qu'elles sont. */
+export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, altitude: number | undefined, tiles?: Map<string, Tile>): Stand[] {
   const plates = readPlates(rom, land)
   const alt = blockAltitude(altitude)
   const out: Stand[] = []
@@ -89,6 +121,7 @@ export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, a
     if (t.blocked && tileKind(t.kind).type !== 'porte') return
     const tx = i % 32
     const tz = i >> 5
+    tiles?.set(`${bx * 32 + tx},${bz * 32 + tz}`, t)
     const hs = tileHeights(plates, tx, tz)
     const low = (hs[0] ?? 0) + alt
     const high = (hs[hs.length - 1] ?? 0) + alt
@@ -104,7 +137,7 @@ export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, a
 export function renderBlock(rom: NdsRom, m: MapMatrix, bx: number, bz: number, areaAt: (i: number) => number, moving = true): BlockImage {
   const c = makeCanvas(bx * BLOCK_PX, bz * BLOCK_PX, BLOCK_PX, BLOCK_PX)
   if (moving) c.rec = new Recorder(BLOCK_PX, BLOCK_PX, c.color)
-  const stands: Stand[] = []
+  let stands: Stand[] = []
   const near: { x: number; z: number; i: number; land: number }[] = []
   const list: Instance[] = []
   for (let z = bz - 1; z <= bz + 1; z++)
@@ -118,7 +151,9 @@ export function renderBlock(rom: NdsRom, m: MapMatrix, bx: number, bz: number, a
   // d'abord tout l'opaque, ensuite les surfaces transparentes (ombres, eau...)
   drawScene(rom, c, list)
   if (gappyArea(rom, areaAt(bz * m.width + bx))) fillGaps(c.color, BLOCK_PX, BLOCK_PX)
-  for (const b of near) stands.push(...blockStands(rom, b.land, b.x, b.z, m.altitudes?.[b.i]))
+  const tiles = new Map<string, Tile>()
+  for (const b of near) stands.push(...blockStands(rom, b.land, b.x, b.z, m.altitudes?.[b.i], tiles))
+  stands = markOver(stands, tiles)
   const top = topMask(c, stands)
   const set = new CellSet()
   c.rec?.cells(set, top)

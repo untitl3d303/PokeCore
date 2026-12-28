@@ -34,6 +34,7 @@ import { DroughtFx } from './droughtFx'
 import { DsSkyFx } from './dsSkyFx'
 import { DsAmbienceFx } from './dsAmbienceFx'
 import type { DsAmbience } from '@shared/dsAmbience'
+import type { SharpMap } from '@shared/sharpDecor'
 import { newThunder, stepThunder, type ThunderState } from '@shared/thunder'
 import { audio } from '../audio'
 
@@ -136,7 +137,8 @@ export class WeatherFx {
   constructor(
     private scene: Phaser.Scene,
     private isPlayer: (o: Phaser.GameObjects.GameObject) => boolean,
-    private hero: () => { x: number; y: number } | undefined = () => undefined
+    private hero: () => Phaser.GameObjects.Sprite | undefined = () => undefined,
+    private decor?: SharpMap // carte DS : pièces à demander pour le relief du brouillard
   ) {
     onChange = this.listener
     scene.events.once('shutdown', () => this.destroy())
@@ -411,7 +413,7 @@ export class WeatherFx {
     this.sky?.place()
     if (ambience !== this.amb?.data) {
       this.amb?.destroy()
-      this.amb = ambience ? new DsAmbienceFx(this.scene, ambience, this.hero) : null
+      this.amb = ambience ? new DsAmbienceFx(this.scene, ambience, this.decor, this.hero) : null
     }
     this.amb?.place(ambience?.when === undefined || ambience.when === this.shown)
     this.ash?.place()

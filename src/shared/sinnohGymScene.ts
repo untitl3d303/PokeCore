@@ -2,7 +2,8 @@
 // pendant un mouvement) puis les images à poser. Logique pure, partagée avec les captures des tests.
 import { BAG_STEP, PRESS } from './sinnohGymMotion'
 import type { GymData, GymState } from './sinnohGym'
-import { gymPoint, type GymPiece } from './sinnohGymArt'
+import { GYM_LIFT, gymPoint, type GymPiece } from './sinnohGymArt'
+import { FLOOR_H, floorAhead, floorShown, onPlane, planeScale } from './sinnohGymLift'
 
 export interface GymView {
   hour: number // aiguille des heures, en heures
@@ -14,7 +15,10 @@ export interface GymView {
   tires: [number, number, number][] // case et image de la chute (-1 : debout)
   swing: { bag: number; piece: string; frame: number } | null // sac en train de se balancer
   press: number[] // enfoncement du bouton de chaque niveau d'eau
-  plates: [number, number][]
+  plates: [number, number, number][] // case et étage (à virgule pendant un trajet)
+  height: number // hauteur du joueur à Joliberges, en points
+  view: number // et celle de la vue, qui la suit avec retard
+  eye: [number, number] // point regardé, en pixels de la carte
   balls: [number, number, number][] // case et image d'éclatement (0 entière)
 }
 
@@ -27,7 +31,7 @@ export interface GymSprite {
   angle?: number // degrés, sens des aiguilles d'une montre
   frame?: number
   alpha?: number
-  crop?: [number, number] // coin d'un carré de 16 pris dans l'image, posé tel quel au coin (x, y)
+  scale?: number
 }
 
 const TILE = 16
@@ -39,12 +43,20 @@ export const BALL_END = 11
 export const ballFrame = (t: number): number => BALL_STEPS.filter((s) => t >= s).length - 1
 
 export function gymView(data: GymData, s: GymState): GymView {
-  const view: GymView = { hour: 0, minute: 0, water: s.level * 32, turn: s.level, level: s.level, bags: s.bags, tires: s.tires.map(([x, y]) => [x, y, -1]), swing: null, press: [0, 1, 2].map((l) => (l === s.level ? PRESS : 0)), plates: [], balls: [] }
+  const view: GymView = { hour: 0, minute: 0, water: s.level * 32, turn: s.level, level: s.level, bags: s.bags, tires: s.tires.map(([x, y]) => [x, y, -1]), swing: null, press: [0, 1, 2].map((l) => (l === s.level ? PRESS : 0)), plates: [], balls: [], height: s.level * FLOOR_H, view: s.level * FLOOR_H, eye: [256, 256] }
   if (data.kind === 'eterna') [view.hour, view.minute] = data.times[s.level] ?? [0, 0]
-  if (data.kind === 'canalave') view.plates = data.platforms.map((p, i) => [(s.inB[i] ? p.b : p.a)[0], (s.inB[i] ? p.b : p.a)[1]])
+  if (data.kind === 'canalave') view.plates = data.platforms.map((p, i) => [...(s.inB[i] ? p.b : p.a)])
   if (data.kind === 'snowpoint') view.balls = data.balls.filter((b) => !s.broken.includes(b[0])).map(([, x, y]) => [x, y, 0])
   return view
 }
+
+/** Joliberges : place et taille, à l'écran, de ce qui se trouve à la hauteur `at`. */
+export function gymPlane(data: GymData, v: GymView, at: number): { scale: number; place(p: readonly [number, number]): [number, number] } {
+  const scale = planeScale(at, v.view, data.art?.camera)
+  return { scale, place: (p) => onPlane(p, at, v.view, v.eye, scale, GYM_LIFT) }
+}
+
+const AHEAD = 60 // devant les personnages : étage encore au-dessus de leur tête
 
 /** Images à poser ; `width` = largeur de la carte en cases. */
 export function gymSprites(data: GymData, s: GymState, v: GymView, width: number): GymSprite[] {
@@ -66,16 +78,7 @@ export function gymSprites(data: GymData, s: GymState, v: GymView, width: number
       const at = gymPoint(x * TILE + 8, y * TILE + 8, data.heights[y * width + x] ?? 0)
       // sous l'eau : le bouton reste vu à travers elle
       add(`button${i}`, `button${level}`, at, FLOOR - 0.001, { frame: Math.round(v.press[level]) })
-    })
-    const water = pieces.water
-    if (water)
-      data.heights.forEach((h, i) => {
-        if (!data.kinds[i] || h >= v.water - 0.5) return
-        const x = i % width
-        const y = Math.floor(i / width)
-        const [px, py] = gymPoint(x * TILE, y * TILE, v.water)
-        add(`water${i}`, 'water', [px, py], FLOOR, { crop: [x * TILE - 256 + water.ax, y * TILE - 256 + water.ay] })
-      })
+    }) // l'eau elle-même : shared/sinnohGymWater
   } else if (data.kind === 'veilstone') {
     v.tires.forEach(([x, y, fall], i) =>
       fall < 0 ? solid(`tire${i}`, 'tire', x, y) : solid(`tire${i}`, 'topple', x, y, { frame: Math.min((pieces.topple?.frames ?? 1) - 1, Math.floor(fall / BAG_STEP)) }))
@@ -85,11 +88,20 @@ export function gymSprites(data: GymData, s: GymState, v: GymView, width: number
       else solid(`bag${i}`, 'bag', x, y, { frame: 0 })
     })
   } else if (data.kind === 'canalave') {
-    if (v.level > 0) add('floor', `floor${v.level}`, [256, 256], FLOOR - 0.002)
+    // étages empilés, du plus bas au plus haut, chacun suivi de ses plateformes ; le rez-de-chaussée est le décor
+    const depth = (floor: number): number => (floorAhead(floor, v.height) ? AHEAD + floor : 0.006 + floor * 0.002)
+    for (let f = 1; f <= 3; f++) {
+      if (!floorShown(f, v.height)) continue
+      const { scale, place } = gymPlane(data, v, f * FLOOR_H)
+      const [x, y] = place([256, 256])
+      add(`floor${f}`, `floor${f}`, [x, y], depth(f), { scale })
+    }
     data.platforms.forEach((p, i) => {
-      if ((s.inB[i] ? p.b : p.a)[2] !== s.level) return
-      const [x, y] = v.plates[i]
-      add(`plate${i}`, `plate${p.model}`, [x * TILE + 8, y * TILE + 8], FLOOR)
+      const [x, y, h] = v.plates[i]
+      const floor = Math.floor(h + 1e-6)
+      if (!floorShown(floor, v.height)) return
+      const { scale, place } = gymPlane(data, v, h * FLOOR_H)
+      add(`plate${i}`, `plate${p.model}`, place([x * TILE + 8, y * TILE + 8]), depth(floor) + 0.001, { scale })
     })
   } else if (data.kind === 'sunyshore') {
     data.gears.forEach((g, i) => {

@@ -14,4 +14,14 @@ export interface DsHealArt {
   screen: (DsHealSheet & { x: number; y: number }) | null
 }
 
+/** Écran d'un ordinateur : allumage puis extinction, au coin (x, y) de la carte ; (tx, ty) : case du meuble. */
+export interface DsPcArt {
+  tx: number
+  ty: number
+  x: number
+  y: number
+  on: DsHealSheet
+  off: DsHealSheet
+}
+
 export const DS_TICK_MS = 1000 / 30
