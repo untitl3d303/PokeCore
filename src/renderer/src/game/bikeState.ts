@@ -45,8 +45,9 @@ export function setCycling(on: boolean, kind: BikeKind = 'plain'): void {
 }
 
 // Durée d'un pas du vélo Course (images GBA), selon la transition du jeu (GetMachBikeTransition) :
-// - 'up' : case enchaînée dans le même sens -> cran + 1 (MachBikeTransition_TrySpeedUp, sMachBikeSpeeds) ;
-// - 'slow' : virage lancé ou flèche lâchée -> cran - 1, le vélo continue (MachBikeTransition_TrySlowDown) ;
+// - 'up' : case enchaînée, même en tournant -> cran + 1 (MachBikeTransition_TrySpeedUp, sMachBikeSpeeds) : un virage pris en
+//   roulant ne ralentit pas (ROM FR 0x8118E3E), sinon on tomberait dans les sols fendus du Pilier Céleste ;
+// - 'slow' : flèche lâchée -> cran - 1, le vélo continue (MachBikeTransition_TrySlowDown) ;
 // - 'start' : départ arrêté -> cran 0.
 export function machStep(mode: 'up' | 'slow' | 'start'): number {
   if (mode === 'up') machLevel = Math.min(machLevel + 1, MACH_TILE_FRAMES.length - 1)

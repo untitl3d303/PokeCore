@@ -4,6 +4,11 @@ import { EM_STEP_WARPS } from './gameProfile'
 // Trou : MetatileBehavior_IsFallWarp (0x805A284) teste le comportement 0x66 ; TryPushBoulder (0x805BE12) laisse un rocher
 // y entrer même si la case est bloquée, puis la chute du rocher (0x806DE4C) le retire de l'étage.
 export const FALL_WARP = 0x66
+// Chute lancée par un script (warphole). 0xFF 0xFF (MAP_UNDEFINED, les sols fendus d'Émeraude) = l'étage posé par setholewarp ;
+// null si la carte n'en a pas posé.
+export function holeTarget(group: number, map: number, fixed: { group: number; map: number } | null): { group: number; map: number } | null {
+  return group === 0xff && map === 0xff ? fixed : { group, map }
+}
 // Interrupteur de la Route Victoire : un rocher posé dessus lance le script de la case (0x806DE94 compare à 0x20).
 export const STRENGTH_BUTTON = 0x20
 

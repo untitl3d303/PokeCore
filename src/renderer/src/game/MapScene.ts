@@ -462,7 +462,6 @@ export default class MapScene extends Phaser.Scene {
   private gait: Gait = 'walk' // allure du pas en cours (ROM : marche, course, vélo, Surf)
   private stepDur = 0 // durée du pas en cours (ms)
   private coast = false // vélo Course : case faite sur l'élan (aucune flèche tenue)
-  private lastStepDir: Direction | null = null // sens du pas précédent (vélo Course : le cran de vitesse suit)
   private poseKey = ''
   private down = heldKeys
   private turn = newTurnState() // touche tapée = tourner, maintenue = avancer
@@ -654,7 +653,6 @@ export default class MapScene extends Phaser.Scene {
     if (arrived && carryFacing) this.facing = carryFacing
     if (arrived) {
       this.stepFlip = carryFlip // le pied suivant alterne comme si la carte n'avait pas changé
-      this.lastStepDir = this.facing // vélo Course : l'élan continue
       this.borderArrival = true
       dropHitch() // le temps de préparer la scène n'est pas rattrapé en accéléré
     }
@@ -3711,10 +3709,10 @@ export default class MapScene extends Phaser.Scene {
     const chained = this.stepCarryFrame === this.game.loop.frame
     const carry = chained ? this.stepCarry : 0
     this.stepCarry = 0
-    // vélo Course : 16, 8 puis 4 images par case tant qu'on enchaîne dans le même sens
+    // vélo Course : 16, 8 puis 4 images par case tant qu'on enchaîne, virages compris
     const mach = !jump && this.gait === 'bike' && bikeKind() === 'mach'
     const ds = !jump && !fx && this.gait === 'bike' && bikeKind() === 'ds'
-    this.stepDur = this.iceDir && this.gym ? this.gym.iceMs : fx ? fx.dur * GBA_FRAME_MS : jump ? 2 * STEP_MS : ds ? dsBikeStep(this.coast, !chained) * GBA_FRAME_MS : mach ? machStep(!chained ? 'start' : this.coast || this.lastStepDir !== this.facing ? 'slow' : 'up') * GBA_FRAME_MS : stepMs(this.gait)
+    this.stepDur = this.iceDir && this.gym ? this.gym.iceMs : fx ? fx.dur * GBA_FRAME_MS : jump ? 2 * STEP_MS : ds ? dsBikeStep(this.coast, !chained) * GBA_FRAME_MS : mach ? machStep(!chained ? 'start' : this.coast ? 'slow' : 'up') * GBA_FRAME_MS : stepMs(this.gait)
     const dev = getDevMove()
     this.devRate = dev.fast && isRunHeld(this.down) ? DEV_FAST_RATE : 1
     this.stepDur /= this.devRate
@@ -3722,7 +3720,6 @@ export default class MapScene extends Phaser.Scene {
       this.devMarked = true
       void window.api.devTaint()
     }
-    this.lastStepDir = this.facing
     this.coast = false
     this.follower?.step(px, py, nx, ny, this.stepDur, jump)
     this.walk = {
@@ -3837,6 +3834,11 @@ export default class MapScene extends Phaser.Scene {
         }
         this.mapData.stepWeather?.(this.tx, this.ty)
         this.mapData.stepBehavior?.(behaviorOfAttr(this.mapData.wildAttr?.[this.ty * this.mapData.width + this.tx]), this.tx, this.ty)
+        if (this.mapData.emerald && this.mapData.hasFrameScript?.()) {
+          // sol fendu : la chute part de cette case, avant tout autre pas, script de case ou rencontre (ProcessPlayerFieldInput)
+          this.nextFrameHook = 0
+          return
+        }
         const step = this.mapData.onStep
         if (step && (this.mapData.hasStepScript?.(this.tx, this.ty) ?? true)) {
           void this.runHook(() => step(this.tx, this.ty)).then((ran) => {

@@ -251,7 +251,7 @@ import { EM_CRACKED_FLOOR, sysIds, type SysIds } from '@shared/gameProfile'
 import { collectAsh, stepChange } from '@shared/stepFx'
 import { EM_DRAW_ICE_CRACKS, ICE_DELAY_FRAMES, crackedIceCells, icefallCells, iceStep, markIceVisited } from '@shared/iceGym'
 import { DRAW_ICEFALL_CRACKS, resortStep, tanobyAsleep } from '@shared/seviiSide'
-import { FALL_WARP } from '@shared/warpTiles'
+import { FALL_WARP, holeTarget } from '@shared/warpTiles'
 import { STARTER_SPECIAL, starterOf, swapStarterNames, swapStarterSpecies, type StarterSwap } from '@shared/ending'
 import { setRomWords, word } from '@shared/lang/words'
 import { nationalOf } from '@shared/dexOrder'
@@ -1023,10 +1023,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         const sc = sceneRef.current
         if (!sc || silent) return
         let { group, map } = w
-        if (w.kind === 'warphole' && group === 0x7f && map === 0x7f) {
-          // warphole MAP_UNDEFINED : destination posée par setholewarp (sinon, comme le jeu, la dernière sortie : rien ici)
-          if (!holeWarp.current) return
-          ;({ group, map } = holeWarp.current)
+        if (w.kind === 'warphole') {
+          const to = holeTarget(group, map, holeWarp.current)
+          if (!to) return
+          ;({ group, map } = to)
+          setCycling(false) // on arrive à pied (ResetInitialPlayerAvatarState)
         }
         const req: TransitionRequest =
           w.warpId !== 255

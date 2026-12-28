@@ -1,5 +1,9 @@
 # Notes de version
 
+## 0.8.17
+- Sols fissurés d'Émeraude corrigés
+- Virages à vélo corrigés
+
 ## 0.8.16
 - Boutique refaite
 - Nouvelles icônes de menu
