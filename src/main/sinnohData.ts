@@ -4,6 +4,9 @@ import { johtoCostume, johtoDecor } from './nds/hgss/hgssDecor'
 import { seenZones } from '@shared/coop/seenZones'
 import { tr } from '@shared/lang/tr'
 import { DS_FOG, DS_SKY } from '@shared/sinnohField'
+import { dailyWeather, zoneAmbience } from './nds/gen4/gen4Ambience'
+import { DIPLOMA_ZONE, diplomaImages } from './nds/gen4/gen4Diploma'
+import { HGSS_DIPLOMA_ZONE, hgssDiplomaImages } from './nds/hgss/hgssDiploma'
 import { PET_NO_BURROW } from '@shared/johtoFollower'
 import { WEATHER } from '@shared/weather'
 import type { MapData, MapDataResult } from '@shared/maps'
@@ -13,6 +16,8 @@ import { join } from 'path'
 import { cacheDirFor } from './mapCache'
 import { SEABREAK_DIR, isSeabreakZone, seabreakRom } from './nds/gen4/sinnohSeabreak'
 import type { NdsRom } from './nds/ndsRom'
+import { ANTENNA_DIR, antennaRom, isAntennaGone } from './nds/hgss/hgssAntenna'
+import { LAKE_DIR, isLakeLow, isTideZone, lakeRom } from './nds/hgss/hgssLake'
 import { hgssArt } from './nds/hgss/hgssArt'
 import { johtoGymScripts, johtoIceBlocks, johtoRockHoles } from './nds/hgss/johtoGymRoutes'
 import { johtoLoadWeather } from './nds/hgss/hgssWeather'
@@ -22,6 +27,8 @@ import { dsRegion, isJohto } from './sinnohPlay'
 import { readZoneHeaders } from './nds/gen4/gen4Maps'
 import { readGen4Names } from './nds/gen4/gen4Names'
 import { johtoSafariMap } from './johtoSafariMap'
+import { marshData } from './nds/gen4/gen4Marsh'
+import { soundPlates } from './nds/gen4/dsSoundPlates'
 import { getSinnohImages, sinnohAnimOf } from './nds/gen4/sinnohImages'
 import { gen4Daylight } from './nds/gen4/gen4Daylight'
 import { sinnohDoors } from './nds/gen4/sinnohDoors'
@@ -30,9 +37,14 @@ import { sinnohNewStart, sinnohRivalName } from './nds/gen4/sinnohNewGame'
 import { sinnohHome, sinnohMap, type SinnohMap } from './nds/gen4/sinnohMap'
 import { gymData, gymPresses } from './nds/gen4/gen4GymData'
 import { sinnohPeople, type SinnohPeople } from './nds/gen4/sinnohPeople'
+import { villaRoom } from './nds/gen4/gen4Gifts'
+import { VILLA_FLAG, VILLA_ZONE } from '@shared/dsGifts'
+import { sinnohFlag } from '@shared/sinnohFlags'
 import { sinnohStartState } from './nds/gen4/sinnohScripts'
 import { sinnohWildRates } from './nds/gen4/gen4Wild'
 import { sinnohSheets } from './nds/gen4/sinnohSheets'
+import { isUnderZone } from '../shared/sinnohUnder'
+import { underMapData } from './sinnohUnderData'
 import { flySpots } from './nds/gen4/sinnohFly'
 import { hgssFlySpots } from './nds/hgss/hgssFly'
 import { listRoms, romPathOf } from './romStore'
@@ -102,6 +114,7 @@ export async function sinnohInitialState(): Promise<{ flags: number[]; vars: Rec
 export async function getSinnohMapData(romPath: string, sha1: string, group: number, index: number, girl: boolean): Promise<MapDataResult> {
   try {
     const zone = sinnohZone(group, index)
+    if (isUnderZone(zone)) return { status: 'ok', map: await underMapData(openRom(romPath), romPath, sha1, zone, girl) } // Souterrain
     const park = await johtoSafariMap(openRom(romPath), romPath, cacheDirFor(sha1), zone) // Parc Safari : zones de la partie
     let rom = park?.rom ?? openRom(romPath)
     // stèle gravée : la route 224 sert ses terrains « chemin ouvert » (images dans un sous-dossier du cache)
@@ -110,20 +123,34 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       rom = seabreakRom(rom)
       cacheDir = join(cacheDir, SEABREAK_DIR)
     }
+    // Acajou, repaire vidé : l'arbre à antenne n'est plus là
+    if (!park && isHgss(rom) && isAntennaGone(rom, zone, (await loadSave()).story.flags)) {
+      rom = antennaRom(rom)
+      cacheDir = join(cacheDir, ANTENNA_DIR)
+    }
+    // Lac Colère et route 43 : eau basse le mercredi (une case devenue eau ou sol remet le héros à Surfer ou à pied)
+    if (!park && isHgss(rom) && isLakeLow(rom, zone, (await loadSave()).story.flags, new Date())) {
+      rom = lakeRom(antennaRom(rom))
+      cacheDir = join(cacheDir, LAKE_DIR)
+    }
     const images = await getSinnohImages(park?.path ?? romPath, cacheDir, zone)
     const base = sinnohMap(rom, zone)
     const johto = isHgss(rom) // Johto : ni arènes ni histoire pour l'instant
     const people = peopleOf(rom, zone, base)
     const header = readZoneHeaders(rom)[zone]
-    const sky = DS_FOG.includes(header.weather) ? WEATHER.fogHorizontal : DS_SKY[header.weather]
+    const dsWeather = johto ? header.weather : dailyWeather(rom, header.weather, new Date()) // 32 à 36 : météo du jour
+    const sky = DS_FOG.includes(dsWeather) ? WEATHER.fogHorizontal : DS_SKY[dsWeather]
     const map: MapData = {
       ...base,
       // météo : numéros du moteur (brouillard, pluie, neige, cendres, sable) ; les grottes noires gardent `dark`
       // Johto : conditions d'arrivée du jeu (Lac Colère le mercredi, poussière de diamant)
       weather: johto ? johtoLoadWeather(header.name, sky, (await loadSave()).story.flags, new Date()) : sky,
+      dsAmbience: johto ? undefined : zoneAmbience(rom, header, dsWeather),
       dsFollow: johto ? (header.follow ?? 0) | (header.name.startsWith('D17R') ? PET_NO_BURROW : 0) : undefined,
       dsField: people?.fieldScripts, // Johto : vide tant que sinnohPeople n'y met rien
       dsGym: ((g) => g && { ...g, presses: gymPresses(people) })(johto ? undefined : gymData(rom, zone)),
+      dsMarsh: marshData(rom, zone),
+      dsPlates: soundPlates(rom, zone),
       wildRates: sinnohWildRates(rom, zone),
       objects: people?.objects ?? [],
       iceBlocks: johto ? johtoIceBlocks(people?.objects ?? []) : undefined,
@@ -132,6 +159,8 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       heroGirl: girl,
       scriptIr: people && johto ? johtoGymScripts(rom, zone, people.coords, people.scriptIr) : people?.scriptIr ?? null,
       counters: people?.counters,
+      tide: isHgss(rom) && isTideZone(rom, zone) ? true : undefined,
+      headbuttTrees: people?.headbuttTrees,
       anim: null,
       pcs: base.pcs,
       // Monde Distorsion : les murs dépliés sortent du décor dessiné, la caméra suit toute la carte
@@ -147,6 +176,11 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       topPngBase64: images.top && !base.dw ? images.top.toString('base64') : null, // plat : rien ne passe devant le héros
       scenery: images.scenery.map((s) => ({ x: s.x, y: s.y, pngBase64: s.png.toString('base64'), topPngBase64: s.top ? s.top.toString('base64') : null }))
     }
+    if (!johto && header.name === DIPLOMA_ZONE) map.dsDiploma = diplomaImages(rom, (await loadSave()).trainerName)
+    if (johto && header.name === HGSS_DIPLOMA_ZONE) {
+      try { map.dsDiploma = hgssDiplomaImages(rom, (await loadSave()).trainerName) } catch (e) { console.error('[johto] diplômes illisibles :', e) }
+    }
+    if (!johto && header.name === VILLA_ZONE) furnishVilla(rom, map, people, (await loadSave()).story.flags)
     return { status: 'ok', map }
   } catch (e) {
     console.error(`Sinnoh, zone ${group}-${index} :`, e)
@@ -154,6 +188,23 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       ? tr('Carte de Johto illisible : réimporte ta ROM HeartGold.', 'Could not read this Johto map: re-import your HeartGold ROM.')
       : tr('Carte de Sinnoh illisible : réimporte ta ROM Platine.', 'Could not read this Sinnoh map: re-import your Platinum ROM.') }
   }
+}
+
+/** Villa : meubles achetés dessinés, leurs cases bouchées et leur script à l'examen. */
+function furnishVilla(rom: NdsRom, map: MapData, people: SinnohPeople | null, flags: number[]): void {
+  const set = new Set(flags)
+  const { pieces, solid } = villaRoom(rom, (kind) => set.has(sinnohFlag(VILLA_FLAG + kind)))
+  map.dsVilla = pieces
+  if (!solid.length) return
+  map.collision = map.collision.slice()
+  const bgs = [...(map.events?.bgs ?? [])]
+  for (const { x, y, script } of solid) {
+    if (x < 0 || y < 0 || x >= map.width || y >= map.height) continue
+    map.collision[y * map.width + x] = 1
+    const at = people?.villaScripts?.[script]
+    if (at) bgs.push({ x, y, kind: 0, script: at })
+  }
+  if (map.events) map.events = { ...map.events, bgs }
 }
 
 /** Début d'une nouvelle partie (la chambre) et nom proposé pour le rival, lus dans la ROM ; null sans ROM. */

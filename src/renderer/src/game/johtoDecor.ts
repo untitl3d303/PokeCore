@@ -2,6 +2,9 @@
 // et obscurité de Rosalia, tenue Rocket du héros. Les images viennent de la ROM (main : nds/hgss/hgssDecor).
 import { JOHTO_CANS } from '@shared/sinnohRun/johtoGyms'
 import { JOHTO_DECOR, type DecorPatch, type JohtoDecor } from '@shared/johtoDecor'
+import { startJohtoWalls } from './johtoWalls'
+import { startJohtoArrows } from './sinnohHost/johtoProps'
+import { startJohtoGenerators } from './sinnohHost/johtoKeeps'
 import { JOHTO_ROCKET_COSTUME } from '@shared/sinnohRun/johtoPeople'
 import type Phaser from 'phaser'
 import { startJohtoBlocks, type BlocksMap } from './johtoBlocs'
@@ -55,6 +58,9 @@ export function startJohtoDecor(scene: Phaser.Scene, data: Data, sprite: JohtoSt
   if (!state) return
   const decor = data.johtoDecor
   let dry: Phaser.GameObjects.Image | null = null
+  startJohtoWalls(scene, decor?.walls, 16) // sans murs : ceux de la carte d'avant sont oubliés
+  startJohtoArrows(scene, decor?.props)
+  startJohtoGenerators(scene, decor?.props, state)
   if (decor?.park && data.collision) startJohtoBlocks(scene, data as BlocksMap)
   const showDry = (fade: number): Promise<void> => {
     if (!decor?.dry || dry) return Promise.resolve()

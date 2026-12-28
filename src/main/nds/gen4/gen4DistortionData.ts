@@ -29,6 +29,7 @@ export interface Distortion {
   maps: Map<number, DwMap>
   paths: Path[]
   falls: Fall[] // trous à rochers
+  code: Buffer // module du code qui anime la zone
 }
 
 const bounds = (b: Buffer, o: number): Bounds => ({
@@ -212,6 +213,6 @@ export function readDistortion(rom: NdsRom): Distortion {
         maps.get(zone)!.props = props(c, at)!.map((p) => ({ kind: half(c, p + 4), at: spot16(c, p + 6), cond: half(c, p + 12), value: half(c, p + 14) }))
     }
   }
-  cache.set(rom, (data = { maps, paths: paths(c, lifts), falls: falls(c, zones) }))
+  cache.set(rom, (data = { maps, paths: paths(c, lifts), falls: falls(c, zones), code: c.b }))
   return data
 }

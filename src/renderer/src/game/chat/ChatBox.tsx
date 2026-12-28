@@ -1,12 +1,13 @@
 // Chat coop en bas à gauche (semi-transparent) : onglets Salon / Équipe, annonces de capture,
 // fiches de monstre glissées depuis l'écran Équipe. T ouvre la saisie, Entrée envoie, Échap ferme.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { GameNames } from '@shared/names'
 import { STAT_LABELS } from '@shared/team'
 import { STAT_IDS } from '@shared/mon'
 import { cleanMonCard, type ChatChannel, type MonCard } from '@shared/coop/chat'
 import { TEAM_COLORS, teamOf } from '@shared/coop/teams'
 import { isPaused } from '../controls'
+import { getDialogState, subscribeDialog } from '../dialogBus'
 import { sendMon, sendText, useChat, type ChatLine } from '../../net/chatService'
 import { getRoom, isSpectator, teamMode } from '../../net/coopRoom'
 import { MON_DRAG_TYPE } from './monDrag'
@@ -26,6 +27,7 @@ export default function ChatBox({ hidden = false }: { hidden?: boolean }) {
   const [names, setNames] = useState<GameNames | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const talking = useSyncExternalStore(subscribeDialog, getDialogState).open
   const teams = teamMode()
   const channel: ChatChannel = teams ? tab : 'all'
 
@@ -61,6 +63,8 @@ export default function ChatBox({ hidden = false }: { hidden?: boolean }) {
 
   return (
     <div
+      // fenêtre étroite (moitié d'écran) : la boîte de dialogue prend toute la largeur, le chat passe au-dessus
+      style={talking && window.innerWidth < 1400 ? { bottom: 'calc(21vw + 0.5rem)', zIndex: 15 } : undefined}
       className={`absolute bottom-10 left-3 z-[25] flex w-[22rem] max-w-[45vw] flex-col rounded-xl text-[13px] text-white transition-opacity ${
         typing || dropping ? 'bg-black/60 opacity-100' : 'bg-black/30 opacity-80 hover:opacity-100'
       } ${dropping ? 'ring-2 ring-[var(--accent)]' : ''}`}

@@ -17,6 +17,7 @@ import { hgssWildPath, parseHgssWild } from './nds/hgss/hgssWild'
 import { radioArt, radioTables, radioTexts } from './nds/hgss/johtoRadioRom'
 import type { NdsRom } from './nds/ndsRom'
 import { itemKey } from './storyOps'
+import { johtoSwarmToday, swarmOn } from './johtoSwarm'
 
 /** Air entendu en ce moment (dit par la fenêtre) ; perdu à la fermeture du jeu, comme sur la console. */
 let playing: RadioMusic | null = null
@@ -52,7 +53,7 @@ const has = (save: SaveData, flag: number): boolean => save.story.flags.includes
 const badges = (save: SaveData): number => save.story.flags.filter((f) => f >= SINNOH_BADGE && f < SINNOH_BADGE + 16).length
 
 /** La ville de ce nom interne a-t-elle été visitée ? */
-const been = (d: Data, save: SaveData, name: string): boolean => (save.visitedZones ?? []).some((z) => d.zones[z]?.name === name)
+const been = (d: Data, save: SaveData, name: string): boolean => d.zones.some((z) => z.name === name && !!save.visitedZones?.includes(z.place)) // la partie retient des lieux, pas des zones
 
 /** Choix du cadran : lieu puis histoire, dans l'ordre du jeu. */
 function areaOf(d: Data, save: SaveData, zone: number): RadioArea {
@@ -149,7 +150,11 @@ export function radioShow(rom: NdsRom, save: SaveData, zone: number, station: nu
         ;[a, b] = [(a + step) % 13, (b + step) % 13]
         return [fill(t.talk[4], words), fill(t.talk[5], words)]
       })
-      return make(t.talk, t.talk[1], [t.talk[2], ...said], 'SEQ_GS_OHKIDO_RABO', { jingle: jingle(t.talk[3]) })
+      // épidémie du jour, annoncée en tête d'émission (réplique 32 : supposé)
+      const swarm = swarmOn(rom, save) ? johtoSwarmToday(rom, now.getTime()) : null
+      const at = swarm && d.names.places[swarm.place]
+      const news = swarm && at && t.talk[32] ? [fill(t.talk[32], [at, d.names.species[swarm.species]])] : []
+      return make(t.talk, t.talk[1], [t.talk[2], ...news, ...said], 'SEQ_GS_OHKIDO_RABO', { jingle: jingle(t.talk[3]) })
     }
     case SHOW.search: {
       const n = badges(save)

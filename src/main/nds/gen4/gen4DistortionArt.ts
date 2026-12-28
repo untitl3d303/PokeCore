@@ -138,6 +138,37 @@ const holds = (f: Face, s: Spot): boolean => {
   return s.x >= b.x && s.x <= b.x + b.sx && s.z >= b.z && s.z <= b.z + b.sz && s.y >= b.y && s.y <= b.y + b.sy
 }
 
+const SHADOW = 20 // rang du modèle de l'ombre de Giratina parmi ceux du Monde Distorsion
+
+/** L'ombre de Giratina vue de dessus, tournée (degrés) puis agrandie ; ox, oy : coin de l'image depuis son centre. */
+export function shadowPicture(rom: NdsRom, turn: [number, number, number], scale: number): { png: string; ox: number; oy: number } | null {
+  const m = model(rom, SHADOW)
+  if (!m) return null
+  const [ax, ay] = turn.map((d) => (d * Math.PI) / 180)
+  const spin = (p: DsMeshPart): DsMeshPart => {
+    const pos = new Float32Array(p.pos.length)
+    for (let i = 0; i < pos.length; i += 3) {
+      const [x, y, z] = [p.pos[i] * scale, p.pos[i + 1] * scale, p.pos[i + 2] * scale]
+      const [y1, z1] = [y * Math.cos(ax) - z * Math.sin(ax), y * Math.sin(ax) + z * Math.cos(ax)]
+      pos.set([x * Math.cos(ay) + z1 * Math.sin(ay), y1, z1 * Math.cos(ay) - x * Math.sin(ay)], i)
+    }
+    return { ...p, pos }
+  }
+  const flats = m.parts.map((p) => flatten(spin(p), [0, 0, 0], [1, 1, 1], (x, y, z) => [x, y, z], -4096, 4096, 0))
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const { pos: p } of flats)
+    for (let i = 0; i < p.length; i += 3) {
+      const [u, v] = [p[i], p[i + 2] - LIFT * p[i + 1]]
+      ;[x0, y0, x1, y1] = [Math.min(x0, u), Math.min(y0, v), Math.max(x1, u), Math.max(y1, v)]
+    }
+  ;[x0, y0, x1, y1] = [Math.floor(x0), Math.floor(y0), Math.ceil(x1), Math.ceil(y1)]
+  if (!(x1 > x0 && y1 > y0) || x1 - x0 > 1024 || y1 - y0 > 1024) return null
+  const c = makeCanvas(x0, y0, x1 - x0, y1 - y0)
+  for (const flat of flats) paint(c, flat, m)
+  const data = png(c)
+  return data ? { png: data, ox: x0, oy: y0 } : null
+}
+
 /** Les images posées sur le décor, du fond vers le dessus : surfaces dépliées, puis dalles et portail. */
 export function distortionArt(rom: NdsRom, l: Layout, rides: DwRide[]): DwArt[] {
   const o = l.data.offset

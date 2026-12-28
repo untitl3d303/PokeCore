@@ -17,6 +17,7 @@ export const scriptPtr = (file: number, at: number): number => ROM_BASE + file *
 export const textPtr = (bank: number, i: number): number => ROM_BASE + TEXT_BASE + bank * 0x10000 + i
 
 export interface Sources {
+  phoneRow?: (contact: number) => number[] | null // HeartGold : équipes de revanche d'un numéro
   read?: (buf: Buffer, at: number) => Command | null // lecteur d'une commande (HeartGold : le sien)
   friendPair?: (bank: number, boy: number, girl: number) => boolean // HeartGold : ces deux phrases changent avec l'ami
   stdMsg?: () => number[] // HeartGold : banques de texte communes, par rang
@@ -78,7 +79,7 @@ export class Compiler {
     return ROM_BASE + key
   }
 
-  private text(bank: number, i: number): number {
+  text(bank: number, i: number): number {
     if (!this.banks.has(bank)) {
       this.banks.add(bank)
       this.src.texts(bank).forEach((t, n) => (this.ir.texts[String(textPtr(bank, n) - ROM_BASE)] = engineText(t)))
@@ -135,6 +136,7 @@ export class Compiler {
       stdMsg: this.src.stdMsg,
       version: this.src.version,
       friendPair: this.src.friendPair,
+      phoneRow: this.src.phoneRow,
     })
     if (extra !== null) return extra
     switch (c.cmd) {

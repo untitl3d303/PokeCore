@@ -5,7 +5,7 @@ import type { BattleView } from '@shared/battle'
 import type { NetMessage } from '@shared/coop/netProtocol'
 import type { DuelAssets, DuelState, Side } from '@shared/coop/duel'
 import type { DuelLocation, DuelMsg, DuelRequest, DuelUpdate } from '@shared/coop/duelProtocol'
-import { getSnapshot as netSnapshot, getTransport, subscribe as netSubscribe } from './session'
+import { canPlay, getSnapshot as netSnapshot, getTransport, subscribe as netSubscribe } from './session'
 import type { Transport } from './transport'
 
 export interface DuelSnapshot {
@@ -37,7 +37,7 @@ export const D = (): DuelDeps =>
     onUpdate: (cb) => window.api.onDuelUpdate(cb),
     transport: getTransport,
     me: () => netSnapshot().username,
-    online: () => netSnapshot().status === 'online',
+    online: () => canPlay(netSnapshot()),
     subscribeNet: netSubscribe
   })
 export function setDuelDeps(d: DuelDeps): void {

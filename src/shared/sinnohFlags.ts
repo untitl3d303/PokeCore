@@ -37,7 +37,12 @@ export function sinnohTrainerId(engineId: number): number | null {
 // Un personnage accompagne le joueur (combats sauvages à deux) : drapeau, et variable où le script met son numéro
 // (0x50100 à 0x50102 : montre, Ligue vaincue, essaims ; 0x50200 : Monde Distorsion ; 0x50300 : Johto ; 0x50400 : applis de la montre)
 export const SINNOH_PARTNER = 0x50103
+export const SINNOH_HIGH_GEAR = 0x50104 // grand braquet du vélo enclenché
 export const SINNOH_PARTNER_VAR = 0x503f
+// Piste cyclable (drapeaux de la ROM : sur la piste, gardé en selle par la porte) et lieux cachés de la carte (0 à 3)
+export const SINNOH_ON_CYCLING_ROAD = SINNOH_FLAG_BASE + 2452
+export const SINNOH_FORCE_BIKE_GATE = SINNOH_FLAG_BASE + 2454
+export const SINNOH_HIDDEN_LOCATION = 0x50110
 
 // Badges : drapeaux 0x50000 + n (n = 0 à 7, dans l'ordre du jeu)
 export const SINNOH_BADGE = 0x50000

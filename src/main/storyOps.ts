@@ -17,12 +17,22 @@ import { getRun, shinyOddsFor } from './runStore'
 import { loadSave, writeSave } from './saveStore'
 import { noteShinyGift } from './shinyHunt'
 import { sinnohExtrasService } from './sinnohExtras'
+import { sinnohGiftService } from './sinnohGifts'
 import { sizeOp } from './sizeRecordOps'
 import { inPyramidRun, pyramidItemOp } from './pyramidBag'
 import { setSinnohAlly } from './sinnohPartner'
 import { johtoPeopleService } from './johtoPeople'
+import { marshService } from './sinnohMarsh'
+import { dsPhotoGiftService, dsPhotoService } from './dsPhoto'
+import { johtoFolkService } from './johtoFolk'
+import { johtoTallyService } from './johtoTally'
+import { johtoAthlonService } from './johtoAthlon'
+import { johtoJuiceService } from './johtoJuice'
+import { johtoTrialsService } from './johtoTrials'
+import { sinnohGirl } from './sinnohPlay'
 import { johtoStoryService } from './johtoStory'
 import { johtoSafariService } from './johtoSafari'
+import { sinnohParkService } from './sinnohPark'
 import { randomFieldItem, randomStatic } from './randomizer'
 
 // Opérations de l'histoire qui touchent à la partie (équipe, sac) : givemon, additem...
@@ -46,7 +56,10 @@ import { decorRoom, giveDecor } from './secretBaseDeco'
 import { takePowder } from '@shared/berryPowder'
 import { FIRST_BERRY_ITEM, LAST_BERRY_ITEM } from '@shared/berryTree'
 import { sinnohBerryOp } from './sinnohBerries'
+import { journalStory } from './sinnohJournal'
+import { toughWordOp } from './sinnohWords'
 import { unysStory } from './unysStory'
+import { underService } from './sinnohUnderData'
 
 const MAX_COINS = 9999
 const hasBerry = (save: { items: Record<string, number> }): boolean => {
@@ -102,6 +115,8 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
     case 'finditem': // Random : objet d'une Ball au sol (a = [script, objet d'origine])
       return randomFieldItem(a[0], a[1])
     case 'berry': return sinnohBerryOp(a) // Platine : plants de baies
+    case 'journal': return journalStory(a) // Platine : Journal
+    case 'toughword': return toughWordOp(a) // Platine : mots à la mode
     case 'additem': {
       const k = itemKey(a[0])
       save.items[k] = (save.items[k] ?? 0) + Math.max(1, a[1])
@@ -206,6 +221,6 @@ export async function storyOp(op: string, a: number[]): Promise<number> {
       setSinnohAlly(a[0])
       return 1
     default:
-      return (await unysStory(op, a, save)) ?? sealService(op, a, save) ?? (await poffinService(op, a, save)) ?? (await fashionService(op, a, save)) ?? (await sinnohService(op, a, save)) ?? (await sinnohExtrasService(op, a, save)) ?? (await johtoPeopleService(op, a, save)) ?? (await johtoStoryService(op, a, save)) ?? (await johtoSafariService(op, a, save)) ?? (await sinnohLegendService(op, a, save)) ?? (await sinnohVoyageService(op, a)) ?? (await sizeOp(op, a)) ?? 0
+      return (await sinnohParkService(op, a, save)) ?? (await underService(op, a, save)) ?? dsPhotoService(op, a, save) ?? (await dsPhotoGiftService(op, a, save)) ?? (await marshService(op, a, save, sinnohGirl())) ?? (await unysStory(op, a, save)) ?? sealService(op, a, save) ?? (await poffinService(op, a, save)) ?? (await fashionService(op, a, save)) ?? (await sinnohService(op, a, save)) ?? (await sinnohExtrasService(op, a, save)) ?? (await sinnohGiftService(op, a, save)) ?? (await johtoPeopleService(op, a, save)) ?? (await johtoStoryService(op, a, save)) ?? (await johtoFolkService(op, a, save)) ?? (await johtoAthlonService(op, a, save)) ?? (await johtoJuiceService(op, a, save)) ?? (await johtoTallyService(op, a, save, sinnohGirl())) ?? (await johtoTrialsService(op, a, save)) ??(await johtoSafariService(op, a, save)) ?? (await sinnohLegendService(op, a, save)) ?? (await sinnohVoyageService(op, a)) ?? (await sizeOp(op, a)) ?? 0
   }
 }

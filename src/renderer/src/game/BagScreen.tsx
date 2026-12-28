@@ -12,11 +12,14 @@ import MoveLearnPanel from './MoveLearnPanel'
 import type { PendingLearn } from '@shared/moveLearn'
 import type { EvoInfo } from '@shared/evolution'
 import { bikeOfKey } from '@shared/bike'
+import { DOWSING_KEY } from '@shared/johtoDowsing'
+import { JUICE_BOX_KEY } from '@shared/johtoJuice'
 import { rodOfItem, type Rod } from '@shared/fishing'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { POKEBLOCK_CASE_ITEM, WAILMER_PAIL_ITEM } from '@shared/pokeblockCase'
 import { POFFIN_CASE_ITEM } from '@shared/sinnohPoffinBox'
 import BlockCaseScreen from './BlockCaseScreen'
+import JournalScreen from './JournalScreen'
 import MonIcon from './MonIcon'
 import './bag.css'
 
@@ -27,6 +30,8 @@ interface Props {
   onBike?: (key: string) => void // vélo (Bicyclette, Course, Cross) : le Sac se ferme et le joueur monte / descend
   onFish?: (rod: Rod) => void // Cannes : le Sac se ferme et le joueur pêche (ou le refus s'affiche sur la carte)
   onVsSeeker?: () => void // Cherche VS : le Sac se ferme et l'objet s'utilise sur la carte
+  onDowsing?: () => void // HeartGold : Cherch'Objet, idem
+  onJuiceBox?: () => void // HeartGold : Boîte Noigrume, idem
   onPail?: () => void // Arrosoir (Émeraude) : le Sac se ferme et l'objet s'utilise devant l'arbre à baies
   onRuins?: (key: string) => boolean // vrai : le geste est pris par la carte
   onPoffins?: () => void // Boîte à Poffins (Platine) : le Sac se ferme et la boîte s'ouvre
@@ -66,7 +71,7 @@ const POCKETS: { id: number; readonly label: string }[] = [
 // Sac du joueur : on choisit un objet de soin, puis le monstre à soigner.
 const TOWN_MAP_ITEM = 361 // Carte : ouvre la carte de la région (Sinnoh)
 
-export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFish, onVsSeeker, onPail, onRuins, onPoffins, initialKey, choose }: Props) {
+export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFish, onVsSeeker, onDowsing, onJuiceBox, onPail, onRuins, onPoffins, initialKey, choose }: Props) {
   const [all, setAll] = useState<BagItem[] | null>(null)
   const [pocket, setPocket] = useState(() => (choose ? Math.max(0, POCKETS.findIndex((x) => x.id === choose.pocket)) : 0)) // indice dans POCKETS
   const [team, setTeam] = useState<TeamMonView[]>([])
@@ -82,6 +87,7 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
   const [learn, setLearn] = useState<PendingLearn | null>(null) // Super Bonbon : attaques de niveau à proposer
   const [giving, setGiving] = useState(false) // on choisit un monstre pour lui faire tenir l'objet
   const [caseOpen, setCaseOpen] = useState(false) // Coffret à blocs ouvert par-dessus le Sac
+  const [journal, setJournal] = useState<string[] | null>(null) // pages du Journal de Platine
 
   useEffect(() => {
     if (target === null) setGiving(false)
@@ -175,12 +181,25 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
         onVsSeeker()
         return
       }
+      if (it.id === DOWSING_KEY && it.usable && onDowsing) {
+        onDowsing()
+        return
+      }
+      if (it.id === JUICE_BOX_KEY && it.usable && onJuiceBox) {
+        onJuiceBox()
+        return
+      }
       const rod = rodOfItem(it.num)
       if (rod !== null && onFish) {
         onFish(rod)
         return
       }
       const res = await window.api.useBagItem(it.id, slot)
+      if (res.journal) {
+        setMsg('')
+        setJournal(res.journal)
+        return
+      }
       setMsg(res.message)
       if (res.learn) setLearn(res.learn)
       if (res.teleport) {
@@ -201,7 +220,7 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
         } else await afterUse(it.id)
       }
     },
-    [items, sel, refresh, afterUse, onTeleport, onBike, onFish, onVsSeeker, onPail, onTownMap, onPoffins, giving]
+    [items, sel, refresh, afterUse, onTeleport, onBike, onFish, onVsSeeker, onDowsing, onJuiceBox, onPail, onTownMap, onPoffins, giving]
   )
 
   const forgetPick = useCallback(
@@ -221,7 +240,7 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (evo || learn || caseOpen) return // évolution, attaque à apprendre ou Coffret ouverts par-dessus : ils gèrent les touches
+      if (evo || learn || caseOpen || journal) return // évolution, attaque à apprendre ou Coffret ouverts par-dessus : ils gèrent les touches
       if (forgetOpts) {
         e.preventDefault()
         if (isBackKey(e)) setForgetOpts(null)
@@ -292,10 +311,11 @@ export default function BagScreen({ onClose, onTownMap, onTeleport, onBike, onFi
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, items, team, sel, target, useOn, forgetOpts, forgetSel, forgetPick, choose, evo, learn, caseOpen, bar, refresh])
+  }, [onClose, items, team, sel, target, useOn, forgetOpts, forgetSel, forgetPick, choose, evo, learn, caseOpen, journal, bar, refresh])
 
   const overlays = (
     <>
+      {journal && <JournalScreen pages={journal} onClose={() => setJournal(null)} />}
       {learn && (
         <MoveLearnPanel
           uid={learn.uid}

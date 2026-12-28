@@ -1,7 +1,7 @@
 // Arène en réseau : l'hôte (créateur) applique reduce() de shared/arena/room et renvoie l'état à tous ;
 // les autres envoient leurs actions à l'hôte. Une seule arène à la fois, gardée ici (survit au changement d'onglet).
 import { useSyncExternalStore } from 'react'
-import { normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
+import { isValidUsername, normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
 import { createArena, cupRunning, reduce, type ArenaMsg, type ArenaState } from '@shared/arena/room'
 import type { Transport } from './transport'
 import { attachArenaBattle, setArenaLost } from './arenaBattle'
@@ -101,6 +101,8 @@ export class ArenaHost implements Room {
         void this.t.send(from, { type: 'arena-refused', error: 'not-invited' })
         return
       }
+      const mate = normalizeUsername(String(msg.duo ?? ''))
+      if (isValidUsername(mate)) this.invited.add(mate) // l'invité vient avec le joueur de son PC
       const next = reduce(this.state, { type: 'join', id: from, look: msg.look })
       if (next.lastError) void this.t.send(from, { type: 'arena-refused', error: 'full' })
       else this.apply({ type: 'join', id: from, look: msg.look })
@@ -122,8 +124,9 @@ export class ArenaGuest implements Room {
   private offs: (() => void)[]
   private done = false
   state: ArenaState | null = null
+  private early = 0 // refus reçus avant que mon partenaire, lui invité, m'ait présenté
 
-  constructor(private t: Transport, private me: string, private hostName: string, private look: number[] | null, private emit: Emit = set) {
+  constructor(private t: Transport, private me: string, private hostName: string, private look: number[] | null, private emit: Emit = set, private duo = '') {
     this.offs = [
       t.onMessage((from, msg) => this.handle(from, msg)),
       t.onPeerClose((p) => {
@@ -134,9 +137,9 @@ export class ArenaGuest implements Room {
   }
 
   // Renvoie la demande tant que l'hôte ne répond pas, puis abandonne.
-  async join(retryMs = 3000): Promise<void> {
-    for (let i = 0; i < 8 && !this.done && !this.state; i++) {
-      const ok = await this.t.send(this.hostName, { type: 'arena-join', ...(this.look ? { look: this.look } : {}) })
+  async join(retryMs = this.duo ? 800 : 3000, tries = this.duo ? 30 : 8): Promise<void> {
+    for (let i = 0; i < tries && !this.done && !this.state; i++) {
+      const ok = await this.t.send(this.hostName, { type: 'arena-join', ...(this.look ? { look: this.look } : {}), ...(this.duo ? { duo: this.duo } : {}) })
       if (!ok) return this.end('host-offline')
       if (this.state || this.done) return
       await new Promise((r) => setTimeout(r, retryMs))
@@ -150,6 +153,7 @@ export class ArenaGuest implements Room {
       this.state = msg.state
       this.emit({ state: msg.state })
     }
+    else if (msg.type === 'arena-refused' && msg.error === 'not-invited' && this.duo && this.early++ < 5) return // join() redemande
     else if (msg.type === 'arena-refused') this.end(msg.error === 'full' ? 'full' : 'not-invited')
     else if (msg.type === 'arena-closed') this.end('closed')
     else if (msg.type === 'arena-kicked') this.end('kicked')
@@ -187,10 +191,10 @@ export function createArenaRoom(t: Transport, me: string, look: number[] | null)
   room = new ArenaHost(l, me, look)
   detachBattle = attachArenaBattle(l, me, me)
 }
-export function joinArenaRoom(t: Transport, me: string, host: string, look: number[] | null): void {
+export function joinArenaRoom(t: Transport, me: string, host: string, look: number[] | null, duo = ''): void {
   leaveArena()
   const l = solid(t, me, host)
-  room = new ArenaGuest(l, me, host, look)
+  room = new ArenaGuest(l, me, host, look, set, duo)
   detachBattle = attachArenaBattle(l, me, host)
   void (room as ArenaGuest).join()
 }

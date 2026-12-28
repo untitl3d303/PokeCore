@@ -59,8 +59,11 @@ export function renumber(files: Buffer[], r: Renumber): Buffer[] {
   return Array.from({ length: r.count }, (_, i) => files[r.at(i)] ?? Buffer.alloc(0))
 }
 
-/** `rom` vient de `asGen4`. */
+const arts = new WeakSet<NdsRom>()
+
+/** `rom` vient de `asGen4` ; déjà rangée (la ROM du jeu), elle est rendue telle quelle : deux fois décalerait tout. */
 export function hgssArt(rom: NdsRom): NdsRom {
+  if (arts.has(rom)) return rom
   const files = new Map(rom.files)
   for (const [as, real] of Object.entries(HGSS_ART_PATHS)) {
     const at = rom.files.get(real)
@@ -77,5 +80,7 @@ export function hgssArt(rom: NdsRom): NdsRom {
     }
     return out
   }
-  return { ...rom, files, narc, file: (p) => rom.file(real(p)) }
+  const art: NdsRom = { ...rom, files, narc, file: (p) => rom.file(real(p)) }
+  arts.add(art)
+  return art
 }

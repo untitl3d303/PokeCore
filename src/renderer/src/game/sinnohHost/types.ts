@@ -23,6 +23,7 @@ export interface HostDeps {
   /** La machine aux trois Balls de Johto : place choisie (0 à 2), null sans écran. */
   johtoStarterCase?: () => Promise<number | null>
   askName?: (title: string, initial: string) => Promise<string | null> // saisie d'un nom ; null = gardé
+  chat?: (request: import('@shared/easyChat').ChatRequest) => Promise<number[] | null> // mots choisis
   demo: () => Promise<unknown> // démonstration de capture par le compagnon
 }
 

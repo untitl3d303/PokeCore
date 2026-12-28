@@ -1,6 +1,6 @@
 // État « à vélo » du joueur local : reste actif d'une carte à l'autre (comme le Surf), musique vélo de la ROM.
 // Émeraude : vélo Course (accélère case après case) ou Cross ; Rouge Feu : Bicyclette.
-import { cyclingMusicAllowed, MACH_TILE_FRAMES, MUS_CYCLING, type BikeKind } from '@shared/bike'
+import { cyclingMusicAllowed, DS_HIGH_GEAR_FRAMES, DS_LOW_GEAR_FRAMES, MACH_TILE_FRAMES, MUS_CYCLING, type BikeKind } from '@shared/bike'
 import { audio } from '../audio'
 
 let cycling: BikeKind | null = null
@@ -55,9 +55,32 @@ export function machStep(mode: 'up' | 'slow' | 'start'): number {
   return MACH_TILE_FRAMES[machLevel]
 }
 
+// Vélo des jeux DS : grand braquet enclenché ? (gardé dans la partie à Sinnoh, toujours vrai à Johto)
+let highGear = true
+export function setHighGear(on: boolean): void {
+  highGear = on
+  if (!on) machLevel = 0
+}
+export const inHighGear = (): boolean => highGear
+
+/** Durée d'un pas du vélo DS (images à 60) ; `fresh` : départ arrêté ; `coast` : flèche lâchée, il ralentit d'un cran avant de rouler encore. */
+export function dsBikeStep(coast: boolean, fresh = false): number {
+  if (!highGear) return DS_LOW_GEAR_FRAMES
+  if (fresh) machLevel = 0
+  if (coast) return DS_HIGH_GEAR_FRAMES[(machLevel = Math.max(machLevel - 1, 0))]
+  const frames = DS_HIGH_GEAR_FRAMES[machLevel]
+  machLevel = Math.min(machLevel + 1, DS_HIGH_GEAR_FRAMES.length - 1)
+  return frames
+}
+
+/** Pente dévalée : le grand braquet est tout de suite à fond. */
+export function dsFullSpeed(): void {
+  if (highGear) machLevel = DS_HIGH_GEAR_FRAMES.length - 1
+}
+
 // Élan : vélo Course lancé et plus aucune flèche -> encore une case dans le même sens, plus lentement.
 export function machCoasting(): boolean {
-  return cycling === 'mach' && machLevel > 0
+  return cycling === 'ds' ? highGear && machLevel >= 2 : cycling === 'mach' && machLevel > 0
 }
 
 // Arrêt net (choc, saut de corniche, carte) : le cran retombe.
@@ -68,6 +91,7 @@ export function machStop(): void {
 // Vitesse maximale du vélo Course : les sols fendus d'Émeraude tiennent (GetPlayerSpeed() == PLAYER_SPEED_FASTEST).
 // Le jeu monte son compteur dès le départ du pas : à l'arrivée du 2e pas enchaîné (cran 1), il rend déjà FASTEST.
 export function atMachTopSpeed(): boolean {
+  if (cycling === 'ds') return highGear && machLevel >= DS_HIGH_GEAR_FRAMES.length - 1
   return cycling === 'mach' && machLevel >= MACH_TILE_FRAMES.length - 2
 }
 

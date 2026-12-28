@@ -1,5 +1,10 @@
 # Notes de version
 
+## 0.8.15
+- Accès à Atalanopolis corrigé
+- Écran scindé à deux
+- Parties multi plus fluides
+
 ## 0.8.14
 - Remontée en Plongée corrigée
 - Barre de vie corrigée

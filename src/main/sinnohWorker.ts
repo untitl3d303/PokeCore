@@ -6,13 +6,12 @@ import { composeMoving, composeZone, type SinnohMoving } from './nds/gen4/gen4Co
 import type { SinnohReply, SinnohRequest } from './nds/gen4/sinnohImages'
 import type { NdsRom } from './nds/ndsRom'
 import { openGen4 } from './nds/hgss/hgssRom'
-import { SEABREAK_DIR, seabreakRom } from './nds/gen4/sinnohSeabreak'
+import { variantRom as romFor } from './nds/hgss/hgssAntenna'
 
 let open: { path: string; rom: NdsRom } | null = null
 const jobs: { id: number; steps: Generator<undefined, SinnohMoving> }[] = []
 
-// route 224 ouverte : le dossier demandé le dit, la ROM servie change avec lui
-const romFor = (rom: NdsRom, cacheDir: string): NdsRom => (cacheDir.endsWith(SEABREAK_DIR) ? seabreakRom(rom) : rom)
+// route 224 ouverte, antenne d'Acajou : le dossier demandé le dit, la ROM servie change avec lui (romFor)
 const reply = (r: SinnohReply): void => parentPort?.postMessage(r)
 const failed = (id: number, e: unknown): void => reply({ id, error: e instanceof Error ? e.message : String(e) })
 

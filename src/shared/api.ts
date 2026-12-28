@@ -202,10 +202,14 @@ export const IPC = {
   sinnohSeals: 'sinnoh:seals',
   sinnohPoffins: 'sinnoh:poffins',
   sinnohContest: 'sinnoh:contest',
+  dsPhoto: 'ds:photo',
+  dsFlight: 'ds:flight',
   sinnohWatch: 'sinnoh:watch',
   sinnohPlants: 'sinnoh:plants',
   sinnohWatchData: 'sinnoh:watchData',
   sinnohWatchMarks: 'sinnoh:watchMarks',
+  sinnohPark: 'sinnoh:park',
+  sinnohWatchPrefs: 'sinnoh:watchPrefs',
   sinnohWatchIcon: 'sinnoh:watchIcon',
   sinnohWatchSteps: 'sinnoh:watchSteps',
   g4Scene: 'ds:g4Scene',
@@ -232,6 +236,7 @@ export const IPC = {
   stepFx: 'field:step-fx',
   setNickname: 'party:nick',
   storyOp: 'story:op',
+  underDig: 'under:dig',
   namesGet: 'names:get',
   oakIntro: 'intro:get',
   introDone: 'intro:done',
@@ -393,8 +398,10 @@ export const IPC = {
   johtoStarterCase: 'johto:starter-case',
   johtoLabBalls: 'johto:lab-balls',
   johtoPhoneCaller: 'johto:phone-caller',
+  johtoJuice: 'johto:juice',
   johtoGear: 'johto:gear',
   johtoGearCall: 'johto:gear-call',
+  johtoCallRing: 'johto:call-ring',
   sinnohHealed: 'sinnoh:healed',
   sinnohFly: 'sinnoh:fly',
   sinnohTownMap: 'sinnoh:town-map',
@@ -416,6 +423,7 @@ export const IPC = {
   twinOpen: 'twin:open',
   twinBoot: 'twin:boot',
   twinLeave: 'twin:leave',
+  twinNet: 'twin:net', // d'une moitié à l'autre (« Ensemble »)
   guestList: 'guest:list',
   guestSave: 'guest:save',
   guestDelete: 'guest:delete',
@@ -496,10 +504,14 @@ export interface PreloadApi {
   sinnohSeals: <A extends import('./sinnohSeals').SealAsk>(ask: A) => Promise<import('./sinnohSeals').SealAnswer<A> | null> // sceaux : éditeur et étal
   sinnohPoffins: <A extends import('./sinnohPoffinBox').PoffinAsk>(ask: A) => Promise<import('./sinnohPoffinBox').PoffinAnswer<A> | null> // Boîte à Poffins
   sinnohContest: <A extends import('./sinnohContestShow').ContestAsk>(ask: A) => Promise<import('./sinnohContestShow').ContestAnswer<A> | null> // concours : épreuves
+  dsFlight: () => Promise<import('./dsFlight').DsFlightArt | null> // images du Vol de Platine et HeartGold
+  dsPhoto: <A extends import('./dsPhoto').PhotoAsk>(ask: A) => Promise<import('./dsPhoto').PhotoAnswers[A['kind']] | null> // studio photo et album
   sinnohWatch: () => Promise<import('./sinnohWatch').WatchArt | null> // montre : images de la ROM
   sinnohPlants: (seen: number[]) => Promise<import('./sinnohBerries').SinnohPlantView | null> // Platine : plants de baies à dessiner
   sinnohWatchData: (at: import('./mon').SaveLocation | null) => Promise<import('./sinnohWatchArt').WatchData> // montre : ce qu'elle lit de la partie
   sinnohWatchMarks: (marks: { x: number; y: number }[]) => Promise<void> // repères de la carte
+  sinnohPark: (ask: import('./sinnohParkAsk').SinnohParkAsk) => Promise<import('./sinnohParkAsk').SinnohParkView | null> // Parc de l'Amitié : écran de choix
+  sinnohWatchPrefs: (patch: import('./sinnohWatchAppState').WatchPrefs) => Promise<void> // couleur, jours cochés, dessin
   sinnohWatchIcon: (species: number) => Promise<import('./dsImg').Img | null> // 0 = oeuf
   sinnohWatchSteps: (reset: boolean) => Promise<number>
   sinnohSignBoard: (group: number, index: number, type: number, icon: number, local: number) => Promise<import('./signBoard').SignBoard | null>
@@ -520,6 +532,7 @@ export interface PreloadApi {
   getStepFx: () => Promise<{ meta: StepFxMeta; images: Record<number, string> } | null> // effets sous les pieds (herbes, sable, eau...)
   setNickname: (slot: number, nickname: string) => Promise<void>
   storyOp: (op: string, args: number[]) => Promise<number>
+  underDig: (req: import('./sinnohUnderDig').UnderRequest) => Promise<import('./sinnohUnderDig').UnderReply>
   getNames: () => Promise<GameNames | null>
   getOakIntro: () => Promise<IntroPayload | null>
   completeIntro: (r: { gender: 0 | 1; rivalName: string; playerName: string; pronoun?: 0 | 1 }) => Promise<SaveStatus>
@@ -640,7 +653,7 @@ export interface PreloadApi {
   setHotbar: (slot: number, key: string | null) => Promise<void>
   // un pas : décompte du Repousse, pension, oeufs, pas du Parc Safari (safariEnd : le dernier pas vient d'être fait)
   // steps/max : compteur du Repousse ; again : un Repousse du sac à proposer quand l'effet vient de se dissiper
-  repelTick: (pos?: { map: number; x: number; y: number; group?: number; busy?: { x: number; y: number }[] }) => Promise<{ active: boolean; ended: boolean; steps: number; max: number; again?: { id: string; name: string }; rate: number; daycare?: DaycareTick; safari?: SafariStatus; safariEnd?: boolean; spot?: import('./unysSpots').UnysSpot | null }>
+  repelTick: (pos?: { map: number; x: number; y: number; group?: number; busy?: { x: number; y: number }[] }) => Promise<{ active: boolean; ended: boolean; steps: number; max: number; again?: { id: string; name: string }; rate: number; daycare?: DaycareTick; safari?: SafariStatus; safariEnd?: boolean; park?: { water: boolean }; spot?: import('./unysSpots').UnysSpot | null }>
   unysSpot: (ask: import('./unysSpots').UnysSpotAsk) => Promise<unknown>
   repelStatus: () => Promise<{ steps: number; max: number }>
   // Cherche VS : table des revanches et messages de la ROM (null = pas dans ce jeu) ; état de la batterie ; batterie vidée
@@ -682,8 +695,10 @@ export interface PreloadApi {
   sinnohStarter: (pick?: number) => Promise<string[] | null>
   sinnohStarterCase: () => Promise<import('./starterCase').StarterCaseData<string> | null>
   johtoPhoneCaller: (who: number) => Promise<import('./johtoPhone').PhoneCaller | null>
+  johtoJuice: (op: string, a?: number) => Promise<import('./johtoJuice').JuiceView | null> // Boîte Noigrume
   johtoGear: () => Promise<import('./johtoGear').GearOpen | null> // appareil de Johto : habillage et répertoire
-  johtoGearCall: (contact: number) => Promise<import('./johtoGear').GearCall | null>
+  johtoGearCall: (contact: number, ctx: import('./johtoCall').CallContext, incoming: boolean) => Promise<import('./johtoCall').JohtoCall | null>
+  johtoCallRing: (ctx: import('./johtoCall').CallContext, skip: number[]) => Promise<number | null> // qui appelle ; null = personne
   johtoStarterCase: () => Promise<import('./johtoStarterCase').JohtoCaseData<string> | null>
   johtoLabBalls: (group: number, index: number) => Promise<import('./johtoLabBalls').JohtoLabBalls | null>
   sinnohGender: (pick?: 0 | 1, pronoun?: 0 | 1, name?: string) => Promise<[string, string] | string | null> // sans choix : noms des deux héros (ROM ; Unys : les textes du début) ; avec : retenu
@@ -697,7 +712,7 @@ export interface PreloadApi {
   getBag: () => Promise<{ id: string; num: number; name: string; count: number; usable: boolean; pocket: number; field?: boolean; desc?: string; compat?: ('apte' | 'non' | 'connue')[] }[]>
   getShop: (items: number[]) => Promise<ShopView>
   shopAct: (items: number[], act: ShopAct) => Promise<ShopView>
-  useBagItem: (key: string, slot: number, forget?: number) => Promise<{ ok: boolean; message: string; forget?: string[]; evo?: EvoInfo; verb?: string; learn?: PendingLearn; teleport?: { group: number; index: number; x: number; y: number } }>
+  useBagItem: (key: string, slot: number, forget?: number) => Promise<{ ok: boolean; message: string; forget?: string[]; evo?: EvoInfo; verb?: string; learn?: PendingLearn; teleport?: { group: number; index: number; x: number; y: number }; journal?: string[] }>
   captureRecap: () => Promise<import('./captureRecap').CaptureRecap | null> // dernière capture, une seule fois
   moveDetails: (keys: import('./moveDetail').MoveKey[]) => Promise<(import('./moveDetail').MoveDetail | null)[]> // fiche d'attaques (chiffres, description, effet)
   moveLearnGet: (uid: string, only?: string[]) => Promise<MoveLearnView | null> // attaques de niveau (ré)apprenables
@@ -717,6 +732,8 @@ export interface PreloadApi {
   twinOpen: (o: import('./twin').TwinOpen) => Promise<string | null> // ouvre les deux parties ; message si ça n'a pas marché
   twinBoot: () => Promise<import('./twin').TwinBoot | null> // la partie que cette page doit ouvrir (null = lanceur)
   twinLeave: () => Promise<boolean> // quitter sa partie ; false = finalement non
+  twinNet: (data: unknown) => void // message pour l'autre moitié
+  onTwinNet: (cb: (data: unknown) => void) => () => void
   listGuests: () => Promise<import('./twin').Guest[]>
   saveGuest: (id: string | null, g: import('./twin').GuestInput) => Promise<import('./twin').Guest | null> // null = nouvel invité
   deleteGuest: (id: string) => Promise<boolean> // à la corbeille, avec ses sauvegardes

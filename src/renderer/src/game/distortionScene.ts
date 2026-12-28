@@ -27,6 +27,8 @@ export interface DistortionHooks {
   fire: (x: number, y: number) => void // lancer le script posé sur une case
   show: (localId: number, on: boolean) => void
   move: (localId: number, x: number, y: number) => void
+  turn: (localId: number, dir: DwDir) => void
+  npc: (localId: number) => Phaser.GameObjects.Sprite | undefined
 }
 
 export class DistortionScene {
@@ -37,6 +39,9 @@ export class DistortionScene {
   private time = 0
   private gone = false
   private readonly seen = new Map<number, string>()
+  private readonly held = new Set<number>() // pris en main par une scène : les tables n'y touchent plus
+  private passing: Phaser.GameObjects.Image | null = null
+  private shadowImages: (HTMLImageElement | null)[] = []
   private angle = 0
   private readonly lying = new WeakSet<Phaser.GameObjects.Sprite>()
   private wait = 0
@@ -68,6 +73,8 @@ export class DistortionScene {
       return img
     }
     const art = this.h.dw.art ?? []
+    const shades = this.h.dw.shadows ?? []
+    void Promise.all(shades.map((s) => (s.png ? load(s.png) : null))).then((list) => { this.shadowImages = list })
     const [sky, ...images] = await Promise.all([this.h.dw.sky ? load(this.h.dw.sky.png) : null, ...art.map((a) => load(a.png))])
     const puffs = await Promise.all((this.h.dw.sky?.images ?? []).map((png) => (png ? load(png) : null)))
     if (this.gone) return
@@ -154,7 +161,7 @@ export class DistortionScene {
     this.open()
   }
 
-  private where(localId: number): { x: number; y: number; value: number } | null | undefined {
+  private where(localId: number): { x: number; y: number; value: number; dir?: DwDir } | null | undefined {
     const s = this.h.state()
     return dwWhere(this.h.dw, localId, s?.vars[DW_PROGRESS_VAR] ?? 0, (n) => !!s?.flags.includes(n))
   }
@@ -162,13 +169,54 @@ export class DistortionScene {
   /** Personnages des tables : montrés et placés quand leur fiche change (un script garde la main entre-temps). */
   private refresh(): void {
     for (const id of new Set(this.h.dw.objects.map((o) => o.localId))) {
+      if (this.held.has(id)) continue
       const at = this.where(id)
       const now = at ? `${at.x},${at.y}` : ''
       if (this.seen.get(id) === now) continue
       this.seen.set(id, now)
       if (at) this.h.move(id, at.x, at.y)
+      if (at && at.dir) this.h.turn(id, at.dir)
       this.h.show(id, !!at)
     }
+  }
+
+  hold(localId: number): void {
+    this.held.add(localId)
+  }
+
+  /** L'ombre traverse le ciel (ou passe sous les plateformes) ; rend la main quand elle est arrivée. */
+  shadow(index: number): Promise<void> {
+    this.endShadow()
+    const s = this.h.dw.shadows?.[index]
+    const image = this.shadowImages[index]
+    if (!s || !image) return Promise.resolve()
+    const key = `dw-shadow${index}`
+    if (!this.scene.textures.exists(key)) {
+      this.scene.textures.addImage(key, image)
+      this.art.push(key)
+    }
+    const shade = this.scene.add.image(s.x0, s.y0, key).setOrigin(0).setDepth(s.under ? -5 : 1e6)
+    this.passing = shade
+    return new Promise((done) => {
+      this.scene.tweens.add({ targets: shade, x: s.x1, y: s.y1, duration: s.ms, onComplete: () => done() })
+      shade.once('destroy', () => done())
+    })
+  }
+
+  endShadow(): void {
+    this.passing?.destroy()
+    this.passing = null
+  }
+
+  /** Un personnage monte ou descend sans quitter sa case : hauteur en points, de `from` à `to`. */
+  lift(localId: number, from: number, to: number, ms: number): Promise<void> {
+    const sprite = this.h.npc(localId)
+    if (!sprite) return Promise.resolve()
+    const raise = (v: number): void => void sprite.setOrigin(0.5, 1 + v / (sprite.height || TILE))
+    raise(from)
+    return new Promise((done) => {
+      this.scene.tweens.addCounter({ from, to, duration: ms, onUpdate: (t) => raise(t.getValue() ?? to), onComplete: () => (raise(to), done()) })
+    })
   }
 
   /** Le joueur pousse dans `dir` : y a-t-il un saut ? */

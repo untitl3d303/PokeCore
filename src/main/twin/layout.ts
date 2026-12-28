@@ -17,6 +17,7 @@ import { confirmLeave, confirmLoss, secondWindow } from './windows'
 
 export interface TwinConfig {
   mode: TwinMode
+  link: boolean
   player: Player
   inputs: [TwinInput, TwinInput]
 }
@@ -49,9 +50,9 @@ const partOf = (id: number): Part | null => (first?.webContents.id === id ? 0 : 
 function stateOf(part: Part): TwinState | null {
   if (!cfg) return null
   const s = loadTwinSettings()
-  const { mode, inputs } = cfg
+  const { mode, link, inputs } = cfg
   return {
-    mode, part, active, front, switchKey: s.switchKey,
+    mode, link, part, active, front, switchKey: s.switchKey,
     music: musicOn(s.music, mode, active, part),
     input: mode === 'duo' ? inputs[part] : null,
     otherInput: mode === 'duo' ? inputs[part === 0 ? 1 : 0] : null
@@ -269,6 +270,12 @@ export async function leaveTwin(senderId: number): Promise<boolean> {
 export const twinStateFor = (senderId: number): TwinState | null => {
   const p = partOf(senderId)
   return p === null ? null : stateOf(p)
+}
+
+// « Ensemble » : ce qu'une moitié dit à l'autre.
+export function tellOther(senderId: number, data: unknown): void {
+  const p = partOf(senderId)
+  if (p !== null && cfg?.link) viewOf(p === 0 ? 1 : 0)?.webContents.send(IPC.twinNet, data)
 }
 
 export function setTyping(senderId: number, on: boolean): void {

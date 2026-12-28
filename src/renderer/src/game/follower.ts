@@ -31,6 +31,8 @@ let dex: number | null = null
 let index = -1
 let form = 0 // lettre de Zarbi
 let uid: string | null = null // quel monstre (dessin de terrain : sexe, forme et chromatique comptent)
+let female = false
+let shiny = false
 const johto = (): boolean => getPlayRegion() === 'johto'
 const subs = new Set<() => void>()
 const notify = (): void => subs.forEach((f) => f())
@@ -40,6 +42,8 @@ export const followerOff = (): boolean => off
 export const followerSlot = (): number => index // place dans l'équipe du monstre qui suit (ou suivrait), -1 = aucun
 export const followerDex = (): number | null => (off ? null : dex)
 export const followerForm = (): number | undefined => (off ? undefined : form || undefined)
+// ce que les amis doivent savoir en plus de l'espèce, pour le même dessin
+export const followerTraits = (): { petFemale?: boolean; petShiny?: boolean } => (off ? {} : { ...(female ? { petFemale: true } : {}), ...(shiny ? { petShiny: true } : {}) })
 // clé d'image : numéro + 1000 x forme
 export const picKey = (num: number, f = 0): number => num + 1000 * f
 const myPic = (): number | null => (off || dex === null ? null : picKey(dex, form))
@@ -71,6 +75,8 @@ export async function refreshFollower(): Promise<void> {
     dex = d
     form = f
     uid = id
+    female = index >= 0 && team[index].gender === 'F'
+    shiny = index >= 0 && !!team[index].shiny
   } catch {
     return
   }
@@ -120,7 +126,8 @@ export class Follower {
     seamless: boolean, // arrivée par un bord de carte : déjà derrière le joueur
     private canShow: () => boolean, // pas en Surf, ni à vélo, joueur visible...
     private dexOf: () => number | null = myPic, // ami en coop : son compagnon reçu par le réseau
-    private local = true // le mien : suit l'équipe et le choix Ranger / Faire sortir
+    private local = true, // le mien : suit l'équipe et le choix Ranger / Faire sortir
+    private traitsOf: () => { female?: boolean; shiny?: boolean } = () => ({}) // ami en coop : sexe et chromatique
   ) {
     const b = seamless ? behind(x, y, facing) : { x, y }
     this.x = b.x
@@ -162,9 +169,9 @@ export class Follower {
     const choice = this.choice
     let pet: PetSkin | null = null
     if (followWantsSheet(choice, johto())) {
-      // ami en coop : espèce seule (et sa lettre quand le dessin vient d'un autre jeu)
+      // ami en coop : espèce, sexe et chromatique (et sa lettre quand le dessin vient d'un autre jeu)
       const form = choice === 'hgss' && d >= 1000 ? { form: Math.floor(d / 1000) } : {}
-      pet = await loadPet(this.scene, this.local && uid ? { uid } : { dex: d % 1000, ...form })
+      pet = await loadPet(this.scene, this.local && uid ? { uid } : { dex: d % 1000, ...form, ...this.traitsOf() })
       if (stale()) return
       // gardé dans le journal : le joueur voit l'icône alors qu'il a choisi HeartGold
       if (!pet && choice === 'hgss') console.warn(`Suivi : pas de dessin HeartGold pour ${d} (${getPlayRegion()}), icône à la place`)
@@ -256,8 +263,8 @@ export class Follower {
       if (p >= 1) this.walk = null
     }
     this.animMs += delta
-    // le dessin de terrain piétine aussi à l'arrêt
-    const poseMs = this.kind === 'pet' ? (w ? w.dur / 2 : PET_POSE_MS) : w ? FRAME_WALK_MS : FRAME_IDLE_MS
+    // le dessin de terrain piétine toujours au même rythme (HeartGold ne l'accélère pas quand on court)
+    const poseMs = this.kind === 'pet' ? PET_POSE_MS : w ? FRAME_WALK_MS : FRAME_IDLE_MS
     this.pose(s, this.animMs, poseMs)
     // derrière le joueur s'il est sur la même ligne (juste sous lui à l'apparition), du même côté de la couche haute (pont)
     s.setDepth(s.y / 1000 - 0.0001 + (this.player.depth > TOP_LAYER_DEPTH ? TOP_LAYER_DEPTH + 1 : 0))

@@ -14,7 +14,7 @@ const FLAG_LANCE = sinnohFlag(0x1e5) // drapeau qui cache Peter et son Dracoloss
 
 // Effets à l'écran seulement : sol piégé, statues Persian, machines du générateur (états lus des drapeaux),
 // voyage dans le temps de Celebi (le script change lui-même de carte), passage secret des Ruines d'Alpha
-const VISUAL = new Set([HGSS_OWN + 0x2c4, HGSS_OWN + 0x2c5, HGSS_OWN + 0x2c6, HGSS_OWN + 0x32a])
+const VISUAL = new Set([HGSS_OWN + 0x32a])
 
 export const translateStory: Translate = ({ c, a, v, isVar, push, text, bank, zone, origin }) => {
   const op = (name: string, ...args: number[]): undefined => push([name, ...args] as IrInstr)

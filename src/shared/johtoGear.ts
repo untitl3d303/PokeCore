@@ -1,6 +1,5 @@
 // Appareil de poche de HeartGold : ce que la fenêtre et le lecteur de la ROM partagent.
 import { sinnohFlag } from './sinnohFlags'
-import type { Img } from './dsImg'
 
 export const GEAR_FLAG = sinnohFlag(0x9c) // appareil reçu (drapeau du jeu)
 export const RADIO_FLAG = sinnohFlag(0x8a)
@@ -22,10 +21,4 @@ export interface GearContact {
 export interface GearOpen {
   art: GearArt
   contacts: GearContact[]
-}
-
-export interface GearCall {
-  name: string
-  art: Img | null // portrait de la ROM
-  pages: string[]
 }

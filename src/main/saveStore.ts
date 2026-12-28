@@ -28,7 +28,9 @@ import type { LegitContext } from '@shared/arena/legit'
 import { activeRom, followRoms, listRoms, setActiveRegion } from './romStore'
 import { dsView } from './nds/dsStore'
 import { savesDir } from './twin/playerDir'
-import { claimSave, releaseSave, saveTaken } from './twin/shared'
+import { followPark, keepWaiting } from './sinnohParkMirror'
+import { parkRecover, type ParkMirror } from './sinnohParkStore'
+import { claimSave, releaseSave, saveTaken, withShared } from './twin/shared'
 import { clampRandom, genCap } from '@shared/randomizer/gens'
 import { sinnohInitialState, sinnohNewGame } from './sinnohData'
 import { restartAtBedroom, SINNOH_HOME_SEEN } from './sinnohRestart'
@@ -49,7 +51,7 @@ import { newNuzlockeState } from '@shared/nuzlocke'
 import { taint } from '@shared/trust'
 import { RARE_CANDY_ITEM } from '@shared/itemUse'
 import { countBadges } from '@shared/coop/levelCap'
-import { freeEterna } from '@shared/sinnohRepair'
+import { freeEterna, freeHearthome } from '@shared/sinnohRepair'
 
 // Ajoute les champs absents des anciennes sauvegardes (sac et dex).
 function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
@@ -66,7 +68,10 @@ function migrateSave(data: SaveData & { box?: StoredMon[] }): SaveData {
   data.dex = dex
   // Random d'avant le choix des générations (pas de `gens`) : mêmes valeurs par défaut qu'une partie neuve.
   if (data.random) data.random = cleanRandom(data.random) ?? undefined
-  if (data.region === 'sinnoh') freeEterna(data.story)
+  if (data.region === 'sinnoh') {
+    freeEterna(data.story)
+    freeHearthome(data.story)
+  }
   return data
 }
 
@@ -229,6 +234,13 @@ async function slotIds(dir = slotsDir()): Promise<string[]> {
 
 // La partie en cours vit en mémoire : rien n'est écrit sur le disque sans une sauvegarde manuelle (disquette du HUD ou onglet Sauvegarde).
 let mem: SaveData | null = null
+// Parc de l'Amitié : la partie en mémoire suit le fichier écrit par un passage (créatures en attente, retours).
+export const parkMirror: ParkMirror = (id, after, before) => {
+  if (!mem || activeId !== id) return
+  followPark(mem, before, after)
+  dirty = true
+}
+export const activeSlot = (): string | null => activeId
 // Partie vierge créée faute de sauvegarde (personne ne l'a choisie) : sa région suit les ROM présentes.
 let blank = false
 
@@ -300,6 +312,7 @@ async function ensureLoaded(trainerName = getProfile().trainerName): Promise<Sav
     } else await setActiveRegion(mem.region) // les lectures de ROM suivent la région de la partie
     return initNewGame(mem)
   }
+  await withShared('palpark', () => parkRecover(parkMirror))
   if (!activeId) {
     // pas de choix fait : la sauvegarde la plus récente, sinon une nouvelle partie
     const all: { id: string; at: string }[] = []
@@ -333,6 +346,7 @@ export async function loadSave(trainerName = getProfile().trainerName): Promise<
 // Met à jour la partie EN MÉMOIRE seulement.
 export async function writeSave(data: SaveData): Promise<void> {
   blank = false
+  keepWaiting(data, mem) // Parc de l'Amitié : une vieille copie n'efface pas les créatures en attente
   noteWatchHistory(data) // Sinnoh : historique de la montre
   pruneSeals(data) // Sinnoh : sortie de l'équipe = capsule retirée
   if (isUnys()) unysStampMet(data) // niveau de rencontre
@@ -381,9 +395,11 @@ export async function newSlot(region: Region = 'kanto'): Promise<SaveStatus> {
 // Choisit l'emplacement à jouer.
 export async function selectSlot(id: string): Promise<SaveStatus> {
   if (!validId(id)) return saveStatus()
-  const d = await readSlot(id)
-  if (!d) return saveStatus()
+  if (!(await readSlot(id))) return saveStatus()
   if (!(await claim(id))) throw busyError()
+  // lue sous le verrou du parc : un passage en cours (autre partie) ou coupé est d'abord fini
+  const d = await withShared('palpark', async () => (await parkRecover(parkMirror), readSlot(id)))
+  if (!d) return saveStatus()
   activeId = id
   blank = false
   mem = d
@@ -395,7 +411,7 @@ export async function selectSlot(id: string): Promise<SaveStatus> {
 
 // Recopie les monstres (équipe + PC) d'une sauvegarde dans le PC général du lanceur.
 async function syncVault(id: string, d: SaveData): Promise<void> {
-  const mons = [...d.party, ...(d.johtoBug?.run?.held ?? []), ...d.pc.boxes.flat().filter((m): m is StoredMon => m !== null)]
+  const mons = [...d.party, ...(d.johtoBug?.run?.held ?? []), ...(d.parkWaiting ?? []), ...d.pc.boxes.flat().filter((m): m is StoredMon => m !== null)]
   await vaultSyncSlot(id, d.trainerName, mons)
 }
 
@@ -423,6 +439,7 @@ export async function arenaVault(): Promise<{ entries: VaultEntry[]; ctx: Map<st
 export async function deleteSlot(id: string): Promise<void> {
   if (!validId(id)) return
   if (await saveTaken(slotFile(id))) throw busyError()
+  await withShared('palpark', () => parkRecover(parkMirror))
   const last = await readSlot(id)
   if (last) await syncVault(id, last) // les monstres restent dans le PC général
   try {
@@ -506,18 +523,21 @@ export async function saveStatus(): Promise<SaveStatus> {
   }
 }
 
-// Coop : rejoindre une sauvegarde multi impose les règles figées du groupe (mode, Mode K.O., Nuzlocke, Random),
+// Coop : rejoindre une sauvegarde multi impose les règles figées du groupe (mode, Mode K.O., Nuzlocke),
 // même si cette sauvegarde avait été commencée avec d'autres. Avant la fin du discours du Prof., setRun suffit.
-export async function forceGroupRules(r: GameRules): Promise<boolean> {
+// Le Random (la graine) ne change plus jamais une fois la partie commencée : seule une histoire neuve prend celui du groupe.
+export async function forceGroupRules(r: GameRules, reseed = false): Promise<boolean> {
   const mem = await ensureLoaded()
   if (mem.intro === undefined) return false
   const nz = nuzlockeOf(r)
   const locked = { permadeath: isPermadeath(r), koMode: r.permadeath, nuzlocke: nz }
   const now = JSON.stringify([mem.gameMode ?? 'classic', mem.lockedRules ?? null, mem.random ?? null])
-  if (now === JSON.stringify([r.mode, locked, r.random ?? null])) return false
+  const begun = existsSync(slotFile(activeId!)) || mem.party.length > 0 || mem.dex.caught.length > 0
+  const random = begun && !reseed ? mem.random : (r.random ?? undefined)
+  if (now === JSON.stringify([r.mode, locked, random ?? null])) return false
   mem.gameMode = r.mode
   mem.lockedRules = locked
-  if (r.random) mem.random = r.random
+  if (random) mem.random = random
   else delete mem.random
   if (nz && !mem.nuzlocke) mem.nuzlocke = newNuzlockeState(nz)
   dirty = true
@@ -529,7 +549,7 @@ export async function devForceRules(r: GameRules): Promise<boolean> {
   const mem = await ensureLoaded()
   if (mem.intro === undefined) return false
   const revives = mem.lockedRules?.nuzlocke?.revives
-  await forceGroupRules(r)
+  await forceGroupRules(r, true)
   const nz = nuzlockeOf(r)
   if (mem.nuzlocke) {
     delete mem.nuzlocke.gameOver // une run perdue repart avec les nouvelles règles

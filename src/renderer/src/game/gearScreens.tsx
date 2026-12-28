@@ -50,12 +50,13 @@ interface BottomProps {
   go: (t: GearTab) => void
   pick: (row: number) => void
   next: () => void
+  answer: (choice: 0 | 1) => void
 }
 
 const ROWS = 6
 
 /** Écran du bas : répertoire ou appel en cours, puis la bande d'onglets. */
-export function GearBottom({ data, k, dev, tab, tabs, row, call, go, pick, next }: BottomProps) {
+export function GearBottom({ data, k, dev, tab, tabs, row, call, go, pick, next, answer }: BottomProps) {
   const first = Math.max(0, Math.min(row - ROWS + 1, data.contacts.length - ROWS))
   const font = { fontSize: 11 * k, lineHeight: `${20 * k}px` }
   const art = call?.art
@@ -90,6 +91,19 @@ export function GearBottom({ data, k, dev, tab, tabs, row, call, go, pick, next 
           </span>
         </button>
       )}
+      {call?.choice !== undefined &&
+        ([0, 1] as const).map((c) => (
+          <button
+            key={c}
+            type="button"
+            tabIndex={-1}
+            onClick={() => answer(c)}
+            className={`absolute cursor-pointer font-semibold ${call.choice === c ? 'bg-yellow-300 text-slate-900' : 'bg-slate-700 text-slate-100'}`}
+            style={{ ...font, right: 8 * k, width: 64 * k, top: (44 + c * 24) * k }}
+          >
+            {c === 0 ? tr('Oui', 'Yes') : tr('Non', 'No')}
+          </button>
+        ))}
       <div className="absolute inset-x-0 bottom-0" style={{ height: 32 * k, ...pixel, backgroundImage: `url(${url(data.art.tabs)})`, backgroundSize: `${256 * k}px ${64 * k}px` }} />
       {(['radio', 'map', 'phone', 'close'] as const).map((t) => (
         <button

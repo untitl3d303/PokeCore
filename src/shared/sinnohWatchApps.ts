@@ -2,9 +2,9 @@
 import { sinnohFlag, sinnohVar, SINNOH_BADGE } from './sinnohFlags'
 import { hasSinnohWatch } from './sinnohRun/story'
 
-export type WatchApp = 'clock' | 'calc' | 'steps' | 'party' | 'friend' | 'dowsing' | 'berry' | 'map' | 'daycare' | 'history' | 'moves' | 'radar' | 'affinity'
+export type WatchApp = 'clock' | 'calc' | 'steps' | 'party' | 'friend' | 'dowsing' | 'berry' | 'map' | 'daycare' | 'history' | 'moves' | 'radar' | 'affinity' | 'memo' | 'counter' | 'analog' | 'link' | 'coin' | 'calendar' | 'dotart' | 'roulette' | 'kitchen' | 'color'
 /** Numéro de chaque appli dessinée ici, celui du jeu (l'ordre de défilement). */
-export const WATCH_ID: Record<WatchApp, number> = { clock: 0, calc: 1, steps: 3, party: 4, friend: 5, dowsing: 6, berry: 7, daycare: 8, history: 9, map: 12, moves: 15, radar: 19, affinity: 22 }
+export const WATCH_ID: Record<WatchApp, number> = { clock: 0, calc: 1, steps: 3, party: 4, friend: 5, dowsing: 6, berry: 7, daycare: 8, history: 9, map: 12, moves: 15, radar: 19, affinity: 22, memo: 2, counter: 10, analog: 11, link: 13, coin: 14, calendar: 16, dotart: 17, roulette: 18, kitchen: 20, color: 21 }
 export const WATCH_APPS: readonly WatchApp[] = (Object.keys(WATCH_ID) as WatchApp[]).sort((a, b) => WATCH_ID[a] - WATCH_ID[b])
 
 /** Drapeau « appli installée » (posé par la commande de script du don) ; 0x50200 à 0x503ff servent déjà au Monde Distorsion et à Johto. */

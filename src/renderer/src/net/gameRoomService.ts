@@ -1,8 +1,10 @@
 // Partie coop EN COURS côté réseau : l'hôte applique reduceRoom et diffuse l'état ; chacun garde une copie.
 // Départ de l'hôte (au revoir ou coupure de plus de HOST_GRACE_MS) : le premier joueur restant prend la main.
 import { useSyncExternalStore } from 'react'
-import { HOST_GRACE_MS, newLatePlayers, preferState, reduceRoom, roomNotices, shielded, type GameRoomState, type RoomMessage } from '@shared/coop/gameRoom'
-import { normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
+import { HOST_GRACE_MS, newLatePlayers, preferState, reduceRoom, roomNotices, shielded, type GameRoomState, type RoomMessage, type RulesNote } from '@shared/coop/gameRoom'
+import { cleanIds, idsOf, knows, sameGame, seenAs, withIds } from '@shared/coop/gameIds'
+import { isValidUsername, normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
+import { HOLD_MS } from '@shared/coop/duo'
 import type { Transport } from './transport'
 
 const HOST_ANSWER_MS = 5000 // hôte rappelé après une coupure : sans réponse au bout de ce temps, il est remplacé
@@ -29,6 +31,15 @@ export class GameRoom {
   private joinGroup = ''
   private beacon: ReturnType<typeof setInterval>
   private byes = new Set<string>() // partis volontairement : pas de retour automatique sur une position en retard
+  private holds = new Map<string, ReturnType<typeof setTimeout>>() // hôte : partenaires de duo attendus
+  private duos = new Map<string, string>() // duos et équipes déjà vus : un retour après une coupure les rend
+  private teams = new Map<string, number>()
+  duo = '' // 2J scindé : joueur du même PC
+  private mine: string[] = [] // identifiants sous lesquels ma sauvegarde connaît cette partie ([] = première fois)
+  private rules: RulesNote | null = null // règles votées les plus récentes que je connaisse
+  private asked = new Map<string, string>() // hôte : identifiant sous lequel chacun connaît la partie
+  private told = '' // hôte à qui j'ai déjà dit ce que je sais
+  private early = 0 // refus reçus avant que mon partenaire, lui invité, m'ait présenté
   stopped = false
 
   constructor(private t: Transport, public me: string, private now: () => number = Date.now) {
@@ -38,12 +49,33 @@ export class GameRoom {
     this.beacon = setInterval(() => this.callAbsent(), BEACON_MS)
   }
 
+  // Ma sauvegarde connaît déjà cette partie : les autres apprennent ses anciens identifiants et les règles votées depuis.
+  bring(ids: string[], rev = 0, settings?: unknown): void {
+    this.mine = cleanIds(ids)
+    if (rev > (this.rules?.rev ?? 0)) this.rules = { rev, settings }
+    if (this.role === 'host' && this.state) {
+      const known = withIds(this.state, this.mine)
+      const next = rev > (known.rulesRev ?? 0) ? { ...known, rulesRev: rev } : known
+      if (next !== this.state) (this.set(next), this.broadcast())
+    } else this.tell()
+  }
+  // heard : l'hôte vient de me parler (avant, il n'écoute peut-être pas encore : on lui redira)
+  private tell(heard = false): void {
+    const s = this.state
+    if (!s || this.role !== 'client' || this.stopped || this.joinWait) return
+    if (this.mine.every((id) => knows(s, id)) && (this.rules?.rev ?? 0) <= (s.rulesRev ?? 0)) return
+    const once = `${s.host} ${this.mine.join()} ${this.rules?.rev ?? 0}`
+    if (once === this.told) return // hôte d'une ancienne version : il n'en tient pas compte
+    if (heard) this.told = once
+    void this.t.send(s.host, this.knock(s.groupId))
+  }
+
   // Les membres absents apprennent que la partie tourne : un salon ouvert à côté la rejoint, une autre moitié s’y range.
   private callAbsent(): void {
     const s = this.state
     if (!s || this.stopped || this.role !== 'host') return
     for (const m of s.members) {
-      if (m !== this.me && !s.banned.includes(m) && !s.players.some((p) => p.name === m)) void this.t.send(m, { type: 'room-here', groupId: s.groupId, host: this.me })
+      if (m !== this.me && !s.banned.includes(m) && !s.players.some((p) => p.name === m)) for (const groupId of idsOf(s)) void this.t.send(m, { type: 'room-here', groupId, host: this.me })
     }
   }
 
@@ -55,9 +87,30 @@ export class GameRoom {
   private set(next: GameRoomState): void {
     const prev = this.state
     this.state = next
+    if ((next.rulesRev ?? 0) > (this.rules?.rev ?? 0)) this.rules = { rev: next.rulesRev!, settings: next.settings }
     const late = prev ? newLatePlayers(prev, next) : next.players.some((p) => p.late && p.name === this.me) ? [this.me] : []
     for (const n of late) this.seen.set(n, this.now())
+    for (const p of next.players) {
+      if (p.duo) this.duos.set(p.name, p.duo)
+      if (p.team) this.teams.set(p.name, p.team)
+    }
+    this.watchHeld()
     this.listeners.forEach((f) => f(prev, next))
+  }
+
+  // Chaque place gardée est rendue si le partenaire ne vient pas.
+  private watchHeld(): void {
+    const held = this.role === 'host' && !this.stopped ? (this.state?.held ?? []) : []
+    for (const [n, timer] of this.holds) if (!held.includes(n)) (clearTimeout(timer), this.holds.delete(n))
+    for (const n of held) if (!this.holds.has(n)) this.holds.set(n, setTimeout(() => this.apply({ type: 'release', by: this.me, name: n }), HOLD_MS))
+  }
+  // Retour après une coupure : avec son partenaire, sauf s'il ne reste plus deux places.
+  private sameDuo(s: GameRoomState, name: string): { duo?: string } {
+    const duo = this.duos.get(name)
+    return duo && (s.players.some((p) => p.name === duo) || s.players.length + (s.held?.length ?? 0) + 2 <= s.capacity) ? { duo } : {}
+  }
+  private knock(groupId: string): NetMessage {
+    return { type: 'room-join', groupId, ...(this.duo ? { duo: this.duo } : {}), ...(this.mine.length ? { back: true, ids: this.mine } : {}), ...(this.rules ? { rules: this.rules } : {}) }
   }
 
   // Joueur protégé du PvP (arrivé en cours depuis moins de 5 min).
@@ -69,6 +122,7 @@ export class GameRoom {
     this.role = 'host'
     this.set(state)
     this.broadcast()
+    this.callAbsent() // rouverte par deux joueurs en même temps : ils se retrouvent tout de suite
   }
 
   follow(state: GameRoomState): void {
@@ -77,13 +131,13 @@ export class GameRoom {
   }
 
   // Rejoindre une partie en cours : renvoie null (dedans) ou une erreur.
-  async join(host: string, groupId: string, retryMs = 2500, tries = 6): Promise<string | null> {
+  async join(host: string, groupId: string, retryMs = this.duo ? 1000 : 2500, tries = this.duo ? 15 : 6): Promise<string | null> {
     this.role = 'client'
     this.joinHost = host
     this.joinGroup = groupId
     const done = new Promise<string | null>((r) => (this.joinWait = r))
     for (let i = 0; i < tries && this.joinWait; i++) {
-      const ok = await this.t.send(this.joinHost, { type: 'room-join', groupId })
+      const ok = await this.t.send(this.joinHost, this.knock(groupId))
       if (!ok) this.resolveJoin('host-offline')
       else await Promise.race([done, new Promise((r) => setTimeout(r, retryMs))])
     }
@@ -109,29 +163,36 @@ export class GameRoom {
 
   private broadcast(): void {
     if (!this.state || this.role !== 'host') return
-    for (const p of this.state.players) if (p.name !== this.me) void this.t.send(p.name, { type: 'room-state', state: this.state })
+    for (const p of this.state.players) if (p.name !== this.me) void this.t.send(p.name, { type: 'room-state', state: this.viewOf(p.name) })
+  }
+  private viewOf(name: string): GameRoomState {
+    return seenAs(this.state!, this.asked.get(name) ?? this.state!.groupId)
   }
 
   private handle(from: string, msg: NetMessage): void {
     if (this.stopped) return
     const s = this.state
     if (msg.type === 'room-probe') {
-      if (s && s.groupId === msg.groupId && s.host) void this.t.send(from, { type: 'room-here', groupId: s.groupId, host: s.host })
+      if (s && knows(s, msg.groupId) && s.host) void this.t.send(from, { type: 'room-here', groupId: msg.groupId, host: s.host })
     } else if (msg.type === 'pos') {
       // coupure courte : l'hôte l'avait retiré, il joue toujours -> il revient tout seul
-      if (this.role === 'host' && s && !this.byes.has(from) && s.members.includes(from) && !s.players.some((p) => p.name === from)) this.handle(from, { type: 'room-join', groupId: s.groupId })
+      if (this.role === 'host' && s && !this.byes.has(from) && s.members.includes(from) && !s.players.some((p) => p.name === from)) this.handle(from, { type: 'room-join', groupId: this.asked.get(from) ?? s.groupId, ...this.sameDuo(s, from) })
+      const team = this.teams.get(from) ?? 0
+      if (this.role === 'host' && team > 0 && this.state?.players.some((p) => p.name === from && !p.team)) this.apply({ type: 'team', by: this.me, name: from, team })
     } else if (msg.type === 'room-join') {
       if (!s) return
       if (this.role !== 'host') {
         // on frappe chez moi mais je ne suis pas l’hôte : je donne la bonne adresse
-        if (msg.groupId === s.groupId && s.host && s.host !== from) void this.t.send(from, { type: 'room-here', groupId: s.groupId, host: s.host })
+        if (knows(s, msg.groupId) && s.host && s.host !== from) void this.t.send(from, { type: 'room-here', groupId: msg.groupId, host: s.host })
         return
       }
       this.byes.delete(from)
-      if (msg.groupId !== s.groupId) return void this.t.send(from, { type: 'room-refused', groupId: msg.groupId, error: 'closed' })
-      const next = reduceRoom(s, { type: 'join', by: from })
-      if (next.lastError) return void this.t.send(from, { type: 'room-refused', groupId: s.groupId, error: next.lastError })
-      if (next === s || next.players.length === s.players.length) return void this.t.send(from, { type: 'room-state', state: s })
+      if (!knows(s, msg.groupId)) return void this.t.send(from, { type: 'room-refused', groupId: msg.groupId, error: 'closed' })
+      const mate = normalizeUsername(String(msg.duo ?? ''))
+      const next = reduceRoom(s, { type: 'join', by: from, asked: msg.groupId, back: msg.back === true, ids: msg.ids, rules: msg.rules, ...(isValidUsername(mate) ? { duo: mate } : {}) })
+      if (next.lastError) return void this.t.send(from, { type: 'room-refused', groupId: msg.groupId, error: next.lastError })
+      this.asked.set(from, msg.groupId)
+      if (next.players.length === s.players.length && next.was === s.was && next.rulesRev === s.rulesRev) return void this.t.send(from, { type: 'room-state', state: this.viewOf(from) })
       this.left = this.left.filter((n) => n !== from)
       this.set(next)
       this.broadcast()
@@ -143,7 +204,7 @@ export class GameRoom {
       this.byes.add(from)
       this.playerLeft(from)
     } else if (msg.type === 'room-refused') {
-      if (this.joinWait) this.resolveJoin(msg.error)
+      if (this.joinWait && !(msg.error === 'not-invited' && this.duo && this.early++ < 5)) this.resolveJoin(msg.error)
     } else if (msg.type === 'room-state') {
       this.received(from, msg.state)
     }
@@ -152,30 +213,36 @@ export class GameRoom {
   // « La partie est chez cet hôte » : nouvelle adresse pour entrer, ou autre moitié de ma partie après une coupure.
   private redirected(from: string, groupId: string, host: string): void {
     if (this.joinWait) {
-      if (groupId === this.joinGroup && host !== this.me) this.joinHost = host
+      if ((groupId === this.joinGroup || this.mine.includes(groupId)) && host !== this.me) this.joinHost = host
       return
     }
     const s = this.state
-    if (!s || s.groupId !== groupId || host === this.me) return
-    if (this.role === 'host') void this.t.send(host, { type: 'room-state', state: s }) // il compare et l’un des deux se range
-    else if (from === s.host && host !== from) void this.t.send(host, { type: 'room-join', groupId }) // mon hôte a passé la main
+    if (!s || !knows(s, groupId) || host === this.me) return
+    if (this.role === 'host') void this.t.send(host, { type: 'room-state', state: seenAs(s, groupId) }) // il compare et l’un des deux se range
+    else if (from === s.host && host !== from) void this.t.send(host, this.knock(s.groupId)) // mon hôte a passé la main
   }
 
-  private received(from: string, st: GameRoomState): void {
-    if (!st || st.host !== from) return
-    if (this.state && st.groupId !== this.state.groupId) return // une autre partie
+  private received(from: string, heard: GameRoomState): void {
+    if (!heard || heard.host !== from) return
+    const same = { ...heard, ...(heard.was ? { was: cleanIds(heard.was) } : {}) }
+    if (this.state && !sameGame(same, this.state)) return // une autre partie
+    const st = seenAs(same, this.state?.groupId ?? this.joinGroup) // chacun garde l'identifiant de sa sauvegarde
+    let followers: string[] = []
     if (this.role === 'host' && this.state) {
       if (st.banned.includes(this.me)) return
       // deux hôtes (coupure) : le moins prioritaire se range derrière l'autre
-      if (preferState(this.state, st) === this.state) return void this.t.send(from, { type: 'room-state', state: this.state })
+      if (preferState(this.state, st) === this.state) return void this.t.send(from, { type: 'room-state', state: seenAs(this.state, heard.groupId) })
+      followers = this.state.players.map((p) => p.name).filter((n) => n !== this.me && !st.players.some((p) => p.name === n))
       this.role = 'client'
     }
     if (this.grace) clearTimeout(this.grace)
     this.grace = null
     this.role = 'client'
     this.set(st)
-    if (st.players.some((p) => p.name === this.me)) this.resolveJoin(null)
-    else if (!this.joinWait) void this.t.send(from, { type: 'room-join', groupId: st.groupId }) // je me range chez lui : j’y prends ma place
+    // ceux qui jouaient avec moi me suivent chez lui
+    for (const n of followers) for (const groupId of idsOf(st)) void this.t.send(n, { type: 'room-here', groupId, host: st.host })
+    if (st.players.some((p) => p.name === this.me)) (this.resolveJoin(null), this.tell(true))
+    else if (!this.joinWait) void this.t.send(from, this.knock(st.groupId)) // je me range chez lui : j’y prends ma place
   }
 
   private resolveJoin(err: string | null): void {
@@ -214,7 +281,7 @@ export class GameRoom {
     // lien coupé : on laisse le temps de revenir, puis on vérifie qu'il est vraiment injoignable avant de le remplacer
     const mine = setTimeout(() => {
       void (async () => {
-        const sent = this.state?.host === peer && (await this.t.send(peer, { type: 'room-join', groupId: s.groupId }))
+        const sent = this.state?.host === peer && (await this.t.send(peer, this.knock(s.groupId)))
         const replace = (): void => {
           this.grace = null
           if (this.state?.host === peer && !this.stopped) this.hostGone()
@@ -236,12 +303,15 @@ export class GameRoom {
   // Je quitte : tout le monde est prévenu (l'hôte retire ma place, ou les autres désignent un nouvel hôte).
   leave(): void {
     const s = this.state
-    if (s && !this.stopped) for (const p of s.players) if (p.name !== this.me) void this.t.send(p.name, { type: 'room-bye' })
+    const live = !this.stopped
+    this.stopped = true // d'abord : le suivant prévient aussitôt les absents, dont moi
+    if (s && live) for (const p of s.players) if (p.name !== this.me) void this.t.send(p.name, { type: 'room-bye' })
     this.stop()
   }
 
   stop(): void {
     this.stopped = true
+    this.watchHeld()
     clearInterval(this.beacon)
     if (this.grace) clearTimeout(this.grace)
     this.resolveJoin('closed')
@@ -249,6 +319,13 @@ export class GameRoom {
     this.offs = []
     this.listeners.clear()
   }
+}
+
+// Cherche qui joue à cette partie, sous n'importe lequel de ses identifiants.
+export function findRoom(t: Transport, ids: string[], members: string[], me: string, waitMs = 1500): Promise<{ host: string; groupId: string } | null> {
+  return new Promise((resolve) => {
+    void Promise.all(ids.map((groupId) => probeRoom(t, groupId, members, me, waitMs).then((host) => host && resolve({ host, groupId })))).then(() => resolve(null))
+  })
 }
 
 // Une sauvegarde multi est-elle en cours chez un de ses membres ? Renvoie l'hôte ou null.
@@ -305,9 +382,10 @@ const refresh = (): void => {
   subs.forEach((f) => f())
 }
 
-export function startRoom(t: Transport, me: string): GameRoom {
+export function startRoom(t: Transport, me: string, duo = ''): GameRoom {
   current?.stop()
   current = new GameRoom(t, me)
+  current.duo = duo
   current.onChange(refresh)
   refresh()
   return current

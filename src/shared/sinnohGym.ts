@@ -1,5 +1,6 @@
 // Mécanismes des arènes de Sinnoh en 2D : l'état du mécanisme change la collision de la carte (règles relevées
 // dans la ROM : tables lues par main/nds/gen4/gen4GymData, rien n'est recopié ici).
+import type { GymLamp } from './gymLamp'
 import type { GymArt } from './sinnohGymArt'
 
 export type Cell = [number, number]
@@ -15,7 +16,7 @@ export type GymMechanism =
   | { kind: 'canalave'; floors: string[]; platforms: { a: [number, number, number]; b: [number, number, number]; inB: boolean; model?: number }[]; people: [number, number][] }
   | { kind: 'sunyshore'; room: number; entrance: number; regions: [number, number, number, number][]; states: number[][]; gears: GymGear[] }
   | { kind: 'snowpoint'; balls: [number, number, number][]; slopes: number[]; width: number } // boule : personnage, case
-  | { kind: 'hearthome'; doors: Cell[] }
+  | { kind: 'hearthome'; doors: Cell[]; clues: Cell[]; lamp?: GymLamp } // clues : cases où l'indice peut se trouver
 
 export interface GymState {
   level: number // horloge (0-4), niveau d'eau, rotation ou étage
@@ -24,9 +25,10 @@ export interface GymState {
   inB: boolean[] // position de chaque plateforme
   broken: number[] // boules de neige cassées
   speed: number // élan sur la glace (0 à 3)
+  clue?: Cell // Unionpolis : case de l'indice
 }
 
-export interface Mark { x: number; y: number; w: number; h: number; kind: 'sol' | 'mur' | 'sac' | 'pneus' | 'plateforme' | 'eau' | 'indice' }
+export interface Mark { x: number; y: number; w: number; h: number; kind: 'sol' | 'mur' | 'sac' | 'pneus' | 'plateforme' | 'eau' }
 
 export const GYM_STEPS: Record<string, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }
 const SIZE = 32
@@ -53,9 +55,6 @@ export function gymInit(data: GymData, saved = 0, entryY = 0): GymState {
   if (data.kind === 'canalave') s.inB = data.platforms.map((p) => p.inB)
   return s
 }
-
-/** Unionpolis : découpe du décor (en points de l'image) qui montre le tapis à symbole, posé sous chaque porte. */
-export const gymMat = (door: Cell): [number, number, number] => [door[0] * 16 - 4, (door[1] + 1) * 16 - 4, 24] // coin x, coin y, côté
 
 /** Unionpolis : les portes du fond autres que la bonne (`s.level`) ramènent à l'entrée. */
 export function gymDoors<W extends { x: number; y: number; warpId: number }>(data: GymData, s: GymState, warps: W[]): W[] {

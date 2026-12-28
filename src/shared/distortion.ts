@@ -69,14 +69,18 @@ export interface DwArt { x: number; y: number; png: string; ride?: string; need?
 export interface DwCloud { image: number; x: number; y: number; radius: number; start: number; tilt: number; speed: number; scale: number }
 export interface DwSky { png: string; images: string[]; clouds: DwCloud[] }
 
+/** Ombre de Giratina qui passe : image de la ROM, coin haut gauche au départ et à l'arrivée (pixels de la carte). */
+export interface DwShadow { png: string; x0: number; y0: number; x1: number; y1: number; ms: number; under: boolean }
+
 export interface DwData {
+  shadows?: DwShadow[] // 0 : celle des scripts ; les suivantes : celles des cases de l'étage
   art?: DwArt[]
   sky?: DwSky // derrière tout
   floor: { w: number; h: number } // taille du sol ; les murs et plafonds sont dépliés à droite
   panels: { x: number; y: number; w: number; h: number; kind: number; walk: number[]; water: number[] }[]
   jumps: DwJump[]
   rides?: DwRide[]
-  objects: { localId: number; cond: number; value: number; x: number; y: number }[] // une fiche par condition
+  objects: { localId: number; cond: number; value: number; x: number; y: number; dir?: DwDir }[] // une fiche par condition
   falls: { x: number; y: number; pit: number }[] // trous à rochers ; pit : drapeau du puits (-1 mauvais, 17 vers l'étage du dessous)
   entry: { x: number; y: number } // case sûre où reposer un joueur perdu dans le vide
 }
@@ -86,17 +90,21 @@ export const DW_PUZZLE = 0x50200 // drapeaux de l'énigme : + numéro de la ROM
 export const DW_ROCK_DONE = 0x50220 // + 0 à 2 : ce rocher est au fond d'un puits
 export const DW_PLATFORM = 0x50240 // + numéro de l'ascenseur arrivé là
 export const DW_SOLVED = 68013 // drapeau de la ROM : énigme finie
+export const DW_SHADOW = 0x50260 // + numéro : ombre déjà passée
+export const DW_CYRUS = 0x50270 // Hélio déjà parti du 4e sous-sol (la console garde une variable)
 
 // Ascenseurs présents dès le début (numéros de la ROM) : leur drapeau se lit à l'envers.
 export const DW_PLATFORM_START = [3, 7]
 export const DW_NO_PLATFORM = 11 // numéro « aucun » : toujours là
 
-/** Un personnage est-il là ? Conditions de la ROM : 1/2 énigme fausse/vraie, 3/4/5 avancée égale/au plus/au moins. */
+/** Un personnage est-il là ? Conditions de la ROM : 1/2 énigme fausse/vraie, 3/4/5 avancée égale/au plus/au moins,
+ *  8 Hélio pas encore parti (valeur 0). 6 : ajouté seulement par une scène. */
 export function dwVisible(cond: number, value: number, progress: number, flag: (n: number) => boolean): boolean {
   if (cond === 0) return true
   if (cond === 3) return progress === value
   if (cond === 4) return progress <= value
   if (cond === 5) return progress >= value
+  if (cond === 8) return value === (flag(DW_CYRUS) ? 1 : 0)
   if (cond !== 1 && cond !== 2) return false // ajouté seulement par une scène
   return dwPuzzle(value, flag) === (cond === 2)
 }

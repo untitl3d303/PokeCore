@@ -1,8 +1,12 @@
 // Comptoir de la Tour de Combat, côté fenêtre : choix de l'équipe (l'écran d'équipe habituel), messages, combats.
 import { dsModeSize, dsTowerSeries, type DsTowerAsk, type DsTowerOpen, type DsTowerUi, type DsTutorMove } from '@shared/sinnohFrontierFlow'
 import { boxAt, setBox } from '../sinnohBoxStore'
+import { arcadeCounter } from './sinnohArcade'
+import { castleCounter } from './sinnohCastle'
+import { recordsBoard, recordsMon } from './sinnohRecords'
 import { tr } from '@shared/lang/tr'
 import { factoryCounter } from './sinnohFactory'
+import { hallCounter } from './sinnohHall'
 import type { HostDeps, HostPart } from './types'
 
 let opened: DsTowerOpen | null = null
@@ -37,6 +41,11 @@ async function towerCall([what, a, b, c, e]: unknown[], d: HostDeps): Promise<nu
   const ui: DsTowerUi = { ask, say: d.message, yesNo: d.ask!, fight: (id, defeat) => d.fight(id, defeat) }
   switch (what) {
     case 'factory': return factoryCounter(d, ask, Number(a) === 1)
+    case 'hall': return hallCounter(d, ask, Number(a) === 1)
+    case 'arcade': return arcadeCounter(d, ask, Number(a) === 1)
+    case 'castle': return castleCounter(d, ask, Number(a) === 1)
+    case 'records': return recordsBoard(d, ask, Number(a), Number(b), Number(c))
+    case 'hallmon': return recordsMon(d, ask, Number(a))
     case 'bp': return ask({ op: 'bp', action: Number(a) as 0 | 1 | 2 | 3, value: Number(b) })
     case 'buyitem': return ask({ op: 'buyitem', id: Number(a), count: Number(b), price: Number(c) })
     case 'teach': return ask({ op: 'teach', slot: Number(a), at: Number(b), move: Number(c), price: Number(e) })

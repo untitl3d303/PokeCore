@@ -8,6 +8,7 @@ import type { NdsRom } from '../ndsRom'
 import { distortionLayout, type Layout } from './gen4DistortionMap'
 import { distortionArt } from './gen4DistortionArt'
 import { distortionSky } from './gen4DistortionSky'
+import { distortionShadows } from './gen4DistortionScenes'
 import { distortionRides } from './gen4DistortionRides'
 import { readEvents, type Door } from './gen4Events'
 import { blockAltitude, readPlates, tileHeights } from './gen4Heights'
@@ -179,5 +180,5 @@ export function sinnohHome(rom: NdsRom): { zone: number; x: number; y: number } 
 /** Monde Distorsion : les passages de la carte à plat, et ses images tirées de la ROM. */
 function distortionData(rom: NdsRom, layout: Layout): NonNullable<MapData['dw']> {
   const rides = distortionRides(rom, layout).all
-  return { ...layout.dw, rides, art: distortionArt(rom, layout, rides), sky: distortionSky(rom) }
+  return { ...layout.dw, rides, art: distortionArt(rom, layout, rides), sky: distortionSky(rom), shadows: distortionShadows(rom, layout) }
 }

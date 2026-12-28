@@ -32,6 +32,8 @@ import { CloudFx } from './cloudFx'
 import { BubbleFx } from './bubbleFx'
 import { DroughtFx } from './droughtFx'
 import { DsSkyFx } from './dsSkyFx'
+import { DsAmbienceFx } from './dsAmbienceFx'
+import type { DsAmbience } from '@shared/dsAmbience'
 import { newThunder, stepThunder, type ThunderState } from '@shared/thunder'
 import { audio } from '../audio'
 
@@ -41,6 +43,7 @@ let payload: WeatherPayload | null = null
 let loading: Promise<void> | null = null
 let state: WeatherState = weatherOnMap(WEATHER.none)
 let onChange: ((animate: boolean) => void) | null = null
+let ambience: DsAmbience | undefined // Platine : brouillard et voile de la carte
 let abnormalFrames = 0 // météo anormale : images écoulées (averse puis soleil ardent, 600 images chacun)
 // le combat prend la météo affichée (pluie, sable, sécheresse) : signalée au processus principal
 const report = (): void => void window.api.setFieldWeather(shownWeather(state.current, abnormalFrames)).catch(() => {})
@@ -63,7 +66,8 @@ export function resetWeatherData(): void {
 }
 
 // Entrée sur une carte : météo de l'en-tête (avant les scripts de chargement, comme le jeu).
-export function enterMapWeather(n: number): void {
+export function enterMapWeather(n: number, dsAmbience?: DsAmbience): void {
+  ambience = dsAmbience
   state = weatherOnMap(realWeather(n))
 }
 // Cycles (Routes 119 et 123) : la météo du jour, table de la ROM (TranslateWeatherNum).
@@ -121,6 +125,7 @@ export class WeatherFx {
   private bubbles: BubbleFx | null = null
   private drought: DroughtFx | null = null
   private sky: DsSkyFx | null = null
+  private amb: DsAmbienceFx | null = null
   private thunder: ThunderState | null = null
   private thunderReady = false
   private shown = 0 // météo dessinée (la phase en cours si la météo est anormale)
@@ -128,7 +133,11 @@ export class WeatherFx {
   private listener = (animate: boolean): void => this.apply(animate)
 
   // isPlayer : sprites des joueurs (le joueur et les autres joueurs en coop) : jamais assombris.
-  constructor(private scene: Phaser.Scene, private isPlayer: (o: Phaser.GameObjects.GameObject) => boolean) {
+  constructor(
+    private scene: Phaser.Scene,
+    private isPlayer: (o: Phaser.GameObjects.GameObject) => boolean,
+    private hero: () => { x: number; y: number } | undefined = () => undefined
+  ) {
     onChange = this.listener
     scene.events.once('shutdown', () => this.destroy())
     this.apply(false)
@@ -154,6 +163,8 @@ export class WeatherFx {
     this.drought = null
     this.sky?.destroy()
     this.sky = null
+    this.amb?.destroy()
+    this.amb = null
     this.setFlash(1)
   }
 
@@ -177,7 +188,7 @@ export class WeatherFx {
     const eff = d?.effects[w]
     const target = eff?.gammaTarget ?? 0
     this.gamma = animate ? { ...this.gamma, target, delay: eff?.stepDelay || 20, counter: 0 } : { index: target, target, delay: eff?.stepDelay || 20, counter: 0 }
-    const fog = eff?.fog
+    const fog = ambience?.fog || ambience?.veil ? undefined : eff?.fog // Platine : son propre brouillard
     if (fog && payload?.fog) {
       this.makeFog(fog.w, fog.h)
       const from = animate && this.blend ? this.blend : { eva: 0, evb: 16 }
@@ -398,6 +409,11 @@ export class WeatherFx {
     this.refreshFogLight()
     this.sand?.place()
     this.sky?.place()
+    if (ambience !== this.amb?.data) {
+      this.amb?.destroy()
+      this.amb = ambience ? new DsAmbienceFx(this.scene, ambience, this.hero) : null
+    }
+    this.amb?.place(ambience?.when === undefined || ambience.when === this.shown)
     this.ash?.place()
     this.clouds?.place()
     this.bubbles?.place(this.scene.cameras.main.worldView)

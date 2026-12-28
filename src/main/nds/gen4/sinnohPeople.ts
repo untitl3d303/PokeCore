@@ -13,12 +13,13 @@ import { distortionIds, distortionPeople, DW_CALL } from './gen4Distortion'
 import { ruinsScripts } from '../hgss/johtoRuinsRooms'
 import { coordsOf, initIds, mapScriptsOf, parseInitScripts } from './sinnohScenes'
 import { JOHTO_MENU_SCRIPT, JOHTO_SCRIPT } from '../../../shared/johtoField'
+import { johtoTreeTiles } from '../hgss/johtoHeadbuttRom'
 import { SCRIPT } from '../../../shared/sinnohField'
 import type { NdsRom } from '../ndsRom'
 import { encodePngRgba } from '../../pngRgba'
 import { hgssApricornTree } from '../hgss/hgssApricorns'
 import { liftFloors } from '../hgss/hgssLifts'
-import { reloadAfterFight } from '../hgss/hgssReload'
+import { reloadAfterFight, reloadAfterFlaggedFight } from '../hgss/hgssReload'
 import { johtoGates } from '../hgss/johtoGymRoutes'
 import { isHgss } from '../hgss/hgssRom'
 import { readEvents, type Person, type Sign } from './gen4Events'
@@ -34,6 +35,8 @@ import { BERRY_PATCHES, PLANT_LOOK } from '../../../shared/sinnohBerries'
 export { SINNOH_LOOK }
 
 import { HONEY_SCRIPT, honeyTrees } from './gen4Honey'
+import { villaData } from './gen4Gifts'
+import { VILLA_ZONE } from '../../../shared/dsGifts'
 
 const NO_SCRIPT = 0xffff
 const BOULDER = 84 // rocher à pousser ; 85 : rocher à casser, 86 : arbre à couper (chacun a le script de son attaque)
@@ -51,6 +54,8 @@ export interface SinnohPeople {
   sprites: Record<number, SpriteSheet>
   scriptIr: ScriptIR
   counters: number[] | undefined // comptoirs : on parle par-dessus
+  headbuttTrees?: number[] // HeartGold : cases des arbres à Coup d'Boule
+  villaScripts?: Record<number, number> // villa : script de chaque meuble qu'on peut examiner
   fieldScripts: Record<string, number> // scripts communs des attaques de terrain (shared/sinnohField SCRIPT)
   coords: CoordEvent[] // cases déclencheurs
   mapScripts: MapScripts // scripts d'arrivée
@@ -124,6 +129,8 @@ export function sinnohPeople(rom: NdsRom, zone: number, map: SinnohMap): SinnohP
   const common: Record<string, number> = hgss ? { strength: JOHTO_MENU_SCRIPT.strength } : SCRIPT // HeartGold : les autres se demandent sur place
   const honey = honeyTrees(rom).filter((t) => t.zone === zone)
   if (honey.length) ids.push(HONEY_SCRIPT)
+  const furniture = !hgss && header.name === VILLA_ZONE ? (villaData(rom)?.scripts ?? []).filter((s) => s < 100) : [] // meubles (la télé a son script commun)
+  ids.push(...furniture)
   ids.push(...triggers.map((t) => t.script).filter((s) => s !== NO_SCRIPT), ...initIds(init), ...(hgss ? [] : distortionIds(rom, zone)))
   const ruins = hgss ? ruinsScripts(header.name) : [] // Ruines d'Alpha : salles cachées
   const scripts = sinnohScripts(rom, zone, [...new Set([...ids, ...Object.values(common), ...ruins.map(([, id]) => id)])])
@@ -135,6 +142,7 @@ export function sinnohPeople(rom: NdsRom, zone: number, map: SinnohMap): SinnohP
     sprites: {},
     scriptIr: scripts.ir,
     counters: undefined,
+    ...(hgss ? { headbuttTrees: johtoTreeTiles(rom, zone, tiles, map.width, map.height) } : {}),
     fieldScripts: Object.fromEntries([...Object.entries(common), ...ruins].map(([k, id]) => [k, entry(id)])),
     coords: coordsOf(triggers, { x: tiles.originX, z: tiles.originZ }, map, entry),
     mapScripts: mapScriptsOf(init, entry),
@@ -237,6 +245,7 @@ export function sinnohPeople(rom: NdsRom, zone: number, map: SinnohMap): SinnohP
 
   // HeartGold : après un combat fixe, le jeu recharge la carte ; son script de chargement range la créature vaincue
   if (hgss) out.scriptIr.scripts = johtoGates(out.objects, liftFloors(reloadAfterFight(out.scriptIr.scripts, out.mapScripts.transition), readZoneHeaders(rom)))
+  else out.scriptIr.scripts = reloadAfterFlaggedFight(out.scriptIr.scripts, out.mapScripts.transition, !dw) // Monde Distorsion : déjà rejoué
 
   // apparences que les variables peuvent désigner : les deux héros et ce que les scripts de la zone y mettent
   if (out.objects.some((o) => isVariableLook(o.graphicsId))) {
@@ -260,6 +269,7 @@ export function sinnohPeople(rom: NdsRom, zone: number, map: SinnohMap): SinnohP
     }
   }
 
+  if (furniture.length) out.villaScripts = Object.fromEntries(furniture.map((id) => [id, entry(id)]))
   const counters = tiles.tiles.flatMap((t, i) => (t?.kind === TABLE ? [i] : []))
   if (counters.length) out.counters = counters
   return out

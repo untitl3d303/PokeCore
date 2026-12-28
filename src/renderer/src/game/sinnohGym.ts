@@ -1,7 +1,7 @@
 // Arène de Sinnoh dans la scène de carte : l'état du mécanisme réécrit la collision (et la hauteur à Verchamps),
 // puis se dessine par-dessus le décor. L'état repart de zéro à chaque entrée, comme sur DS.
 import { elevationAt, startElevation } from '@shared/elevation'
-import { gymBlocked, gymDoors, gymElevations, gymIce, gymIceMs, gymInit, gymJump, gymMarks, gymMat, gymPress, gymPush, gymStep, type Cell, type GymData, type GymState, type Mark } from '@shared/sinnohGym'
+import { gymBlocked, gymDoors, gymElevations, gymIce, gymIceMs, gymInit, gymJump, gymMarks, gymPress, gymPush, gymStep, type Cell, type GymData, type GymState, type Mark } from '@shared/sinnohGym'
 
 import { gymRoom, gymShare, type GymShared } from '@shared/coop/gymSync'
 import { gymCanLeave } from '@shared/sinnohGymEscape'
@@ -38,9 +38,7 @@ export function paintMark(g: Paint, m: Mark): void {
     g.lineStyle(2, line, 1)
     g.strokeCircle(x + 8, y + 8, r)
   }
-  // dalle claire sous le symbole de la bonne porte
-  if (m.kind === 'indice') box(0xf8f8f8, 0.95, 0x806020, -6)
-  else if (m.kind === 'mur') box(0x404858, 0.85, 0x101018)
+  if (m.kind === 'mur') box(0x404858, 0.85, 0x101018)
   else if (m.kind === 'sol') box(0xf8f8f8, 0.3, 0xffffff, 0)
   else if (m.kind === 'eau') box(0x3890f0, 0.45, 0x2060c0, 0)
   else if (m.kind === 'plateforme') box(0xf0d060, 0.6, 0x806020)
@@ -67,32 +65,25 @@ export class SinnohGym {
   private paint: Paint
   private hid = new Set<number>()
   private riding = false
-  private clue: Mark | null = null
   private view: SinnohGymView | null = null
 
-  constructor(private scene: GymScene, private map: SinnohGymMap, private data: GymData, private show: (localId: number, visible: boolean) => void, private shown: (localId: number) => boolean, saved: number, entryY: number, stamp: (src: [number, number, number], x: number, y: number) => void) {
+  constructor(private scene: GymScene, private map: SinnohGymMap, private data: GymData, private show: (localId: number, visible: boolean) => void, private shown: (localId: number) => boolean, saved: number, entryY: number, taken: (x: number, y: number) => boolean = () => false) {
     // les murs d'origine sont gardés à part : le tableau reçu (carte en cache) n'est jamais modifié
-    const kept = map as SinnohGymMap & { gymBase?: { collision: number[]; elevations?: number[] } }
+    const kept = map as SinnohGymMap & { gymBase?: { collision: number[]; elevations?: number[] }; gymWarps?: SinnohGymMap['warps'] }
     this.base = kept.gymBase ??= { collision: map.collision, elevations: map.elevations }
     this.state = gymInit(data, saved, entryY)
-    if (data.kind === 'hearthome') this.openDoor(data.doors)
+    if (data.kind === 'hearthome') {
+      // bonne porte tirée au sort ; son symbole est posé au hasard sur une des cases prévues, sans personnage
+      this.state.level = Math.floor(Math.random() * data.doors.length)
+      map.warps = gymDoors(data, this.state, (kept.gymWarps ??= map.warps))
+      const free = data.clues.filter(([x, y]) => !taken(x, y))
+      this.state.clue = free[Math.floor(Math.random() * free.length)]
+    }
     this.paint = scene.add.graphics()
     this.paint.setDepth(0.005) // sous les pièces dessinées
     // les boules de neige se dessinent avec leur modèle : leur personnage reste là pour barrer la case
-    if (data.art && data.kind !== 'hearthome') this.view = new SinnohGymView(scene as unknown as ViewScene, data, this.state, map.width)
+    if (data.art) this.view = new SinnohGymView(scene as unknown as ViewScene, data, this.state, map.width)
     this.apply()
-    // l'indice : le tapis de la bonne porte, recopié au centre de la dalle
-    if (this.clue && data.kind === 'hearthome') stamp(gymMat(data.doors[this.state.level]), this.clue.x * TILE + 8, this.clue.y * TILE + 8)
-  }
-
-  // bonne porte tirée au sort ; une case libre au hasard montre son symbole
-  private openDoor(doors: Cell[]): void {
-    const { map } = this
-    this.state.level = Math.floor(Math.random() * doors.length)
-    map.warps = gymDoors(this.data, this.state, map.warps)
-    const free = map.collision.flatMap((v, i) => (v === 0 && Math.floor(i / map.width) > 3 && !map.warps.some((w) => w.y * map.width + w.x === i) ? [i] : []))
-    const at = free[Math.floor(Math.random() * free.length)]
-    if (at !== undefined) this.clue = { x: at % map.width, y: Math.floor(at / map.width), w: 1, h: 1, kind: 'indice' }
   }
 
   private apply(): void {
@@ -117,7 +108,6 @@ export class SinnohGym {
     }
     if (this.view?.drawn) this.view.change(state)
     else for (const m of gymMarks(data, state, map.width, map.height)) paintMark(this.paint, m)
-    if (this.clue) paintMark(this.paint, this.clue)
   }
 
   private link: GymLink | null = null

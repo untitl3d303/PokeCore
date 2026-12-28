@@ -3,8 +3,8 @@
 .twin-off { position: fixed; inset: 0; z-index: 9000; pointer-events: none; }
 .twin-edge { box-shadow: inset 0 0 0 3px var(--hud-line), inset 0 0 18px rgb(var(--hud-rgb) / 0.55); }
 .twin-off { background: rgb(0 0 0 / 0.45); }
-/* en haut au milieu : le coin gauche porte les boutons du jeu */
-.twin-chip { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 4px 10px; font-size: 0.8rem; white-space: nowrap; color: #fff; background: rgb(0 0 0 / 0.65); }
+/* sous la barre du haut : elle porte les boutons du jeu et le nom du lieu */
+.twin-chip { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); padding: 4px 10px; font-size: 0.8rem; white-space: nowrap; color: #fff; background: rgb(0 0 0 / 0.65); }
 .twin-key { display: inline-block; margin-right: 6px; padding: 0 7px; border: 1px solid #fff; font-size: 0.76rem; }
 
 /* Onglet « 2J scindé » du lanceur (maquette docs/maquettes/duo.html) */

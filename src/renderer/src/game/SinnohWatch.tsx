@@ -5,6 +5,8 @@ import type { ScriptState } from '@shared/scriptVm'
 import { EMPTY_WATCH_DATA, WATCH_H, WATCH_HITS, WATCH_RESET, WATCH_TAB, WATCH_UI, watchApps, watchKeys, watchScreen, watchTab, type WatchApp, type WatchArt, type WatchBox, type WatchData, type WatchState } from '@shared/sinnohWatch'
 import type { SaveLocation } from '@shared/mon'
 import WatchSurface from './SinnohWatchSurface'
+import AppSurface from './SinnohWatchAppSurface'
+import { MORE_APPS, watchMoreStart, type WatchPrefs } from '@shared/sinnohWatchAppState'
 import { audio } from '../audio'
 import { tr } from '@shared/lang/tr'
 import HudIcon from '../ui/HudIcon'
@@ -16,7 +18,7 @@ const APP_KEY = 'pokecoop.watch.app'
 const TICK_MS = 250
 const DATA_MS = 2000
 // applis qui lisent la partie
-const NEEDS_DATA: readonly WatchApp[] = ['party', 'friend', 'dowsing', 'berry', 'daycare', 'history', 'map', 'affinity']
+const NEEDS_DATA: readonly WatchApp[] = ['party', 'friend', 'dowsing', 'berry', 'daycare', 'history', 'map', 'affinity', 'calendar', 'dotart', 'color']
 
 // choix gardés d'une partie à l'autre ; montre rangée au départ
 function saved(key: string): string | null {
@@ -69,6 +71,8 @@ export default function SinnohWatch({ hidden, story, here }: { hidden: boolean; 
   const [ui, setUi] = useState(WATCH_UI)
   const [steps, setSteps] = useState(0)
   const [data, setData] = useState(EMPTY_WATCH_DATA)
+  // compteur, bloc-notes, minuteur... : gardés tant que la partie est ouverte, comme sur la console
+  const [more, setMore] = useState(watchMoreStart)
   const read = useRef(story)
   read.current = story
   const where = useRef(here)
@@ -123,11 +127,19 @@ export default function SinnohWatch({ hidden, story, here }: { hidden: boolean; 
     }
   }, [shown, open, name])
 
-  const state: WatchState = { hours: Math.floor(now.minute / 60), minutes: now.minute % 60, steps, data, icon }
+  const state: WatchState = { hours: Math.floor(now.minute / 60), minutes: now.minute % 60, steps, data, icon, more }
+  const savePrefs = (patch: WatchPrefs): void => {
+    setData((d) => ({ ...d, prefs: { ...d.prefs, ...patch } })) // tout de suite à l'écran
+    void window.api.sinnohWatchPrefs(patch).then(() => {
+      if (patch.color === undefined) return
+      icons.clear() // les couleurs changent : images relues
+      void window.api.sinnohWatch().then(setArt).then(() => readData(where.current()).then(setData))
+    }).catch(() => {})
+  }
   const img = useMemo(() => {
     if (!art) return null
     return open ? watchScreen(art, name, state, ui) : watchTab(art, state)
-  }, [art, open, name, now, steps, data, ui])
+  }, [art, open, name, now, steps, data, ui, more])
 
   if (!shown || !img) return null
 
@@ -188,6 +200,7 @@ export default function SinnohWatch({ hidden, story, here }: { hidden: boolean; 
       {open && (name === 'dowsing' || name === 'map') && (
         <WatchSurface key={name} app={name} scale={scale / dpr} state={state} ui={ui} setUi={setUi} setData={setData} reload={() => void readData(where.current()).then(setData).catch(() => {})} />
       )}
+      {open && MORE_APPS.includes(name) && <AppSurface key={name} app={name} scale={scale / dpr} more={more} setMore={setMore} prefs={data.prefs ?? {}} save={savePrefs} />}
       {open && watchKeys(name, state, ui).map((key, i) => hit(key.box, tr(...key.label), () => setUi(key.ui), i))}
       {open && name === 'steps' && hit(WATCH_RESET, tr('Remettre à zéro', 'Reset'), () => void window.api.sinnohWatchSteps(true).then(setSteps))}
     </div>

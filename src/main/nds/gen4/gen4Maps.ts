@@ -37,6 +37,7 @@ export interface ZoneHeader {
   flags: number // type de carte (bits 0-6), fond de combat (bits 7-11), vélo, course...
   follow?: number // HeartGold : créature qui suit (0 jamais, 1 petites seulement, 2 toutes)
   radio?: boolean // HeartGold : la radio se capte ici
+  calls?: { out: boolean; in: boolean; mom: number } // HeartGold : téléphone (appeler, être appelé, salut de Maman)
 }
 
 type Counts = Record<'area' | 'matrix' | 'scripts' | 'events' | 'wild' | 'text', number>

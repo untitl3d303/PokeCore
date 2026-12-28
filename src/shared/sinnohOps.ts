@@ -9,6 +9,7 @@ export interface DsState {
   buffers: string[]
   menu: { dest: number; cancelable: boolean; values: number[]; labels: string[]; base?: number } | null
   result?: number // issue du dernier combat, comme la DS : 1 gagné, 4 capturé, 5 fuite
+  engaged?: number // drapeau levé le temps d'un combat (Platine), à rabaisser après une défaite
   berryPatch?: number // plant de baies à qui l'on parle
   berryPick?: number // objet (DS) choisi dans le Sac pour le plant
   unys?: UnysState // scripts d'Unys (shared/unysRun)
@@ -43,6 +44,10 @@ export async function runDsOp(op: string, a: number[], c: DsContext): Promise<bo
   const value = (v: number): number => (v >= 0x4000 ? vars[v] ?? 0 : v)
   const extra = await extraOp(op, a, c)
   if (extra !== null) return extra
+  const lost = (): 'end' => {
+    if (state.engaged) c.flags.delete(state.engaged)
+    return 'end'
+  }
   switch (op) {
     case 'dsbuffer': state.buffers[a[0]] = c.textAt(a[1]); return true
     case 'dsnumber': state.buffers[a[0]] = String(value(a[1])); return true
@@ -53,6 +58,7 @@ export async function runDsOp(op: string, a: number[], c: DsContext): Promise<bo
       c.decision()
       vars[a[0]] = (await host.yesNo()) ? 0 : 1
       return true
+    case 'dsengaged': state.engaged = a[0]; return true
     case 'dsbattle': { // un ou deux adversaires ; la défaite arrête le script (retour au Centre par l'hôte)
       const first = value(a[0])
       const other = value(a[1])
@@ -62,13 +68,13 @@ export async function runDsOp(op: string, a: number[], c: DsContext): Promise<bo
       state.result = 1
       // Ligue (a[2] : 1 Conseil 4, 2 Maître) : le hall repart de zéro après une défaite, et après la victoire sur le Maître
       if (a[2] && (!won || a[2] === 2)) for (const f of a.slice(3)) if (f > 0) c.flags.add(f); else c.flags.delete(-f)
-      return won ? true : 'end'
+      return won ? true : lost()
     }
     case 'dswild': { // monstre fixe : numéro national, niveau, légendaire
       c.decision()
       const r = host.wildBattle ? await host.wildBattle(value(a[0]), value(a[1]), 0, a[2] === 1) : 4
       state.result = r === 1 ? 1 : r === 7 ? 4 : 5
-      return r === 2 ? 'end' : true // 2 = perdu : le script s'arrête, comme pour un dresseur
+      return r === 2 ? lost() : true // 2 = perdu : le script s'arrête, comme pour un dresseur
     }
     case 'dsflag': vars[a[0]] = c.flags.has(a[1]) ? 1 : 0; return true
     case 'dsresult': vars[a[0]] = state.result ?? 1; return true

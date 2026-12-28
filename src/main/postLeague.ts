@@ -16,6 +16,7 @@ import { CELIO_QUEST_DONE, newKantoRoamer, VAR_CELIO_QUEST, VAR_STARTER } from '
 import { announceRoamer } from './roamerKanto'
 import { isJohto, isSinnoh } from './sinnohPlay'
 import { sinnohRoamSpecial } from './sinnohRoam'
+import { johtoRoamSpecial } from './johtoRoam'
 
 let setsMemo: { sha1: string; sets: RoamerSets | null } | null = null
 async function roamerSets(): Promise<RoamerSets | null> {
@@ -54,6 +55,7 @@ async function hasAllHoenn(): Promise<number> {
 
 export async function postLeagueSpecial(id: number, v8004: number, v8005: number): Promise<SpecialResult | null> {
   if (isSinnoh() && !isJohto() && (id === ROAMER_API.encounter || id === ROAMER_API.move || id === ROAMER_API.result)) return sinnohRoamSpecial(id, v8004, v8005)
+  if (isJohto() && (id === ROAMER_API.encounter || id === ROAMER_API.move || id === ROAMER_API.result)) return johtoRoamSpecial(id, v8004, v8005)
   if (id === EM_HAS_ALL_HOENN) return { result: await hasAllHoenn() }
   if (id === EM_RELICANTH_WAILORD) {
     // CheckRelicanthWailord : Wailord en tête d'équipe, Relicanth en queue

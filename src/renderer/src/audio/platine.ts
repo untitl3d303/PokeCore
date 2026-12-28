@@ -2,7 +2,7 @@
 // Platine et en fait des sons WebAudio. Éteint hors de Sinnoh : le lecteur garde alors son chemin habituel.
 import { pcmFloats } from './pcm'
 import {
-  GEN4_ALIAS, GEN4_CRY_BY_MODE, GEN4_CRY_MODES, type Gen4CryMode, type PlatinePcm, type PlatineRequest
+  GEN4_ALIAS, GEN4_CRY_BY_MODE, GEN4_CRY_MODES, type BattleSongs, type Gen4CryMode, type PlatinePcm, type PlatineRequest
 } from '@shared/gen4Songs'
 
 /** Son prêt à jouer, boucle en secondes (-1 sans boucle) : la même forme que les chansons GBA. */
@@ -29,6 +29,8 @@ export class Platine {
   special = 0
   private sounds = new Map<number, { song: Promise<DsSong | null | undefined>; bytes: number }>()
   private cries = new Map<number, AudioBuffer>()
+  /** Début de la musique du combat qui commence, reçu avec son numéro. */
+  private lead: { id: number; pcm: PlatinePcm } | null = null
   /** Jeu DS dont viennent les sons : Platine et HeartGold n'ont pas les mêmes, on repart à zéro en changeant. */
   private game = ''
 
@@ -86,6 +88,16 @@ export class Platine {
     return entry.song
   }
 
+  /** Les premières secondes d'une musique pas encore prête ici ; null : la demander entière, elle est là ou sans début. */
+  async head(id: number): Promise<AudioBuffer | null> {
+    const lead = this.lead?.id === id ? this.lead.pcm : null
+    if (this.sounds.get(id)?.bytes) return null
+    this.lead = null
+    const r = lead ?? ((await this.ask({ op: 'sound', id, head: true }).catch(() => null)) as PlatinePcm | string | null)
+    if (!r || typeof r === 'string' || !r.left.length || this.sounds.get(id)?.bytes) return null
+    return this.buffer(r.left, r.right, r.rate)
+  }
+
   private trim(keep: number): void {
     let total = this.bytes()
     for (const [id, e] of this.sounds) {
@@ -106,8 +118,11 @@ export class Platine {
     return typeof id === 'number' && id >= 0 ? id : null
   }
 
-  async battle(trainer?: number, species?: number): Promise<{ battle: number; victory: number; pinch?: number } | null> {
-    return (await this.ask({ op: 'battle', trainer, species })) as { battle: number; victory: number; pinch?: number } | null
+  /** Musiques d'un combat ; `start` : il commence, le début de sa musique est gardé pour `head`. */
+  async battle(trainer?: number, species?: number, start = false): Promise<BattleSongs | null> {
+    const r = (await this.ask({ op: 'battle', trainer, species, ...(start && { start }) }).catch(() => null)) as BattleSongs | null
+    if (r?.head) this.lead = { id: r.battle, pcm: r.head }
+    return r
   }
 
   async encounter(trainer: number): Promise<number | null> {

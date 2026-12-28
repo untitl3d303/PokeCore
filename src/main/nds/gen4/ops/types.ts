@@ -22,6 +22,7 @@ export interface TranslateCtx {
   stdMsg?: () => number[] // HeartGold : banques de texte communes, par rang
   version?: number // HeartGold : 7, SoulSilver : 8
   friendPair?: (bank: number, boy: number, girl: number) => boolean // HeartGold : phrases qui changent avec l'ami
+  phoneRow?: (contact: number) => number[] | null // HeartGold : équipes de revanche d'un numéro
   movement: () => number | null // liste de mouvements de cette commande (applymovement), ou null
 }
 

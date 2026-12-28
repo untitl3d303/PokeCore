@@ -31,6 +31,7 @@ export interface SinnohTownData {
   names: Record<number, string> // numéro de lieu -> nom
   fly: SinnohTownFly[] // villes déjà visitées
   spots: SinnohTownSpot[]
+  roamers?: { x: number; z: number; species: number }[] // Johto : créatures errantes
   marks?: { cursor: number; player: number } // largeur des repères en pixels de la carte (sinon 16)
   geo?: { w: number; h: number } // Johto : taille de sa carte (shared/johtoTownMap)
   info?: Record<string, { area?: string; land?: string }> // « x,z » -> descriptions du lieu

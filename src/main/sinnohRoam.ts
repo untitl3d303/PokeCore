@@ -13,6 +13,7 @@ import type { NdsRom } from './nds/ndsRom'
 import { itemKey } from './storyOps'
 import { loadSave, writeSave } from './saveStore'
 import { isJohto } from './sinnohPlay'
+import { johtoRoamFree } from './johtoRoam'
 import { letterOf, UNOWN_NUM } from '@shared/unown'
 
 const memo = new WeakMap<NdsRom, RoamTables | null>()
@@ -107,6 +108,7 @@ export function scriptForm(mon: StoredMon | undefined): number {
 export async function sinnohLegendService(op: string, a: number[], save: SaveData): Promise<number | undefined> {
   switch (op) {
     case 'sinnohroamfree': {
+      if (isJohto()) return johtoRoamFree(save, a[0])
       const t = await tables()
       if (!t || !SINNOH_ROAMERS[a[0]]) return 0
       const roam = (save.sinnohRoam ??= emptyRoam())
@@ -149,6 +151,16 @@ export async function sinnohLegendService(op: string, a: number[], save: SaveDat
       return (changed.length << 8) | (changed[0]?.[1] ?? 255)
     }
     case 'sinnohform': return scriptForm(save.party[a[0]])
+    case 'sinnohgiratina': { // toute l'équipe : 1 forme Originelle, 0 d'après l'objet tenu
+      for (const mon of save.party) {
+        if (mon.egg !== undefined || Dex.species.get(mon.species).num !== 487) continue
+        const origin = !!a[0] || mon.heldItem === itemKey(itemFromDs(112)) // 112 : Orbe Platiné
+        mon.species = origin ? 'Giratina-Origin' : 'Giratina'
+        mon.ability = origin ? 'Levitate' : 'Pressure'
+      }
+      await writeSave(save)
+      return 0
+    }
     case 'sinnohsetform': { // case, attaque remplacée, forme
       const mon = save.party[a[0]]
       if (!mon || Dex.species.get(mon.species).num !== 479 || !(a[2] >= 0 && a[2] < FORMS.length)) return 0

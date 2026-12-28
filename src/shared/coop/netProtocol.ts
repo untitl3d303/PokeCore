@@ -4,7 +4,7 @@ import type { LobbyError, LobbyMessage, LobbyState } from './lobby'
 import type { PlayerState } from './presence'
 import type { DuelMsg } from './duelProtocol'
 import type { ChatMsg } from './chat'
-import type { GameRoomState, RoomMessage } from './gameRoom'
+import type { GameRoomState, RoomMessage, RulesNote } from './gameRoom'
 import { TRADE_TYPES, type TradeMessage } from './tradeProtocol'
 import type { ShinyNetMsg } from '../shinyHunt'
 import type { HofNetMsg } from './hallOfFame'
@@ -73,9 +73,10 @@ export type NetMessage =
   | { type: 'friend-remove' }
   | { type: 'presence'; reply: boolean } // « je suis en ligne » ; reply = réponds-moi
   // groupId = partie déjà en cours (rejoindre en jeu) ; host = hôte à rejoindre quand l'expéditeur n'est pas l'hôte ; save = sauvegarde multi du salon
-  | { type: 'lobby-invite'; groupId?: string; host?: string; save?: string }
+  // ids = autres identifiants de la même partie (gameIds.ts)
+  | { type: 'lobby-invite'; groupId?: string; host?: string; save?: string; ids?: string[] }
   | { type: 'lobby-vouch'; name: string } // un joueur du salon demande à l'hôte d'accepter un ami qu'il invite
-  | { type: 'lobby-join'; gens?: number[] } // gens = générations de mes ROM (validé par reduce)
+  | { type: 'lobby-join'; gens?: number[]; duo?: string } // gens = générations de mes ROM (validé par reduce) ; duo = joueur du même PC, qui entre avec moi
   | { type: 'lobby-msg'; msg: LobbyMessage }
   | { type: 'lobby-state'; state: LobbyState }
   | { type: 'lobby-refused'; error: LobbyError | 'not-invited' | 'closed' }
@@ -94,14 +95,14 @@ export type NetMessage =
   // Partie en cours (gameRoom.ts) : rejoindre, revenir, quitter, hôte transféré.
   | { type: 'room-probe'; groupId: string } // « cette sauvegarde est-elle en cours chez toi ? »
   | { type: 'room-here'; groupId: string; host: string } // oui, chez cet hôte
-  | { type: 'room-join'; groupId: string }
+  | { type: 'room-join'; groupId: string; duo?: string; back?: boolean; ids?: string[]; rules?: RulesNote } // voir RoomMessage 'join'
   | { type: 'room-state'; state: GameRoomState }
   | { type: 'room-refused'; groupId: string; error: string }
   | { type: 'room-msg'; msg: RoomMessage } // demande d'un joueur à l'hôte (team…)
   | { type: 'room-bye' } // je quitte la partie
   // Arène (onglet du lanceur, shared/arena/room.ts) : l'hôte de l'arène est l'autorité.
   | { type: 'arena-invite' }
-  | { type: 'arena-join'; look?: number[] } // look = apparence de mon personnage
+  | { type: 'arena-join'; look?: number[]; duo?: string } // look = apparence de mon personnage ; duo = joueur du même PC, qui vient aussi
   | { type: 'arena-msg'; msg: ArenaMsg }
   | { type: 'arena-state'; state: ArenaState }
   | { type: 'arena-refused'; error: 'not-invited' | 'full' }

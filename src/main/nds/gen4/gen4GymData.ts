@@ -9,6 +9,7 @@ import { unpacked, type NdsRom } from '../ndsRom'
 import { readEvents, type Person } from './gen4Events'
 import { buttonSpecs, swingSpecs } from './gen4GymAnim'
 import { BUILD, EFFECTS, gymArt, gymModel, modelNamed, spinX, type Frame, type PieceSpec } from './gen4GymArt'
+import { clueCells, gymLamp } from './gen4GymLamp'
 import { blockAltitude, heightsAt, readPlates, tileHeights } from './gen4Heights'
 import { readMatrix, readZoneHeaders } from './gen4Maps'
 import { readZone } from './gen4Zone'
@@ -195,6 +196,8 @@ function artFor(rom: NdsRom, data: GymMechanism): GymData['art'] {
       const frames = textureSteps(rom, file)
       return gymArt(rom, { ball: [EFFECTS, file, frames] }, ['snow'])
     }
+    // un symbole par porte : les trois de la première salle, puis les cinq de la seconde
+    case 'hearthome': return gymArt(rom, Object.fromEntries(data.doors.map((_, i) => [`clue${i}`, fx(`gym05_hint0${i + (data.doors.length > 3 ? 4 : 1)}`)])), [])
     default: return undefined
   }
 }
@@ -262,7 +265,9 @@ function gymMechanism(rom: NdsRom, zone: number): GymMechanism | undefined {
   const local = (p: { x: number; z: number }): [number, number] => [p.x - area.originX, p.z - area.originZ]
   if (city === '5') {
     if (room !== '2' && room !== '3') return undefined // salles de dresseurs : la sortie du fond change à chaque visite
-    return { kind: 'hearthome', doors: events.doors.map(local).filter(([, y]) => y === 2) }
+    const r = Number(room) - 2
+    const floor = (x: number, y: number): boolean => { const t = area.tiles[y * area.width + x]; return !!t && !t.blocked }
+    return { kind: 'hearthome', doors: events.doors.map(local).filter(([, y]) => y === 2).sort((a, b) => a[0] - b[0]), clues: clueCells(rom, r, floor), lamp: gymLamp(rom, r) }
   }
   if (city === '9') {
     if (room !== '1') return undefined

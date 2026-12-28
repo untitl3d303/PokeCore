@@ -40,7 +40,10 @@ export interface JohtoDecor {
   dark?: { lights: [x: number, y: number][]; candles: { localId: number; flag: number }[] }
   upper?: DecorPatch // Mauville : la passerelle du haut, vue depuis le plateau monté
   web?: JohtoWeb // Écorcia : fils, leviers et chariots
+  walls?: import('./johtoWalls').JohtoWalls // Parmanie : murs invisibles
+  den?: import('./johtoDen').DenData // Ébènelle : lave et plateformes
   park?: true // Parc Safari : Blocs posés par le joueur
+  props?: import('./johtoProps').JohtoProps // flèches, pièges, alarme, plumes
   gates?: (DecorPatch | undefined)[] // Carmin : le sol sans chaque barrière électrique
 }
 

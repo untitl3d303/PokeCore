@@ -68,8 +68,8 @@ async function inline<T>(romPath: string, dir: string, work: (rom: import('../nd
   const [{ openGen4 }, compose] = await Promise.all([import('../hgss/hgssRom'), import('./gen4Compose')])
   const rom = openGen4(romPath)
   try {
-    const { SEABREAK_DIR, seabreakRom } = await import('./sinnohSeabreak')
-    return work(dir.endsWith(SEABREAK_DIR) ? seabreakRom(rom) : rom, compose)
+    const { variantRom } = await import('../hgss/hgssAntenna')
+    return work(variantRom(rom, dir), compose)
   } finally {
     rom.close()
   }

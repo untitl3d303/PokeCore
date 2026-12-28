@@ -57,6 +57,24 @@ export const frontierOp: SinnohOp = async (op, a, c) => {
       c.decision()
       await ask('factory', value(a[0]))
       return true
+    case 'dsfrhall':
+      c.decision()
+      await ask('hall', value(a[0]))
+      return true
+    case 'dsfrrecords':
+      await ask('records', value(a[0]), value(a[1]), value(a[2]))
+      return true
+    case 'dsfrhallmon': // a : groupe de lettres, variable de réponse
+      vars[a[1]] = await ask('hallmon', value(a[0]))
+      return true
+    case 'dsfrcastle':
+      c.decision()
+      await ask('castle', value(a[0]))
+      return true
+    case 'dsfrarcade':
+      c.decision()
+      await ask('arcade', value(a[0]))
+      return true
     case 'dsfrrun':
       c.decision()
       await ask('run')

@@ -8,7 +8,7 @@ const FLAG_FUNCS: Record<number, number> = { 0x1cf: SINNOH_STRENGTH, 0x1d1: SINN
 
 // Mécanismes d'arène et de la Ligue liés au décor 3D (eau, plateformes, horloge, engrenages, ascenseurs) : la carte 2D
 // reste franchissable sans eux, les scripts continuent.
-const SCENERY = new Set([0x16f, 0x171, 0x172, 0x173, 0x174, 0x175, 0x25c, 0x25d, 0x23c, 0x2c9, 0x2bf, 0x11d, 0xc9])
+const SCENERY = new Set([0x16f, 0x171, 0x172, 0x173, 0x174, 0x175, 0x2c9, 0x2bf])
 
 export const translateField: Translate = (t) => {
   const { c, a, push, v } = t

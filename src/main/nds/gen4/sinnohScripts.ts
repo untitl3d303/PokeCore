@@ -19,6 +19,8 @@ import { readZone } from './gen4Zone'
 import { CMD_CALL, CMD_END, CMD_GOTO, CMD_RETURN, jumpTarget, readCommand, scriptEntries } from './gen4Scripts'
 import { readGen4Text } from './gen4Text'
 import { readDsTrainers } from './gen4TrainerData'
+import { hgssCallBook } from '../hgss/hgssCallBook'
+import { callTrainer } from '../hgss/hgssCallTrainer'
 
 export interface ZoneScripts {
   ir: ScriptIR
@@ -36,6 +38,7 @@ const BERRY_AT = 9000 // numéro virtuel des scripts de cueillette
 const AFTER_ITEMS = 8800
 const NEW_GAME = 9600
 const TRAINER_FILE = 2000 // numéro de fichier virtuel des scripts de dresseur
+const CALL_FILE = 2001 // HeartGold : suites propres aux dresseurs du répertoire
 
 // Phrases d'un dresseur (avant, défaite, après, « il faut deux monstres ») : seul, premier ou second d'un duo
 const LINES = { single: [0, 1, 2], first: [3, 4, 5, 6], second: [7, 8, 9, 10] }
@@ -79,8 +82,15 @@ function open(rom: NdsRom): Game {
     origin: (zone) => {
       let o = origins.get(zone)
       if (!o) {
-        const m = readZone(rom, zones[zone])
-        origins.set(zone, (o = { x: m.originX, z: m.originZ }))
+        // une zone sans aucun bloc dans sa matrice (visée par un script jamais joué) reste à l'origine
+        try {
+          const m = readZone(rom, zones[zone])
+          o = { x: m.originX, z: m.originZ }
+        } catch (e) {
+          console.error('[script] origine de la zone', zone, e)
+          o = { x: 0, z: 0 }
+        }
+        origins.set(zone, o)
       }
       return o
     },
@@ -88,6 +98,12 @@ function open(rom: NdsRom): Game {
     read: hgss ? readHgssCommand : readCommand,
     stdMsg: hgss ? () => stdMsgBanks(rom, code) : undefined,
     friendPair: hgss ? friendPairs(rom, texts) : undefined,
+    phoneRow: hgss
+      ? (id) => {
+          const book = hgssCallBook(rom)
+          return book?.rematches.get(book.contacts[id]?.trainer ?? -1) ?? null
+        }
+      : undefined,
     version: rom.code.startsWith('IPG') ? 8 : 7,
     file: (n) => files[n],
     texts,
@@ -129,21 +145,30 @@ export function sinnohScripts(rom: NdsRom, zone: number, ids: number[]): ZoneScr
     const types = second ? LINES.second : t.double ? LINES.first : LINES.single
     const [intro, defeat, post, alone] = types.map((type) => compiler.trainerPtr(n, type) ?? 0)
     const at = scriptPtr(TRAINER_FILE, id)
-    const done = scriptPtr(TRAINER_FILE, 0)
+    let done = scriptPtr(TRAINER_FILE, 0)
+    // HeartGold : dresseur du répertoire (numéro, revanche, cadeau)
+    const over = scriptPtr(CALL_FILE, 0)
+    const call = isHgss(rom)
+      ? callTrainer(rom, n, { text: (b, i) => compiler.text(b, i), trainer: (who, type) => compiler.trainerPtr(who, type), items: readGen4Items(rom).banks.items }, over)
+      : null
+    if (call) {
+      compiler.ir.scripts[String(over - ROM_BASE)] = [['closemessage'], ['releaseall'], ['end']]
+      done = scriptPtr(CALL_FILE, id)
+    }
     const words = (p: number): [number, number] => [p & 0xffff, p >>> 16]
     // type 1 / 6 : après la victoire, le script saute à `done` (la DS ne dit rien de plus)
     const battle = t.double
       ? ['trainerbattle', 6, SINNOH_TRAINER + n, 0, ...words(intro), ...words(defeat), ...words(alone ?? 0), ...words(done)]
       : ['trainerbattle', 1, SINNOH_TRAINER + n, 0, ...words(intro), ...words(defeat), ...words(done)]
-    compiler.ir.scripts[String(done - ROM_BASE)] = [['releaseall'], ['end']]
+    compiler.ir.scripts[String(done - ROM_BASE)] = [...(call ? ([['lockall'], ...call.won, ['closemessage']] as IrInstr[]) : []), ['releaseall'], ['end']]
     const after: IrInstr[] = post ? [['message', post], ['waitbuttonpress']] : []
-    compiler.ir.scripts[String(at - ROM_BASE)] = [battle as IrInstr, ['lockall'], ['faceplayer'], ...after, ['releaseall'], ['end']]
+    compiler.ir.scripts[String(at - ROM_BASE)] = [battle as IrInstr, ['lockall'], ['faceplayer'], ...(call?.talk ?? []), ...after, ['releaseall'], ['end']]
     return at
   }
 
   const build = (id: number): number => {
     if (!header || id <= 0) return 0
-    if (id >= DW_CALL && id < DW_CALL + 100) return script(header.scripts, id - DW_CALL - 1, header.texts, true) // Monde Distorsion : appelé
+    if (!isHgss(rom) && id >= DW_CALL && id < DW_CALL + 100) return script(header.scripts, id - DW_CALL - 1, header.texts, true) // Monde Distorsion : appelé
     if (id < 2000) return script(header.scripts, id - 1, header.texts, false)
     if (id >= BERRIES && id < SINGLE && !isHgss(rom)) return 0 // HeartGold : arbres à Noigrumes
     if (id >= SINGLE && id < ITEMS) return trainer(id)

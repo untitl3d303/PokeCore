@@ -71,6 +71,12 @@ export async function deleteGuest(id: string, trash: (path: string) => Promise<v
   return true
 }
 
+// Le serveur de rencontre et le relais se règlent pour ce PC : l'invité prend ceux du joueur principal.
+export function syncGuestBroker(id: string): void {
+  const dir = join(guestsDir(), id), p = read(dir)
+  if (p) write(dir, { ...p, broker: getProfile().broker })
+}
+
 // Solo x2 : la deuxième partie a le nom, le skin et la couleur du joueur principal, mais son propre nom en ligne.
 export function syncSoloProfile(): void {
   const main = getProfile()

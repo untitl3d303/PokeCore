@@ -1,14 +1,30 @@
+import { parkOps } from './park'
 import { berriesOp } from './berries'
 import { doorsOp } from './doors'
 import { fashionOp } from './contest'
 import { contestHallOp } from './contestHall'
+import { dwScenesOp } from './dwScenes'
+import { giftsOp } from './gifts'
+import { marshOp } from './marsh'
+import { photoOp } from './dsPhoto'
+import { shakesOp } from './shakes'
+import { smallsOp } from './smalls'
 import { extrasOp } from './extras'
 import { fieldOp } from './field'
 import { frontierOp } from './sinnohFrontierOp'
 import { itemsOp } from './items'
 import { legendsOp } from './legends'
+import { johtoAthlonOp } from './johtoAthlon'
 import { johtoBugOp } from './johtoBug'
 import { johtoPhoneOp } from './johtoPhone'
+import { johtoCallOp } from './johtoCallOps'
+import { johtoJuiceOp } from './johtoJuice'
+import { johtoFolkOp } from './johtoFolk'
+import { johtoTallyOp } from './johtoTally'
+import { johtoTrialsOp } from './johtoTrials'
+import { johtoFilmsOp } from './johtoFilms'
+import { johtoPropsOp } from './johtoProps'
+import { johtoKeepsOp } from './johtoKeeps'
 import { johtoOp } from './johto'
 import { johtoFollowerOp } from './johtoFollower'
 import { johtoSavingsOp } from './johtoSavings'
@@ -23,12 +39,13 @@ import { sealsOp } from './seals'
 import { poffinsOp } from './poffins'
 import { storyOp } from './story'
 import { voyagesOp } from './voyages'
+import { underOp } from './sinnohUnder'
 import { unysOp } from '../unysRun'
 import type { SinnohOp } from './types'
 
 /** Essaie chaque sujet ; null = aucun ne connaît l'instruction. */
 export const extraOp: SinnohOp = async (op, a, c) => {
-  for (const f of [doorsOp, berriesOp, extrasOp, itemsOp, scenesOp, storyOp, fieldOp, johtoOp, johtoFollowerOp, johtoSavingsOp, johtoCommonOp, johtoGymsOp, johtoPeopleOp, johtoStartOp, johtoStoryOp, johtoSafariOp, johtoBugOp, johtoPhoneOp, legendsOp, voyagesOp, sealsOp, poffinsOp, fashionOp, contestHallOp, frontierOp, unysOp]) {
+  for (const f of [underOp, photoOp, dwScenesOp, giftsOp, marshOp, shakesOp, smallsOp, johtoAthlonOp, johtoJuiceOp, johtoFolkOp, johtoTallyOp, johtoTrialsOp, johtoFilmsOp, johtoPropsOp, johtoKeepsOp, doorsOp, berriesOp, extrasOp, itemsOp, scenesOp, storyOp, fieldOp, johtoOp, johtoFollowerOp, johtoSavingsOp, johtoCommonOp, johtoGymsOp, johtoPeopleOp, johtoStartOp, johtoStoryOp, johtoSafariOp, johtoBugOp, johtoPhoneOp, johtoCallOp, legendsOp, voyagesOp, sealsOp, poffinsOp, fashionOp, contestHallOp, frontierOp, parkOps, unysOp]) {
     const r = await f(op, a, c)
     if (r !== null) return r
   }

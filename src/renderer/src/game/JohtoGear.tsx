@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import { GEAR_FLAG, RADIO_FLAG, type GearOpen } from '@shared/johtoGear'
 import { hasJohtoMapCard } from '@shared/johtoMapCard'
 import type { ScriptState } from '@shared/scriptVm'
+import type { CallContext, JohtoCall } from '@shared/johtoCall'
+import { useCallRing } from './johtoCallRing'
 import { tr } from '@shared/lang/tr'
 import { audio } from '../audio'
 import { isBackKey, isPaused, menuActionOf, setControlsPaused } from './controls'
@@ -21,6 +23,8 @@ export interface GearCallState {
   pages: string[]
   page: number
   art: import('@shared/dsImg').Img | null
+  ask?: JohtoCall['ask']
+  choice?: 0 | 1 // réponse visée (0 oui) une fois la dernière page lue
 }
 
 interface Props {
@@ -29,13 +33,22 @@ interface Props {
   at: () => { group: number; index: number } | null
   hasMap: boolean
   openMap: () => void
+  idle: () => boolean // le joueur est libre : ni script, ni menu
+  apply: (set: number[], clear: number[], vars: Record<number, number>) => void // ce qu'un appel change dans la partie
 }
 
-export default function JohtoGear({ hidden, story, at, hasMap, openMap }: Props) {
+export default function JohtoGear({ hidden, story, at, hasMap, openMap, idle, apply }: Props) {
   const [owned, setOwned] = useState(false)
   const [view, setView] = useState<'off' | 'gear' | 'radio'>('off')
   const read = useRef(story)
   read.current = story
+  const context = (): CallContext | null => {
+    const s = story()
+    const here = at()
+    return s && here ? { flags: s.flags, vars: s.vars, group: here.group, index: here.index } : null
+  }
+  const ring = useCallRing(owned && !hidden, () => view === 'off' && !isPaused() && idle(), context)
+  const [answer, setAnswer] = useState<number | null>(null) // appel reçu qu'on décroche
 
   useEffect(() => {
     const id = window.setInterval(() => setOwned((getPlayRegion() as string) === 'johto' && !!read.current()?.flags.includes(GEAR_FLAG)), 500)
@@ -51,17 +64,25 @@ export default function JohtoGear({ hidden, story, at, hasMap, openMap }: Props)
       if ((document.activeElement as HTMLElement | null)?.tagName === 'INPUT') return
       e.preventDefault()
       audio.se('select')
-      setView('gear')
+      open()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [owned, hidden, view])
+  }, [owned, hidden, view, ring.ringing])
   // le héros ne marche pas pendant qu'on consulte l'appareil
   useEffect(() => {
     if (view === 'off') return
     setControlsPaused(true)
     return () => setControlsPaused(false)
   }, [view === 'off'])
+
+  function open(): void {
+    if (ring.ringing !== null) {
+      setAnswer(ring.ringing)
+      ring.stop()
+    }
+    setView('gear')
+  }
 
   if (hidden || !owned) return null
   if (view === 'radio') return <JohtoRadio story={story} at={at} close={() => setView('gear')} />
@@ -73,10 +94,11 @@ export default function JohtoGear({ hidden, story, at, hasMap, openMap }: Props)
         onClick={(e) => {
           e.currentTarget.blur()
           audio.se('select')
-          setView('gear')
+          open()
         }}
         className="absolute bottom-0 right-0 z-10 cursor-pointer rounded-tl-lg border-2 border-b-0 border-r-0 border-slate-500 bg-slate-800/90 px-4 py-2 text-sm text-slate-100 hover:bg-slate-700"
       >
+        {ring.ringing !== null ? <span className="animate-pulse text-yellow-200">{tr('Appel ! ', 'Call! ')}</span> : null}
         {tr('Matos', 'Gear')}
         {radioMusic() ? ' ♪' : ''}
       </button>
@@ -85,7 +107,14 @@ export default function JohtoGear({ hidden, story, at, hasMap, openMap }: Props)
   return (
     <Gear
       tabs={{ radio: flags.includes(RADIO_FLAG), map: hasMap && hasJohtoMapCard('johto', story()?.vars ?? {}), phone: true, close: true }}
-      close={() => setView('off')}
+      close={() => {
+        setAnswer(null)
+        setView('off')
+      }}
+      context={context}
+      apply={apply}
+      incoming={answer}
+      answered={() => setAnswer(null)}
       radio={() => setView('radio')}
       map={() => {
         setView('off')
@@ -97,7 +126,18 @@ export default function JohtoGear({ hidden, story, at, hasMap, openMap }: Props)
 
 const ORDER: GearTab[] = ['radio', 'map', 'phone', 'close']
 
-function Gear({ tabs, close, radio, map }: { tabs: Record<GearTab, boolean>; close: () => void; radio: () => void; map: () => void }) {
+interface GearProps {
+  tabs: Record<GearTab, boolean>
+  close: () => void
+  radio: () => void
+  map: () => void
+  context: () => CallContext | null
+  apply: Props['apply']
+  incoming: number | null
+  answered: () => void
+}
+
+function Gear({ tabs, close, radio, map, context, apply, incoming, answered }: GearProps) {
   const [data, setData] = useState<GearOpen | null>(null)
   const [failed, setFailed] = useState(false)
   const [row, setRow] = useState(0)
@@ -114,15 +154,44 @@ function Gear({ tabs, close, radio, map }: { tabs: Record<GearTab, boolean>; clo
       .then((d) => (d ? setData(d) : setFailed(true)))
   }, [])
 
+  const start = (id: number, received: boolean): void => {
+    const ctx = context()
+    if (!ctx) return
+    void window.api
+      .johtoGearCall(id, ctx, received)
+      .catch(() => null)
+      .then((got) => {
+        if (!got || !got.pages.length) return
+        apply(got.set, got.clear, got.vars)
+        setCall({ name: got.name, art: got.art, pages: got.pages, ask: got.ask, page: 0 })
+      })
+  }
   const dial = (row: number): void => {
     const c = data?.contacts[row]
     if (!c) return
     audio.se('select')
-    void window.api.johtoGearCall(c.id).then((got) => got && setCall({ ...got, page: 0 }))
+    start(c.id, false)
   }
+  useEffect(() => {
+    if (incoming === null) return
+    start(incoming, true)
+    answered()
+  }, [incoming])
+
+  // page suivante ; à la dernière, la question s'il y en a une, sinon on raccroche
   const next = (): void => {
     audio.se('select')
-    setCall((c) => (c && c.page + 1 < c.pages.length ? { ...c, page: c.page + 1 } : null))
+    if (!call) return
+    if (call.page + 1 < call.pages.length) return setCall({ ...call, page: call.page + 1 })
+    if (!call.ask) return setCall(null)
+    if (call.choice === undefined) return setCall({ ...call, choice: 0 })
+    answer(call.choice)
+  }
+  const answer = (choice: 0 | 1): void => {
+    if (!call?.ask) return
+    if (choice === 0) apply(call.ask.set, [], {})
+    const pages = choice === 0 ? call.ask.yes : call.ask.no
+    setCall(pages.length ? { name: call.name, art: call.art, pages, page: 0 } : null)
   }
   const go = (t: GearTab): void => {
     if (!tabs[t]) return
@@ -146,6 +215,7 @@ function Gear({ tabs, close, radio, map }: { tabs: Record<GearTab, boolean>; clo
       return tab === 'phone' ? dial(row) : go(tab)
     }
     const dir = menuDirection(e.keyCode)
+    if (call?.choice !== undefined && (dir === 'up' || dir === 'down')) return setCall({ ...call, choice: call.choice === 0 ? 1 : 0 })
     if (!dir || call) return
     const n = data?.contacts.length ?? 0
     if (dir === 'up' || dir === 'down') {
@@ -170,7 +240,7 @@ function Gear({ tabs, close, radio, map }: { tabs: Record<GearTab, boolean>; clo
       {data && box && (
         <div className="flex" style={{ gap: 8 * k }}>
           <GearClock art={data.art} k={k} />
-          <GearBottom data={data} k={k} dev={box} tab={tab} tabs={tabs} row={row} call={call} go={go} pick={(i) => { setRow(i); dial(i) }} next={next} />
+          <GearBottom data={data} k={k} dev={box} tab={tab} tabs={tabs} row={row} call={call} go={go} pick={(i) => { setRow(i); dial(i) }} next={next} answer={answer} />
         </div>
       )}
       <span className="text-sm text-slate-300">{tr('← → : onglets · ↑ ↓ : numéros · Entrée : choisir · Échap : fermer', '← → : tabs · ↑ ↓ : numbers · Enter: choose · Esc: close')}</span>

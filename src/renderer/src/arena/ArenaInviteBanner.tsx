@@ -7,10 +7,10 @@ import { tr } from '@shared/lang/tr'
 import { cupRunning } from '@shared/arena/room'
 import { joinArenaRoom, useArena } from '../net/arenaService'
 import { useArenaBattle } from '../net/arenaBattle'
-import { dismissArenaInvite, getTransport, useNet } from '../net/session'
+import { canPlay, dismissArenaInvite, getTransport, useNet } from '../net/session'
 import { getMyLook } from '../game/avatarTexture'
 
-export default function ArenaInviteBanner({ onOpenTab }: { onOpenTab: () => void }) {
+export default function ArenaInviteBanner({ onOpenTab, onJoin }: { onOpenTab: () => void; onJoin?: (host: string) => void }) {
   const net = useNet()
   const arena = useArena()
   const fight = useArenaBattle()
@@ -23,8 +23,9 @@ export default function ArenaInviteBanner({ onOpenTab }: { onOpenTab: () => void
     onOpenTab()
     const ds = await window.api.getDsRom().catch(() => null)
     const t = getTransport()
-    if (ds?.status !== 'ok' || !t || net.status !== 'online') return // l'onglet Arène montre l'invitation et ce qui manque
+    if (ds?.status !== 'ok' || !t || !canPlay(net)) return // l'onglet Arène montre l'invitation et ce qui manque
     dismissArenaInvite(h)
+    if (onJoin) return onJoin(h) // 2J scindé : les deux moitiés y vont
     joinArenaRoom(t, net.username, h, getMyLook())
   }
 

@@ -15,6 +15,11 @@ export interface WatchArt {
   moves: { left: WatchSprite; right: WatchSprite; on: WatchSprite; off: WatchSprite; chart: number[][]; types: Img[]; texts: Img[] }
   affinity: { meter: WatchSprite[]; button: WatchSprite; left: WatchSprite; right: WatchSprite }
   historyTitle: Img
+  more: {
+    hands: WatchSprite[] // minutes, heures
+    counter: WatchSprite[]; coin: WatchSprite[]; memo: WatchSprite[]; link: WatchSprite[]; roulette: WatchSprite[]; kitchen: WatchSprite[]; slider: WatchSprite
+    calendar: { box: WatchSprite; marked: Img; unmarked: Img; months: Img[]; digits: Img[][] }
+  }
   berryTitle: Img // légende de la carte des baies
   dowsing: { ring: WatchSprite[]; items: WatchSprite[] } // onde (5 temps), objet selon sa portée (3)
   map: { cursor: WatchSprite; marks: WatchSprite[]; held: WatchSprite[]; berry: WatchSprite; roamer: WatchSprite }
@@ -36,6 +41,7 @@ export interface WatchData {
   berries: WatchPoint[]
   roamers: WatchPoint[]
   marks: WatchPoint[]
+  prefs?: import('./sinnohWatchAppState').WatchPrefs // couleur, jours cochés, dessin
 }
 /** Repères neufs : rangés en bas de la carte, comme au premier jour. */
 export const DEFAULT_MARKS: readonly WatchPoint[] = Array.from({ length: 6 }, (_, i) => ({ x: 120 + 16 * i, y: 168 }))
@@ -46,5 +52,5 @@ const FORM_STEP = 1000
 export const watchKey = (dex: number, form = 0): number => dex + form * FORM_STEP
 export const watchKeyParts = (key: number): [dex: number, form: number] => [key % FORM_STEP, Math.floor(key / FORM_STEP)]
 
-export interface WatchState { hours: number; minutes: number; steps: number; data: WatchData; icon: (dex: number) => Img | null }
+export interface WatchState { hours: number; minutes: number; steps: number; data: WatchData; icon: (dex: number) => Img | null; more?: import('./sinnohWatchAppState').WatchMore }
 export interface WatchBox { x: number; y: number; w: number; h: number }

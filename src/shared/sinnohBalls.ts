@@ -1,6 +1,6 @@
 // Balls vendues ou trouvées à Sinnoh en plus des quatre de base : clés du Sac et taux de la 4e génération.
 // Seulement à Sinnoh : sans contexte, le combat et son menu restent ceux des autres régions.
-import { SPORT } from './johtoBalls'
+import { JOHTO_BALLS, SPORT } from './johtoBalls'
 import { DS_ITEM_BASE } from './sinnohItems'
 
 const DUSK = `item:${DS_ITEM_BASE + 13}`
@@ -12,7 +12,7 @@ const CHERISH = `item:${DS_ITEM_BASE + 16}`
 export const SINNOH_BALLS: Record<string, number> = {
   netball: 6, diveball: 7, nestball: 8, repeatball: 9, timerball: 10, luxuryball: 11, premierball: 12,
   [DUSK]: DS_ITEM_BASE + 13, [HEAL]: DS_ITEM_BASE + 14, [QUICK]: DS_ITEM_BASE + 15, [CHERISH]: DS_ITEM_BASE + 16,
-  [SPORT]: DS_ITEM_BASE + 499 // HeartGold : la Ball du concours d'insectes
+  ...JOHTO_BALLS // HeartGold : les Balls de Fargas et celle du concours d'insectes (taux : shared/johtoBalls)
 }
 
 export const isHealBall = (ball: string): boolean => ball === HEAL
@@ -21,6 +21,7 @@ export interface BallContext {
   dark: boolean // nuit ou grotte
   water: boolean // rencontre sur l'eau ou à la canne
   caught: boolean // espèce déjà capturée
+  fishing?: boolean // rencontre à la canne (Appât Ball)
   gen5?: import('./unysBattle').Gen5Catch // Unys : règles de la 5e génération
 }
 

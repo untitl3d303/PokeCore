@@ -9,6 +9,6 @@ export function openTryout(): void {
   if (app.isPackaged || !kind) return
   const pad = (index: number): TwinInput => ({ kind: 'pad', index })
   const inputs: [TwinInput, TwinInput] = process.env['POKECOOP_DUO_PADS'] === '2' ? [pad(0), pad(1)] : [{ kind: 'keyboard' }, pad(0)]
-  void openTwin(kind === 'solo' ? { mode: 'solo', player: { kind: 'solo' }, inputs } : { mode: 'duo', player: { kind: 'guest', id: id ?? '', lend: lend === 'prete' }, inputs })
+  void openTwin(kind === 'solo' ? { mode: 'solo', link: false, player: { kind: 'solo' }, inputs } : { mode: 'duo', link: false, player: { kind: 'guest', id: id ?? '', lend: lend === 'prete' }, inputs })
     .catch((e) => console.error('[partie 2] pas démarrée', e))
 }

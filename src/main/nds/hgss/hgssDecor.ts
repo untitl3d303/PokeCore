@@ -3,6 +3,10 @@
 // Zones reconnues par leur nom interne, objets par le nom de leur modèle.
 import type { JohtoDecor, DecorPatch, DecorPiece } from '../../../shared/johtoDecor'
 import { johtoWeb, upperFloor } from './johtoWebRom'
+import { johtoDen } from './hgssDenRom'
+import { johtoWalls } from './johtoWallsRom'
+import { johtoArrows, johtoTraps, johtoWing } from './johtoPropsRom'
+import { johtoGenerators } from './hgssGenerators'
 import { SAFARI_ZONE } from '../../../shared/johtoSafari'
 import { ROM_BASE, type ScriptIR } from '../../../shared/scriptIr'
 import { encodePngRgba } from '../../png'
@@ -39,7 +43,7 @@ export const johtoCostume = (rom: NdsRom, girl: boolean): Record<number, SpriteS
 export interface Block { list: Instance[]; x0: number; y0: number; area: number }
 
 // les blocs d'une zone, chacun avec ce qui y est posé
-function blocksOf(rom: NdsRom, zone: number): Block[] {
+export function blocksOf(rom: NdsRom, zone: number): Block[] {
   const header = readZoneHeaders(rom)[zone]
   const m = readMatrix(rom, header.matrix)
   return zoneBlocks(m, zone).map((b) => {
@@ -103,6 +107,7 @@ export function piece(rom: NdsRom, b: Block, id: number, model?: Instance['p']['
 
 interface People {
   objects: { localId: number; script: number; trainer?: boolean }[]
+  coords?: { x: number; y: number }[]
   scriptIr: ScriptIR
 }
 
@@ -134,6 +139,12 @@ export const johtoDecor = (rom: NdsRom, zone: number, people: People | null): Jo
 function decorOf(rom: NdsRom, zone: number, people: People | null): JohtoDecor | undefined {
   const name = readHgssZones(rom)[zone]?.name
   if (zone === SAFARI_ZONE) return { park: true } // Blocs posés : la fenêtre les demande
+  if (name === 'T08GYM0101') return { walls: johtoWalls(rom) }
+  if (name === 'T02GYM0101') return { props: johtoArrows(rom) } // Jadielle : dalles qui s'allument
+  if (name === 'D35R0102') return { props: johtoTraps(rom) } // Repaire Rocket : pièges et alarme
+  if (name === 'D35R0103') return { props: johtoGenerators(rom, blocksOf(rom, zone)) }
+  if (name === 'D17R0101' || name === 'D40R0104') return { props: johtoWing(rom, name === 'D17R0101' ? 0 : 1) }
+  if (name === 'T30GYM0101' && people) return { den: johtoDen(rom, zone, people.coords ?? []) }
   if (name === 'T06GYM0101') return { gates: gateFloors(rom, blockOf(rom, zone)) }
   if (name === 'T22GYM0101') {
     const b = blockOf(rom, zone)

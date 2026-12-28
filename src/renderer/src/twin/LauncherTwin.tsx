@@ -11,6 +11,7 @@ import type { Guest, Part, TwinInput, TwinMode, TwinSettings, TwinStart } from '
 import Popup from '../Popup'
 import { NEW_SLOT, playTime } from '../SlotPicker'
 import HudScroll from '../ui/HudScroll'
+import { packInvites } from '../net/session'
 import { skinImage, useWardrobes } from './skinPic'
 import { readPrefs } from './twinBoot'
 import TwinPlayers, { connectedPads } from './TwinPlayers'
@@ -19,7 +20,7 @@ import { inputName, Opt, StepGo, StepKeys, StepMode, swapButton, type Summary } 
 import '../assets/twin.css'
 
 const LAST_KEY = 'pokecoop.twin-last' // choix de la dernière fois
-interface Last { mode?: TwinMode; guest?: string | null; inputs?: [TwinInput, TwinInput] }
+interface Last { mode?: TwinMode; link?: boolean; guest?: string | null; inputs?: [TwinInput, TwinInput] }
 function readLast(): Last {
   try {
     return (JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}') ?? {}) as Last
@@ -30,6 +31,7 @@ function readLast(): Last {
 
 interface Props {
   slots: SlotSummary[] // mes sauvegardes, sans celles du multi
+  groups: SlotSummary[] // celles du multi : seulement pour « Ensemble »
   rules: GameRules | null // mes derniers réglages de partie
   diffOf: (slot: string) => Difficulty | undefined // difficulté mémorisée d'une sauvegarde
   blockOf: (s: SlotSummary) => string | null
@@ -38,9 +40,10 @@ interface Props {
   onStep: (n: number) => void
 }
 
-export default function LauncherTwin({ slots, rules, diffOf, blockOf, regions, step, onStep }: Props) {
+export default function LauncherTwin({ slots: solo, groups, rules, diffOf, blockOf, regions, step, onStep }: Props) {
   const [last] = useState(readLast)
   const [mode, setMode] = useState<TwinMode>(last.mode === 'duo' ? 'duo' : 'solo')
+  const [link, setLink] = useState(last.link !== false)
   const [settings, setSettings] = useState<TwinSettings | null>(null)
   const [me, setMe] = useState<ProfileData | null>(null)
   const [guests, setGuests] = useState<Guest[] | null>(null)
@@ -75,24 +78,29 @@ export default function LauncherTwin({ slots, rules, diffOf, blockOf, regions, s
 
   // Mes sauvegardes des deux côtés (Solo x2, ou prêt) : la même ne s'ouvre pas deux fois.
   const shared = !duo || lend
+  const slots = link ? [...solo, ...groups] : solo
   const lists: [SlotSummary[], SlotSummary[]] = [slots, shared ? slots : theirs]
   const fresh = (part: Part): Choice => ({
     slot: NEW_SLOT,
     region: regions[0] ?? 'kanto',
     rules: rules && part === 1 && rules.random ? { ...rules, random: { ...rules.random, seed: newSeed() } } : rules // deux mondes Random différents
   })
-  const stop = (part: Part, s: SlotSummary, other: string | null): string | null =>
-    s.busy || (shared && s.id === other) ? tr('déjà ouverte dans l’autre partie', 'already open in the other game') : blockOf(s)
+  const stop = (part: Part, s: SlotSummary, first: Choice | null): string | null =>
+    s.busy || (shared && s.id === first?.slot) ? tr('déjà ouverte dans l’autre partie', 'already open in the other game')
+    : link && first && s.region !== regionOf(0, first) ? tr('autre région : pas possible en « Ensemble »', 'other region: not possible in “Together”')
+    : blockOf(s)
+  const regionOf = (part: Part, c: Choice): Region => lists[part].find((s) => s.id === c.slot)?.region ?? c.region
   // le choix fait à la main s'il tient encore, sinon la première sauvegarde possible
-  const settle = (part: Part, other: string | null): Choice => {
+  const settle = (part: Part, first: Choice | null): Choice => {
     const base = fresh(part), mine = picked[part]
     const kept = mine ? { ...mine, rules: mine.rules ?? base.rules, region: regions.includes(mine.region) ? mine.region : base.region } : base
-    const ok = (s: SlotSummary): boolean => !stop(part, s, other)
+    if (link && first) kept.region = regionOf(0, first) // une partie commune se joue dans une seule région
+    const ok = (s: SlotSummary): boolean => !stop(part, s, first)
     if (mine && (mine.slot === NEW_SLOT || lists[part].some((s) => s.id === mine.slot && ok(s)))) return kept
     return { ...kept, slot: lists[part].find(ok)?.id ?? NEW_SLOT }
   }
   const c0 = settle(0, null)
-  const choices: [Choice, Choice] = [c0, settle(1, c0.slot)]
+  const choices: [Choice, Choice] = [c0, settle(1, c0)]
   const pick = (part: Part, c: Choice): void => setPicked(part === 0 ? [c, picked[1]] : [picked[0], c])
 
   const names = [tr('Mode', 'Mode'), duo ? tr('Joueurs', 'Players') : tr('Commandes', 'Controls'), tr('Parties', 'Games'), tr('Lancer', 'Launch')]
@@ -106,6 +114,7 @@ export default function LauncherTwin({ slots, rules, diffOf, blockOf, regions, s
 
   const start = (part: Part): TwinStart => {
     const c = choices[part], save = lists[part].find((s) => s.id === c.slot)
+    if (link) return { slot: save?.id ?? null, region: regionOf(part, c) } // règles : celles du salon
     if (!save) return { slot: null, region: c.region, rules: c.rules ?? undefined }
     // ma sauvegarde garde mes règles, même jouée par l'autre page ; celle d'un invité garde les siennes
     const mine = (part === 0 || shared) && rules ? { rules: { ...rules, difficulty: diffOf(save.id) ?? rules.difficulty } } : {}
@@ -113,9 +122,10 @@ export default function LauncherTwin({ slots, rules, diffOf, blockOf, regions, s
   }
   const launch = async (): Promise<void> => {
     setBusy(true)
-    localStorage.setItem(LAST_KEY, JSON.stringify({ mode, guest: guestId, inputs } satisfies Last))
+    localStorage.setItem(LAST_KEY, JSON.stringify({ mode, link, guest: guestId, inputs } satisfies Last))
+    if (link) packInvites()
     const no = await window.api
-      .twinOpen({ mode, guest: duo ? (guest?.id ?? null) : null, lend: duo && lend, inputs, starts: [start(0), start(1)], prefs: readPrefs() })
+      .twinOpen({ mode, link, guest: duo ? (guest?.id ?? null) : null, lend: duo && lend, inputs, starts: [start(0), start(1)], prefs: readPrefs() })
       .catch(() => tr('Les deux parties n’ont pas pu s’ouvrir.', 'The two games could not be opened.'))
     // réussi : cette page est remplacée par les deux parties
     if (no) {
@@ -149,13 +159,15 @@ export default function LauncherTwin({ slots, rules, diffOf, blockOf, regions, s
         ))}
       </div>
       <HudScroll className="min-h-0 flex-1" inner="tw flex flex-col gap-2 px-1 py-1">
-        {step === 0 && settings && <StepMode mode={mode} onMode={setMode} settings={settings} onSettings={changeSettings} />}
+        {step === 0 && settings && <StepMode mode={mode} onMode={setMode} link={link} onLink={setLink} settings={settings} onSettings={changeSettings} />}
         {step === 1 && !duo && settings && <StepKeys settings={settings} onSettings={changeSettings} />}
         {step === 1 && duo && guests && <TwinPlayers me={me} guests={guests} guest={guest} all={all} inputs={inputs} onInputs={setInputs} onGuest={setGuestId} onGuests={refreshGuests} />}
         {step === 2 && (
+          <>
+          {link && <div className="tw-sub">{tr('Ensemble : les deux parties doivent être dans la même région. Les règles se choisissent dans le salon, juste après.', 'Together: both games must be in the same region. The rules are chosen in the lobby, right after.')}</div>}
           <div className="tw-cols">
             {([0, 1] as const).map((part) => (
-              <TwinSaves key={part} title={sideName(part)} who={whoIs(part)} slots={lists[part]} choice={choices[part]} onChoice={(c) => pick(part, c)} blockOf={(s) => stop(part, s, part === 1 ? c0.slot : null)} regions={regions}>
+              <TwinSaves key={part} title={sideName(part)} who={whoIs(part)} slots={lists[part]} choice={choices[part]} onChoice={(c) => pick(part, c)} blockOf={(s) => stop(part, s, part === 1 ? c0 : null)} regions={link && part === 1 ? [regionOf(0, c0)] : regions} noRules={link}>
                 {part === 1 && duo && (
                   <div className="tw-seg">
                     <Opt on={!lend} onClick={() => setLend(false)}>{tr('Ses parties', 'Their games')}</Opt>
@@ -165,6 +177,7 @@ export default function LauncherTwin({ slots, rules, diffOf, blockOf, regions, s
               </TwinSaves>
             ))}
           </div>
+          </>
         )}
         {step === 3 && <StepGo mode={mode} sides={[summary(0), summary(1)]} />}
       </HudScroll>

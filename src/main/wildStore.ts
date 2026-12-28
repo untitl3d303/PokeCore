@@ -18,8 +18,11 @@ import { platineFish } from './source/platine'
 import { unysFish } from './unysSource'
 import { sinnohTerrain, sinnohWild } from './nds/gen4/gen4Wild'
 import { sinnohZone } from '@shared/sinnoh'
-import { SINNOH_SWARM } from '@shared/sinnohRun/extras'
+import { SINNOH_CLEAR } from '@shared/sinnohRun/story'
+import { withMarsh } from './nds/gen4/gen4Marsh'
+import { swarmOn } from './johtoSwarm'
 import { withSwarm } from './sinnohSwarm'
+import { withTrophy } from './nds/gen4/gen4Gifts'
 import { loadSave } from './saveStore'
 import { FISH_TEXT_FALLBACK, ROD_NAMES, type FishTexts, type Rod } from '@shared/fishing'
 
@@ -89,7 +92,11 @@ async function sinnohTables(group: number, index: number): Promise<WildTables | 
     if (!rom) return undefined
     const zone = sinnohZone(group, index)
     const tables = sinnohWild(rom, zone, new Date().getHours())
-    const got = (await loadSave()).story.flags.includes(SINNOH_SWARM) ? withSwarm(rom, zone, tables) : tables
+    const save = await loadSave()
+    const { flags, vars } = save.story
+    const swarmed = swarmOn(rom, save) ? withSwarm(rom, zone, tables) : tables
+    const marsh = withMarsh(rom, zone, swarmed, flags.includes(SINNOH_CLEAR)) // Grand Marais : créature du jour
+    const got = withTrophy(rom, zone, marsh, { flags, vars }) // Jardin Trophée : les créatures du Manoir
     return isJohto() ? radioWild(rom, zone, got) : got
   } catch {
     return undefined

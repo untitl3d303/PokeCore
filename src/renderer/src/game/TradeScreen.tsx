@@ -80,9 +80,9 @@ export default function TradeScreen({ state, team, onOffer, onConfirm, onCancel 
 
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/70 text-white">
-      <div className="flex max-h-[90vh] flex-col gap-4 rounded-2xl border border-slate-600 bg-slate-900 p-5 shadow-2xl">
+      <div className="flex max-h-[90vh] max-w-[96vw] flex-col gap-4 overflow-y-auto rounded-2xl border border-slate-600 bg-slate-900 p-5 shadow-2xl">
         <h2 className="text-lg font-bold">{tr(`Échange avec ${state.peer}`, `Trade with ${state.peer}`)}</h2>
-        <div className="flex gap-5">
+        <div className="flex flex-wrap justify-center gap-5">
           <div className="flex w-52 flex-col gap-1 overflow-y-auto">
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">{tr('Ton équipe', 'Your team')}</div>
             {!team && <span className="text-sm text-slate-500">{tr('Chargement…', 'Loading…')}</span>}
@@ -100,9 +100,11 @@ export default function TradeScreen({ state, team, onOffer, onConfirm, onCancel 
               </button>
             ))}
           </div>
-          <MonCard title={tr('Tu donnes', 'You give')} offer={state.mine} ok={state.myOk} />
-          <div className="self-center text-2xl text-slate-400">⇄</div>
-          <MonCard title={tr(`${state.peer} donne`, `${state.peer} gives`)} offer={state.theirs} ok={state.theirOk} />
+          <div className="flex gap-5">
+            <MonCard title={tr('Tu donnes', 'You give')} offer={state.mine} ok={state.myOk} />
+            <div className="self-center text-2xl text-slate-400">⇄</div>
+            <MonCard title={tr(`${state.peer} donne`, `${state.peer} gives`)} offer={state.theirs} ok={state.theirOk} />
+          </div>
         </div>
         <div className={`h-5 text-sm ${able ? 'text-slate-300' : 'text-rose-400'}`}>{status}</div>
         <div className="flex justify-end gap-2">

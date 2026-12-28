@@ -15,6 +15,10 @@ export type DsTowerAsk =
   | { op: 'rest' | 'resume' | 'abandon' }
   | DsBpAsk
   | import('./sinnohFactory').DsFactoryAsk
+  | import('./sinnohHall').DsHallAsk
+  | import('./sinnohArcade').DsArcadeAsk
+  | import('./sinnohCastle').DsCastleAsk
+  | import('./sinnohRecords').DsRecordsAsk
 
 /** Points de combat : lire (0), donner (1), retirer (2), en avoir assez (3) ; achats et maîtres. */
 export type DsBpAsk =

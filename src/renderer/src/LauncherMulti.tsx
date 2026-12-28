@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { SlotSummary } from '@shared/mon'
-import { isHost, type MultiSave } from '@shared/coop/multiSave'
+import { type MultiSave } from '@shared/coop/multiSave'
 import { dismissInvite, useNet } from './net/session'
 import Popup from './Popup'
 import { tr, trLang } from '@shared/lang/tr'
@@ -33,7 +33,7 @@ const offlineAlert = (): { title: string; text: string } => ({
   text: tr('Pas de connexion pour l’instant (reconnexion automatique). Réessaie dans quelques secondes.', 'No connection right now (reconnecting automatically). Try again in a few seconds.')
 })
 
-// Onglet Multi : les sauvegardes déjà jouées à plusieurs. Cliquer ouvre le salon d'attente.
+// Onglet Multi : les sauvegardes déjà jouées à plusieurs. Cliquer entre directement dans la partie.
 export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate, onJoin, onDelete, onToSolo }: Props) {
   const net = useNet()
   const [alert, setAlert] = useState<{ title: string; text: string } | null>(null)
@@ -62,16 +62,16 @@ export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate,
         className="mp-create flex flex-wrap items-baseline gap-x-4 rounded-2xl border-2 border-[var(--accent)] bg-slate-800 px-4 py-3 text-left hover:bg-slate-700"
       >
         <span className="mp-title text-lg font-bold text-[var(--accent)]">{tr('+ Créer un salon coop', '+ Create a co-op lobby')}</span>
-        <span className="mp-sub text-sm text-slate-400">{tr('Nouvelle partie à plusieurs : tu es l’hôte, puis tu invites tes amis en un clic.', 'New multiplayer game: you are the host, then invite your friends in one click.')}</span>
+        <span className="mp-sub text-sm text-slate-400">{tr('Nouvelle partie à plusieurs : tu choisis les règles, puis tu invites tes amis en un clic.', 'New multiplayer game: you choose the rules, then invite your friends in one click.')}</span>
       </button>
 
       {net.invites.map((h) => (
         <div key={h} className="flex items-center justify-between rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3">
           <span className="text-sm">
-            <strong>{h}</strong> {tr('t’invite à son salon', 'invites you to their lobby')}
+            <strong>{h}</strong> {net.inGame[h] ? tr('t’invite dans sa partie', 'invites you to their game') : tr('t’invite à son salon', 'invites you to their lobby')}
           </span>
           <span className="flex gap-2">
-            <button type="button" tabIndex={-1} onClick={() => { dismissInvite(h); onJoin(h) }} className="rounded-xl bg-[var(--accent)] px-4 py-1 text-sm font-semibold text-slate-950">
+            <button type="button" tabIndex={-1} onClick={() => onJoin(h)} className="rounded-xl bg-[var(--accent)] px-4 py-1 text-sm font-semibold text-slate-950">
               {tr('Rejoindre', 'Join')}
             </button>
             <button type="button" tabIndex={-1} onClick={() => dismissInvite(h)} className="rounded-xl bg-slate-800 px-3 py-1 text-sm hover:bg-slate-700">
@@ -85,7 +85,6 @@ export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate,
       {sorted.length === 0 && <p className="text-sm text-slate-500">{tr('Aucune partie multi pour l’instant. Crée un salon ou rejoins une invitation.', 'No multiplayer game yet. Create a lobby or join an invitation.')}</p>}
       {sorted.map((m) => {
         const slot = slots.find((s) => s.id === m.slotId)
-        const hostMe = isHost(m, net.username)
         return (
           <div key={m.id} className="mp-row flex items-stretch gap-2">
             <button
@@ -96,7 +95,6 @@ export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate,
             >
               <div className="flex flex-wrap items-baseline gap-x-3">
                 <span className="mp-name text-base font-bold">{m.players.length > 0 ? m.players.join(' · ') : m.hostName}</span>
-                {hostMe && <span className="mp-tag rounded bg-amber-400/20 px-2 py-0.5 text-xs text-amber-300">{tr('Hôte', 'Host')}</span>}
                 {m.kicked && <span className="mp-tag rounded bg-rose-500/20 px-2 py-0.5 text-xs text-rose-300">{tr('Exclu', 'Kicked')}</span>}
               </div>
               <div className="flex flex-wrap items-baseline gap-x-3">
@@ -110,11 +108,9 @@ export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate,
                   <span className="text-xs text-slate-400">{tr('nouvelle histoire', 'new story')}</span>
                 )}
                 {REGIONS.length > 1 && <span className="text-xs text-slate-400">{REGIONS.find((r) => r.id === (m.region ?? 'kanto'))?.name}</span>}
-                <span className="text-xs text-slate-400">{tr('Hôte ', 'Host ')}{m.hostName}</span>
               </div>
               <div className="text-xs text-slate-500">
                 {tr('Dernière partie : ', 'Last played: ')}{when(m.lastPlayedAt)}
-                {m.started && !m.kicked && ` · ${tr('tous les joueurs requis', 'all players needed')}`}
               </div>
               {slot && slot.party.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-1">
@@ -142,8 +138,8 @@ export default function LauncherMulti({ saves, slots, regions, onOpen, onCreate,
         <Popup
           title={tr('Passer cette partie en solo ?', 'Switch this game to solo?')}
           text={tr(
-            'Elle quitte le multi et apparaît dans l’onglet Solo, avec toute ta progression. Tu ne pourras plus la relancer avec ce groupe : il faudrait que l’hôte te réinvite dans une nouvelle partie.',
-            'It leaves multiplayer and appears in the Solo tab, with all your progress. You will not be able to resume it with this group: the host would have to invite you again into a new game.'
+            'Elle quitte le multi et apparaît dans l’onglet Solo, avec toute ta progression. Tu ne pourras plus la relancer avec ce groupe : il faudrait qu’un des joueurs te réinvite.',
+            'It leaves multiplayer and appears in the Solo tab, with all your progress. You will not be able to resume it with this group: one of the players would have to invite you again.'
           )}
           confirmLabel={tr('Passer en solo', 'Switch to solo')}
           cancelLabel={tr('Annuler', 'Cancel')}

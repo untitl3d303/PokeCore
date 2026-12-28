@@ -18,6 +18,7 @@ export interface TwinSettings {
 // Ce que chaque page sait de sa place (null = jeu normal, une seule partie).
 export interface TwinState {
   mode: TwinMode
+  link: boolean // « Ensemble » : les deux parties se voient, avec ou sans Internet
   part: Part
   active: Part // Solo x2 : la partie qui se joue
   front: boolean // une des fenêtres du jeu est au premier plan
@@ -47,6 +48,7 @@ export interface TwinStart {
 // Ce que le lanceur demande.
 export interface TwinOpen {
   mode: TwinMode
+  link: boolean // « Ensemble » (même région) ou « Chacun sa partie »
   guest: string | null // duo : l'invité qui joue la partie 2
   lend: boolean // il joue une sauvegarde du joueur principal
   inputs: [TwinInput, TwinInput]
@@ -56,6 +58,7 @@ export interface TwinOpen {
 export interface TwinBoot {
   part: Part
   mode: TwinMode
+  link: boolean
   start: TwinStart
   prefs: Record<string, string> | null // donnés une seule fois, à la page 2
 }
@@ -110,8 +113,10 @@ export function cleanOpen(raw: unknown): TwinOpen | null {
   if (duo && !validSaveId(r.guest)) return null
   if (duo && JSON.stringify(inputs[0]) === JSON.stringify(inputs[1])) return null
   if ((!duo || lend) && starts[0].slot !== null && starts[0].slot === starts[1].slot) return null
+  const link = r.link === true
+  if (link && starts[0].region !== starts[1].region) return null // une partie commune se joue dans une seule région
   const prefs = Object.fromEntries(Object.entries((r.prefs ?? {}) as Record<string, unknown>).filter((e): e is [string, string] => isPref(e[0]) && typeof e[1] === 'string'))
-  return { mode: r.mode, guest: duo ? (r.guest as string) : null, lend, inputs, starts, prefs }
+  return { mode: r.mode, link, guest: duo ? (r.guest as string) : null, lend, inputs, starts, prefs }
 }
 
 export interface Rect {

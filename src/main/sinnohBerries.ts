@@ -1,6 +1,6 @@
 // Plants de baies de Platine côté application : la partie sur le disque et les images pour la carte.
 // Propres à chaque joueur ; rien ailleurs qu'à Sinnoh.
-import type { SinnohPlantView } from '@shared/sinnohBerries'
+import { BERRY_ASK, type SinnohPlantView } from '@shared/sinnohBerries'
 import { berryPlantArt, berrySoilSheet, berryLooks } from './nds/gen4/gen4BerryArt'
 import type { NdsRom } from './nds/ndsRom'
 import { loadSave, writeSave } from './saveStore'
@@ -16,6 +16,7 @@ export async function sinnohBerryOp([action, patch, value]: number[]): Promise<n
   if (!r) return 0
   const save = await loadSave()
   const out = berryAction(r, save, Date.now(), action, patch, value)
+  if (action === BERRY_ASK.plant && out.value) save.dsCounts = { ...save.dsCounts, planted: (save.dsCounts?.planted ?? 0) + 1 } // villa
   if (out.changed) await writeSave(save)
   return out.value
 }

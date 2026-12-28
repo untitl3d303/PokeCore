@@ -162,6 +162,18 @@ export interface BmdOptions {
   /** Échelle de texture 0 au repos lue comme 1 : c'est l'animation qui la pose (lampes, vue en 3D d'Unys). */
   unit0?: boolean
   listScale?: boolean // voir GxState (mécanismes d'Unys en 3D seulement : les autres dessins ne changent pas)
+  /** Axes de la caméra (droite, haut, arrière) : les morceaux « tournés vers la caméra » la regardent (Colonnes Lances). */
+  billboard?: number[]
+}
+
+/** La matrice garde sa place et ses échelles, mais prend les axes de la caméra. */
+function faceCamera(m: Mtx, axes: number[]): Mtx {
+  const out = Float64Array.from(m)
+  for (let r = 0; r < 3; r++) {
+    const k = Math.hypot(m[r * 3], m[r * 3 + 1], m[r * 3 + 2])
+    for (let c = 0; c < 3; c++) out[r * 3 + c] = axes[r * 3 + c] * k
+  }
+  return out
 }
 
 /** Premier modèle du fichier BMD0 (avec ses textures), ou null si le fichier n'en est pas un. */
@@ -275,6 +287,7 @@ export function parseBmd(b: Uint8Array, opts: BmdOptions = {}): DsModel | null {
     }
     const len = SBC[op]
     if (len === undefined) break
+    if (op === 0x07 && opts.billboard) cur = faceCamera(cur, opts.billboard)
     switch (op & 0x1f) {
       case 0x02: visible = opts.hidden ? !opts.hidden.has(b[o + 1]) : (b[o + 2] & 1) === 1; break
       case 0x03: cur = stack[b[o + 1]] ?? cur; break

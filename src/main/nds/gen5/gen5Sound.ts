@@ -20,6 +20,8 @@ export interface Gen5Sound {
   id(name: string): number
   /** Rendu d'une musique ou fanfare, par tranches de quelques millisecondes (null : numéro inconnu). */
   song(id: number): Promise<SongPcm | null>
+  /** Le même rendu, à faire avancer soi-même. */
+  job(id: number): SongJob | null
   /** Bruitage joué une fois (null : ce numéro n'est pas un bruitage). */
   se(id: number): RenderedSe | null
   cry(num: number): Cry | null
@@ -60,19 +62,22 @@ export function openGen5Sound(rom: NdsRom): Gen5Sound | null {
     }
   }
 
-  const song = async (seq: number): Promise<SongPcm | null> => {
+  const job = (seq: number): SongJob | null => {
     const src = source(seq)
-    if (!src) return null
-    const job = new SongJob(t, src, { gain: MUSIC_GAIN, knee: true })
+    return src && new SongJob(t, src, { gain: MUSIC_GAIN, knee: true })
+  }
+  const song = async (seq: number): Promise<SongPcm | null> => {
+    const j = job(seq)
+    if (!j) return null
     for (;;) {
       const end = performance.now() + SLICE_MS
       let done = false
-      while (!done && performance.now() < end) done = job.run(16)
-      if (done) return job.result()
+      while (!done && performance.now() < end) done = j.run(16)
+      if (done) return j.result()
       await new Promise((res) => setImmediate(res))
     }
   }
 
   const cries = openCries(rom)
-  return { names, id: (name) => ids.get(name) ?? -1, song, se: (id) => ses.se(id), cry: (num) => cries.cry(num) }
+  return { names, id: (name) => ids.get(name) ?? -1, song, job, se: (id) => ses.se(id), cry: (num) => cries.cry(num) }
 }

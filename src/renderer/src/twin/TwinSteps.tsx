@@ -8,9 +8,9 @@ import { getPadMapping } from '../input/gamepad'
 
 type Change = (c: Partial<TwinSettings>) => void
 
-function Box({ on, off, onClick, title, text, icon }: { on: boolean; off?: boolean; onClick: () => void; title: string; text: string; icon?: ReactNode }) {
+function Box({ on, onClick, title, text, icon }: { on: boolean; onClick: () => void; title: string; text: string; icon?: ReactNode }) {
   return (
-    <button type="button" tabIndex={-1} aria-pressed={on} disabled={off} onClick={onClick} className="hud-choice tw-box">
+    <button type="button" tabIndex={-1} aria-pressed={on} onClick={onClick} className="hud-choice tw-box">
       {icon}
       <span><b>{title}</b><small>{text}</small></span>
     </button>
@@ -28,7 +28,7 @@ const Scheme = ({ kind }: { kind: 'row' | 'col' | 'windows' }) => (
   </svg>
 )
 
-export function StepMode({ mode, onMode, settings, onSettings }: { mode: TwinMode; onMode: (m: TwinMode) => void; settings: TwinSettings; onSettings: Change }) {
+export function StepMode({ mode, onMode, link, onLink, settings, onSettings }: { mode: TwinMode; onMode: (m: TwinMode) => void; link: boolean; onLink: (v: boolean) => void; settings: TwinSettings; onSettings: Change }) {
   const split = settings.view === 'split', one = tr('Un seul écran', 'One screen')
   return (
     <>
@@ -38,8 +38,8 @@ export function StepMode({ mode, onMode, settings, onSettings }: { mode: TwinMod
       </div>
       <div className="tw-sec">{tr('Les deux parties', 'The two games')}</div>
       <div className="tw-cols">
-        <Box on={false} off onClick={() => undefined} title={tr('Ensemble (bientôt)', 'Together (soon)')} text={tr('Les deux persos se voient, échangent et se battent. Sans Internet. Des amis en ligne peuvent rejoindre.', 'Both characters see each other, trade and battle. No Internet needed. Online friends can join.')} />
-        <Box on onClick={() => undefined} title={tr('Chacun sa partie', 'Separate games')} text={tr('Aucun lien entre les deux. Deux jeux différents possibles, par exemple Kanto et Hoenn.', 'No link between them. Two different games are possible, such as Kanto and Hoenn.')} />
+        <Box on={link} onClick={() => onLink(true)} title={tr('Ensemble', 'Together')} text={tr('Les deux persos se voient, échangent et se battent. Sans Internet. Des amis en ligne peuvent rejoindre.', 'Both characters see each other, trade and battle. No Internet needed. Online friends can join.')} />
+        <Box on={!link} onClick={() => onLink(false)} title={tr('Chacun sa partie', 'Separate games')} text={tr('Aucun lien entre les deux. Deux jeux différents possibles, par exemple Kanto et Hoenn.', 'No link between them. Two different games are possible, such as Kanto and Hoenn.')} />
       </div>
       <div className="tw-sec">{tr('Affichage', 'Display')}</div>
       <div className="tw-cols3">

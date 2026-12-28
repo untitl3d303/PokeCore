@@ -28,6 +28,8 @@ export interface PlayerState {
   girl?: boolean // héroïne (vrai) ou héros (faux) : montrée si l'ami n'a pas de skin
   pet?: number // espèce du monstre qui le suit sur la carte (absente = rangé)
   petForm?: number // sa forme (lettre de Zarbi)
+  petFemale?: boolean // facultatifs (absents d'un ami en ancienne version) : dessin femelle, chromatique
+  petShiny?: boolean
 }
 
 export interface Seen {
@@ -67,6 +69,8 @@ export function cleanState(raw: unknown): PlayerState | null {
   if (pet !== null) out.pet = pet
   const petForm = cleanForm(r.petForm)
   if (pet !== null && petForm) out.petForm = petForm
+  if (pet !== null && r.petFemale === true) out.petFemale = true
+  if (pet !== null && r.petShiny === true) out.petShiny = true
   return out
 }
 

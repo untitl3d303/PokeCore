@@ -1,7 +1,8 @@
 // Son des parties d'Unys : répond au lecteur audio de l'écran avec la musique, les bruitages et les cris de la
 // ROM Blanc 2 (mêmes demandes et mêmes réponses que platineSound).
+import { createDsSongs, HEAD_SEC } from './dsSongs'
 import { gen5SongChoice, type SongChoice } from './nds/gen5/gen5SongTable'
-import { GEN4_FIRST_SEQ, type PlatinePcm, type PlatineRequest } from '@shared/gen4Songs'
+import { GEN4_FIRST_SEQ, type BattleSongs, type PlatinePcm, type PlatineRequest } from '@shared/gen4Songs'
 import { sinnohZone } from '@shared/sinnoh'
 import { unysSeason, type UnysSeason } from '@shared/unysSeason'
 import { UNYS_ALIAS, UNYS_BATTLE, UNYS_BGM, UNYS_CYCLE_SURF_BGM, UNYS_FIXED_MARKS } from '@shared/unysSongs'
@@ -10,7 +11,6 @@ import { openGen5Sound, type Gen5Sound } from './nds/gen5/gen5Sound'
 import { whiteZone } from './nds/gen5/gen5Version'
 import { unysZones } from './nds/gen5/unysMap'
 import type { NdsRom } from './nds/ndsRom'
-import { SONG_BUDGET } from './platineSound'
 import { unysAskedForm } from './unysStatic'
 import { unysOpened, unysRom } from './unysData'
 import { SPOT_SONG, unysSpotBattle } from './unysSpots'
@@ -32,8 +32,7 @@ export function createUnysSound(deps: UnysSoundDeps = DEPS): {
   idle(): Promise<unknown>
 } {
   let opened: { rom: NdsRom; sound: Gen5Sound | null } | null = null
-  const songs = new Map<number, { pcm: Promise<PlatinePcm | null>; bytes: number }>()
-  let queue: Promise<unknown> = Promise.resolve()
+  const songs = createDsSongs<Gen5Sound>(async (s, id, early) => renderSong((await deps.path?.()) ?? null, s, id, true, HEAD_SEC, early))
 
   const sound = async (): Promise<Gen5Sound | null> => {
     const rom = await deps.rom()
@@ -51,41 +50,9 @@ export function createUnysSound(deps: UnysSoundDeps = DEPS): {
     return opened.sound
   }
 
-  const trim = (): void => {
-    let total = 0
-    for (const e of songs.values()) total += e.bytes
-    for (const [id, e] of songs) {
-      if (total <= SONG_BUDGET) break
-      if (!e.bytes) continue // encore en cours de rendu
-      songs.delete(id)
-      total -= e.bytes
-    }
-  }
+  const prepare = (s: Gen5Sound, names: (number | string)[]): void => songs.prepare(s, names.map((n) => (typeof n === 'number' ? n : s.id(n))))
 
-  const song = (s: Gen5Sound, id: number): Promise<PlatinePcm | null> => {
-    const hit = songs.get(id)
-    if (hit) {
-      songs.delete(id) // repasse en fin de file
-      songs.set(id, hit)
-      return hit.pcm
-    }
-    const entry = { pcm: Promise.resolve(null) as Promise<PlatinePcm | null>, bytes: 0 }
-    songs.set(id, entry)
-    entry.pcm = (async () => renderSong((await deps.path?.()) ?? null, s, id, true))().then((pcm) => {
-      if (!pcm) return null
-      entry.bytes = pcm.left.byteLength * 2
-      trim()
-      return pcm
-    })
-    return entry.pcm
-  }
-
-  // musiques qui vont probablement suivre : rendues l'une après l'autre, sans bloquer les demandes
-  const prepare = (s: Gen5Sound, names: (number | string)[]): void => {
-    for (const n of names) queue = queue.then(() => song(s, typeof n === 'number' ? n : s.id(n))).catch(() => null)
-  }
-
-  const sequence = async (s: Gen5Sound, id: number, loop?: boolean): Promise<PlatinePcm | 'none' | 'unmapped'> => {
+  const sequence = async (s: Gen5Sound, id: number, loop?: boolean, head?: boolean): Promise<PlatinePcm | 'none' | 'unmapped'> => {
     let seq = id
     if (id < GEN4_FIRST_SEQ) {
       const name = UNYS_ALIAS[id]
@@ -93,7 +60,7 @@ export function createUnysSound(deps: UnysSoundDeps = DEPS): {
       seq = s.id(name)
     }
     if (seq < 0 || !s.names[seq]) return 'none'
-    if (loop || !s.names[seq].startsWith('SEQ_SE_')) return (await song(s, seq)) ?? 'none'
+    if (loop || !s.names[seq].startsWith('SEQ_SE_')) return (await (head ? songs.head(s, seq) : songs.song(s, seq))) ?? 'none'
     const e = s.se(seq)
     return e ? { left: e.left, right: e.right, rate: e.rate, loopStart: -1, loopEnd: -1 } : 'none'
   }
@@ -114,35 +81,45 @@ export function createUnysSound(deps: UnysSoundDeps = DEPS): {
     return zone ? zone.music[deps.season()] : -1
   }
 
+  /** Un combat commence : le début de sa musique part avec la réponse, l'écran n'attend rien d'autre. */
+  const withHead = async (req: PlatineRequest): Promise<unknown> => {
+    const r = await answer(req)
+    if (req.op !== 'battle' || !req.start || !r || !opened?.sound) return r
+    const { battle } = r as BattleSongs
+    return { ...(r as BattleSongs), head: battle < 0 ? null : await songs.head(opened.sound, battle).catch(() => null) } satisfies BattleSongs
+  }
+
   return {
-    async handle(req) {
-      const s = await sound()
-      if (!s) return null
-      // `game` : le lecteur repart à zéro quand on change de jeu
-      if (req.op === 'info') return { battle: Object.values(UNYS_BATTLE).map((n) => s.id(n)), game: 'unys' }
-      if (req.op === 'sound') return sequence(s, req.id, req.loop)
-      if (req.op === 'cry') return s.cry(req.num)
-      if (req.op === 'map') {
-        const id = mapMusic(s, opened!.rom, req)
-        prepare(s, [id, UNYS_BATTLE.wild, UNYS_BATTLE.wildWin])
-        return id
-      }
-      const foe = 'trainer' in req && req.trainer !== undefined ? unysTrainerId(req.trainer) : null
-      const music = foe === null ? null : unysTrainerMusic(opened!.rom, foe)
-      if (req.op === 'encounter') {
-        prepare(s, [music?.battle ?? UNYS_BATTLE.trainer, UNYS_BATTLE.trainerWin])
-        return music?.eyes ?? s.id(UNYS_BATTLE.eyes)
-      }
-      const trainer = req.trainer !== undefined
-      const victory = s.id(trainer ? (music?.win ?? UNYS_BATTLE.trainerWin) : UNYS_BATTLE.wildWin)
-      prepare(s, [victory])
-      const fixed = !trainer && req.species !== undefined ? fixedSong(s, opened!.rom, req.species, unysAskedForm()) : null
-      // née d'une tache : le thème du monstre fort, sauf pour une espèce qui a le sien
-      const strong = !trainer && unysSpotBattle() && (fixed === null || fixed === s.id(UNYS_BATTLE.wild))
-      return { battle: strong ? s.id(SPOT_SONG) : (fixed ?? s.id(trainer ? (music?.battle ?? UNYS_BATTLE.trainer) : UNYS_BATTLE.wild)), victory, pinch: s.id(UNYS_BATTLE.pinch) }
-    },
-    cachedBytes: () => [...songs.values()].reduce((n, e) => n + e.bytes, 0),
-    idle: () => queue
+    handle: withHead,
+    cachedBytes: songs.bytes,
+    idle: songs.idle
+  }
+
+  async function answer(req: PlatineRequest): Promise<unknown> {
+    const s = await sound()
+    if (!s) return null
+    // `game` : le lecteur repart à zéro quand on change de jeu
+    if (req.op === 'info') return { battle: Object.values(UNYS_BATTLE).map((n) => s.id(n)), game: 'unys' }
+    if (req.op === 'sound') return sequence(s, req.id, req.loop, req.head)
+    if (req.op === 'cry') return s.cry(req.num)
+    if (req.op === 'map') {
+      const id = mapMusic(s, opened!.rom, req)
+      prepare(s, [id, UNYS_BATTLE.wild, UNYS_BATTLE.wildWin])
+      return id
+    }
+    const foe = 'trainer' in req && req.trainer !== undefined ? unysTrainerId(req.trainer) : null
+    const music = foe === null ? null : unysTrainerMusic(opened!.rom, foe)
+    if (req.op === 'encounter') {
+      prepare(s, [music?.battle ?? UNYS_BATTLE.trainer, UNYS_BATTLE.trainerWin])
+      return music?.eyes ?? s.id(UNYS_BATTLE.eyes)
+    }
+    const trainer = req.trainer !== undefined
+    const victory = s.id(trainer ? (music?.win ?? UNYS_BATTLE.trainerWin) : UNYS_BATTLE.wildWin)
+    prepare(s, [victory])
+    const fixed = !trainer && req.species !== undefined ? fixedSong(s, opened!.rom, req.species, unysAskedForm()) : null
+    // née d'une tache : le thème du monstre fort, sauf pour une espèce qui a le sien
+    const strong = !trainer && unysSpotBattle() && (fixed === null || fixed === s.id(UNYS_BATTLE.wild))
+    return { battle: strong ? s.id(SPOT_SONG) : (fixed ?? s.id(trainer ? (music?.battle ?? UNYS_BATTLE.trainer) : UNYS_BATTLE.wild)), victory, pinch: s.id(UNYS_BATTLE.pinch) }
   }
 }
 

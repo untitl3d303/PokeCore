@@ -3,4 +3,5 @@ export interface DsSky {
   drops?: { images: string[]; count: number; vx: number; vy: number; sway: number; twinkle?: [number, number] }
   layer?: { png: string; vx: number; vy: number; alpha: number }
   flash?: boolean // éclairs
+  thunder?: number[] // bruits de tonnerre : éclair long, éclair court
 }

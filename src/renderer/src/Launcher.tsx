@@ -358,7 +358,7 @@ export default function Launcher(p: Props) {
         )}
 
         {tab === 'twin' && (
-          <LauncherTwin slots={soloSlots} rules={rules} diffOf={(id) => skipMap[id]} blockOf={blockOf} regions={REGIONS.filter((r) => canPlayRegion(roms, r.id)).map((r) => r.id)} step={twinStep} onStep={setTwinStep} />
+          <LauncherTwin slots={soloSlots} groups={slots.filter((s) => multiSlots.has(s.id))} rules={rules} diffOf={(id) => skipMap[id]} blockOf={blockOf} regions={REGIONS.filter((r) => canPlayRegion(roms, r.id)).map((r) => r.id)} step={twinStep} onStep={setTwinStep} />
         )}
         {tab !== 'twin' && <HudScroll className="min-h-0 flex-1" inner="flex flex-col gap-2 px-1 py-1">
           {tab === 'arena' && <LauncherArena onOpenRom={() => setPanel('rom')} />}

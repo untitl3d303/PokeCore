@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { needsTeam, ROOM_ERROR_TEXT, teamsView, type GameRoomState } from '@shared/coop/gameRoom'
 import { TEAM_COLORS } from '@shared/coop/teams'
 import { MODES } from '@shared/game'
-import { getTransport } from '../net/session'
+import { getMate, getTransport } from '../net/session'
 import { getGameRoom, leaveRoom, startRoom, useGameRoom } from '../net/gameRoomService'
 import { tr } from '@shared/lang/tr'
 import HudFrame from '../ui/HudFrame'
@@ -13,13 +13,16 @@ interface Props {
   host: string
   groupId: string
   me: string
+  ids?: string[] // identifiants de ma sauvegarde de cette partie (absent = première fois)
   prepare: (s: GameRoomState) => Promise<string | null> // active / crée ma sauvegarde pour ce groupe (texte = raison du refus)
   onReady: (s: GameRoomState) => void
-  onRetry?: () => void // l’hôte n’a pas répondu : chercher à nouveau qui joue
+  onRetry?: () => void // plus personne au bout du fil : chercher à nouveau qui joue, ou entrer en premier
   onBack: () => void
 }
 
-export default function JoinGameScreen({ host, groupId, me, prepare, onReady, onRetry, onBack }: Props) {
+const GONE = ['host-offline', 'timeout', 'closed']
+
+export default function JoinGameScreen({ host, groupId, me, ids, prepare, onReady, onRetry, onBack }: Props) {
   const [error, setError] = useState('')
   const [inside, setInside] = useState(false)
   const room = useGameRoom()
@@ -30,8 +33,12 @@ export default function JoinGameScreen({ host, groupId, me, prepare, onReady, on
     once.current = true
     const t = getTransport()
     if (!t) return setError(tr('Pas connecté en ligne.', 'Not connected online.'))
-    const r = startRoom(t, me)
+    const r = startRoom(t, me, getMate()?.mate)
+    if (ids) r.bring(ids)
     void r.join(host, groupId).then(async (err) => {
+      if (r.stopped) return // j'ai fait Retour
+      // ma partie : elle s'ouvre quand même, sans erreur à lire ni bouton à presser
+      if (err && onRetry && GONE.includes(err)) return onRetry()
       if (err) return setError(ROOM_ERROR_TEXT[err as keyof typeof ROOM_ERROR_TEXT] ?? tr('Impossible de rejoindre la partie.', 'Unable to join the game.'))
       const why = r.state ? await prepare(r.state) : null
       if (why) {
@@ -40,6 +47,7 @@ export default function JoinGameScreen({ host, groupId, me, prepare, onReady, on
       }
       setInside(true)
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host, groupId, me, prepare])
 
   const st = room.state

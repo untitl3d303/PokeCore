@@ -2,6 +2,7 @@ import { tr } from './lang/tr'
 import { compareMons, type PcSortKey, type SortInfo } from './pcSort'
 import type { SaveData, StoredMon } from './mon'
 import type { TeamMonView } from './team'
+import { WALLPAPER_VAR } from './johtoPrimo'
 
 // Stockage PC : 14 boîtes de 30 places, comme dans le jeu (Gen 3).
 export const BOX_COUNT = 14
@@ -14,7 +15,12 @@ export interface PcData {
   boxes: PcSlot[][] // BOX_COUNT boîtes de BOX_SIZE places (null = vide)
   names: string[]
   current: number // boîte affichée / où se rangent les captures en premier
+  wallpapers?: (number | null)[] // HeartGold : fond offert choisi pour chaque boîte
 }
+
+/** Fonds offerts par M. Primo déjà débloqués (un bit chacun dans la partie). */
+export const unlockedWallpapers = (save: SaveData, count: number): number[] =>
+  Array.from({ length: count }, (_, i) => i).filter((i) => (save.story.vars[WALLPAPER_VAR] ?? 0) & (1 << i))
 
 export function emptyPc(): PcData {
   return {
@@ -35,6 +41,7 @@ export function normalizePc(raw: Partial<PcData> | undefined, legacyBox: StoredM
     }
     if (typeof raw.current === 'number' && raw.current >= 0 && raw.current < BOX_COUNT) pc.current = raw.current
   }
+  if (raw && Array.isArray(raw.wallpapers)) pc.wallpapers = raw.wallpapers.slice(0, BOX_COUNT)
   for (const mon of legacyBox) addToPc(pc, mon)
   return pc
 }
@@ -161,6 +168,7 @@ export type PcAction =
   | { type: 'release'; box: number; slot: number }
   | { type: 'rename'; box: number; name: string }
   | { type: 'show'; box: number }
+  | { type: 'wallpaper'; box: number; id: number | null }
   | { type: 'revive'; box: number; slot: number }
   | { type: 'sort'; key: PcSortKey; box: number; all?: boolean }
 
@@ -187,6 +195,15 @@ export function applyPcAction(save: SaveData, action: PcAction, info?: (mon: Sto
       if (!Number.isInteger(action.box) || action.box < 0 || action.box >= BOX_COUNT) return fail(tr('Boîte inconnue.', 'Unknown Box.'))
       save.pc.current = action.box
       return OK
+    case 'wallpaper': {
+      const { box, id } = action
+      if (!Number.isInteger(box) || box < 0 || box >= BOX_COUNT) return fail(tr('Boîte inconnue.', 'Unknown Box.'))
+      if (id !== null && !unlockedWallpapers(save, 8).includes(id)) return fail(tr('Fond pas encore débloqué.', 'Wallpaper not unlocked yet.'))
+      const list = Array.from({ length: BOX_COUNT }, (_, i) => save.pc.wallpapers?.[i] ?? null)
+      list[box] = id
+      save.pc.wallpapers = list
+      return OK
+    }
   }
 }
 
@@ -212,4 +229,5 @@ export interface PcView {
   current: number
   revivesLeft?: number // secondes chances restantes (Nuzlocke)
   message?: string
+  walls?: { list: { id: number; url: string }[]; current: number | null } // HeartGold : fonds offerts débloqués
 }

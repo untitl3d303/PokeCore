@@ -5,6 +5,7 @@ import {
 } from '../../../shared/distortion'
 import type { NdsRom } from '../ndsRom'
 import { readDistortion, type DwMap, type Platform } from './gen4DistortionData'
+import { passengers } from './gen4DistortionScenes'
 import { readMatrix, readTiles, readZoneHeaders, type ZoneHeader } from './gen4Maps'
 import type { Tile } from './gen4Tiles'
 import { assembleZone, zoneBlocks, type ZoneMap } from './gen4Zone'
@@ -47,7 +48,12 @@ export function distortionLayout(rom: NdsRom, header: ZoneHeader): Layout | null
   let zones = cache.get(rom)
   if (!zones) cache.set(rom, (zones = new Map()))
   let found = zones.get(header.id)
-  if (found === undefined) zones.set(header.id, (found = build(rom, header)))
+  if (found === undefined) {
+    zones.set(header.id, (found = build(rom, header)))
+    // Cynthia descend avec le joueur sur la dalle : elle n'est pas dans la table de l'étage d'arrivée. Une fois
+    // l'étage rangé : le trajet de la dalle le redemande.
+    if (found) for (const p of passengers(rom, header)) found.dw.objects.push({ localId: p.localId, cond: 3, value: p.value, dir: 'down', x: p.x, y: p.y })
+  }
   return found
 }
 
@@ -157,7 +163,7 @@ function build(rom: NdsRom, header: ZoneHeader): Layout | null {
   const entry = lift ? cell(lift.at) : { x: free % width, y: Math.floor(free / width) }
   // un objet au sol (drapeau « déjà pris ») suit la règle ordinaire des cartes, pas l’avancée de la scène
   const staged = data.objects.filter((o) => o.gfx !== INVISIBLE && !o.flag)
-  const objects = staged.map((o) => ({ localId: o.localId, cond: o.cond, value: o.value, ...cell({ ...o.at, y: floorY }, -1) }))
+  const objects: DwData['objects'] = staged.map((o) => ({ localId: o.localId, cond: o.cond, value: o.value, dir: DW_DIRS[o.dir], ...cell({ ...o.at, y: floorY }, -1) }))
   // objets à l’étage haut : sur son panneau
   staged.forEach((o, i) => o.at.y > floorY + 1 && data.platforms.length && Object.assign(objects[i], cell(o.at)))
   const falls = readDistortion(rom).falls.filter((f) => f.zone === header.id).map((f) => ({ ...cell({ x: f.x, y: floorY, z: f.z }, -1), pit: f.flag }))

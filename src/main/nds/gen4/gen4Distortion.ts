@@ -2,7 +2,7 @@
 // scripts de la carte (déclencheurs sur une case, instructions du moteur). Tout vient des tables de la ROM.
 import type { ObjectEvent, SpriteSheet } from '../../../shared/maps'
 import {
-  DW_NEED_CLEAR, DW_NO_PLATFORM, DW_PLATFORM, DW_PLATFORM_START, DW_PROGRESS_VAR, DW_PUZZLE, DW_ROCK_DONE, DW_SOLVED, type DwRide
+  DW_NEED_CLEAR, DW_NO_PLATFORM, DW_PLATFORM, DW_PLATFORM_START, DW_PROGRESS_VAR, DW_PUZZLE, DW_ROCK_DONE, DW_SHADOW, DW_SOLVED, type DwRide
 } from '../../../shared/distortion'
 import type { CoordEvent } from '../../../shared/mapEvents'
 import { ROM_BASE, type IrInstr, type ScriptIR } from '../../../shared/scriptIr'
@@ -14,6 +14,7 @@ import type { NdsRom } from '../ndsRom'
 import { readDistortion, type DwEvent } from './gen4DistortionData'
 import { distortionRides, eventMove, type LiftRide } from './gen4DistortionRides'
 import { distortionLayout, INVISIBLE, type Layout } from './gen4DistortionMap'
+import { distortionScenes, passengers } from './gen4DistortionScenes'
 import { readZoneHeaders } from './gen4Maps'
 import { scriptPtr } from './gen4ScriptCompile'
 
@@ -122,6 +123,14 @@ export function distortionPeople(
     })
   }
 
+  for (const p of passengers(rom, readZoneHeaders(rom)[zone])) {
+    const s = sheet(p.gfx)
+    if (!s || objects.some((o) => o.localId === p.localId)) continue
+    sprites[SINNOH_LOOK + p.gfx] = s
+    objects.push({ localId: p.localId, graphicsId: SINNOH_LOOK + p.gfx, x: p.x, y: p.y, trainer: false, sight: 0, script: 0, movement: 8, range: 0x11, flag: 0 })
+  }
+  const scenes = distortionScenes(rom, l, ir, scripts)
+
   // ---- évènements de case (dalles mobiles, scènes, gardiens) : une chaîne par case ----
   const cells = new Map<string, DwEvent[]>()
   for (const e of l.data.events) {
@@ -136,12 +145,16 @@ export function distortionPeople(
       const code: IrInstr[] = []
       if (e.cond >= 3 && e.cond <= 5) code.push(['compare_var_to_value', DW_PROGRESS_VAR, e.value], ['goto_if', e.cond === 3 ? NE : e.cond === 4 ? 2 : 0, next])
       else if (e.cond === 1 || e.cond === 2) code.push(...has(DW_PUZZLE + e.value, e.cond === 1, next))
+      else if (e.cond === 7) code.push(...has(DW_SHADOW + e.value, true, next)) // ombre pas encore passée
       for (const c of e.cmds) {
         const u = (i: number): number => (c.args.length >= i * 2 + 2 ? c.args.readUInt16LE(i * 2) : 0)
-        if ((c.kind === 2 || c.kind === 3) && u(0) === zone) code.push([c.kind === 2 ? 'addobject' : 'removeobject', u(1)])
+        if ((c.kind === 2 || c.kind === 3) && u(0) === zone) code.push([c.kind === 2 ? 'addobject' : 'removeobject', u(1)], ['dsdwhold', u(1)])
+        else if (c.kind === 7) code.push(...scenes.shadow(c.args))
+        else if (c.kind === 8) code.push(['setflag', DW_SHADOW + u(0)])
+        else if (c.kind === 11) code.push(...scenes.arrival())
         else if (c.kind === 5) code.push(...call(u(0)))
         else if (c.kind === 6) code.push(['setvar', DW_PROGRESS_VAR, u(0)])
-        else if (c.kind >= 12 && c.kind <= 14) code.push(['setflag', DW_PUZZLE + c.kind - 2]) // gardien montré
+        else if (c.kind >= 12 && c.kind <= 14) code.push(...scenes.tuto(c.kind, e.at.z), ['setflag', DW_PUZZLE + c.kind - 2]) // gardien montré
       }
       const move = eventMove(e)
       if (move) {
@@ -155,7 +168,7 @@ export function distortionPeople(
   }
 
   // ---- ascenseurs ----
-  for (const ride of distortionRides(rom, l).lifts) trigger(ride, liftScript(zone, ride, scripts, done))
+  for (const ride of distortionRides(rom, l).lifts) trigger(ride, liftScript(zone, ride, scripts, done, scenes.cyrus(ride)))
 
   // ---- passage à pied entre le dernier étage et la salle du légendaire : la case d'arrivée de l'un sert de départ ----
   for (const [other, id] of exits(rom, zone)) {
@@ -192,7 +205,7 @@ export function distortionPeople(
   return { objects, coords, signs, sprites, rides }
 }
 
-function liftScript(zone: number, ride: LiftRide, scripts: Scripts, done: number): number {
+function liftScript(zone: number, ride: LiftRide, scripts: Scripts, done: number, after: IrInstr[]): number {
   const code: IrInstr[] = ride.need.flatMap(([kind, n]) => has(n, kind === DW_NEED_CLEAR, done))
   code.push(['lockall'], ['dsdw', 1, ride.up ? 1 : 0, 0])
   code.push(...ride.set.map((n) => platform(n, true)), ...ride.clear.map((n) => platform(n, false)))
@@ -201,6 +214,9 @@ function liftScript(zone: number, ride: LiftRide, scripts: Scripts, done: number
     const id = sinnohMapId(ride.zone)
     code.push(['fadescreen', 1], ['dsprewarp'], ['warpstay', id.group, id.index, 255, ride.tx, ride.ty], ['dsarrive', 1], ['fadescreen', 0])
   }
-  code.push(['releaseall'], ['end'])
+  const end = scripts.add([['releaseall'], ['end']])
+  // scène jouée une seule fois à l'arrivée : son drapeau (première instruction) la saute ensuite
+  if (after.length) code.push(...has(after[0][1], true, end), ...after.slice(1))
+  code.push(['goto', end])
   return scripts.add(code)
 }

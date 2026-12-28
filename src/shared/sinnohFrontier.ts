@@ -1,7 +1,10 @@
 // Zone de Combat de Sinnoh et Johto : état d'une série et points de combat DS (à part de ceux d'Émeraude).
 // Seul le jeu fait avancer cet état : l'écran ne donne jamais un résultat.
 
+import type { DsArcadeRun } from './sinnohArcade'
+import type { DsCastleRun, DsCastleSave } from './sinnohCastle'
 import type { DsFactoryRun } from './sinnohFactory'
+import type { DsHallRun, DsHallSave } from './sinnohHall'
 
 export type DsBuilding = 'tower' | 'factory' | 'arcade' | 'castle' | 'hall'
 export type DsFrontierMode = 'single' | 'double' | 'multi'
@@ -21,6 +24,9 @@ export interface DsFrontierRun {
   picks: string[] // uid des créatures choisies dans la vraie équipe
   phase: 'ready' | 'fighting' | 'rest'
   factory?: DsFactoryRun // Usine de Combat : niveau, prêts et échanges
+  hall?: DsHallRun // Hall de Combat : créature, rangs, type choisi
+  arcade?: DsArcadeRun // Arcade de Combat : roulette
+  castle?: DsCastleRun // Castel de Combat : état des copies, achats du combat à venir
 }
 
 export interface DsStreak {
@@ -33,6 +39,10 @@ export interface DsFrontierSave {
   points: number
   streaks: Record<string, DsStreak> // clé « bâtiment:mode »
   run?: DsFrontierRun
+  castle?: DsCastleSave // points du château et rangs
+  castleDouble?: DsCastleSave // les mêmes pour le Duo
+  hall?: DsHallSave // rangs de la série en cours au Hall
+  hallRecords?: Record<string, number> // meilleure série par numéro d'espèce
 }
 
 type Holder = { dsFrontier?: DsFrontierSave }
@@ -47,9 +57,14 @@ const runStreak = (save: Holder, run: DsFrontierRun): DsStreak => dsStreak(save,
 /** Numéro (à partir de 1) du prochain combat de la série de victoires. */
 export const dsBattleNumber = (run: DsFrontierRun): number => run.round * DS_ROUND[run.building] + run.battle + 1
 
-/** Cerveau de la Tour et de l'Usine (Combat Solo) : 21e combat (0, argent) et 49e (1, or) ; null sinon. */
+/** Cerveau (Combat Solo) : 21e et 49e combats ; au Hall 50e et 170e. 0 = argent, 1 = or ; null sinon. */
 export function dsBrainAt(building: DsBuilding, mode: DsFrontierMode, round: number, battle: number): 0 | 1 | null {
-  if ((building !== 'tower' && building !== 'factory') || mode !== 'single' || battle !== DS_ROUND[building] - 1) return null
+  if (mode !== 'single') return null
+  if (building === 'hall') {
+    const n = round * DS_ROUND.hall + battle + 1
+    return n === 50 ? 0 : n === 170 ? 1 : null
+  }
+  if (battle !== DS_ROUND[building] - 1) return null
   return round === 2 ? 0 : round === 6 ? 1 : null
 }
 
@@ -97,7 +112,7 @@ export function dsFightEnd(save: Holder, won: boolean, table: readonly number[])
   run.phase = 'ready'
   if (run.battle < DS_ROUND[run.building]) return { won, over: false, points: 0, brain }
   if (run.factory) streak.trades = run.factory.trades
-  const points = run.building !== 'tower' && run.building !== 'factory' ? 0 : brain !== null ? DS_BRAIN_POINTS : (table[Math.min(run.round + 1, table.length - 1)] ?? 0)
+  const points = brain !== null ? DS_BRAIN_POINTS : (table[Math.min(run.round + 1, table.length - 1)] ?? 0)
   f.points = Math.min(DS_POINTS_MAX, f.points + points)
   delete f.run
   return { won, over: true, points, brain }

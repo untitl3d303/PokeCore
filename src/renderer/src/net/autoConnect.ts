@@ -1,6 +1,6 @@
 import { connectNetwork, getSnapshot } from './session'
 
-function randomName(): string {
+export function randomName(): string {
   return 'joueur' + Math.random().toString(36).slice(2, 7)
 }
 

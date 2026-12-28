@@ -12,6 +12,7 @@ import type { DoorShot } from './gen4Doors'
 import { AnimPacker, decodeCells, encodeCells, type PackedAnim } from './gen4AnimPack'
 import { BLOCK_PX, renderBlock, type BlockImage } from './gen4Render'
 import { zoneBlocks } from './gen4Zone'
+import { isUnderZone, UNDER_ZONE, underBlockOf } from '../../../shared/sinnohUnder'
 
 /** À augmenter quand le dessin change : les anciens fichiers ne sont plus relus. */
 export const SINNOH_IMAGES_VERSION = 9
@@ -170,13 +171,20 @@ interface Plan {
   ring: { x: number; z: number }[]
 }
 
+const VARIANT = /([\\/](antenne|lac-bas|seabreak))+$/
+
 export function planOf(rom: NdsRom, cacheDir: string, zone: number): Plan {
-  const header = zonesOf(rom)[zone]
+  const under = isUnderZone(zone) // Souterrain : un bloc de la matrice, ses voisins autour
+  const header = zonesOf(rom)[under ? UNDER_ZONE : zone]
   if (!header) throw new Error(`zone inconnue : ${zone}`)
   const m = readMatrix(rom, header.matrix)
-  const own = zoneBlocks(m, zone)
+  const at = under ? underBlockOf(zone) : null
+  // Souterrain : zoneBlocks donne tous les blocs de sa matrice, on ne garde que celui de la carte
+  const own = zoneBlocks(under ? { ...m, zones: null } : m, zone).filter((b) => !at || (b.x === at.x && b.z === at.z))
   if (!own.length) throw new Error('zone sans aucun bloc dans sa matrice')
-  const dir = join(cacheDir, `v${SINNOH_IMAGES_VERSION}`)
+  // un terrain échangé (« antenne », « lac-bas »...) partage les blocs de la carte ordinaire : un bloc se nomme d'après
+  // les terrains qui l'entourent, seuls ceux qui changent sont redessinés
+  const dir = join(cacheDir.replace(VARIANT, ''), `v${SINNOH_IMAGES_VERSION}`)
   mkdirSync(dir, { recursive: true })
   // le remplissage (zone 0) prend le décor de la zone où l'on est, comme le jeu
   const areaAt = (i: number): number => (m.zones?.[i] ? zonesOf(rom)[m.zones[i]].area : header.area)
@@ -187,13 +195,14 @@ export function planOf(rom: NdsRom, cacheDir: string, zone: number): Plan {
   const z1 = Math.max(...own.map((b) => b.z))
   const inside: { x: number; z: number }[] = []
   const ring: { x: number; z: number }[] = []
-  const around = header.matrix === 0 ? 1 : 0
+  const matrix = under ? 0 : header.matrix // 0 = carte ouverte
+  const around = matrix === 0 ? 1 : 0
   for (let z = z0 - around; z <= z1 + around; z++)
     for (let x = x0 - around; x <= x1 + around; x++) {
       if (x < 0 || z < 0 || x >= m.width || z >= m.height || m.lands[z * m.width + x] === EMPTY) continue
       ;(x >= x0 && x <= x1 && z >= z0 && z <= z1 ? inside : ring).push({ x, z })
     }
-  return { c, x0, z0, x1, z1, matrix: header.matrix, inside, ring }
+  return { c, x0, z0, x1, z1, matrix, inside, ring }
 }
 
 // Le relief remonte l'image : une salle haute dépasse au-dessus de son cadre, là où la matrice n'a pas de bloc.

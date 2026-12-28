@@ -7,12 +7,17 @@ import type { CoopLaunch } from './game/GameView'
 import { REGIONS, type Region } from '@shared/game'
 import { canPlayRegion } from '@shared/romKinds'
 import { genBlock, genCap } from '@shared/randomizer/gens'
-import { addPlayer, markStarted, newMulti, onlyStarted, sameRegion, setHost, type MultiSave } from '@shared/coop/multiSave'
+import { addPlayer, findMulti, markStarted, mergeSlots, newMulti, onlyStarted, sameRegion, saveIds, setHost, startedWith, type MultiSave } from '@shared/coop/multiSave'
 import { DEFAULT_START, teamMap, type LobbyState } from '@shared/coop/lobby'
-import { fromLobby, soloRoom, teamsOf, type GameRoomState } from '@shared/coop/gameRoom'
-import { dismissInvite, getTransport, useNet } from './net/session'
+import { fromLobby, resumeRoom, soloRoom, teamsOf, type GameRoomState } from '@shared/coop/gameRoom'
+import { idsOf, knows, withIds } from '@shared/coop/gameIds'
+import { dismissInvite, getMate, getSnapshot, getTransport, noteInvite, useNet } from './net/session'
+import type { MateOrder } from './net/mateLink'
 import { normalizeUsername } from '@shared/coop/netProtocol'
-import { getGameRoom, leaveRoom, probeRoom, startRoom } from './net/gameRoomService'
+import type { GameRules } from '@shared/rules'
+import { findRoom, getGameRoom, leaveRoom, startRoom, type GameRoom } from './net/gameRoomService'
+import OpeningScreen from './coop/OpeningScreen'
+import { ChoiceDialog } from './game/CoopSessionLayer'
 import JoinGameScreen from './coop/JoinGameScreen'
 import JoinSavePicker from './coop/JoinSavePicker'
 import { startAutoNetwork } from './net/autoConnect'
@@ -29,6 +34,10 @@ import { tr } from '@shared/lang/tr'
 import Popup from './Popup'
 import { getTwin } from './twin/twinState'
 import { twinBoot } from './twin/twinBoot'
+import { openMate, twinGroup } from './twin/mate'
+import TwinArena, { joinArenaHere } from './twin/TwinArena'
+import ArenaInviteBanner from './arena/ArenaInviteBanner'
+import { leaveArena } from './net/arenaService'
 
 let twinOpened = false // la partie du mode 2J scindé ne s'ouvre qu'une fois par page
 
@@ -45,9 +54,20 @@ export default function App() {
   // Sauvegardes multi + paramètres du salon ouvert (sauvegarde, invitation à rejoindre, amis à inviter).
   const [multi, setMultiState] = useState<MultiSave[]>([])
   const multiRef = useRef<MultiSave[]>([])
+  const [roomKey, setRoomKey] = useState(0) // change = un autre salon
   const [room, setRoom] = useState<{ multi?: MultiSave; join?: string; invite?: string[] } | null>(null)
   // Rejoindre une partie déjà en cours ; quitFor = hôte à rejoindre après avoir quitté (et sauvegardé) ma partie.
-  const [joining, setJoining] = useState<{ host: string; groupId: string } | null>(null)
+  // save = ma sauvegarde de cette partie (absente = première fois) ; tries = recherches déjà faites
+  const [joining, setJoining] = useState<{ host: string; groupId: string; save?: string; tries?: number } | null>(null)
+  const joinSave = useRef<string | undefined>(undefined)
+  joinSave.current = joining?.save
+  const [opening, setOpening] = useState<MultiSave | null>(null) // partie déjà commencée qu'on rouvre
+  const openRun = useRef(0) // change = l'ouverture précédente est abandonnée
+  const activeSlot = useRef('') // emplacement joué en multi : retrouve son entrée, même réunie avec une autre
+  const callAfter = useRef<string | null>(null) // ami à inviter une fois entré
+  const [multiError, setMultiError] = useState<string | null>(null)
+  const [resumeAsk, setResumeAsk] = useState<{ save: MultiSave; friend: string; region: Region } | null>(null)
+  const [arenaOpen, setArenaOpen] = useState(false) // 2J scindé, « Ensemble » : l'Arène à deux, depuis le salon commun
   const [quitFor, setQuitFor] = useState<string | null>(null)
   // Invitation dans une partie inconnue : choix de la sauvegarde avec laquelle j'y vais (undefined = pas encore choisi).
   const [pickFor, setPickFor] = useState<string | null>(null)
@@ -57,7 +77,8 @@ export default function App() {
     pendingSlot.current = undefined
     return s
   }
-  const setMulti = (list: MultiSave[]): void => {
+  const setMulti = (raw: MultiSave[]): void => {
+    const list = mergeSlots(raw)
     multiRef.current = list
     setMultiState(list)
     void window.api.setMulti(list)
@@ -81,7 +102,9 @@ export default function App() {
       if (rules) await window.api.setRun(rules)
       const st = await window.api.selectSlot(slot, region)
       if (slot && st.slotId !== slot) throw new Error(tr('Cette sauvegarde est introuvable.', 'This save is missing.'))
-      setPlaying(true)
+      twinSlot.current = st.slotId
+      if (twin.link) await twinTogether()
+      else setPlaying(true)
       setTwinWait(false)
     })().catch((e) => setTwinError(cleanError(e)))
   }, [twin])
@@ -96,9 +119,10 @@ export default function App() {
       .catch(() => setRomGate('done'))
   }, [twin])
   useEffect(() => {
+    if (twin?.link) return // « Ensemble » : lues dans twinTogether, avant d'ouvrir le salon commun
     // salons jamais lancés restés d'une fermeture brutale (ou d'une ancienne version) : effacés
     void window.api.getMulti().then((l) => {
-      const kept = onlyStarted(l)
+      const kept = mergeSlots(onlyStarted(l))
       if (kept.length !== l.length) return setMulti(kept)
       multiRef.current = l
       setMultiState(l)
@@ -128,7 +152,9 @@ export default function App() {
   // En ligne sans rien demander : le nom est créé au premier lancement, la connexion se refait toute seule.
   const net = useNet()
   // après l'assistant seulement : sinon un nom au hasard serait créé avant que le joueur choisisse le sien
-  useEffect(() => (setup && loadPrivacy().autoNet ? startAutoNetwork() : undefined), [setup]) // coupable : Réglages > Réseau
+  // « Ensemble » : après le lien avec l'autre moitié, qui fixe mon nom
+  const [named, setNamed] = useState(!twin?.link)
+  useEffect(() => (setup && named && loadPrivacy().autoNet ? startAutoNetwork() : undefined), [setup, named]) // coupable : Réglages > Réseau
   useEffect(() => {
     if (net.username) setUsername(net.username)
   }, [net.username])
@@ -138,20 +164,21 @@ export default function App() {
     const r = getGameRoom()
     if (!coop || !r) return
     return r.onChange((_p, n) => {
-      const m = multiRef.current.find((x) => x.id === n.groupId)
+      const m = multiRef.current.find((x) => x.slotId === activeSlot.current && saveIds(x).some((id) => knows(n, id))) ?? findMulti(multiRef.current, n.groupId)
       if (!m) return
       let next = n.members.reduce((acc, name) => addPlayer(acc, name), m)
       if (n.host) next = setHost(next, n.host)
-      next = { ...next, started: true, settings: n.settings }
+      const { was } = withIds({ groupId: next.id, was: next.was }, idsOf(n))
+      next = { ...next, started: true, settings: n.settings, ...(was?.length ? { was } : {}), ...(n.rulesRev ? { rulesRev: n.rulesRev } : {}), ...(n.settings.teams && n.lastTeams ? { teams: n.lastTeams } : {}) }
       if (JSON.stringify(next) !== JSON.stringify(m)) upsert(next)
     })
   }, [coop])
 
-  // En pleine partie, un membre qui rouvre cette même sauvegarde m'invite à son salon : il va nous rejoindre, rien à afficher.
+  // En pleine partie, un membre qui rouvre cette même sauvegarde m'invite : on va se retrouver tout seuls, rien à afficher.
   useEffect(() => {
-    const g = playing ? getGameRoom()?.state?.groupId : undefined
-    if (g) for (const h of net.invites) if (net.saves[h] === g) dismissInvite(h)
-  }, [playing, net.invites, net.saves])
+    const s = playing ? getGameRoom()?.state : undefined
+    if (s) for (const h of net.invites) if ([net.saves[h], net.inGame[h], ...(net.ids[h] ?? [])].some((id) => id && knows(s, id))) dismissInvite(h)
+  }, [playing, net.invites, net.saves, net.inGame, net.ids])
 
   // Active l'emplacement choisi (ou crée une nouvelle partie) avant d'entrer dans le jeu.
   async function launch(slot: string, region: Region): Promise<void> {
@@ -170,16 +197,69 @@ export default function App() {
     upsert(next)
     return next
   }
-  async function openMulti(m: MultiSave): Promise<void> {
-    // Déjà lancée : peut-être en cours chez un autre membre -> on la rejoint directement.
-    const t = getTransport()
-    if (m.started && t) {
-      const h = await probeRoom(t, m.id, [...m.players, m.hostName], username)
-      if (h) return setJoining({ host: h, groupId: m.id })
+  // Partie multi déjà commencée : pas de salon. Quelqu'un y joue -> je le rejoins ; sinon j'entre, et les autres
+  // arrivent quand ils veulent (deux qui ouvrent en même temps se retrouvent tout seuls, gameRoomService).
+  async function openMulti(m: MultiSave, tries = 0, friend = ''): Promise<void> {
+    const run = ++openRun.current
+    setRoom(null)
+    setLobbyOpen(false)
+    setOpening(m)
+    try {
+      const t = getTransport()
+      if (!t) throw new Error(tr('Pas connecté en ligne.', 'Not connected online.'))
+      const here = tries < 2 ? await findRoom(t, saveIds(m), [...m.players, m.hostName, ...(friend ? [friend] : [])], username) : null
+      if (run !== openRun.current) return
+      if (here) setJoining({ ...here, save: m.id, tries: tries + 1 })
+      else if (!(await enterFirst(t, m, run))) return
+      setOpening(null)
+    } catch (e) {
+      if (run !== openRun.current) return
+      setOpening(null)
+      callAfter.current = null
+      setMultiError(cleanError(e))
+      void backOut(() => undefined)
     }
-    const ready = await activateSlot(m)
-    setRoom({ multi: ready })
-    setLobbyOpen(true)
+  }
+  // Personne n'y joue : j'entre avec ma sauvegarde, et les autres sont prévenus. Faux = ouverture abandonnée.
+  async function enterFirst(t: NonNullable<ReturnType<typeof getTransport>>, m: MultiSave, run: number): Promise<boolean> {
+    const region = m.region ?? 'kanto'
+    const no = (await regionRefusal(region)) ?? (m.settings ? await gensRefusal(m.settings.random) : null)
+    if (no) throw new Error(no)
+    if (run !== openRun.current) return false
+    const ready = await activateSlot(ownSlot(m, region))
+    if (run !== openRun.current) return false
+    const settings = m.settings ?? (await savedRules()) // entrée d'une ancienne version
+    upsert({ ...ready, started: true, hostName: normalizeUsername(username), settings, lastPlayedAt: new Date().toISOString() })
+    const r = startRoom(t, username, getMate()?.mate)
+    const save = enterAs(r, ready.slotId) ?? ready
+    const s = resumeRoom(username, save, settings, DEFAULT_START)
+    r.host(s)
+    setCoop({ me: username, players: [username], start: s.start, settings, teams: settings.teams ? teamsOf(s) : undefined })
+    setPlaying(true)
+    callAfter.current = null // déjà membre : prévenu comme les autres
+    for (const n of s.members) if (n !== s.host && !s.banned.includes(n)) void t.send(n, { type: 'lobby-invite', groupId: s.groupId, ids: s.was })
+    return true
+  }
+  // La sauvegarde jouée sur cet emplacement : la partie apprend sous quels noms je la connais, et les règles votées.
+  function enterAs(r: GameRoom, slotId: string): MultiSave | undefined {
+    activeSlot.current = slotId
+    const save = multiRef.current.find((m) => m.slotId === slotId && m.started)
+    if (save) r.bring(saveIds(save), save.rulesRev, save.settings)
+    return save
+  }
+  function callFriend(): void {
+    const n = callAfter.current
+    callAfter.current = null
+    if (n && !getGameRoom()?.state?.players.some((p) => p.name === normalizeUsername(n))) void inviteInGame(n)
+  }
+  // Règles de la partie ouverte ; son Random est figé dans la sauvegarde (en attente avant la fin du discours du Prof.).
+  async function savedRules(): Promise<GameRules> {
+    const st = await window.api.getSaveStatus()
+    const run = await window.api.getRun()
+    return { ...run, random: st.introDone ? st.random : run.random }
+  }
+  async function gensRefusal(random: GameRules['random']): Promise<string | null> {
+    return genBlock(random, genCap(await window.api.listRoms(), (await window.api.getDsRom()).status === 'ok'))
   }
   // Ma sauvegarde pour une partie de cette région : celle choisie si elle est de la même région, sinon une nouvelle histoire.
   async function slotForRegion(region: Region): Promise<string> {
@@ -200,26 +280,109 @@ export default function App() {
       ? tr('Cette partie se joue à Hoenn : il te faut la ROM Émeraude (bouton ROM du lanceur).', 'This game takes place in Hoenn: you need the Emerald ROM (ROM button in the launcher).')
       : tr('Cette partie se joue à Kanto : il te faut la ROM Rouge Feu ou Vert Feuille (bouton ROM du lanceur).', 'This game takes place in Kanto: you need the FireRed or LeafGreen ROM (ROM button in the launcher).')
   }
-  async function createRoom(region: Region, invite?: string): Promise<void> {
+  async function createRoom(region: Region, invite?: string, fresh = false): Promise<void> {
+    // Inviter un ami avec qui une partie est commencée : la reprendre, au lieu d'en ouvrir une autre à côté.
+    const old = invite && !fresh ? startedWith(multiRef.current, invite)[0] : undefined
+    if (invite && old) return setResumeAsk({ save: old, friend: invite, region })
     const st = await window.api.selectSlot(null, region)
     const m = newMulti(crypto.randomUUID(), st.slotId, username, new Date(), region)
     upsert(m)
     setRoom({ multi: m, invite: invite ? [invite] : [] })
     setLobbyOpen(true)
   }
+  // ---- 2J scindé, « Ensemble »
+  const twinSlot = useRef('') // emplacement de cette moitié
+  async function twinTogether(): Promise<void> {
+    const link = await openMate()
+    setUsername(link.me)
+    link.onOrder = (o) => followRef.current(o)
+    setNamed(true)
+    if (!(await link.ready())) throw new Error(tr('L’autre partie ne répond pas.', 'The other game is not responding.'))
+    multiRef.current = await window.api.getMulti()
+    await twinHome()
+  }
+  // Salon commun des deux moitiés : la partie 1 l'ouvre, la partie 2 y entre.
+  async function twinHome(): Promise<void> {
+    const link = getMate()
+    if (!link?.mate || !twin) return
+    const st = await window.api.selectSlot(twinSlot.current, twin.start.region)
+    setMulti(onlyStarted(multiRef.current))
+    setJoining(null)
+    leaveArena()
+    setArenaOpen(false)
+    if (twin.part === 0) {
+      const m = twinGroup(multiRef.current, st.slotId, link.me, link.mate, st.region)
+      upsert(m)
+      setRoom({ multi: m, invite: [link.mate] })
+    } else {
+      pendingSlot.current = st.slotId
+      setRoom({ join: link.mate })
+    }
+    setRoomKey((k) => k + 1)
+    setLobbyOpen(true)
+  }
+  // Parti chez un ami sans y rester : les deux moitiés se retrouvent dans leur salon.
+  function goHome(): boolean {
+    const mate = getMate()
+    if (!getTwin()?.link || !mate?.mate) return false
+    mate.order({ type: 'home' })
+    void twinHome()
+    return true
+  }
+  // Sauvegarde d'un groupe déjà connu : dans le duo, celle choisie au lancement, même si le groupe en retenait une autre.
+  const ownSlot = (m: MultiSave, region: Region): MultiSave => (twin?.link && getTwin() && sameRegion(twin.start.region, region) ? { ...m, slotId: twinSlot.current } : m)
+  // Quitter un écran d'avant-partie : le duo revient à son salon ; « Chacun sa partie » ferme l'écran partagé ; sinon, le lanceur.
+  async function backOut(toLauncher: () => void): Promise<void> {
+    if (goHome() || (getTwin() && !(await window.api.twinLeave()))) return
+    toLauncher()
+  }
+  // L'autre moitié part chez quelqu'un, ou revient : je la suis (en jeu, ma partie propose d'abord de sauvegarder).
+  function follow(o: MateOrder): void {
+    if (o.type === 'home') return void twinHome()
+    if (o.type === 'arena') return openArena(o.host, false)
+    noteInvite(o)
+    if (playing) return setQuitFor(o.host)
+    openJoin(o.host, false)
+  }
+  // L'Arène, les deux moitiés ensemble : chez un ami (host), ou la nôtre ('' = la partie 1 pourra l'ouvrir).
+  function openArena(host: string, lead = true): void {
+    if (lead) getMate()?.order({ type: 'arena', host })
+    setLobbyOpen(false)
+    setRoom(null)
+    setArenaOpen(true)
+    if (host) void joinArenaHere(host)
+  }
+  const followRef = useRef(follow)
+  followRef.current = follow
   function joinInvite(host: string): void {
     if (playing) return setQuitFor(host) // le jeu propose d'abord de sauvegarder
     openJoin(host)
   }
-  function openJoin(host: string): void {
-    const group = net.inGame[host] ?? net.saves[host]
-    if (!(group && multiRef.current.some((m) => m.id === group)) && pendingSlot.current === undefined) return setPickFor(host)
-    const g = net.inGame[host]
+  function openJoin(host: string, lead = true): void {
+    const { inGame, saves, ids } = getSnapshot()
+    const group = inGame[host] ?? saves[host]
+    const save = [group, ...(ids[host] ?? [])].map((id) => (id ? findMulti(multiRef.current, id) : undefined)).find((m) => m)
+    const mate = getMate()
+    if (mate?.mate) {
+      // le duo part ensemble, chacun avec la sauvegarde qu'il joue
+      if (lead) mate.order({ type: 'join', host, groupId: inGame[host], save: saves[host], ids: ids[host] })
+      pendingSlot.current = twinSlot.current
+    }
+    // une partie que j'ai déjà : j'y vais avec ma sauvegarde, sans rien demander
+    if (save?.started && !save.kicked) {
+      pendingSlot.current = undefined
+      dismissInvite(host)
+      return void openMulti(save, 0, host)
+    }
+    if (!save && pendingSlot.current === undefined) return setPickFor(host)
+    const g = inGame[host]
     if (g) {
       dismissInvite(host)
+      setLobbyOpen(false)
       return setJoining({ host, groupId: g })
     }
     setRoom({ join: host })
+    setRoomKey((k) => k + 1)
     setLobbyOpen(true)
   }
   // Recommencer la run (solo ou multi) : nouvel emplacement, mêmes règles, graine gardée ou remplacée.
@@ -232,12 +395,13 @@ export default function App() {
     const next = await window.api.selectSlot(null, st.region)
     const m = multiRef.current.find((x) => x.slotId === st.slotId)
     if (m) upsert({ ...m, slotId: next.slotId, lastPlayedAt: new Date().toISOString() })
+    if (m) activeSlot.current = next.slotId
     if (coop) setCoop({ ...coop, keepRun: true })
     setGameKey((k) => k + 1)
   }
   // 2J scindé : quitter ma partie ferme aussi l'autre (partie 1), ou ma moitié d'écran (partie 2). Non = on continue.
   function exitGame(): void {
-    if (!getTwin()) return leaveGame()
+    if (!getTwin() || quitFor) return leaveGame() // vers la partie d'un ami : l'écran reste partagé
     void window.api.twinLeave().then((ok) => (ok ? leaveGame() : setQuitFor(null)))
   }
   function leaveGame(): void {
@@ -253,12 +417,14 @@ export default function App() {
   // Rejoindre en cours : ma sauvegarde de ce groupe (ou une nouvelle histoire), avec ses membres et ses règles.
   const prepareJoin = useCallback(async (s: GameRoomState): Promise<string | null> => {
     const region = s.region ?? 'kanto'
-    const no = (await regionRefusal(region)) ?? genBlock(s.settings.random, genCap(await window.api.listRoms(), (await window.api.getDsRom()).status === 'ok'))
+    const no = (await regionRefusal(region)) ?? (await gensRefusal(s.settings.random))
     if (no) return no
-    const known = multiRef.current.find((m) => m.id === s.groupId)
-    const base = known ? await activateSlot(known) : newMulti(s.groupId, await slotForRegion(region), s.host, new Date(), region)
+    const known = multiRef.current.find((m) => m.id === joinSave.current) ?? idsOf(s).map((id) => findMulti(multiRef.current, id)).find((m) => m)
+    const base = known ? await activateSlot(ownSlot(known, region)) : newMulti(s.groupId, await slotForRegion(region), s.host, new Date(), region)
     const withAll = s.members.reduce((acc, n) => addPlayer(acc, n), setHost(base, s.host))
     upsert({ ...withAll, started: true, settings: s.settings, lastPlayedAt: new Date().toISOString() })
+    const r = getGameRoom()
+    if (r) enterAs(r, withAll.slotId)
     return null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -266,6 +432,8 @@ export default function App() {
     setJoining(null)
     setCoop({ me: username, players: s.players.map((p) => p.name), start: s.start, settings: s.settings, teams: s.settings.teams ? teamsOf(s) : undefined, late: true })
     setPlaying(true)
+    callFriend()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username])
   // Inviter en pleine partie ; une partie solo devient coop (sa sauvegarde devient une sauvegarde multi).
   async function inviteInGame(name: string): Promise<string> {
@@ -274,20 +442,23 @@ export default function App() {
     let r = getGameRoom()
     if (!r?.state) {
       const st = await window.api.getSaveStatus()
-      const settings = { ...(await window.api.getRun()), random: st.random }
       const old = multiRef.current.find((x) => x.slotId === st.slotId)
+      const now = await savedRules()
+      const settings = { ...now, random: old?.settings?.random ?? now.random } // celui du groupe s'il existe (le mien peut être tiré à mon nom)
       const m: MultiSave = { ...(old ?? newMulti(crypto.randomUUID(), st.slotId, username)), region: st.region, hostName: username, started: true, lastPlayedAt: new Date().toISOString(), settings }
       upsert(m)
-      r = startRoom(t, username)
-      r.host({ ...soloRoom(username, m.id, settings, DEFAULT_START, st.region), members: m.players, banned: m.banned })
+      activeSlot.current = st.slotId
+      r = startRoom(t, username, getMate()?.mate)
+      r.bring(saveIds(m), m.rulesRev, settings)
+      r.host({ ...soloRoom(username, m.id, settings, DEFAULT_START, st.region), members: m.players, banned: m.banned, ...(m.was ? { was: m.was } : {}), ...(m.rulesRev ? { rulesRev: m.rulesRev } : {}) })
       setCoop({ me: username, players: [username], start: DEFAULT_START, settings, keepRun: true })
     }
     if (!r.state) return tr('Pas de partie en cours.', 'No game in progress.')
     r.act({ type: 'invite', by: username, name })
-    // pas hôte : l'hôte doit avoir accepté l'invitation avant que l'ami frappe à sa porte
-    if (r.role !== 'host' && !(await invitedByHost(name))) return tr(`${r.state.host} (hôte) ne répond pas.`, `${r.state.host} (host) is not responding.`)
+    // l'hôte (invisible pour les joueurs) doit avoir accepté l'invitation avant que l'ami frappe à sa porte
+    if (r.role !== 'host' && !(await invitedByHost(name))) return tr('La partie ne répond pas : réessaie dans un instant.', 'The game is not responding: try again in a moment.')
     const s = getGameRoom()?.state ?? r.state
-    const ok = await t.send(name, { type: 'lobby-invite', groupId: s.groupId, ...(s.host !== username ? { host: s.host } : {}) })
+    const ok = await t.send(name, { type: 'lobby-invite', groupId: s.groupId, ids: s.was, ...(s.host !== username ? { host: s.host } : {}) })
     return ok ? tr(`Invitation envoyée à ${name}.`, `Invitation sent to ${name}.`) : tr(`${name} n’est pas joignable.`, `${name} can’t be reached.`)
   }
   function invitedByHost(name: string): Promise<boolean> {
@@ -312,9 +483,10 @@ export default function App() {
     const region = state.region ?? 'kanto'
     const no = await regionRefusal(region)
     if (no) return no
-    const known = multiRef.current.find((m) => m.id === state.groupId)
+    const known = findMulti(multiRef.current, state.groupId)
     if (known) {
-      upsert(setHost(await activateSlot(known), host))
+      // 2J scindé : la sauvegarde choisie au lancement, même si ce groupe en retenait une autre
+      upsert(setHost(await activateSlot(ownSlot(known, region)), host))
       return null
     }
     upsert({ ...newMulti(state.groupId, await slotForRegion(region), host, new Date(), region), players: [host, username.toLowerCase()] })
@@ -352,15 +524,29 @@ export default function App() {
           onCancelQuitFor={() => setQuitFor(null)}
           onInvite={net.status === 'online' ? inviteInGame : undefined}
         />
-        {getTwin()?.part !== 1 && <InviteBanner inGame onJoin={joinInvite} />}
+        <InviteBanner inGame onJoin={joinInvite} />
         <FpsCounter />
       </>
+    )
+  }
+  if (opening) {
+    return (
+      <OpeningScreen
+        names={opening.players.filter((n) => n !== username.toLowerCase())}
+        onBack={() => {
+          openRun.current++
+          callAfter.current = null
+          setOpening(null)
+          void backOut(() => undefined)
+        }}
+      />
     )
   }
   if (pickFor) {
     return (
       <JoinSavePicker
         host={pickFor}
+        me={username.toLowerCase()}
         multi={multi}
         onPick={(slot) => {
           const h = pickFor
@@ -370,36 +556,45 @@ export default function App() {
         }}
         onBack={() => {
           pendingSlot.current = undefined
-          setPickFor(null)
+          void backOut(() => setPickFor(null))
         }}
       />
     )
   }
   if (joining) {
-    const known = multi.find((m) => m.id === joining.groupId)
+    const known = joining.save ? multi.find((m) => m.id === joining.save) : findMulti(multi, joining.groupId)
     return (
       <JoinGameScreen
         host={joining.host}
         groupId={joining.groupId}
         me={username}
+        ids={known?.started ? saveIds(known) : undefined}
         prepare={prepareJoin}
         onReady={enterJoined}
-        onRetry={known && (() => {
+        onRetry={known?.started ? () => {
           leaveRoom()
           setJoining(null)
-          void openMulti(known)
-        })}
+          void openMulti(known, joining.tries ?? 1)
+        } : undefined}
         onBack={() => {
           leaveRoom()
+          callAfter.current = null
           pendingSlot.current = undefined
-          setJoining(null)
+          void backOut(() => setJoining(null))
         }}
       />
     )
   }
+  if (arenaOpen) return <TwinArena onJoin={openArena} onBack={() => goHome()} />
   if (lobbyOpen) {
+    const pair = getTwin()?.link === true
+    const home = pair && (!room?.join || room.join === getMate()?.mate) // salon des deux moitiés, pas celui d'un ami
     return (
+      <>
+      {home && <InviteBanner onJoin={joinInvite} />}
+      {home && <ArenaInviteBanner onOpenTab={() => undefined} onJoin={openArena} />}
       <LobbyScreen
+        key={roomKey}
         playerName={username}
         multi={room?.multi}
         join={room?.join}
@@ -412,18 +607,28 @@ export default function App() {
           dismissInvite(h)
           setLobbyOpen(false)
           setRoom(null)
-          setJoining({ host: h, groupId })
+          setJoining({ host: h, groupId, save: findMulti(multiRef.current, groupId)?.id })
         }}
-        onBack={() => { pendingSlot.current = undefined; setLobbyOpen(false); setRoom(null); setMulti(onlyStarted(multiRef.current)) }}
+        confirmBack={home || (getTwin() && !pair) ? () => window.api.twinLeave() : undefined}
+        onArena={home ? () => openArena('') : undefined}
+        onBack={() => {
+          pendingSlot.current = undefined
+          setMulti(onlyStarted(multiRef.current))
+          if (!home && goHome()) return
+          setLobbyOpen(false)
+          setRoom(null)
+        }}
         onLaunch={(lobby, me) => {
-          const g = lobby && multiRef.current.find((m) => m.id === lobby.groupId)
+          const g = lobby && findMulti(multiRef.current, lobby.groupId)
           if (g && lobby) upsert({ ...markStarted(g, lobby.players.map((p) => p.name)), settings: lobby.settings })
           // partie en cours : arrivées, départs, pause et changement d'hôte (gameRoomService)
           const t = getTransport()
           if (lobby && me && t && lobby.groupId) {
-            const r = startRoom(t, me)
+            const r = startRoom(t, me, getMate()?.mate)
             if (lobby.hostId === me) r.host(fromLobby(lobby))
             else r.follow(fromLobby(lobby))
+            // venu avec la sauvegarde d'une partie déjà commencée : c'est la même partie
+            if (g) enterAs(r, g.slotId)
           }
           setRoom(null)
           // en ligne : on garde réglages, joueurs et départ commun pour GameView ; démo locale : partie normale
@@ -432,12 +637,29 @@ export default function App() {
           setPlaying(true)
         }}
       />
+      </>
     )
   }
 
   return (
     <>
     <InviteBanner onJoin={joinInvite} />
+    {multiError && <Popup title={tr('Partie pas ouverte', 'Game not opened')} text={multiError} onConfirm={() => setMultiError(null)} />}
+    {resumeAsk && (
+      <ChoiceDialog
+        title={tr(`Reprendre avec ${resumeAsk.friend} ?`, `Resume with ${resumeAsk.friend}?`)}
+        text={tr(
+          `Vous avez déjà une partie ensemble (${REGIONS.find((r) => r.id === (resumeAsk.save.region ?? 'kanto'))?.name}, avec ${resumeAsk.save.players.filter((n) => n !== username.toLowerCase()).join(', ')}).`,
+          `You already have a game together (${REGIONS.find((r) => r.id === (resumeAsk.save.region ?? 'kanto'))?.name}, with ${resumeAsk.save.players.filter((n) => n !== username.toLowerCase()).join(', ')}).`
+        )}
+        onBack={() => setResumeAsk(null)}
+        choices={[
+          { label: tr('Annuler', 'Cancel'), onClick: () => setResumeAsk(null) },
+          { label: tr('Nouvelle partie', 'New game'), onClick: () => { setResumeAsk(null); void createRoom(resumeAsk.region, resumeAsk.friend, true) } },
+          { label: tr('Reprendre', 'Resume'), main: true, onClick: () => { setResumeAsk(null); callAfter.current = resumeAsk.friend; void openMulti(resumeAsk.save) } }
+        ]}
+      />
+    )}
     <Launcher
       username={username}
       onLaunch={launch}

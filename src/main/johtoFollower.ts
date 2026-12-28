@@ -64,7 +64,7 @@ export async function johtoFollower(who: PetWho): Promise<PetView | null> {
   if (!rom) return null
   const mon = who.uid ? (await loadSave()).party.find((m) => m.uid === who.uid) : undefined
   if (mon?.egg !== undefined) return null
-  const look = mon ? petLook(mon) : who.dex ? { dex: who.dex, form: who.form } : null
+  const look = mon ? petLook(mon) : who.dex ? { dex: who.dex, form: who.form, female: who.female, shiny: who.shiny } : null
   if (!look || look.dex < 1 || look.dex > 493) return null
   try {
     const sheet = followerSheet(rom, look)

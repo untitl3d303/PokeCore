@@ -1,6 +1,7 @@
 // Météo DS à l'écran (main/nds/gen4/gen4Weather) : gouttes et flocons tirés au hasard sur la vue, voile répété qui défile.
 import Phaser from 'phaser'
 import type { DsSky } from '@shared/dsSky'
+import { audio } from '../audio'
 
 const DEPTH = 905
 const MARGIN = 48
@@ -59,7 +60,13 @@ export class DsSkyFx {
         p.y += d.vy * p.speed
         if (d.twinkle && --p.life <= 0) this.relight(p, d)
       }
-    if (this.sky.flash && Math.random() < 1 / 420) this.scene.cameras.main.flash(180, 255, 255, 255)
+    if (this.sky.flash && Math.random() < 1 / 420) {
+      // un coup sur trois gronde longuement (supposé : décompilation)
+      const long = Math.random() < 1 / 3
+      this.scene.cameras.main.flash(long ? 400 : 180, 255, 255, 255)
+      const se = this.sky.thunder?.[long ? 0 : 1]
+      if (se) void audio.playSe(se)
+    }
   }
 
   // éclat éteint : il se rallume ailleurs, avec une autre image

@@ -593,7 +593,7 @@ export default function TeamScreen({ onClose, onFieldMove, extraMoves, pick, onP
                   <RibbonList ribbons={mon.contestRibbons} artist={mon.artistRibbon} />
                   <SinnohConditions cond={mon.cond} />
                 </div>
-                <SinnohRibbons ribbons={mon.sinnohRibbons} />
+                <SinnohRibbons ribbons={mon.sinnohRibbons} ids={mon.dsRibbons} />
               </>
             )}
           </div>

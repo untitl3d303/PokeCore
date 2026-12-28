@@ -13,7 +13,6 @@ import './dex.css'
 
 interface Props {
   onClose: () => void
-  focus?: number // numéro national à montrer à l'ouverture (page d'une espèce juste capturée)
 }
 
 const KANTO_DEX = Array.from({ length: 151 }, (_, i) => i + 1) // en attendant la liste de la ROM
@@ -38,7 +37,7 @@ const OFFSETS = Array.from({ length: 2 * SPAN + 1 }, (_, i) => i - SPAN)
 // dex : fenêtre large, monstre sans fond à gauche avec sa fiche dessous, liste du dex régional à droite
 // (Kanto 151, Hoenn 202 en Émeraude) en onglets penchés et en boucle (au-dessus du premier vient le dernier).
 // ● = capturé. Numéro affiché = place dans le dex régional ; sprites, noms et descriptions par numéro national.
-export default function DexScreen({ onClose, focus }: Props) {
+export default function DexScreen({ onClose }: Props) {
   const [seen, setSeen] = useState<number[]>([])
   const [caught, setCaught] = useState<number[]>([])
   const [unown, setUnown] = useState(0) // lettre de Zarbi montrée
@@ -62,7 +61,7 @@ export default function DexScreen({ onClose, focus }: Props) {
   const [pos, setPos] = useState(1)
   const sel = dexList[pos - 1] ?? 1
   // changement de tri : on reste sur la même espèce
-  const [keep, setKeep] = useState<number | null>(focus ?? null)
+  const [keep, setKeep] = useState<number | null>(null)
   const changeOrder = (o: 'regional' | 'national'): void => {
     if (o === order) return
     setKeep(sel)
@@ -79,11 +78,10 @@ export default function DexScreen({ onClose, focus }: Props) {
     setPos(1 + Math.round(f * (dexList.length - 1)))
   }
   useEffect(() => {
-    // à l'ouverture sur une espèce (focus), on attend que la liste des vus soit lue
-    if (keep === null || (keep === focus && !seen.includes(keep))) return
+    if (keep === null) return
     setPos(Math.max(1, dexList.indexOf(keep) + 1))
     setKeep(null)
-  }, [dexList, keep, seen, focus])
+  }, [dexList, keep])
   const [info, setInfo] = useState<{ category: string; height: number; weight: number; text: string }[] | null>(null)
   const [sprite, setSprite] = useState<string | null>(null)
   const unys = useUnysKit()

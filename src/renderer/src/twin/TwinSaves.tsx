@@ -25,10 +25,11 @@ interface Props {
   onChoice: (c: Choice) => void
   blockOf: (s: SlotSummary) => string | null // raison de ne pas pouvoir l'ouvrir
   regions: Region[] // jouables avec les ROM présentes
+  noRules?: boolean // « Ensemble » : les règles se choisissent dans le salon
   children?: ReactNode
 }
 
-export default function TwinSaves({ title, who, slots, choice, onChoice, blockOf, regions, children }: Props) {
+export default function TwinSaves({ title, who, slots, choice, onChoice, blockOf, regions, noRules, children }: Props) {
   const [rules, setRules] = useState(false)
   const fresh = choice.slot === NEW_SLOT
   return (
@@ -54,10 +55,10 @@ export default function TwinSaves({ title, who, slots, choice, onChoice, blockOf
           <div className="tw-seg">
             {regions.map((r) => <Opt key={r} on={choice.region === r} onClick={() => onChoice({ ...choice, region: r })}>{regionName(r)}</Opt>)}
           </div>
-          <div className="tw-line tw-mid">
+          {!noRules && <div className="tw-line tw-mid">
             <button type="button" tabIndex={-1} className="tw-plain" disabled={!choice.rules} onClick={() => setRules(true)}>{tr('Règles de la partie', 'Game rules')}</button>
             <span className="tw-sub">{tr('Difficulté, mode, Shiny, Random...', 'Difficulty, mode, Shiny, Random...')}</span>
-          </div>
+          </div>}
         </>
       )}
       {rules && choice.rules && (

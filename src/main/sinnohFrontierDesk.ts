@@ -7,8 +7,14 @@ import type { SaveLocation, StoredMon } from '@shared/mon'
 import { gameDex } from './gameData'
 import { dsFactoryCall, factoryFight, isFactoryAsk } from './sinnohFactoryDesk'
 import { dsBpCall } from './sinnohFrontierBp'
+import { dsHallCall, hallBattle, isHallAsk } from './sinnohHallDesk'
 import { readDsFrontier } from './nds/gen4/gen4FrontierData'
 import { engineText } from './nds/gen4/gen4ScriptText'
+import { arcadeFight, dsArcadeCall, isArcadeAsk } from './sinnohArcadeDesk'
+import { castleFight, dsCastleCall, isCastleAsk } from './sinnohCastleDesk'
+import { dsRecordsCall, isRecordsAsk } from './sinnohRecords'
+import type { PartyResult } from '@shared/battle'
+import type { Battle } from '@pkmn/sim'
 import { dsMonRefusal, dsTeamRefusal } from './sinnohFrontierRules'
 import { dsTowerAbandon, dsTowerEnter, dsTowerFight, dsTowerRest, dsTowerResult, dsTowerResume, type DsTowerFight } from './sinnohFrontierRun'
 import { frontierFoes } from './sinnohFrontierTeam'
@@ -102,6 +108,19 @@ export async function dsTowerCall(req: DsTowerAsk, location: SaveLocation | null
     if (req.op === 'factoryopen') [pending, last] = [null, Promise.resolve(null)]
     return dsFactoryCall(req, location)
   }
+  if (isHallAsk(req)) {
+    if (req.op === 'hallopen') [pending, last] = [null, Promise.resolve(null)]
+    return dsHallCall(req, location)
+  }
+  if (isRecordsAsk(req)) return dsRecordsCall(req)
+  if (isCastleAsk(req)) {
+    if (req.op === 'castleopen') [pending, last] = [null, Promise.resolve(null)]
+    return dsCastleCall(req, location)
+  }
+  if (isArcadeAsk(req)) {
+    if (req.op === 'arcadeopen') [pending, last] = [null, Promise.resolve(null)]
+    return dsArcadeCall(req, location)
+  }
   switch (req.op) {
     case 'open': return open(location)
     case 'mode': {
@@ -141,7 +160,9 @@ export interface DsTowerBattle {
   setup: DsTowerFight['foe']
   team: StoredMon[]
   /** Résultat du moteur : seul « win » est une victoire. */
-  end: (result: string) => void
+  end: (result: string, party?: PartyResult[]) => void
+  /** Arcade : effet de la roulette posé au départ du combat. */
+  opening?: (battle: Battle, foes: StoredMon[]) => void
 }
 
 /** Numéro de dresseur de la zone : le combat commence pour de bon ; null = dresseur ordinaire. */
@@ -150,15 +171,19 @@ export async function dsTowerBattle(id: number, rate?: (species: string) => numb
   if (n === null || dsTowerClassOf(n) === undefined) return null
   if (pending?.id === id && (await loadSave()).dsFrontier?.run?.phase === 'fighting') return pending.battle
   // le numéro de dresseur sert aux deux bâtiments : la série en cours dit lequel
-  const fight = (await loadSave()).dsFrontier?.run?.building === 'factory' ? await factoryFight() : await dsTowerFight(null, rate)
+  const building = (await loadSave()).dsFrontier?.run?.building
+  const arcade = building === 'arcade' ? await arcadeFight() : null
+  const castle = building === 'castle' ? await castleFight() : null
+  const fight = building === 'castle' ? castle : building === 'arcade' ? arcade : building === 'hall' ? await hallBattle() : building === 'factory' ? await factoryFight() : await dsTowerFight(null, rate)
   if (!fight) return 'refused'
   last = Promise.resolve(null)
   const battle: DsTowerBattle = {
     setup: fight.foe,
     team: fight.team,
-    end: (result) => {
+    opening: arcade?.opening ?? castle?.opening,
+    end: (result, party) => {
       pending = null
-      last = dsTowerResult(result === 'win', null)
+      last = dsTowerResult(result === 'win', null, arcade?.report(party ?? []) ?? castle?.report())
     }
   }
   pending = { id, battle }

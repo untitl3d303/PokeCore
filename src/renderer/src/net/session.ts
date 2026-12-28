@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { isValidUsername, normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
+import { cleanIds } from '@shared/coop/gameIds'
 import { SteadyTransport } from './steadyTransport'
+import type { MateLink } from './mateLink'
 import { FriendsService } from './friendsService'
 import { PeerTransport } from './peerTransport'
 import { TransportError, type Transport } from './transport'
@@ -11,9 +13,11 @@ export type NetStatus = 'offline' | 'connecting' | 'online' | 'reconnecting' | '
 export interface NetSnapshot {
   status: NetStatus
   username: string
+  mate: string // 2J scindé, « Ensemble » : joueur de l'autre moitié, joignable sans Internet ('' = aucun)
   invites: string[] // hôtes qui m'ont invité à leur salon
   inGame: Record<string, string> // hôte -> sauvegarde multi : invitation à une partie déjà en cours
   via: Record<string, string> // hôte -> ami qui m'a invité à sa place (n'importe quel joueur peut inviter)
+  ids: Record<string, string[]> // hôte -> autres identifiants de la partie où il m'invite
   saves: Record<string, string> // hôte -> sauvegarde multi de son salon (pour proposer mes sauvegardes)
   arenaInvites: string[] // hôtes qui m'ont invité à leur Arène
   version: number // change à chaque mise à jour (pour React)
@@ -22,11 +26,12 @@ export interface NetSnapshot {
 // Session réseau unique de l'application : survit au changement d'écran (lanceur, amis, salon).
 let transport: Transport | null = null
 let friends: FriendsService | null = null
-let snap: NetSnapshot = { status: 'offline', username: '', invites: [], inGame: {}, via: {}, saves: {}, arenaInvites: [], version: 0 }
+let snap: NetSnapshot = { status: 'offline', username: '', mate: '', invites: [], inGame: {}, via: {}, ids: {}, saves: {}, arenaInvites: [], version: 0 }
 const subs = new Set<() => void>()
 let offInvite: (() => void) | null = null
 let offStatus: (() => void) | null = null
 let steady: SteadyTransport | null = null
+let link: MateLink | null = null
 let giveUp: ReturnType<typeof setTimeout> | null = null
 
 function set(p: Partial<NetSnapshot>): void {
@@ -41,9 +46,32 @@ export function subscribe(cb: () => void): () => void {
   subs.add(cb)
   return () => subs.delete(cb)
 }
+// On peut jouer à plusieurs : en ligne, ou avec l'autre moitié de l'écran.
+export const canPlay = (n: Pick<NetSnapshot, 'status' | 'mate'>): boolean => n.status === 'online' || n.mate !== ''
+export const getMate = (): MateLink | null => link
+
+// 2J scindé, « Ensemble » : le tuyau existe avant toute connexion, et reste quand Internet part.
+export function setMate(l: MateLink | null): void {
+  link = l
+  if (!l) {
+    steady?.setMate(null)
+    if (snap.status !== 'online' && snap.status !== 'reconnecting') transport = null
+    return set({ mate: '' })
+  }
+  if (steady?.name !== l.me) steady = new SteadyTransport(l.me)
+  steady.setMate(l)
+  transport = steady
+  const closed = l.onChange
+  l.onChange = (mate, before) => {
+    set({ mate, username: l.me })
+    closed?.(mate, before)
+  }
+  set({ mate: l.mate, username: l.me })
+}
+
 // Pendant une reconnexion, le transport reste utilisable (le jeu en cours garde son lien).
 export function getTransport(): Transport | null {
-  return snap.status === 'online' || snap.status === 'reconnecting' ? transport : null
+  return canPlay(snap) || snap.status === 'reconnecting' ? transport : null
 }
 export function getFriends(): FriendsService | null {
   return snap.status === 'online' ? friends : null
@@ -74,6 +102,7 @@ export async function connectNetwork(username: string, make?: () => Transport): 
   transport = steady
   offInvite = steady.onMessage((from, msg: NetMessage) => {
     if (msg.type === 'arena-invite') {
+      if (from === snap.mate) return // l'autre moitié m'y emmène déjà (App, « follow »)
       if (!snap.arenaInvites.includes(from)) set({ arenaInvites: [...snap.arenaInvites, from] })
       return
     }
@@ -81,7 +110,7 @@ export async function connectNetwork(username: string, make?: () => Transport): 
     // invité par un autre joueur que l'hôte : on rejoint l'hôte, on affiche qui a invité
     const named = normalizeUsername(String(msg.host ?? ''))
     const h = msg.host && isValidUsername(named) ? named : from
-    if (h === normalizeUsername(name)) return
+    if (h === normalizeUsername(name) || h === snap.mate) return // l'autre moitié : on est déjà ensemble
     const inGame = { ...snap.inGame }
     const via = { ...snap.via }
     const saves = { ...snap.saves }
@@ -91,7 +120,7 @@ export async function connectNetwork(username: string, make?: () => Transport): 
     else delete via[h]
     if (msg.save) saves[h] = String(msg.save)
     else delete saves[h]
-    set({ invites: snap.invites.includes(h) ? snap.invites : [...snap.invites, h], inGame, via, saves })
+    set({ invites: snap.invites.includes(h) ? snap.invites : [...snap.invites, h], inGame, via, saves, ids: { ...snap.ids, [h]: cleanIds(msg.ids) } })
   })
   friends = new FriendsService(steady, {
     me: name,
@@ -101,8 +130,24 @@ export async function connectNetwork(username: string, make?: () => Transport): 
   })
   await friends.start()
   offStatus = steady.onStatus((up) => onLinkChange(up))
-  set({ status: 'online' })
+  set({ status: 'online', ...unpackInvites() })
   return 'online'
+}
+
+// 2J scindé : la page se recharge en ouvrant l'écran partagé ; les invitations déjà reçues la suivent.
+const PACK_KEY = 'twin-invites', PACK_MS = 120000
+export function packInvites(): void {
+  const { invites, inGame, via, ids, saves, arenaInvites } = snap
+  if (invites.length + arenaInvites.length) localStorage.setItem(PACK_KEY, JSON.stringify({ at: Date.now(), kept: { invites, inGame, via, ids, saves, arenaInvites } }))
+}
+function unpackInvites(): Partial<NetSnapshot> {
+  try {
+    const p = JSON.parse(localStorage.getItem(PACK_KEY) ?? 'null') as { at: number; kept: Partial<NetSnapshot> } | null
+    localStorage.removeItem(PACK_KEY)
+    return p && Date.now() - p.at < PACK_MS ? p.kept : {}
+  } catch {
+    return {} // pas de page (essais) ou note illisible
+  }
 }
 
 // Internet coupé : on passe « hors ligne (reconnexion) » tout de suite, amis compris.
@@ -132,6 +177,17 @@ export function dismissArenaInvite(host: string): void {
   set({ arenaInvites: snap.arenaInvites.filter((h) => h !== host) })
 }
 
+// Invitation reçue par l'autre moitié de l'écran : ce qu'elle disait de la partie à rejoindre.
+export function noteInvite(o: { host: string; groupId?: string; save?: string; ids?: string[] }): void {
+  const inGame = { ...snap.inGame }
+  const saves = { ...snap.saves }
+  if (o.groupId) inGame[o.host] = o.groupId
+  else delete inGame[o.host]
+  if (o.save) saves[o.host] = o.save
+  else delete saves[o.host]
+  set({ inGame, saves, ids: { ...snap.ids, [o.host]: cleanIds(o.ids) } })
+}
+
 export function dismissInvite(host: string): void {
   const inGame = { ...snap.inGame }
   const via = { ...snap.via }
@@ -151,9 +207,9 @@ export function disconnectNetwork(): void {
   giveUp = null
   transport?.disconnect()
   friends = null
-  transport = null
+  if (!link) transport = null
   offInvite = null
-  set({ status: 'offline', invites: [], inGame: {}, via: {}, saves: {}, arenaInvites: [] })
+  set({ status: 'offline', invites: [], inGame: {}, via: {}, ids: {}, saves: {}, arenaInvites: [] })
 }
 
 export function useNet(): NetSnapshot {

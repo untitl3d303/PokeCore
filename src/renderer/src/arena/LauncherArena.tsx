@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { tr } from '@shared/lang/tr'
 import { createArenaRoom, dismissArenaEnd, joinArenaRoom, leaveArena, useArena, type ArenaEnd } from '../net/arenaService'
-import { dismissArenaInvite, getTransport, useNet } from '../net/session'
+import { canPlay, dismissArenaInvite, getTransport, useNet } from '../net/session'
 import { getMyLook } from '../game/avatarTexture'
 import ArenaRoom from './ArenaRoom'
 import './arena.css'
@@ -17,7 +17,7 @@ const END_TEXT: Record<ArenaEnd, [string, string]> = {
   timeout: ['L’hôte ne répond pas.', 'The host does not answer.']
 }
 
-export default function LauncherArena({ onOpenRom }: { onOpenRom: () => void }) {
+export default function LauncherArena({ onOpenRom, onJoin }: { onOpenRom?: () => void; onJoin?: (host: string) => void }) {
   const net = useNet()
   const arena = useArena()
   const [ds, setDs] = useState<boolean | null>(null)
@@ -39,7 +39,7 @@ export default function LauncherArena({ onOpenRom }: { onOpenRom: () => void }) 
     )
   }
 
-  const online = net.status === 'online' && !!getTransport()
+  const online = canPlay(net) && !!getTransport()
   const look = getMyLook()
   const blocked = ds === false
   return (
@@ -55,7 +55,7 @@ export default function LauncherArena({ onOpenRom }: { onOpenRom: () => void }) 
       {blocked && (
         <div className="hud-panel flex items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
           <span>{tr('L’Arène se joue sur le terrain et avec les sprites de {#Mon} Blanc 2 : charge d’abord une ROM Blanc 2 ou Noir 2.', 'The Arena uses the {#Mon} White 2 field and sprites: load a White 2 or Black 2 ROM first.')}</span>
-          <button type="button" tabIndex={-1} onClick={onOpenRom} className="hud-btn shrink-0 rounded-full bg-slate-800 px-3 py-1 text-sm hover:bg-slate-700">ROM</button>
+          {onOpenRom && <button type="button" tabIndex={-1} onClick={onOpenRom} className="hud-btn shrink-0 rounded-full bg-slate-800 px-3 py-1 text-sm hover:bg-slate-700">ROM</button>}
         </div>
       )}
       {!online && <div className="text-sm text-slate-400">{tr('Connecte-toi au réseau (bouton en haut à droite) pour créer ou rejoindre une arène.', 'Connect to the network (top right button) to create or join an arena.')}</div>}
@@ -81,7 +81,7 @@ export default function LauncherArena({ onOpenRom }: { onOpenRom: () => void }) 
               type="button"
               tabIndex={-1}
               disabled={blocked || !online}
-              onClick={() => { const t = getTransport(); dismissArenaInvite(h); if (t) joinArenaRoom(t, net.username, h, look) }}
+              onClick={() => { const t = getTransport(); dismissArenaInvite(h); if (onJoin) onJoin(h); else if (t) joinArenaRoom(t, net.username, h, look) }}
               className="rounded-xl bg-[var(--accent)] px-4 py-1 text-sm font-semibold text-slate-950 disabled:opacity-40"
             >
               {tr('Rejoindre', 'Join')}

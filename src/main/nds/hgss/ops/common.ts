@@ -8,12 +8,12 @@ import { HGSS_OWN } from '../hgssScripts'
 const own = (n: number): number => HGSS_OWN + n
 
 // Sans effet : animations et liaison entre consoles (jumelles 97, 11c, f7), globe (1c2), fenêtre de sauvegarde (251),
-// appel reçu (1ae), carte de la montre (324), créatures de la pension (2cb), temps du concours (315)
+// appel reçu (1ae), carte de la montre (324), temps du concours (315)
 // masquer la sauvegarde (252), attentes de liaison (101, 11b), mot choisi (1ee), épidémies (1cf), Téléphone (1af),
 // réaction de la créature qui suit (2dc), icône d'attente (18d), cadeau retiré (32c)
 const SILENT = new Set([
-  0xa2, 0x151, 0x122, 0x205, 0x2c1, 0x2c2, 0x135, 0x150, 0x245, 0x21b, 0x18d, 0x18e, 0x2bb, 0x204, 0x2d6, own(0x32c),
-  0x298, own(0x32e), own(0x17a), own(0x1eb), own(0x1a9), own(0x329), own(0x328), own(0x1ae), own(0x1af), own(0x324), own(0x2cb), own(0x2dc)
+  0xa2, 0x151, 0x122, 0x205, 0x2c1, 0x2c2, 0x135, 0x150, 0x245, 0x18d, 0x18e, 0x2bb, 0x204, 0x2d6, own(0x32c),
+  0x298, own(0x32e), own(0x17a), own(0x1eb), own(0x1ae), own(0x1af), own(0x324), own(0x2dc)
 ])
 
 // Question -> rang de la réponse : [rang de l'argument, valeur de début de partie]
@@ -22,8 +22,7 @@ const ANSWER = new Map<number, [number, number]>([
   [own(0x33b), [1, 0]], // forme particulière d'un monstre : aucune
   [own(0x8e), [1, 0]], // téléphone : aucune revanche demandée
   [own(0x32d), [0, 0]], // aucun cadeau de Maman
-  [own(0x1ed), [0, 0]], // saisie de phrase : annulée
-  [own(0x1ec), [1, 0]], // idem, pour les lettres et messages
+  [own(0x1ec), [1, 0]], // saisie de phrase pour les lettres et messages : annulée
   [0xf2, [3, 4]], [0xf3, [3, 4]], // liaison : « annulée », le script dit de revenir
   [0x2a4, [0, 0]], [0x323, [0, 0]], [0x2a3, [0, 0]], // salle Wi-Fi : rien à signaler
   [0x2d7, [0, 0]], // blocs de sauvegarde en plus : aucun
@@ -35,7 +34,6 @@ const ANSWER = new Map<number, [number, number]>([
   [own(0x338), [0, 0]], // Parc Safari relié à un ami : non
   [0x207, [0, 0]], // numéro du joueur en liaison (Centres) : personne
   [0x27f, [0, 0]], // toutes les expressions à la mode apprises : non
-  [0x1e8, [0, 0]], // {#Dex} de Johto complet : le compte n'est pas tenu
   [0x27d, [0, 0xffff]], // nouvelle expression à la mode : plus aucune
   [own(0x327), [1, 0]], // Maison des Dresseurs : aucun dresseur reçu d'un ami
   [own(0x344), [0, 0]] // Kyogre et Groudon venus d'un autre jeu : non
@@ -44,8 +42,7 @@ const ANSWER = new Map<number, [number, number]>([
 // Services qui ne sont pas là (liaison, maîtres de la Zone de Combat, Pokéathlon, parc) :
 // le script s'arrête poliment.
 const CLOSED = new Set([
-  0x11f, 0x120, // évaluation du {#Dex} de Johto : les comptes ne sont pas tenus
-  0x154, 0xb3, 0x253, 0x254, 0x256, 0x26e, 0x2b2, 0x300, 0x30e, 0x203, // 0x203 : salles en liaison
+  0x154, 0xb3, 0x26e, 0x2b2, 0x300, 0x30e, 0x203, // 0x203 : salles en liaison
   own(0x2e9)
 ])
 
@@ -67,7 +64,6 @@ export const translateCommon: Translate = (t) => {
   switch (cmd) {
     case own(0x30c): return push(['jovoltorb']) // Casino : Voltorbataille (ces versions n'ont pas la machine à sous)
     case 0x21: return push(['joflagvar', v(0), v(1)]) // drapeau dont le numéro est dans une variable
-    case 0x1e9: return push(['dsask', v(0), ASK.nationalDone])
     case 0x2ff: return push(['dsask', v(1), ASK.hiddenPower, v(0)]) // type de Puissance Cachée : (place, réponse)
     case 0x302: return push(['dsformsowned', v(0), v(1), v(2), v(3), v(4)])
     case 0x303: return push(['dsformcount', v(0), v(1)])

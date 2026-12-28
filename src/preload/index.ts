@@ -79,6 +79,8 @@ const api: PreloadApi = {
   sinnohPlants: (seen) => ipcRenderer.invoke(IPC.sinnohPlants, seen),
   sinnohWatchData: (at) => ipcRenderer.invoke(IPC.sinnohWatchData, at),
   sinnohWatchMarks: (marks) => ipcRenderer.invoke(IPC.sinnohWatchMarks, marks),
+  sinnohPark: (ask) => ipcRenderer.invoke(IPC.sinnohPark, ask),
+  sinnohWatchPrefs: (patch) => ipcRenderer.invoke(IPC.sinnohWatchPrefs, patch),
   sinnohWatchIcon: (species) => ipcRenderer.invoke(IPC.sinnohWatchIcon, species),
   sinnohWatchSteps: (reset) => ipcRenderer.invoke(IPC.sinnohWatchSteps, reset),
   sinnohSignBoard: (group, index, type, icon, local) => ipcRenderer.invoke(IPC.sinnohSignBoard, group, index, type, icon, local),
@@ -107,6 +109,7 @@ const api: PreloadApi = {
   getStepFx: () => ipcRenderer.invoke(IPC.stepFx),
   setNickname: (slot: number, nickname: string) => ipcRenderer.invoke(IPC.setNickname, slot, nickname),
   storyOp: (op: string, args: number[]) => ipcRenderer.invoke(IPC.storyOp, op, args),
+  underDig: (req) => ipcRenderer.invoke(IPC.underDig, req),
   getNames: () => ipcRenderer.invoke(IPC.namesGet),
   getOakIntro: () => ipcRenderer.invoke(IPC.oakIntro),
   completeIntro: (r: unknown) => ipcRenderer.invoke(IPC.introDone, r),
@@ -246,6 +249,8 @@ const api: PreloadApi = {
   sinnohSeals: (ask) => ipcRenderer.invoke(IPC.sinnohSeals, ask),
   sinnohPoffins: (ask) => ipcRenderer.invoke(IPC.sinnohPoffins, ask),
   sinnohContest: (ask) => ipcRenderer.invoke(IPC.sinnohContest, ask),
+  dsPhoto: (ask) => ipcRenderer.invoke(IPC.dsPhoto, ask),
+  dsFlight: () => ipcRenderer.invoke(IPC.dsFlight),
   daycareSpecial: (id, v8004, v8005) => ipcRenderer.invoke(IPC.daycareSpecial, id, v8004, v8005),
   tentSpecial: (id, v, here) => ipcRenderer.invoke(IPC.tentSpecial, id, v, here),
   annexSpecial: (id, v, vals) => ipcRenderer.invoke(IPC.annexSpecial, id, v, vals),
@@ -276,8 +281,10 @@ const api: PreloadApi = {
   johtoStarterCase: () => ipcRenderer.invoke(IPC.johtoStarterCase),
   johtoLabBalls: (group, index) => ipcRenderer.invoke(IPC.johtoLabBalls, group, index),
   johtoPhoneCaller: (who) => ipcRenderer.invoke(IPC.johtoPhoneCaller, who),
+  johtoJuice: (op, a) => ipcRenderer.invoke(IPC.johtoJuice, op, a ?? 0),
   johtoGear: () => ipcRenderer.invoke(IPC.johtoGear),
-  johtoGearCall: (contact) => ipcRenderer.invoke(IPC.johtoGearCall, contact),
+  johtoGearCall: (contact, ctx, incoming) => ipcRenderer.invoke(IPC.johtoGearCall, contact, ctx, incoming),
+  johtoCallRing: (ctx, skip) => ipcRenderer.invoke(IPC.johtoCallRing, ctx, skip),
   sinnohHealed: (at) => ipcRenderer.invoke(IPC.sinnohHealed, at),
   sinnohFly: () => ipcRenderer.invoke(IPC.sinnohFly),
   sinnohTownMap: (who) => ipcRenderer.invoke(IPC.sinnohTownMap, who),
@@ -313,6 +320,14 @@ const api: PreloadApi = {
   twinOpen: (o) => ipcRenderer.invoke(IPC.twinOpen, o),
   twinBoot: () => ipcRenderer.invoke(IPC.twinBoot),
   twinLeave: () => ipcRenderer.invoke(IPC.twinLeave),
+  twinNet: (data) => ipcRenderer.send(IPC.twinNet, data),
+  onTwinNet: (cb) => {
+    const handler = (_e: unknown, data: unknown): void => cb(data)
+    ipcRenderer.on(IPC.twinNet, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC.twinNet, handler)
+    }
+  },
   listGuests: () => ipcRenderer.invoke(IPC.guestList),
   saveGuest: (id, g) => ipcRenderer.invoke(IPC.guestSave, id, g),
   deleteGuest: (id) => ipcRenderer.invoke(IPC.guestDelete, id),

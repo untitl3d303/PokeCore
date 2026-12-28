@@ -6,7 +6,7 @@ import { cleanOpen, type GuestInput, type TwinBoot, type TwinOpen, type TwinSett
 import { loadGameNames } from '../frNames'
 import { listSlots, selectSlot } from '../saveStore'
 import { createGuest, deleteGuest, listGuests, updateGuest } from './guests'
-import { changeTwin, leaveTwin, openTwin, setTyping, swapTwin, twinStateFor } from './layout'
+import { changeTwin, leaveTwin, openTwin, setTyping, swapTwin, tellOther, twinStateFor } from './layout'
 import { guestSavesDir, validGuest, type Player } from './playerDir'
 import { loadTwinSettings } from './twinSettings'
 
@@ -27,7 +27,7 @@ async function open(raw: unknown): Promise<string | null> {
     opened = o
     prefs = o.prefs
     const player: Player = o.guest ? { kind: 'guest', id: o.guest, lend: o.lend } : { kind: 'solo' }
-    await openTwin({ mode: o.mode, player, inputs: o.inputs })
+    await openTwin({ mode: o.mode, link: o.link, player, inputs: o.inputs })
     return null
   } catch (e) {
     console.error('[partie 2] pas ouverte', e)
@@ -42,7 +42,7 @@ function boot(senderId: number): TwinBoot | null {
   if (!s || !opened) return null
   const mine = s.part === 1 ? prefs : null
   if (mine) prefs = null
-  return { part: s.part, mode: s.mode, start: opened.starts[s.part], prefs: mine }
+  return { part: s.part, mode: s.mode, link: s.link, start: opened.starts[s.part], prefs: mine }
 }
 
 const inputOf = (raw: unknown): GuestInput => (typeof raw === 'object' && raw ? (raw as GuestInput) : {})
@@ -57,6 +57,7 @@ export function registerTwinIpc(): void {
   ipcMain.handle(IPC.twinGet, (e) => twinStateFor(e.sender.id))
   ipcMain.handle(IPC.twinSettings, (_e, change: unknown) => (typeof change === 'object' && change ? changeTwin(change as Partial<TwinSettings>) : loadTwinSettings()))
   ipcMain.on(IPC.twinTyping, (e, on: unknown) => setTyping(e.sender.id, on === true))
+  ipcMain.on(IPC.twinNet, (e, data: unknown) => tellOther(e.sender.id, data))
   ipcMain.on(IPC.twinSwap, (e) => swapTwin(e.sender.id))
   ipcMain.handle(IPC.twinOpen, (_e, o: unknown) => open(o))
   ipcMain.handle(IPC.twinBoot, (e) => boot(e.sender.id))

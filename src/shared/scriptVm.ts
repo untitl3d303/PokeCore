@@ -142,7 +142,7 @@ export interface VmHost {
   weather?: (op: 'set' | 'do' | 'reset', n: number) => void // setweather n (choisie), doweather (affichée), resetweather (celle de la carte)
   sound?: (kind: 'se' | 'bgm' | 'fanfare' | 'fadeout' | 'fadein' | 'default' | 'save', id: number) => void // fadeout/fadein : volume seulement (la chanson continue) ; default = musique de la carte ; save = musique retenue (0 : oubliée)
   cry?: (species: number, mode: number) => void // playmoncry : espèce au numéro interne de la ROM
-  musicFade?: (volume: number, frames: number, fromZero: boolean) => Promise<void> // DS : fondu (volume 0..127), résolu à la fin
+  musicFade?: (volume: number, frames: number, fromZero: boolean, seq?: number) => Promise<void> // DS : fondu (volume 0..127), résolu à la fin ; seq : volume de cette musique
   textColor?: (n: number) => void
   today?: () => number // numéro du jour (tests) ; absent = date du PC
   story?: (op: string, args: number[]) => Promise<number> // givemon, additem... : agit sur la partie et renvoie VAR_RESULT
@@ -394,7 +394,7 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
         case 'fadeinbgm': host.sound?.('fadein', a[0]); break
         case 'fadenewbgm': host.sound?.('bgm', a[0]); break
         case 'fadedefaultbgm': host.sound?.('default', 0); break
-        case 'dsfade': await host.musicFade?.(a[0], a[1], a[2] === 1); break
+        case 'dsfade': await host.musicFade?.(a[0], a[1], a[2] === 1, a[3]); break
         case 'applymovement': case 'applymovementat': {
           const bytes = ir.moves?.[String(a[1] - ROM_BASE)]
           const target = getVar(a[0]) // souvent VAR_LAST_TALKED (0x800F) : le PNJ à qui l'on parle

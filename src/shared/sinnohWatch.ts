@@ -6,6 +6,7 @@ import { CALC_KEYS, CALC_START, calcPress, drawCalc, type Calc } from './sinnohW
 import { drawMatchup, MATCHUP_START, matchupKeys, type Matchup } from './sinnohWatchMoves'
 import { AFFINITY_START, affinityKeys, drawAffinity, drawDaycare, drawFriends, drawHistory, type Affinity, type Touch } from './sinnohWatchMons'
 
+import { drawWatchMore } from './sinnohWatchAppDraw'
 import { drawBerries, drawDowsing, drawMap, type Held, type Ping } from './sinnohWatchMap'
 
 export { WATCH_APPS, watchApps, type WatchApp } from './sinnohWatchApps'
@@ -92,6 +93,7 @@ export function watchScreen(art: WatchArt, app: WatchApp, s: WatchState, ui: Wat
     blit(screen, art.reset.img, 114 + art.reset.x, 128 + art.reset.y)
   }
   if (app === 'calc') drawCalc(screen, art, ui.calc)
+  drawWatchMore(screen, art, app, s)
   if (app === 'dowsing') drawDowsing(screen, art, s, ui.ping)
   if (app === 'map') drawMap(screen, art, s, ui.held)
   if (app === 'berry') drawBerries(screen, art, s)

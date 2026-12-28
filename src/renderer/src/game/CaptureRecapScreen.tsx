@@ -1,19 +1,16 @@
-// Après une capture : la page du {#Dex} si l'espèce est nouvelle, puis la fiche du monstre attrapé.
-import { useEffect, useRef, useState } from 'react'
+// Après une capture : la fiche du monstre attrapé (le {#Dex} ne s'ouvre pas, choix du joueur).
+import { useEffect, useRef } from 'react'
 import type { CaptureRecap } from '@shared/captureRecap'
 import { tr } from '@shared/lang/tr'
-import DexScreen from './DexScreen'
 import { PcSummary, PC_BTN } from './PcWide'
 import { isBackKey } from './controls'
 import { isConfirmKey } from './menuNav'
 
 export default function CaptureRecapScreen({ recap, onDone }: { recap: CaptureRecap; onDone: () => void }) {
-  const [dex, setDex] = useState(recap.newSpecies)
-  const next = (): void => (dex ? setDex(false) : onDone())
   const openedAt = useRef(0)
   useEffect(() => {
     openedAt.current = performance.now()
-  }, [dex])
+  }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Tab') return // détail des attaques (fiche)
@@ -21,18 +18,12 @@ export default function CaptureRecapScreen({ recap, onDone }: { recap: CaptureRe
       e.stopPropagation()
       // un appui maintenu depuis le combat ne doit pas sauter l'écran
       if (e.repeat || performance.now() - openedAt.current < 400) return
-      if (isConfirmKey(e.keyCode) || isBackKey(e)) next()
+      if (isConfirmKey(e.keyCode) || isBackKey(e)) onDone()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   })
 
-  if (dex)
-    return (
-      <div data-menu-lock data-capture-recap="dex" className="absolute inset-0 z-40">
-        <DexScreen onClose={next} focus={recap.mon.dex} />
-      </div>
-    )
   return (
     <div data-menu-lock data-capture-recap="summary" className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-4 text-slate-100">
       <div className="flex h-full max-h-[660px] w-[30rem] flex-col">

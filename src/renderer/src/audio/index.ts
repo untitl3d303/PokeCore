@@ -9,6 +9,7 @@ import { SongRender, renderSample, type RenderedSong } from '@shared/m4a/render'
 import { readCry } from '@shared/m4a/voice'
 import type { DsSe } from '@shared/dsEffect/bundle'
 import { GEN4_CRY_ID, GEN4_EYES_ID, GEN4_FIRST_SEQ, GEN4_SPECIAL_ID } from '@shared/gen4Songs'
+import { dsLevel } from '@shared/dsSoundPlates'
 import { Ambient } from './ambient'
 import { Platine } from './platine'
 
@@ -45,6 +46,9 @@ export const SE = {
   exit: 9,
   warpIn: 45, // dalles de teleportation d'Emeraude (SE_WARP_IN de la decompilation, DoTeleportTileWarp) ; seulement joue la-bas
   ledge: 10,
+  gearHigh: 906, // vélo de Sinnoh (sons de la ROM DS seulement : voir GEN4_ALIAS)
+  gearLow: 907,
+  mudSlip: 908,
   bikeHop: 34, // saut / sautillé du Vélo Cross (Émeraude : SE_BIKE_HOP de la décompilation ; chanson 34 vérifiée dans les deux ROM)
   lavaFall: 39, // piétinement sur la case trou de l'arène de Vermilava (SE_LAVARIDGE_FALL_WARP de la décompilation) ; seulement joué là-bas
   explosion: 178, // jaillissement du geyser de Vermilava (SE_M_EXPLOSION)
@@ -138,6 +142,7 @@ const clamp = (v: number): number => Math.min(1, Math.max(0, Number.isFinite(v) 
 class GameAudio {
   private ctx: AudioContext | null = null
   private musicGain: GainNode | null = null
+  private duckGain: GainNode | null = null
   private fxGain: GainNode | null = null
   private masterGain: GainNode | null = null
   private vol = loadVolumes()
@@ -146,7 +151,8 @@ class GameAudio {
   private index: AudioIndex | null = null
   private loading: Promise<boolean> | null = null
   private cache = new Map<string, AudioBuffer>()
-  private current: { id: number; src: AudioBufferSourceNode; gain: GainNode; at?: number } | null = null
+  /** Musique en cours ; `lead` : seulement ses premières secondes, la suite arrive (durée ; `over` : déjà finies). */
+  private current: { id: number; src: AudioBufferSourceNode; gain: GainNode; at: number; lead?: { sec: number; over: boolean } } | null = null
   private wanted = -1
   private listeners = new Set<() => void>()
   /** Parties de Sinnoh : le son vient de la ROM Platine (audio/platine.ts). */
@@ -258,6 +264,8 @@ class GameAudio {
     if (!this.ctx) {
       this.ctx = new AudioContext()
       this.musicGain = this.ctx.createGain()
+      this.duckGain = this.ctx.createGain()
+      this.duckGain.connect(this.musicGain)
       this.fxGain = this.ctx.createGain()
       this.musicGain.gain.value = this.musicLevel()
       this.fxGain.gain.value = this.vol.effects
@@ -348,9 +356,9 @@ class GameAudio {
   async battleMusic(trainerId?: number, legendaryDex?: number): Promise<void> {
     this.radioOff(false) // un combat coupe la radio
     this.battleToken++ // un nouveau combat annule toute remise de la musique de carte en attente
-    await this.syncDs()
+    // les deux questions partent ensemble : la préparation de la transition, demandée juste après, bouche la file
+    const [, m] = await Promise.all([this.syncDs(), this.ds.battle(trainerId, legendaryDex, true)])
     if (this.ds.on) {
-      const m = await this.ds.battle(trainerId, legendaryDex)
       this.pinch = m?.pinch === undefined ? null : { alarm: m.pinch, battle: m.battle, on: false }
       if (m) await this.playSong(m.battle, { loop: true, fadeMs: 150 })
       return
@@ -560,6 +568,13 @@ class GameAudio {
       return
     }
     this.wanted = id
+    // musique DS pas encore prête : ses premières secondes partent tout de suite, la suite s'y colle à l'échantillon près
+    const lead = this.ds.on ? await this.ds.head(id) : null
+    if (this.wanted !== id) return
+    if (lead) {
+      this.fadeOut(opts.fadeMs ?? 300)
+      this.startSong(id, lead, null, true)
+    }
     const song = await this.renderSong(id)
     if (this.wanted !== id) return
     if (!song) {
@@ -567,28 +582,57 @@ class GameAudio {
       if (this.ds.on && id >= GEN4_FIRST_SEQ) this.fadeOut(opts.fadeMs ?? 300)
       return
     }
-    const ctx = this.context()
+    const loop = (opts.loop ?? true) && song.loopEnd > 0 ? { start: Math.max(0, song.loopStart), end: song.loopEnd } : null
+    if (lead && this.current?.id === id && this.current.lead) return this.joinSong(song.buf, loop)
     // fondu de l'ancienne chanson sans toucher à `wanted` (avant : stopSong le remettait à -1, et la même musique repartait du début à chaque carte)
     this.fadeOut(opts.fadeMs ?? 300)
-    const src = ctx.createBufferSource()
+    this.startSong(id, song.buf, loop)
+  }
+
+  /** Lance une chanson ; `loop` null : jouée une fois. Sans suite connue (`lead`), sa fin n'est pas celle de la chanson. */
+  private startSong(id: number, buf: AudioBuffer, loop: { start: number; end: number } | null, lead = false): void {
+    const ctx = this.context()
     const gain = ctx.createGain()
-    src.buffer = song.buf
-    if ((opts.loop ?? true) && song.loopEnd > 0) {
+    gain.connect(this.duckGain as GainNode)
+    gain.gain.value = this.songLevel(id)
+    const at = ctx.currentTime
+    const src = this.songSource(buf, loop, gain)
+    src.start(at)
+    this.current = { id, src, gain, at, ...(lead && { lead: { sec: buf.duration, over: false } }) }
+  }
+
+  private songSource(buf: AudioBuffer, loop: { start: number; end: number } | null, gain: GainNode): AudioBufferSourceNode {
+    const src = this.context().createBufferSource()
+    src.buffer = buf
+    if (loop) {
       src.loop = true
-      src.loopStart = Math.max(0, song.loopStart)
-      src.loopEnd = song.loopEnd
+      src.loopStart = loop.start
+      src.loopEnd = loop.end
     }
     src.connect(gain)
-    gain.connect(this.musicGain as GainNode)
-    src.start()
-    this.current = { id, src, gain, at: ctx.currentTime }
     src.onended = () => {
-      if (this.current?.src === src) {
-        this.current = null
-        this.wanted = -1
-        this.listeners.forEach((f) => f())
-      }
+      if (this.current?.src !== src) return
+      if (this.current.lead) return void (this.current.lead.over = true)
+      this.current = null
+      this.wanted = -1
+      this.listeners.forEach((f) => f())
     }
+    return src
+  }
+
+  /** La chanson entière prend la suite de son début, au même endroit et au même volume. */
+  private joinSong(buf: AudioBuffer, loop: { start: number; end: number } | null): void {
+    const cur = this.current
+    if (!cur?.lead) return
+    const ctx = this.context()
+    const { sec, over } = cur.lead
+    const t = ctx.currentTime + 0.05
+    if (over || t - cur.at >= sec) cur.at = t - sec // arrivée après la fin du début : on reprend là où il s'est tu
+    const head = cur.src
+    cur.src = this.songSource(buf, loop, cur.gain)
+    cur.lead = undefined
+    cur.src.start(t, t - cur.at)
+    head.stop(t)
   }
 
   /** Danse des concours de Sinnoh : prépare la chanson d'avance, sans la jouer. */
@@ -650,7 +694,7 @@ class GameAudio {
     const t = this.ctx.currentTime
     g.cancelScheduledValues(t)
     g.setValueAtTime(g.value, t)
-    g.linearRampToValueAtTime(out ? 0 : 1, t + Math.max(0.01, fadeMs / 1000))
+    g.linearRampToValueAtTime(out ? 0 : this.songLevel(cur.id), t + Math.max(0.01, fadeMs / 1000))
   }
 
   private fadeOut(fadeMs: number): void {
@@ -882,6 +926,62 @@ class GameAudio {
     src.start()
     src.stop(t + hold + tau * 6 + 0.05)
     return Math.min(buf.duration / src.playbackRate.value, hold + tau * 6)
+  }
+
+  /** Bruit d'ambiance d'un lieu DS (plaques sonores de HeartGold) : part muet, le volume se règle ensuite. */
+  async loopSe(id: number): Promise<{ volume(level: number, sec: number): void; stop(sec: number): void } | null> {
+    if (!this.ds.on) return null
+    const song = await this.ds.song(id, true)
+    if (!song) return null
+    const ctx = this.context()
+    const src = ctx.createBufferSource()
+    src.buffer = song.buf
+    src.loop = song.loopEnd > 0
+    src.loopStart = Math.max(0, song.loopStart)
+    src.loopEnd = song.loopEnd
+    const g = ctx.createGain()
+    g.gain.value = 0
+    src.connect(g)
+    this.out(g, 0)
+    src.start()
+    // 1.7 : rendu comme une musique, remonté au niveau des bruitages (comme la pluie)
+    return {
+      volume: (level, sec) => this.ramp(g.gain, 1.7 * level, sec),
+      stop: (sec) => {
+        this.ramp(g.gain, 0, sec)
+        src.stop(ctx.currentTime + sec + 0.02)
+      }
+    }
+  }
+
+  /** Musique baissée près d'un bruit d'ambiance (1 : normale), sans toucher au réglage du joueur. */
+  duck(level: number, sec: number): void {
+    if (this.duckGain) this.ramp(this.duckGain.gain, level, sec)
+  }
+
+  /** Volume imposé à une musique avant ou pendant son écoute (la télé de la chambre à Sinnoh). */
+  private quiet: { id: number; level: number; heard: boolean } | null = null
+  setSongVolume(id: number, volume: number): void {
+    const playing = this.current?.id === id
+    this.quiet = { id, level: dsLevel(volume), heard: playing }
+    if (playing && this.current) this.ramp(this.current.gain.gain, this.quiet.level, 0)
+  }
+
+  private songLevel(id: number): number {
+    if (this.quiet?.id === id) {
+      this.quiet.heard = true
+      return this.quiet.level
+    }
+    if (this.quiet?.heard) this.quiet = null // une autre musique a pris la suite
+    return 1
+  }
+
+  private ramp(p: AudioParam, to: number, sec: number): void {
+    if (!this.ctx) return
+    const t = this.ctx.currentTime
+    p.cancelScheduledValues(t)
+    p.setValueAtTime(p.value, t)
+    p.linearRampToValueAtTime(to, t + Math.max(0.01, sec))
   }
 
   private musicLevel(): number {

@@ -1,5 +1,5 @@
 // {#Ball}s de Fargas et {#Ball} Compét' (4e génération). Contrairement aux autres, elles changent le taux de capture
-// de l'espèce (borné à 255), pas le multiplicateur de la {#Ball}. Pas encore branché au combat.
+// de l'espèce (borné à 255), pas le multiplicateur de la {#Ball}.
 import { DS_ITEM_BASE } from './sinnohItems'
 
 const key = (ds: number): string => `item:${DS_ITEM_BASE + ds}`

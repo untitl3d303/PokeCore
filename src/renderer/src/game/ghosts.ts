@@ -13,6 +13,8 @@ import { getPlayRegion } from './neighbors'
 import { bikeGirl } from './bikeState'
 import { raise } from './liftSprite'
 import { lastElevation, spriteDepth } from '@shared/elevation'
+import { PLAYER_REACH } from '@shared/gymLamp'
+import type { LampHolder } from './gymLamps'
 
 const TILE = 16
 const IDLE_MS = 120 // délai avant la pose fixe : un pas qui arrive un peu en retard ne fait pas « clignoter » l'ami
@@ -114,6 +116,16 @@ export class GhostLayer {
     return [...this.items.values()].flatMap((g) => (g.pet.image ? [g.sprite, g.pet.image] : [g.sprite]))
   }
 
+  /** Nom de l'ami qui se tient sur cette case (Souterrain : on le salue). */
+  nameAt(x: number, y: number): string | undefined {
+    return [...this.items].find(([, g]) => g.at.x === x && g.at.y === y)?.[0]
+  }
+
+  /** Lampes des amis dans les salles noires d'Unionpolis. */
+  lamps(): LampHolder[] {
+    return [...this.items].filter(([, g]) => !g.last.spectator).map(([name, g]) => ({ id: `ami-${name}`, sprite: g.sprite, dir: g.last.dir, x: g.at.x, y: g.at.y, reach: PLAYER_REACH, lit: true }))
+  }
+
   private place(name: string, s: PlayerState): void {
     const g = this.items.get(name)
     if (!g) {
@@ -132,7 +144,7 @@ export class GhostLayer {
       })
       const ref: { g?: Ghost } = {}
       const st = (): PlayerState | undefined => ref.g?.last
-      const pet = new Follower(this.scene, sprite, s.x, s.y, s.dir, false, () => !st()?.surf && !st()?.bike && !st()?.spectator, () => (st()?.pet ? picKey(st()!.pet!, st()!.petForm) : null), false)
+      const pet = new Follower(this.scene, sprite, s.x, s.y, s.dir, false, () => !st()?.surf && !st()?.bike && !st()?.spectator, () => (st()?.pet ? picKey(st()!.pet!, st()!.petForm) : null), false, () => ({ female: !!st()?.petFemale, shiny: !!st()?.petShiny }))
       const ng: Ghost = { surf: !!s.surf, sprite, label, last: s, queue: [], flip: false, walking: false, pet, at: { x: s.x, y: s.y }, z: this.startZ(s.x, s.y) }
       ref.g = ng
       pet.applyDex()
@@ -145,7 +157,7 @@ export class GhostLayer {
       return
     }
     const plan = planGhost(g.last, s)
-    const petChanged = g.last.pet !== s.pet || g.last.petForm !== s.petForm
+    const petChanged = g.last.pet !== s.pet || g.last.petForm !== s.petForm || g.last.petFemale !== s.petFemale || g.last.petShiny !== s.petShiny
     g.last = s
     if (petChanged) g.pet.applyDex()
     if (plan === 'same') {

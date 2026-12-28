@@ -2,6 +2,7 @@ import { createLobby, reduce, type LobbyMessage, type LobbySettings, type LobbyS
 import { isValidUsername, normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
 import type { Transport } from './transport'
 import type { Region } from '@shared/game'
+import { HOLD_MS } from '@shared/coop/duo'
 
 export type LobbyNetError = 'host-offline' | 'not-invited' | 'closed' | 'kicked' | string
 
@@ -12,10 +13,12 @@ export class LobbyHost {
   private invited = new Set<string>()
   private subs = new Set<(s: LobbyState) => void>()
   private offs: (() => void)[] = []
+  private holds = new Map<string, ReturnType<typeof setTimeout>>() // partenaires de duo attendus
   closed = false
 
-  constructor(private t: Transport, public me: string, settings: Partial<LobbySettings> = {}, group: { groupId?: string; required?: string[]; banned?: string[]; region?: Region } = {}) {
+  constructor(private t: Transport, public me: string, settings: Partial<LobbySettings> = {}, group: { groupId?: string; required?: string[]; banned?: string[]; region?: Region; duo?: string } = {}) {
     this.state = createLobby(me, me, settings, undefined, undefined, group)
+    this.watchHeld()
     this.offs.push(t.onMessage((from, msg) => this.handle(from, msg)))
     this.offs.push(t.onPeerClose((p) => this.playerGone(p)))
   }
@@ -56,7 +59,18 @@ export class LobbyHost {
     this.broadcast()
   }
 
+  // Chaque place gardée est rendue si le partenaire ne vient pas.
+  private watchHeld(): void {
+    const held = this.state.held ?? []
+    for (const [n, timer] of this.holds) if (!held.includes(n) || this.closed) (clearTimeout(timer), this.holds.delete(n))
+    for (const n of held) {
+      this.invited.add(n) // il entre avec son partenaire, sans autre invitation
+      if (!this.holds.has(n) && !this.closed) this.holds.set(n, setTimeout(() => this.apply({ type: 'release', id: this.me, name: n }), HOLD_MS))
+    }
+  }
+
   private broadcast(): void {
+    this.watchHeld()
     this.subs.forEach((f) => f(this.state))
     for (const p of this.state.players) {
       if (p.id !== this.me) void this.t.send(p.id, { type: 'lobby-state', state: this.state })
@@ -75,7 +89,8 @@ export class LobbyHost {
         void this.t.send(from, { type: 'lobby-refused', error: 'not-invited' })
         return
       }
-      const next = reduce(this.state, { type: 'join', id: from, name: from, gens: msg.gens })
+      const mate = normalizeUsername(String(msg.duo ?? ''))
+      const next = reduce(this.state, { type: 'join', id: from, name: from, gens: msg.gens, ...(isValidUsername(mate) ? { duo: mate } : {}) })
       if (next.lastError) {
         void this.t.send(from, { type: 'lobby-refused', error: next.lastError })
         return
@@ -105,6 +120,7 @@ export class LobbyHost {
   // sinon ce vieux salon « lancé » répondrait « déjà lancée » quand on rouvre la sauvegarde plus tard.
   detach(): void {
     this.closed = true
+    this.watchHeld()
     this.offs.forEach((f) => f())
     this.offs = []
   }
@@ -114,6 +130,7 @@ export class LobbyHost {
     if (this.closed) return
     for (const p of this.state.players) if (p.id !== this.me) void this.t.send(p.id, { type: 'lobby-closed' })
     this.closed = true
+    this.watchHeld()
     this.offs.forEach((f) => f())
     this.offs = []
   }
@@ -125,6 +142,8 @@ export class LobbyClient {
   error: LobbyNetError | null = null
   closed = false
   gens?: number[] // générations de mes ROM, envoyées avec la demande d'entrée
+  duo = '' // 2J scindé : joueur du même PC, qui entre avec moi
+  private early = 0 // refus « pas invité » reçus avant que mon partenaire, lui invité, m'ait présenté
   private subs = new Set<() => void>()
   private offs: (() => void)[] = []
 
@@ -148,7 +167,7 @@ export class LobbyClient {
   async join(retryMs = 3000, maxTries = 8): Promise<boolean> {
     for (let i = 0; i < maxTries; i++) {
       if (this.closed || this.state) return !!this.state
-      const ok = await this.t.send(this.host, { type: 'lobby-join', ...(this.gens ? { gens: this.gens } : {}) })
+      const ok = await this.t.send(this.host, { type: 'lobby-join', ...(this.gens ? { gens: this.gens } : {}), ...(this.duo && this.duo !== this.host ? { duo: this.duo } : {}) })
       if (!ok) {
         this.end('host-offline')
         return false
@@ -175,9 +194,12 @@ export class LobbyClient {
   private handle(from: string, msg: NetMessage): void {
     if (from !== this.host || this.closed) return
     if (msg.type === 'lobby-state') {
+      // hôte d'une ancienne version : il ne connaît pas les duos, je lui présente mon partenaire
+      if (!this.state && this.duo && this.duo !== this.host) void this.t.send(this.host, { type: 'lobby-vouch', name: this.duo })
       this.state = msg.state
       this.emit()
-    } else if (msg.type === 'lobby-refused') this.end(msg.error)
+    } else if (msg.type === 'lobby-refused' && msg.error === 'not-invited' && this.duo && this.early++ < 5) return // join() redemande
+    else if (msg.type === 'lobby-refused') this.end(msg.error)
     else if (msg.type === 'lobby-closed') this.end('closed')
     else if (msg.type === 'lobby-kicked') this.end('kicked')
   }

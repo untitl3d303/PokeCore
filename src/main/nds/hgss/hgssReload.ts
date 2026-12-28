@@ -1,5 +1,5 @@
-// Combats fixes de HeartGold : le script de chargement de la carte est rejoué juste après le combat, comme au retour
-// sur la carte dans le jeu (la créature vaincue disparaît, un personnage arrive).
+// Combats lancés par un script (créatures fixes, championne d'Unionpolis) : le script de chargement de la carte est rejoué juste après le combat, comme au retour
+// sur la carte dans le jeu (la créature vaincue disparaît, un personnage arrive, les plots d'une arène s'enlèvent).
 import { ROM_BASE, type IrInstr, type ScriptIR } from '../../../shared/scriptIr'
 
 type Scripts = ScriptIR['scripts']
@@ -31,4 +31,28 @@ export function reloadAfterFight(scripts: Scripts, load: number | undefined): Sc
   const copy = copyOf(scripts, load)
   const patched = Object.fromEntries(Object.entries(scripts).map(([k, list]) => [k, list.flatMap((i): IrInstr[] => (i[0] === 'jowild' ? [i, ['call', copy.entry]] : [i]))]))
   return { ...patched, ...copy.scripts }
+}
+
+/**
+ * Platine : le script de chargement attend un drapeau local, levé juste avant le combat et baissé juste après. Rejoué
+ * seulement après ces combats-là : les autres cartes font tout au script du combat. Une défaite rabaisse le drapeau
+ * (`dsengaged`), sinon la carte croirait la créature vaincue à la visite suivante. `replay` faux : rejoué ailleurs.
+ */
+export function reloadAfterFlaggedFight(scripts: Scripts, load: number | undefined, replay = true): Scripts {
+  if (!load) return scripts
+  const guards = new Set((scripts[String(load - ROM_BASE)] ?? []).filter((i) => i[0] === 'checkflag').map((i) => i[1] as number))
+  if (!guards.size) return scripts
+  const copy = copyOf(scripts, load)
+  let found = false
+  const patched = Object.fromEntries(Object.entries(scripts).map(([k, list]) => {
+    let raised = 0
+    return [k, list.flatMap((i): IrInstr[] => {
+      if (i[0] === 'setflag' && guards.has(i[1] as number)) raised = i[1] as number
+      else if (i[0] === 'clearflag' && i[1] === raised) raised = 0
+      if (!raised || (i[0] !== 'dsbattle' && i[0] !== 'dswild')) return [i]
+      found = true
+      return [['dsengaged', raised], i, ...(replay ? [['call', copy.entry] as IrInstr] : [])]
+    })]
+  }))
+  return found ? { ...patched, ...copy.scripts } : scripts
 }

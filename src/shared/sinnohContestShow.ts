@@ -5,6 +5,9 @@ import type { ContestReply, ResultsOpen } from './sinnohContestGame'
 import type { JudgedStep } from './sinnohContestDance'
 import type { DanceEnd, DanceOpen, DanceTurnView } from './sinnohContestDanceShow'
 import type { Piece, VisualEnd, VisualOpen } from './sinnohContestVisualShow'
+import type { LegendFilmData } from './johtoLegendFilm'
+import type { SpearData } from './spearDemo'
+import type { SpearFxData } from './spearFlight'
 
 export interface ShowSetup {
   type: ContestType
@@ -88,6 +91,9 @@ export type ContestAsk =
   | { kind: 'script'; op: string; args: number[]; trainer?: string }
   | { kind: 'results' }
   | { kind: 'ribbons' }
+  | { kind: 'spear' } // cinématique des Colonnes Lances : modèles de la ROM
+  | { kind: 'spearFx'; fx: number } // Colonnes Lances : images de la chaîne (0) ou du vol des gardiens (1)
+  | { kind: 'legend'; scene: number } // film de Ho-Oh ou de Lugia (HeartGold)
   | { kind: 'close' }
 export type ContestAnswer<A> = A extends { kind: 'open' }
   ? ShowOpen
@@ -111,4 +117,10 @@ export type ContestAnswer<A> = A extends { kind: 'open' }
                     ? ResultsOpen
                     : A extends { kind: 'ribbons' }
                       ? string[][]
-                      : boolean
+                      : A extends { kind: 'spear' }
+                        ? SpearData | null
+                        : A extends { kind: 'spearFx' }
+                          ? SpearFxData | null
+                        : A extends { kind: 'legend' }
+                          ? LegendFilmData | null
+                          : boolean

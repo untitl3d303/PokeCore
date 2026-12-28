@@ -100,6 +100,8 @@ export async function roamerEncounter(group: number, index: number): Promise<{ s
 export async function roamerMoved(group: number, index: number, warped = false): Promise<void> {
   await window.api.daycareSpecial(ROAMER_API.move, group, warped ? index | 0x100 : index)
 }
-export async function roamerResult(outcome: number): Promise<void> {
-  await window.api.daycareSpecial(ROAMER_API.result, outcome, 0)
+/** Rend la variable de script à écrire (Johto : créature prise ou vaincue), sinon null. */
+export async function roamerResult(outcome: number): Promise<{ id: number; value: number } | null> {
+  const r = await window.api.daycareSpecial(ROAMER_API.result, outcome, 0)
+  return r?.result && r.str?.[0] ? { id: r.result, value: Number(r.str[0]) } : null
 }

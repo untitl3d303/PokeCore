@@ -3,6 +3,8 @@
 import type { DsSky } from '../../../shared/dsSky'
 import { WEATHER, type WeatherData } from '../../../shared/weather'
 import { unpacked, type NdsRom } from '../ndsRom'
+import { openSdat } from '../sdat'
+import { SOUND_PATH } from './gen4Sound'
 import { archive, canvas, cellImage, chars, drawScreen, palette, pngUrl, readScreen, type Img } from './gen4UiGfx'
 import { readNcer } from './gen4Gfx'
 
@@ -14,6 +16,7 @@ const DOWNPOUR = [12, 13, 7]
 const FLAKES = [27, 28, 21]
 const SNOW = [19, 20, 21]
 const ASH = [40, 41, 42]
+const HAIL = [23, 24, 25]
 const SAND = [33, 34, 35]
 const BLIZZARD = [21, 36, 38]
 const GRAIN = [37, 36, 38]
@@ -35,7 +38,7 @@ export function readGen4Weather(rom: NdsRom): WeatherData {
   const sky = (s: DsSky): WeatherData['effects'][number] => ({ gammaTarget: 0, stepDelay: 20, sky: s })
   const rain = { images: weatherPoses(a, RAIN, 1), count: 40, vx: -2, vy: 11, sway: 0 }
   const down = { images: weatherPoses(a, DOWNPOUR), count: 36, vx: -9, vy: 9, sway: 0 }
-  return {
+  const data: WeatherData = {
     palTypes: [],
     gamma: [],
     altGamma: [],
@@ -48,10 +51,30 @@ export function readGen4Weather(rom: NdsRom): WeatherData {
       [WEATHER.blizzard]: sky({ drops: { images: weatherPoses(a, FLAKES), count: 90, vx: -4, vy: 2.5, sway: 3 }, layer: layer(BLIZZARD, -5, 3, 0.55) }),
       [WEATHER.volcanicAsh]: sky({ drops: { images: weatherPoses(a, ASH), count: 50, vx: -0.2, vy: 0.7, sway: 6 }, layer: layer(CINDERS, -0.3, 0.6, 0.8) }),
       [WEATHER.sandstorm]: sky({ drops: { images: weatherPoses(a, SAND, 1), count: 40, vx: -6, vy: 1, sway: 2 }, layer: layer(GRAIN, -7, 1, 0.75) }),
+      [WEATHER.hail]: sky({ drops: { images: weatherPoses(a, HAIL), count: 40, vx: -2, vy: 8, sway: 0 } }),
       // brouillard : voile blanc de la ROM, posé comme celui du moteur (transparence sur 16)
       [WEATHER.fogHorizontal]: { gammaTarget: 0, stepDelay: 20, fog: { png: '', w: 256, h: 192, sprites: 1, eva: 5, evb: 11, step: 3, tint: 0x7fff, tintCoef: 3 } }
     }
   }
+  rainSounds(rom, data)
+  return data
+}
+
+/** Bruits de pluie et d'orage de Platine, trouvés par leur nom ; HeartGold (autre banque de sons) garde les siens. */
+function rainSounds(rom: NdsRom, data: WeatherData): void {
+  let names: string[]
+  try {
+    if (!rom.files.has(SOUND_PATH)) return
+    names = openSdat(rom, SOUND_PATH).names.seq
+  } catch (e) {
+    console.error('[météo] sons', e)
+    return
+  }
+  const se = (n: string): number => Math.max(0, names.indexOf(`SEQ_SE_DP_${n}`)) // 0 : silence
+  data.effects[WEATHER.rain].loopSe = se('T_AME')
+  data.effects[WEATHER.downpour].loopSe = se('T_OOAME')
+  data.effects[WEATHER.thunderstorm].loopSe = se('T_OOAME')
+  data.effects[WEATHER.thunderstorm].sky!.thunder = [se('T_KAMI'), se('T_KAMI2')]
 }
 
 /** Voile du brouillard (PNG base64), tel que le rangent les données météo. */

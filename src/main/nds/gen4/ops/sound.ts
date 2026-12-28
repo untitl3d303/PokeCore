@@ -22,6 +22,8 @@ export const translateSound: Translate = (t) => {
     // thème d'un personnage (rival, assistant, « suis-moi »...) : joué à la place de la musique, que le script a arrêtée
     case 0x57: return sound('playbgm')
     case 0x54: return push(['dsfade', a[0], a[1], 0]) // volume visé (0..127), durée ; le script attend la fin
+    // volume d'une musique avant qu'elle parte (télé de la chambre) : (séquence, volume 0..127)
+    case 0x283: return a[0] >= 1000 ? push(['dsfade', a[1], 0, 0, a[0]]) : push()
     case 0x55: return push(['dsfade', 127, a[0], 1]) // remontée depuis le silence
     case 0xea: return isVar(0) ? undefined : push(['playbgm', GEN4_EYES_ID + SINNOH_TRAINER + a[0]])
     default: return null

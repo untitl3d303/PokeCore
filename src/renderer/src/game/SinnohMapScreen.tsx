@@ -14,6 +14,7 @@ import { useUnysKit } from './unysKit'
 import { usePixelBox } from './usePixelBox'
 import { MapBar, MapPlaceText } from './mapBar'
 import UnysRegion from './unysRegion'
+import JohtoRoamMarks from './johtoRoamMarks'
 
 interface Props {
   data: SinnohTownData
@@ -106,6 +107,7 @@ export default function SinnohMapScreen({ data, canFly, onFly, onClose }: Props)
           />
         ))
       )}
+      {data.roamers && <JohtoRoamMarks marks={data.roamers.map((r) => ({ species: r.species, ...at(r.x, r.z, geo.step * 3) }))} />}
       {friends.map((f) => (
         <div key={f.id} className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center" style={{ ...at(f.x, f.z, geo.step), overflow: 'visible' }}>
           <div className="aspect-square w-full rounded-full bg-sky-500 ring-2 ring-white" />

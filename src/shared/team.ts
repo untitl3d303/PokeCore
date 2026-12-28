@@ -48,8 +48,9 @@ export interface TeamMonView {
   hmOnly?: boolean // exception CS du Nuzlocke : ne combat pas
   link?: string // Soul Link : « lié à ... »
   contestRibbons?: number[] // Émeraude : rubans de concours par catégorie (0 aucun, 1 à 4 = rang gagné)
-  sinnohRibbons?: number[] // Platine : rubans de concours (même forme, à part)
+  sinnohRibbons?: number[] // Platine et HeartGold : rubans de concours (même forme, à part)
   artistRibbon?: boolean // Émeraude : ruban de l'artiste
+  dsRibbons?: number[] // Platine et HeartGold : rubans reçus par les scripts, par leur rang dans le jeu
   cond?: import('./pokeblock').Conditions // Platine : qualités montées par les Poffins
   unys?: { exp: number; toNext: number; part: number; id: string; ball: number; ability: number } // fiche de Blanc 2 : numéros du jeu
 }

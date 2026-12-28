@@ -2,12 +2,12 @@
 import type { SaveData } from '@shared/mon'
 import { addAccessory, addBackdrop, canFitAccessory, hasBackdrop, massageGift, removeAccessory } from '@shared/sinnohFashion'
 import { writeSave } from './saveStore'
-import { isJohto, isSinnoh } from './sinnohPlay'
+import { isSinnoh } from './sinnohPlay'
 
 /** Commandes « story » des scripts ; null = pas un sujet d'ici. */
 export async function fashionService(op: string, a: number[], save: SaveData): Promise<number | null> {
   if (!op.startsWith('acc') && !op.startsWith('back')) return null
-  if (!isSinnoh() || isJohto()) return 0
+  if (!isSinnoh()) return 0 // HeartGold garde aussi son Coffret Mode
   const box = save.sinnohFashion
   if (op === 'accfit') return canFitAccessory(box, a[0], a[1]) ? 1 : 0
   if (op === 'backhas') return hasBackdrop(box, a[0]) ? 1 : 0

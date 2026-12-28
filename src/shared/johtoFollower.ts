@@ -10,6 +10,8 @@ export interface PetWho {
   uid?: string // le mien : monstre de l'équipe
   dex?: number // ami en coop (et aperçu des Paramètres) : espèce seule
   form?: number // lettre, avec l'espèce
+  female?: boolean // confiés de la Pension, avec l'espèce
+  shiny?: boolean
 }
 
 export interface PetView {
@@ -34,8 +36,8 @@ export function petAllowed(area: number | undefined, pet: { dex: number; big: bo
   return mode === 0 ? false : mode === 1 ? !pet.big : true
 }
 
-/** Image à montrer : deux poses qui alternent, à l'arrêt comme en marchant. */
+/** Image à montrer : deux poses qui alternent, à l'arrêt comme en marchant. De face, la ROM commence au milieu de la première. */
 export function petFrame(dir: Direction, ms: number, poseMs: number): number {
   const base = { up: 0, down: 2, left: 4, right: 6 }[dir]
-  return base + (Math.floor(ms / poseMs) % 2)
+  return base + (Math.floor(ms / poseMs + (dir === 'down' ? 0.5 : 0)) % 2)
 }

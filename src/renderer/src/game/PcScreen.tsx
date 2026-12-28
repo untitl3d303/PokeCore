@@ -16,6 +16,7 @@ interface Props {
   onSeals?: () => void // Sinnoh et Johto : éditeur des capsules
 }
 
+const PC_TALL = { width: 1240, height: 1190 } // moitié d'écran : la fiche passe sous les boîtes
 const BOX_COLS = 6
 const BOX_ROWS = BOX_SIZE / BOX_COLS
 
@@ -90,6 +91,15 @@ export default function PcScreen({ onClose, onSeals }: Props) {
   function rename(): void {
     if (renaming?.trim()) void act({ type: 'rename', box, name: renaming })
     setRenaming(null)
+  }
+
+  // HeartGold : fonds offerts par M. Primo, l'un après l'autre, puis aucun
+  const walls = view?.walls
+  const wall = walls?.list.find((w) => w.id === walls.current)
+  function nextWall(): void {
+    if (!walls) return
+    const at = walls.list.findIndex((w) => w.id === walls.current)
+    void act({ type: 'wallpaper', box, id: walls.list[at + 1]?.id ?? null })
   }
 
   function clickSlot(slot: number, keyboard = false): void {
@@ -264,8 +274,8 @@ export default function PcScreen({ onClose, onSeals }: Props) {
           }}
         />
       )}
-      <PcFrame width={1840} height={624}>
-        <header className="flex h-[46px] shrink-0 items-center gap-5">
+      <PcFrame width={1840} height={624} tall={PC_TALL}>
+        <header className="flex h-[46px] shrink-0 items-center gap-5 group-data-tall/pc:h-[106px] group-data-tall/pc:flex-wrap group-data-tall/pc:gap-y-3">
           <h2 className="w-[338px] shrink-0 text-[28px] font-semibold">PC</h2>
           <div className="flex items-center gap-2">
             {arrow(-1, '◀')}
@@ -294,6 +304,11 @@ export default function PcScreen({ onClose, onSeals }: Props) {
               </span>
             </div>
             {arrow(1, '▶')}
+            {walls && (
+              <button type="button" tabIndex={-1} className={PC_BTN} onClick={nextWall}>
+                {tr('Fond', 'Wallpaper')}
+              </button>
+            )}
           </div>
           <SortBar active={sortKey} all={sortAll} onSort={sort} onToggleAll={() => setSortAll((v) => !v)} />
           {onSeals && (
@@ -306,7 +321,7 @@ export default function PcScreen({ onClose, onSeals }: Props) {
           </button>
         </header>
 
-        <div className="grid h-[520px] shrink-0 grid-cols-[338px_1fr_430px] gap-4">
+        <div className="grid h-[520px] shrink-0 grid-cols-[338px_1fr_430px] gap-4 group-data-tall/pc:h-[1010px] group-data-tall/pc:grid-cols-[338px_1fr] group-data-tall/pc:grid-rows-[520px_1fr] group-data-tall/pc:[&>aside]:col-span-2">
           <div
             className="grid min-h-0 grid-rows-6 gap-2"
             onDragOver={(e) => {
@@ -346,7 +361,10 @@ export default function PcScreen({ onClose, onSeals }: Props) {
             })}
           </div>
 
-          <div className="grid min-h-0 grid-cols-6 grid-rows-5 gap-2">
+          <div
+            className={`grid min-h-0 grid-cols-6 grid-rows-5 gap-2 ${wall ? 'rounded-xl p-2 [&>*]:!bg-slate-900/50' : ''}`}
+            style={wall ? { backgroundImage: `url(${wall.url})`, backgroundSize: '100% 100%', imageRendering: 'pixelated' } : undefined}
+          >
             {slots.slice(0, BOX_SIZE).map((mon, slot) => (
               <PcCell
                 key={slot}

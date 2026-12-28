@@ -233,6 +233,7 @@ export class BattleSession {
   // du terrain, choisis par l'IA ; jamais d'expérience ni de sauvegarde pour eux.
   partner: { mons: StoredMon[]; name: string; intro?: string; pic?: number } | null = null // pic : partenaire montré de face (Tour, multi)
   texts: BattleTexts | null = null // phrases de combat de dresseur lues dans la ROM
+  opening?: (battle: NonNullable<BattleStreams.BattleStream['battle']>, foes: StoredMon[]) => void // Arcade : effet de la roulette
   aiSetup: AiSetup | null = null // IA d'origine du jeu (scripts de la ROM) : null = IA de secours
   rng: () => number = Math.random
   // Dresseur adverse : objets restants (numéros de la ROM), noms d'objets, difficulté (changements et soins).
@@ -1278,6 +1279,7 @@ export class BattleSession {
       this.core.battle.sendUpdates()
     }
     if (this.roamer && this.core.battle) restoreSide(this.core.battle, 1, foes) // PV et statut laissés à la dernière rencontre
+    if (this.core.battle) this.opening?.(this.core.battle, foes)
     this.startFieldWeather()
   }
 

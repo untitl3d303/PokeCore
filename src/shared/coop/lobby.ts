@@ -3,11 +3,12 @@ import { tr } from '../lang/tr'
 import { isRegion, type Region } from '../game'
 import { cleanRulesPatch, DEFAULT_RULES, type GameRules } from '../rules'
 import { clampRandom, cleanOwnedGens, lobbyGenCap, ownedGens } from '../randomizer/gens'
+import { MAX_TEAMS, TEAM_SIZE } from './teams'
+import { emptyTeam, moveTeam, pairs, seats } from './duo'
 
 export const MIN_PLAYERS = 2
 export const MAX_PLAYERS = 8
-export const MAX_TEAMS = 4
-export const TEAM_SIZE = 2
+export { MAX_TEAMS, TEAM_SIZE }
 export const MAX_NAME_LENGTH = 16
 
 // Réglages du salon = règles de la partie (même menu qu en solo).
@@ -28,6 +29,7 @@ export interface LobbyPlayer {
   name: string
   ready: boolean
   team: number // équipe 1-4 (0 = aucune) ; utilisée si settings.teams
+  duo?: string // 2J scindé : identifiant du joueur du même PC (vrai seulement s'il est là et dit pareil)
   gens?: number[] // générations dont ses ROM donnent les images (absent = ancienne version : 1 à 3)
 }
 
@@ -46,6 +48,8 @@ export type LobbyError =
   | 'missing-players'
   | 'cannot-kick'
   | 'team-full'
+  | 'duo-full'
+  | 'duo-not-member'
 
 export interface LobbyState {
   phase: 'waiting' | 'started'
@@ -58,11 +62,13 @@ export interface LobbyState {
   region?: Region // région de la partie, la même pour tous (absente = Kanto)
   required: string[] // noms des joueurs de la sauvegarde multi : tous doivent être là pour lancer ([] = libre)
   banned: string[] // noms exclus : ne peuvent plus rejoindre
+  held?: string[] // places gardées aux partenaires de duo qui arrivent
   lastError: LobbyError | null
 }
 
 export type LobbyMessage =
-  | { type: 'join'; id: string; name: string; gens?: unknown }
+  | { type: 'join'; id: string; name: string; gens?: unknown; duo?: string }
+  | { type: 'release'; id: string; name: string } // hôte : le partenaire attendu n'est pas venu, sa place est rendue
   | { type: 'gens'; id: string; gens: unknown } // mes ROM ont changé (ou premier envoi de l'hôte)
   | { type: 'leave'; id: string }
   | { type: 'ready'; id: string; ready: boolean }
@@ -94,19 +100,20 @@ export function createLobby(
   settings: Partial<LobbySettings> = {},
   capacity = MAX_PLAYERS,
   start: StartPosition = DEFAULT_START,
-  group: { groupId?: string; required?: string[]; banned?: string[]; region?: Region } = {}
+  group: { groupId?: string; required?: string[]; banned?: string[]; region?: Region; duo?: string } = {}
 ): LobbyState {
   return {
     phase: 'waiting',
     hostId,
     capacity: clampCapacity(capacity),
     settings: { ...DEFAULT_SETTINGS, ...cleanRulesPatch(settings) },
-    players: [{ id: hostId, name: cleanName(hostName) || tr('Hôte', 'Host'), ready: false, team: 0, gens: ownedGens(3) }],
+    players: [{ id: hostId, name: cleanName(hostName) || tr('Hôte', 'Host'), ready: false, team: 0, gens: ownedGens(3), ...(group.duo ? { duo: group.duo } : {}) }],
     start: { ...start },
     groupId: group.groupId ?? '',
     region: group.region ?? 'kanto',
     required: [...(group.required ?? [])],
     banned: [...(group.banned ?? [])],
+    ...(group.duo ? { held: [group.duo] } : {}),
     lastError: null
   }
 }
@@ -124,8 +131,11 @@ export function missingPlayers(s: LobbyState): string[] {
   return s.required.filter((r) => !s.players.some((p) => nameKey(p.name) === nameKey(r)))
 }
 
+// Un duo entre à deux : on attend sa deuxième moitié (une minute au plus).
+const arriving = (s: LobbyState): boolean => !!s.held?.length
+
 export function canLaunch(s: LobbyState): boolean {
-  return s.phase === 'waiting' && s.players.length >= MIN_PLAYERS && missingPlayers(s).length === 0 && allReady(s)
+  return s.phase === 'waiting' && s.players.length >= MIN_PLAYERS && missingPlayers(s).length === 0 && !arriving(s) && allReady(s)
 }
 
 // Sauvegarde déjà lancée : on peut repartir sans les absents (même seul), ils reviendront en cours de partie.
@@ -141,6 +151,13 @@ function recount(before: LobbyState, after: LobbyState): LobbyState {
   return gens(before) === gens(after) ? after : { ...after, players: after.players.map((p) => ({ ...p, ready: false })) }
 }
 
+const idOf = (p: LobbyPlayer): string => p.id
+// Quelqu'un part : la place gardée à son partenaire est rendue.
+function freed(s: LobbyState, id: string): Pick<LobbyState, 'held'> {
+  const duo = s.players.find((p) => p.id === id)?.duo
+  return s.held && duo ? { held: s.held.filter((n) => n !== duo) } : {}
+}
+
 // Nouvel état après un message ; en cas de refus, seul lastError change.
 export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
   const s: LobbyState = { ...state, lastError: null }
@@ -152,10 +169,24 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
       if (s.banned.some((b) => nameKey(b) === nameKey(name))) return fail(s, 'banned')
       if (s.required.length > 0 && !s.required.some((r) => nameKey(r) === nameKey(name))) return fail(s, 'not-member')
       if (s.players.some((p) => p.id === msg.id)) return fail(s, 'already-joined')
-      if (s.players.length >= s.capacity) return fail(s, 'full')
+      const ids = s.players.map((p) => p.id), duo = msg.duo && msg.duo !== msg.id ? msg.duo : undefined
+      if (!seats(ids, s.held, s.capacity, msg.id)) return fail(s, 'full')
       if (s.players.some((p) => nameKey(p.name) === nameKey(name))) return fail(s, 'name-taken')
-      return recount(s, { ...s, players: [...s.players, { id: msg.id, name, ready: false, team: 0, gens: cleanOwnedGens(msg.gens) }] })
+      if (duo && !ids.includes(duo)) {
+        // le duo entre à deux ou pas du tout
+        const out = s.banned.some((b) => nameKey(b) === nameKey(duo)) || (s.required.length > 0 && !s.required.some((r) => nameKey(r) === nameKey(duo)))
+        if (out) return fail(s, 'duo-not-member')
+      }
+      const held = seats(ids, s.held, s.capacity, msg.id, duo)
+      if (!held) return fail(s, 'duo-full')
+      const mate = s.players.find((p) => p.id === duo && p.duo === msg.id)
+      const me: LobbyPlayer = { id: msg.id, name, ready: false, team: 0, gens: cleanOwnedGens(msg.gens), ...(duo ? { duo } : {}) }
+      if (mate && mate.team > 0 && s.players.filter((p) => p.team === mate.team).length < TEAM_SIZE) me.team = mate.team
+      return recount(s, { ...s, players: [...s.players, me], ...(s.held ? { held } : held.length ? { held } : {}) })
     }
+    case 'release':
+      if (msg.id !== s.hostId) return fail(s, 'not-host')
+      return { ...s, held: s.held?.filter((n) => n !== msg.name) }
     case 'gens': {
       if (!s.players.some((p) => p.id === msg.id)) return fail(s, 'unknown-player')
       return recount(s, { ...s, players: s.players.map((p) => (p.id === msg.id ? { ...p, gens: cleanOwnedGens(msg.gens) } : p)) })
@@ -167,7 +198,7 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
       const hostId = msg.id === s.hostId ? (players[0]?.id ?? '') : s.hostId
       // En attente, un départ annule les « prêt » (la composition a changé).
       const next = s.phase === 'waiting' ? players.map((p) => ({ ...p, ready: false })) : players
-      return { ...s, players: next, hostId }
+      return { ...s, players: next, hostId, ...freed(s, msg.id) }
     }
     case 'ready': {
       if (!s.players.some((p) => p.id === msg.id)) return fail(s, 'unknown-player')
@@ -198,7 +229,8 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
         ...s,
         players: s.players.filter((p) => p.id !== t.id).map((p) => ({ ...p, ready: false })),
         banned: [...s.banned, t.name],
-        required: s.required.filter((r) => nameKey(r) !== nameKey(t.name))
+        required: s.required.filter((r) => nameKey(r) !== nameKey(t.name)),
+        ...freed(s, t.id)
       }
     }
     case 'team': {
@@ -206,8 +238,8 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
       if (!t) return fail(s, 'unknown-player')
       if (msg.id !== msg.target && msg.id !== s.hostId) return fail(s, 'not-host')
       const team = Math.max(0, Math.min(MAX_TEAMS, Math.floor(msg.team) || 0))
-      if (team > 0 && s.players.filter((p) => p.team === team && p.id !== t.id).length >= TEAM_SIZE) return fail(s, 'team-full')
-      return { ...s, players: s.players.map((p) => (p.id === t.id ? { ...p, team } : p)) }
+      const players = moveTeam(s.players, t, team, idOf) // un duo change d'équipe à deux
+      return players ? { ...s, players } : fail(s, 'team-full')
     }
     case 'shuffle-teams': {
       if (msg.id !== s.hostId) return fail(s, 'not-host')
@@ -231,7 +263,14 @@ export function reduce(state: LobbyState, msg: LobbyMessage): LobbyState {
 // Place les joueurs sans équipe dans les équipes qui ont encore de la place (la plus petite d'abord).
 export function fillTeams(players: LobbyPlayer[]): LobbyPlayer[] {
   const count = (list: LobbyPlayer[], t: number): number => list.filter((p) => p.team === t).length
-  let out = players.map((p) => ({ ...p }))
+  const out = players.map((p) => ({ ...p }))
+  // les duos d'abord, chacun dans une équipe vide
+  for (const [i, j] of pairs(out, idOf)) {
+    const [a, b] = [out[i], out[j]], one = a.team || b.team
+    if (a.team > 0 && b.team > 0) continue
+    if (one > 0 && count(out, one) < TEAM_SIZE) a.team = b.team = one
+    else if (one === 0) a.team = b.team = emptyTeam(out)
+  }
   for (const p of out) {
     if (p.team > 0) continue
     let best = 0
@@ -253,7 +292,10 @@ export function shuffleTeams(players: LobbyPlayer[], seed: number): LobbyPlayer[
   }
   const teams = Math.min(MAX_TEAMS, Math.max(1, Math.ceil(players.length / TEAM_SIZE)))
   const out = players.map((p) => ({ ...p }))
-  order.forEach((idx, k) => (out[idx].team = (k % teams) + 1))
+  // un duo prend une équipe entière ; les autres se partagent celles qui restent
+  const duos = pairs(players, idOf), taken = duos.length, together = new Set(duos.flat())
+  duos.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).forEach(([i, j], k) => (out[i].team = out[j].team = k + 1))
+  order.filter((idx) => !together.has(idx)).forEach((idx, k) => (out[idx].team = taken + (k % (teams - taken)) + 1))
   return out
 }
 

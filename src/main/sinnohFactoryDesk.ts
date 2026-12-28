@@ -41,7 +41,7 @@ function heldLabel(held: string | undefined, names: GameNames | null): string {
   return names?.dsItems?.[item.num] ?? item.name
 }
 
-function monView(rom: NdsRom, names: GameNames | null, mon: StoredMon, types: string[]): FactoryMonView {
+export function monView(rom: NdsRom, names: GameNames | null, mon: StoredMon, types: string[]): FactoryMonView {
   const species = gameDex.species.get(mon.species)
   const own = gen4Species(rom)[species.num]
   const typeIds = [...new Set(own?.types ?? [])]

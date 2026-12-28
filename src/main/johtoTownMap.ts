@@ -14,6 +14,7 @@ import { cut, pngUrl } from './nds/gen4/gen4UiGfx'
 import { HGSS_MAP_ROW, hgssMapSpots } from './nds/hgss/hgssFly'
 import { hgssMapMarks, hgssRegionMap } from './nds/hgss/hgssRegionMap'
 import { sinnohFly, sinnohPlaces } from './sinnohData'
+import { johtoRoamZones } from './johtoRoam'
 import { loadSave } from './saveStore'
 import type { TownMapWho } from './sinnohTownMapData'
 
@@ -78,6 +79,11 @@ export async function johtoTownMap(rom: NdsRom, who: TownMapWho[]): Promise<Sinn
     const place = zones[sinnohZone(t.group, t.index)].place
     return { ...t, cells: cells.filter((c) => c[2] === place).map((c): [number, number] => [c[0], c[1]]) }
   })
+  const roamers = (await johtoRoamZones()).flatMap((r) => {
+    const own = cells.filter((c) => c[2] === zones[r.zone]?.place)
+    const mid = own[own.length >> 1]
+    return mid ? [{ x: mid[0], z: mid[1], species: r.species }] : [] // Kanto pas encore montré : rien
+  })
   const marks = hgssMapMarks(rom, (await loadSave()).intro?.gender === 1)
   return {
     image: pngUrl(image),
@@ -88,6 +94,7 @@ export async function johtoTownMap(rom: NdsRom, who: TownMapWho[]): Promise<Sinn
     cells,
     names: Object.fromEntries(cells.map((c) => [c[2], names[c[2]]])),
     fly,
-    spots
+    spots,
+    roamers
   }
 }

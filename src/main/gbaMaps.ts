@@ -356,7 +356,17 @@ function readObjects(r: Reader, header: number): ObjectEvent[] {
   const backdrop = primary.palettes[0][0]
   for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) put(x, y, backdrop)
 
-  const tilesNow = { p: primary.tiles, s: secondary.tiles }
+  // Tuiles animées au-delà de celles du tileset (eau déchaînée d'Atalanopolis pendant le combat Groudon / Kyogre) : la console a
+  // toujours la place en mémoire vidéo et l'animation les remplit ; ici on agrandit, avec leur première image.
+  const roomForAnims = (tiles: Uint8Array, off: number, sec: boolean): Uint8Array => {
+    const over = (tilesetAnimation(r, off, sec)?.anims ?? []).filter((a) => a.events.some((e) => a.tile * 32 + e.frame.length > tiles.length))
+    if (over.length === 0) return tiles
+    const full = new Uint8Array(Math.max(tiles.length, ...over.flatMap((a) => a.events.map((e) => a.tile * 32 + e.frame.length))))
+    for (const a of over) full.set(a.events[0].frame, a.tile * 32)
+    full.set(tiles)
+    return full
+  }
+  const tilesNow = { p: roomForAnims(primary.tiles, primary.off, false), s: roomForAnims(secondary.tiles, secondary.off, true) }
   const drawTile = (entry: number, px: number, py: number): void => {
     const idx = entry & 0x3ff
     const hflip = (entry >> 10) & 1

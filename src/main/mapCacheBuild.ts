@@ -202,8 +202,12 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
           for (const code of Object.values(script.scripts))
             for (const ins of code)
               if (ins[0] === 'setmaplayoutindex' && !layouts[ins[1] as number]) {
-                const cells = layoutCells(reader, table.groups[g][i], ins[1] as number)
-                if (cells && cells.length > 0) layouts[ins[1] as number] = cells
+                try {
+                  const cells = layoutCells(reader, table.groups[g][i], ins[1] as number)
+                  if (cells && cells.length > 0) layouts[ins[1] as number] = cells
+                } catch (e) {
+                  console.error(`[cache] mise en page ${ins[1]} de la carte ${g}-${i} illisible`, e) // la carte elle-même est gardée
+                }
               }
           for (const cells of Object.values(layouts)) for (const c of cells) metaIds.add(c.id)
           if (prof.engine === 'firered') addKantoExtras(reader, table.groups[g][i], g, i, script, metaIds) // téléporteur, lumières de la Ligue
@@ -269,8 +273,8 @@ export async function writeMapCache(romPath: string, sha1: string, dir: string):
           const scene = reader.u8(table.groups[g][i] + 0x1b)
           const sandy = prof.engine === 'emerald' && (reader.u8(table.groups[g][i] + 0x16) === 8 || (g === 0 && i === 28)) // tempête de sable ; Route 113 (carte 0-28 : table des cartes d'Émeraude)
           bgMaps[`${g}-${i}`] = { type, grass: m.collision.includes(3), ...(scene > 0 && scene < 9 ? { scene } : {}), ...(sandy ? { sandy } : {}) }
-        } catch {
-          // carte illisible : ignorée
+        } catch (e) {
+          console.error(`[cache] carte ${g}-${i} illisible`, e) // ignorée, mais jamais en silence (Atalanopolis a manqué ainsi)
         }
       }
     }

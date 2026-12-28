@@ -11,7 +11,7 @@ const TEMP_X = 0x8fe0 // variables temporaires (non sauvegardées) pour la case 
 
 // Sans effet visible ici : comptoirs déplacés, animations de porte, secousses et clignotements,
 // sortie spéciale, partenaire (il suit grâce à son type de mouvement), attente de transition
-const SKIPPED = new Set([0x161, 0x162, 0x18c, 0x25e, 0x261, 0x266, 0x283, 0x2cd, 0x1f8, 0x269, 0x26a, 0x308, 0x309, 0x6b, 0xbd])
+const SKIPPED = new Set([0x161, 0x162, 0x25e, 0x261, 0x266, 0x283, 0x2cd, 0x1f8, 0x6b, 0xbd])
 
 export const translateScenes: Translate = (t) => {
   const { c, a, v, push } = t

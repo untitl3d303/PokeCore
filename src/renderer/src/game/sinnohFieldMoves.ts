@@ -26,7 +26,10 @@ export interface SinnohMoveDeps {
   band: (slot: number) => Promise<unknown>
   keep?: () => Promise<unknown> // écrit la partie
   warp: (to: { group: number; index: number; x: number; y: number }) => void
+  flight?: (warp: () => void) => Promise<unknown> // Vol animé autour du changement de carte
   openMap?: () => Promise<boolean> // carte de la région ; faux : pas d'image, on garde la liste
+  here?: () => { group: number; index: number } | null
+  wild?: (species: number, level: number) => Promise<unknown> // combat sauvage (Coup d'Boule)
 }
 
 // Ce que le dernier script a demandé (commandes Escalade / Surf / Cascade).
@@ -89,6 +92,19 @@ export const askClimb = (d: SinnohMoveDeps): Promise<boolean> =>
 export const askWhirlpool = (d: SinnohMoveDeps): Promise<boolean> =>
   askJohto(d, 'whirlpool', tr('Un énorme tourbillon barre la route.', 'A huge whirlpool blocks the way.'), tr('Un énorme tourbillon barre la route. Utiliser SIPHON ?', 'A huge whirlpool blocks the way. Use WHIRLPOOL?'))
 
+/** Johto, devant un arbre : COUP D'BOULE. `sure` : lancé depuis l'équipe, sans question. */
+export async function headbutt(d: SinnohMoveDeps, x: number, y: number, sure = false): Promise<void> {
+  if (sure) {
+    const slot = await usable(d, 'headbutt')
+    if (slot === null) return d.say(nothing())
+    await d.band(slot)
+  } else if (!(await askJohto(d, 'headbutt', tr('Une créature pourrait secouer cet arbre.', 'A creature could shake this tree.'), tr('Cet arbre semble solide. Utiliser COUP D’BOULE ?', 'This tree looks sturdy. Use HEADBUTT?')))) return
+  const here = d.here?.()
+  const got = here ? await window.api.storyOp('johtoheadbutttree', [here.group, here.index, x, y]) : 0
+  if (!got || !d.wild) return d.say(tr('Il ne s’est rien passé…', 'Nothing happened…'))
+  await d.wild(got >> 8, got & 0xff)
+}
+
 /** Johto, Ruines d'Alpha : geste devant le mur d'une salle (« flash », « item:85 »...) -> script à jouer, ou null. */
 export function ruinsAt(d: SinnohMoveDeps, gesture: string): number | null {
   const at = d.map()?.dsField?.[`ruins:${gesture}`]
@@ -149,6 +165,10 @@ export async function fromTeam(d: SinnohMoveDeps, id: string): Promise<void> {
     await run(d, 'strength')
     return
   }
+  if (name === 'headbutt') {
+    const tree = scene.headbuttAhead()
+    return tree ? headbutt(d, tree.x, tree.y, true) : d.say(nothing())
+  }
   // les autres agissent sur ce qui est devant : comme un appui sur A
   const look = OBSTACLE_LOOK[name as FieldMoveName]
   if (look !== undefined && scene.facingObject()?.graphicsId !== look) return d.say(nothing())
@@ -179,5 +199,5 @@ export async function fly(d: SinnohMoveDeps): Promise<void> {
   const to = towns[i]
   if (!to) return
   await d.band(slot)
-  d.warp(to)
+  await (d.flight ? d.flight(() => d.warp(to)) : d.warp(to))
 }

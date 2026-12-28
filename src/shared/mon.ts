@@ -83,6 +83,7 @@ export interface SaveData {
   repelSteps?: number // pas restants de l'effet Repousse
   vsSeekerSteps?: number // Cherche VS : pas faits avec l'objet dans le Sac (100 = batterie pleine)
   watchFrom?: number // montre de Sinnoh : total des pas quand le podomètre est parti de zéro
+  watchPrefs?: import('./sinnohWatchAppState').WatchPrefs // montre de Sinnoh : couleur, jours cochés, dessin
   watchMarks?: { x: number; y: number }[] // montre de Sinnoh : places des 6 repères de la carte
   watchHistory?: { uid: string; dex: number; at: number; letter?: number }[] // montre de Sinnoh : dernières créatures obtenues, gardées même relâchées
   repelItem?: string // dernier Repousse utilisé (clé du sac) : proposé de nouveau à la fin de l'effet
@@ -90,11 +91,17 @@ export interface SaveData {
   hotbar?: (string | null)[] // 10 raccourcis d'objets (touches 1 à 0), clés du sac
   safari?: { balls: number; steps: number; feeders?: Feeder[]; from?: SaveLocation } // Hoenn : feeders = mangeoires posées ; au Parc Safari : Safari Balls et pas restants (absent = pas au Parc)
   johtoBug?: import('./johtoBug').JohtoBugSave // Johto : concours d'insectes (équipe confiée)
+  parkWaiting?: StoredMon[] // Parc de l'Amitié : passées d'une autre partie, pas encore rangées au PC
+  parkFrom?: Record<string, string> // Parc de l'Amitié : partie d'origine de chacune
+  park?: import('./sinnohPark').ParkShow // Parc de l'Amitié : épreuve en cours ou finie
   johtoSafari?: import('./johtoSafari').JohtoSafariSave // Johto : Parc Safari (zones posées, Balls, prises)
+  johtoAthlon?: import('./johtoAthlon').AthlonSave // Johto : Pokéathlon (points, relevés, prix du jour)
+  johtoJuice?: import('./johtoJuice').JuiceSave // Johto : Shaker, jus prêt et bonus bus
   seals?: import('./sinnohSeals').SealSave // Sinnoh et Johto : sceaux, capsules et leurs porteurs
   pokeblocks?: Pokeblock[] // blocs du Coffret (Hoenn ; remplis par le mixeur et les concours, B7)
   respawn?: number // lieu de soin (setrespawn) : 1 = Bourg Palette
   sinnohRespawn?: SaveLocation // Sinnoh : case devant le dernier Centre qui a soigné
+  sinnohUnder?: import('./sinnohUnder').UnderSave // Platine : Souterrain (retour, bonjours, compteur de Spiritomb)
   version: 1
   region?: Region // région jouée (absent = Kanto, anciennes sauvegardes)
   gameMode?: GameMode // mode de jeu de la partie (absent = Classique)
@@ -121,17 +128,22 @@ export interface SaveData {
   savedAt?: string // date de la dernière sauvegarde manuelle (ISO)
   playSeconds?: number // temps de jeu cumulé (secondes), mis à jour à chaque sauvegarde
   steps?: number // nombre de pas faits sur la carte (carte Dresseur)
+  dsCounts?: { hof?: number; hatched?: number; planted?: number; ground?: number } // Platine : comptes demandés par la villa
   wildBattles?: number // combats contre un monstre sauvage, Safari compris (carte Dresseur, step 568)
   wildKos?: number // monstres sauvages mis K.O. (pas les captures ; carte Dresseur, step 568)
   intro?: { gender: 0 | 1; rivalName: string; pronoun?: import('./pronoun').Pronoun } // présent = le discours d'ouverture du Prof. a été fait
   roamer?: import('./postLeague').RoamerState // Latios / Latias errant (Émeraude, après la Ligue)
   honey?: import('./honey').HoneyState // Sinnoh : arbres à Miel enduits
   sinnohRoam?: import('./sinnohRoam').SinnohRoam // créatures errantes de Sinnoh
+  johtoRoam?: import('./johtoRoam').JohtoRoam // HeartGold : créatures errantes
   sinnohBerries?: import('./sinnohBerries').SinnohBerrySave // Platine : plants de baies
   sinnohPoffins?: import('./sinnohPoffin').Poffin[] // Platine : Boîte à Poffins
   sinnohFashion?: import('./sinnohFashion').FashionSave // Platine : accessoires et fonds de la Boîte Mode
+  dsPhotos?: import('./dsPhoto').DsPhotoSave // Platine et HeartGold : portrait accroché et album
   sinnohSeabreak?: true // stèle de la route 224 gravée : chemin du Paradis Fleuri ouvert
   sinnohEventGifts?: true // objets d'évènement reçus après la Ligue (Sinnoh)
+  sinnohJournal?: import('./sinnohJournal').JournalPage[] // Platine : pages du Journal, la plus récente d'abord
+  sinnohToughWords?: number[] // Platine : mots à la mode appris chez le spécialiste de Frimapic
   trainerId?: number // numéro de dresseur (0-65535), tiré à la 1re lecture par un special de Hoenn (baie de la Route 120)
   sbFought?: { day: number; keys: string[] } // bases d'amis dont on a déjà affronté (ou éconduit) le propriétaire aujourd'hui
   secretBase?: import('./secretBase').SecretBaseSave // base secrète du joueur (Émeraude) ; absent = pas de base

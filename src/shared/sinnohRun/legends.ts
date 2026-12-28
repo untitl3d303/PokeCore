@@ -6,6 +6,7 @@ import type { SinnohOp } from './types'
 
 export const GAME_CLEAR_FLAG = 0x964 // drapeau « Ligue vaincue » lu par les scripts
 export const DAILY_FLAG = 0xab0
+const PORT_OAK_GONE = 0x251 // Prof. Chen absent du port d'Oliville : la Ligue le fait venir, sa scène le retire
 const DAY = 0x7fe0 // variable : dernier jour où un drapeau du jour a été lu
 const CLEAR = 0x50101 // SINNOH_CLEAR (./story)
 const TABLET = 20 // nom gravé, gardé à côté des textes à trous
@@ -37,7 +38,8 @@ export const legendsOp: SinnohOp = async (op, a, c) => {
       c.vars[DAY] = today
       return true
     }
-    case 'dsnatdex': c.vars[a[0]] = cleared ? 1 : 0; return true // Dex national : accordé par la Ligue
+    // Dex national : accordé par la Ligue ; à Johto, par le Prof. Chen au port, qui s'en va ensuite (son drapeau reste)
+    case 'dsnatdex': c.vars[a[0]] = cleared && (!a[1] || c.flags.has(sinnohFlag(PORT_OAK_GONE))) ? 1 : 0; return true
     case 'dsevent': c.vars[a[0]] = cleared ? 1 : 0; return true // évènement distribué : ouvert par la Ligue
     case 'dspreview': {
       const species = value(a[0])

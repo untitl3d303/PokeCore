@@ -6,10 +6,8 @@ import type { Translate } from '../../gen4/ops/types'
 import { HGSS_OWN } from '../hgssScripts'
 
 const TOGEPI = 175
-// Record du Maître Pêcheur au début d'une partie (cm, puis millimètres) ; rien ne le bat encore ici
-const RECORD = [106, 5]
 // Effets à l’écran seulement : plume légendaire, envol d’un personnage sur sa créature, image refermée
-const VISUAL = new Set([HGSS_OWN + 0x306, HGSS_OWN + 0x307, 0x209]) // 0x209 : image de créature effacée
+const VISUAL = new Set([0x209]) // 0x209 : image de créature effacée
 
 // Commande -> instruction : les nombres disent quels arguments passer (rang dans la commande)
 const SIMPLE: Record<number, [string, ...number[]]> = {
@@ -49,10 +47,9 @@ export const translatePeople: Translate = ({ c, a, v, isVar, push, text, items, 
       return op('joperson', v(0), v(1), v(2), at.x, at.z)
     }
     case 0x2a: return push([isVar(1) ? 'copyvar' : 'setvar', v(0), v(1)] as IrInstr)
-    case 0x21c: return push(['setflag', JOHTO_ROAMER + a[0]]) // errant libéré : l'état est posé, il n'erre pas encore
-    case 0x1c4: // jumelle : record de taille (emplacements des centimètres et de la décimale)
-      op('dsnumber', a[0], RECORD[0])
-      return op('dsnumber', a[1], RECORD[1])
+    case 0x21c: // errant libéré : drapeau (rattrapage) et mise en route
+      push(['setflag', JOHTO_ROAMER + a[0]])
+      return op('dsroamfree', a[0])
     case 0xd2: { // nom d'une poche du Sac
       const pockets = items()?.banks.pockets
       return pockets === undefined || pockets < 0 ? 'stop' : op('dsstr', a[0], text(pockets, 0), v(1), isVar(1) ? 1 : 0)

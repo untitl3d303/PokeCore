@@ -16,13 +16,20 @@ import { tr } from '@shared/lang/tr'
 export const PC_BTN = 'flex h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-slate-800 px-4 text-[17px] font-semibold hover:bg-slate-700 disabled:opacity-40'
 
 // Cadre de taille fixe (width x height), agrandi ou réduit pour tenir dans la fenêtre.
-export function PcFrame({ width, height, onBackdrop, children }: { width: number; height: number; onBackdrop?: () => void; children: ReactNode }) {
+// tall : autres mesures quand la fenêtre est en hauteur (moitié d'écran) ; le contenu s'y range avec group-data-tall/pc:.
+export function PcFrame({ width: w, height: h, tall, onBackdrop, children }: { width: number; height: number; tall?: { width: number; height: number }; onBackdrop?: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(1)
+  const [high, setHigh] = useState(false)
+  const { width, height } = high && tall ? tall : { width: w, height: h }
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const fit = (): void => setZoom(Math.min((el.clientWidth * 0.96) / width, (el.clientHeight * 0.94) / height) || 1)
+    const scale = (sw: number, sh: number): number => Math.min((el.clientWidth * 0.96) / sw, (el.clientHeight * 0.94) / sh) || 1
+    const fit = (): void => {
+      setHigh(tall !== undefined && scale(tall.width, tall.height) > scale(w, h))
+      setZoom(scale(width, height))
+    }
     fit()
     const observer = new ResizeObserver(fit)
     observer.observe(el)
@@ -37,7 +44,8 @@ export function PcFrame({ width, height, onBackdrop, children }: { width: number
       }}
     >
       <div
-        className="hud-menu flex shrink-0 flex-col gap-[14px] rounded-2xl border border-slate-700 bg-slate-900 px-[22px] pt-5 pb-[22px] text-slate-100 shadow-2xl"
+        data-tall={high || undefined}
+        className="group/pc hud-menu flex shrink-0 flex-col gap-[14px] rounded-2xl border border-slate-700 bg-slate-900 px-[22px] pt-5 pb-[22px] text-slate-100 shadow-2xl"
         style={{ width, height, zoom }}
       >
         {children}
@@ -267,7 +275,7 @@ export function PcSummary({ mon, tags, footer }: { mon: TeamMonView | null | und
               <div className="flex min-w-0 flex-1 justify-center">
                 <IvHexagon ivs={mon.ivs} className="h-[160px] w-[160px]" />
                 <RibbonList ribbons={mon.contestRibbons} artist={mon.artistRibbon} />
-                <SinnohRibbons ribbons={mon.sinnohRibbons} />
+                <SinnohRibbons ribbons={mon.sinnohRibbons} ids={mon.dsRibbons} />
                 <SinnohConditions cond={mon.cond} />
               </div>
             </div>

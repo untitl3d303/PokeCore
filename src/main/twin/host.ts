@@ -10,7 +10,7 @@ import { IPC } from '@shared/api'
 import type { SaveStatus } from '@shared/mon'
 import { routeIpc, type Route } from './capture'
 import { ENGINE_ENV, type EngineConfig } from './engine'
-import { syncSoloProfile } from './guests'
+import { syncGuestBroker, syncSoloProfile } from './guests'
 import { Link, waitToken } from './pipe'
 import type { Player } from './playerDir'
 import { guardOf, registry } from './shared'
@@ -83,6 +83,7 @@ export function startTwin(player: Player): Promise<void> {
 
 async function launch(player: Player): Promise<void> {
   if (player.kind === 'solo') syncSoloProfile()
+  else if (player.kind === 'guest') syncGuestBroker(player.id)
   const id = randomBytes(16).toString('hex')
   const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\pokecore-${id}` : join(tmpdir(), `pokecore-${id}.sock`)
   const token = randomBytes(32)

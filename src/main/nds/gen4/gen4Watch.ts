@@ -2,6 +2,7 @@
 import type { WatchArt } from '../../../shared/sinnohWatch'
 import type { NdsRom } from '../ndsRom'
 import { iconIndex } from './gen4Icons'
+import { gen4WatchAppMore, watchTheme } from './gen4WatchAppMore'
 import { gen4WatchApps } from './gen4WatchApps'
 import { archive, canvas, cellImage, chars, drawScreen, drawTile, fill, palette, readScreen, type Img } from './gen4UiGfx'
 
@@ -18,9 +19,9 @@ const ICON_SHADES = [DARK, MID, INK, BACK] // du plus sombre au plus clair
 const files = (rom: NdsRom): Buffer[] => archive(rom, ['poketch.narc'], FILES, { 0: 'RLCN', 14: 'RGCN', 15: 'RCSN' })
 const color = (pal: Uint8Array, i: number): number[] => [...pal.subarray(i * 4, i * 4 + 3)]
 
-export function gen4Watch(rom: NdsRom): WatchArt {
+export function gen4Watch(rom: NdsRom, theme = 0): WatchArt {
   const w = files(rom)
-  const pal = palette(w[0])
+  const pal = watchTheme(palette(w[0]), theme)
   const paint = (file: number): { chars: Buffer; pal: Uint8Array; bank: number } => ({ chars: chars(w[file]), pal, bank: 0 })
   const lcd = (): Img => {
     const c = canvas(256, 192)
@@ -40,10 +41,12 @@ export function gen4Watch(rom: NdsRom): WatchArt {
   }
   const party = lcd()
   for (let y = 0; y < 24; y++) for (let x = 0; x < 32; x++) drawTile(party, paint(106), 5, x * 8, y * 8)
-  const apps = gen4WatchApps(rom, w)
+  const apps = gen4WatchApps(rom, w, pal)
+  const extra = gen4WatchAppMore(w, pal)
   return {
     ...apps.art,
-    screens: { clock: drawScreen(lcd(), readScreen(w[24]), paint(23)), steps: drawScreen(lcd(), readScreen(w[48]), paint(49)), party, ...apps.screens },
+    screens: { clock: drawScreen(lcd(), readScreen(w[24]), paint(23)), steps: drawScreen(lcd(), readScreen(w[48]), paint(49)), party, ...apps.screens, ...extra.screens },
+    more: extra.more,
     digits,
     small: Array.from({ length: 10 }, (_, d) => cell(3, 2, d)),
     reset: cell(50, 52, 0),
@@ -52,11 +55,11 @@ export function gen4Watch(rom: NdsRom): WatchArt {
 }
 
 /** Icône d'équipe en quatre teintes de l'écran ; 0 = oeuf. `form` : forme de l'espèce (lettre de Zarbi). */
-export function gen4WatchIcon(rom: NdsRom, species: number, form = 0): Img | null {
+export function gen4WatchIcon(rom: NdsRom, species: number, form = 0, theme = 0): Img | null {
   const icons = archive(rom, ['pl_poke_icon.narc'], ICONS, { 0: 'RLCN' })
   const file = icons[ICON_AT + (species ? iconIndex(species, form) : EGG)]
   if (!file || species < 0 || species > EGG) return null
-  const pal = palette(files(rom)[0])
+  const pal = watchTheme(palette(files(rom)[0]), theme)
   const iconPal = palette(icons[0])
   const data = chars(file)
   const out = canvas(32, 32)

@@ -1,5 +1,10 @@
 // D'où vient le décor d'une carte DS : la ROM de la partie (ou celle du Parc Safari) et son dossier de cache.
+import { join } from 'path'
 import { sinnohZone } from '@shared/sinnoh'
+import { ANTENNA_DIR, isAntennaGone } from './nds/hgss/hgssAntenna'
+import { LAKE_DIR, isLakeLow } from './nds/hgss/hgssLake'
+import { isHgss } from './nds/hgss/hgssRom'
+import { loadSave } from './saveStore'
 import { johtoSafariMap } from './johtoSafariMap'
 import { cacheDirFor } from './mapCache'
 import type { NdsRom } from './nds/ndsRom'
@@ -16,5 +21,9 @@ export async function dsDecorSource(group: number, index: number): Promise<{ rom
   if (!info || !path || !rom) return null
   const zone = sinnohZone(group, index)
   const park = await johtoSafariMap(rom, path, cacheDirFor(info.sha1), zone)
-  return { rom, path: park?.path ?? path, cacheDir: park?.cacheDir ?? cacheDirFor(info.sha1), zone, park: !!park }
+  let cacheDir = park?.cacheDir ?? cacheDirFor(info.sha1)
+  // Acajou sans son antenne : même choix que la carte affichée
+  if (!park && isHgss(rom) && isAntennaGone(rom, zone, (await loadSave()).story.flags)) cacheDir = join(cacheDir, ANTENNA_DIR)
+  if (!park && isHgss(rom) && isLakeLow(rom, zone, (await loadSave()).story.flags, new Date())) cacheDir = join(cacheDir, LAKE_DIR)
+  return { rom, path: park?.path ?? path, cacheDir, zone, park: !!park }
 }

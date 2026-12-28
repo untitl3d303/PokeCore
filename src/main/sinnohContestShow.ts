@@ -7,7 +7,8 @@ import { ACTING_TURNS, canUse, newActing, playTurn, type ActingChoice, type Acti
 import { aiChoice } from '@shared/sinnohContestAi'
 import { firstActingOrder, type ContestResult } from '@shared/sinnohContestResults'
 import type { ContestReply, ResultsOpen } from '@shared/sinnohContestGame'
-import { contestScript, contestResults, ribbonTexts } from './sinnohContestGame'
+import { contestScript, contestResults } from './sinnohContestGame'
+import { dsRibbonNames } from './sinnohGifts'
 import type { ContestAsk, ShowMon, ShowOpen, ShowSetup, ShowTurn, ShowView } from '@shared/sinnohContestShow'
 import type { JudgedStep } from '@shared/sinnohContestDance'
 import type { DanceEnd, DanceOpen, DanceTurnView } from '@shared/sinnohContestDanceShow'
@@ -17,8 +18,14 @@ import { loadGameNames, speciesName } from './frNames'
 import { loadSave } from './saveStore'
 import { platinumRom } from './sinnohData'
 import { sinnohBattleSprites } from './sinnohMonImage'
-import { isJohto, isSinnoh } from './sinnohPlay'
+import { isJohto, isSinnoh, sinnohGirl } from './sinnohPlay'
+import { spearDemoData } from './nds/gen4/gen4SpearDemo'
 import type { NdsRom } from './nds/ndsRom'
+import type { SpearData } from '@shared/spearDemo'
+import { spearFlightArt } from './nds/gen4/gen4SpearFlight'
+import type { SpearFxData } from '@shared/spearFlight'
+import { legendFilmData } from './nds/hgss/johtoLegendFilmRom'
+import type { LegendFilmData } from '@shared/johtoLegendFilm'
 import { danceArt, danceSounds } from './nds/gen4/gen4ContestDanceGfx'
 import { contestArt } from './nds/gen4/gen4ContestGfx'
 import { readGen4Contest, type Gen4Contest } from './nds/gen4/gen4ContestData'
@@ -220,7 +227,7 @@ export async function showOpen(rom: NdsRom, save: SaveData, setup: ShowSetup, na
   }
 }
 
-type Answer = ShowOpen | ShowTurn | DanceOpen | DanceTurnView | JudgedStep | DanceEnd | VisualOpen | VisualEnd | ContestReply | ResultsOpen | string[][] | boolean | null
+type Answer = ShowOpen | ShowTurn | DanceOpen | DanceTurnView | JudgedStep | DanceEnd | VisualOpen | VisualEnd | ContestReply | ResultsOpen | SpearData | SpearFxData | LegendFilmData | string[][] | boolean | null
 
 export async function contestScreen(ask: ContestAsk): Promise<Answer> {
   try {
@@ -229,10 +236,22 @@ export async function contestScreen(ask: ContestAsk): Promise<Answer> {
       if (!current?.game) current = null // un concours inscrit se ferme par son script
       return true
     }
+    if (ask.kind === 'legend') { // Johto seulement : avant le refus qui suit
+      const rom = isJohto() ? await platinumRom() : null
+      return rom ? legendFilmData(rom, ask.scene, new Date()) : null
+    }
+    if (ask.kind === 'ribbons') return isSinnoh() ? await dsRibbonNames() : null // Johto aussi : fiche
     if (!isSinnoh() || isJohto()) return null
     if (ask.kind === 'script') return await contestScript(ask.op, ask.args, ask.trainer)
     if (ask.kind === 'results') return await contestResults()
-    if (ask.kind === 'ribbons') return await ribbonTexts()
+    if (ask.kind === 'spear') {
+      const rom = await platinumRom()
+      return rom ? spearDemoData(rom, sinnohGirl()) : null
+    }
+    if (ask.kind === 'spearFx') {
+      const rom = await platinumRom()
+      return rom ? spearFlightArt(rom, ask.fx) : null
+    }
     if (ask.kind === 'open' || ask.kind === 'danceOpen') {
       const rom = await platinumRom()
       if (!rom) return null

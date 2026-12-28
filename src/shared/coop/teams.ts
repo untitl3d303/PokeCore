@@ -1,5 +1,7 @@
 // Équipes coop (mode Équipes) : couleurs, noms et « allié ou pas ».
 import { trList } from '../trLazy'
+export const MAX_TEAMS = 4
+export const TEAM_SIZE = 2
 export const TEAM_COLORS = ['', '#f87171', '#60a5fa', '#4ade80', '#facc15']
 export const TEAM_NAMES = trList(['', 'Rouge', 'Bleue', 'Verte', 'Jaune'], ['', 'Red', 'Blue', 'Green', 'Yellow'])
 

@@ -4,9 +4,11 @@ export interface MoneyBox {
   line: string
   title: string
   amount: number
+  left?: number // ligne posée à ce point de la gauche au lieu d'être calée à droite
+  rows?: string[] // fenêtre de plusieurs lignes (tessons)
 }
 
-const boxes: (MoneyBox | null)[] = [null, null] // 0 argent, 1 jetons
+const boxes: (MoneyBox | null)[] = [null, null, null] // 0 argent, 1 jetons, 2 étage ou tessons
 let shown: MoneyBox[] = []
 const listeners = new Set<() => void>()
 

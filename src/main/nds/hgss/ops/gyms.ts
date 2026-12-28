@@ -9,7 +9,7 @@ import { HGSS_OWN } from '../hgssScripts'
 // sont de simples cases à script) ; le décor des arènes et son noir viennent de hgssDecor, les scènes de ./fx.
 // 325 : volume avant la créature légendaire ; 305 : petit film (non rejoué) ;
 // 2d6 : bruit d'ambiance de la zone.
-const DRAWN_ONLY = new Set([0x2d6, 0x305, 0x325, 0x13a, 0x13b, 0x13c, 0x13d, 0x13e, 0x144, 0x146, 0x149,
+const DRAWN_ONLY = new Set([0x2d6, 0x325, 0x13a, 0x13b, 0x13c, 0x13d, 0x13e, 0x144, 0x146, 0x149,
   0x14a, 0x14b]) // Parmanie et Jadielle : les murs et les flèches sont dans les cases de la carte
 const WINCH = 0x13f // le treuil coupe la cascade : répond « fait »
 const PLATE = 0x145 // plateau de l'arène de Mauville

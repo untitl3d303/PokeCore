@@ -198,6 +198,18 @@ export class SongJob {
     return false
   }
 
+  /** Secondes de musique déjà rendues. */
+  get seconds(): number {
+    return this.length / OUT_RATE
+  }
+
+  /** Les premières secondes déjà rendues, au même niveau que le morceau fini (réglage `knee` seulement). */
+  head(sec: number): SongPcm {
+    const g = this.o.gain ?? 1
+    const level = (a: Float32Array): Float32Array<ArrayBuffer> => Float32Array.from(a.subarray(0, Math.min(this.length, Math.round(sec * OUT_RATE))), (v) => (this.o.knee ? round(v * g) : v * g))
+    return { left: level(this.left), right: level(this.right), sampleRate: OUT_RATE, loopStart: -1, loopEnd: -1 }
+  }
+
   private finish(): void {
     const end = this.loopEnd >= 0 ? this.loopEnd : this.length
     const loop = this.loopEnd >= 0 && this.loopStart >= 0 && this.loopEnd > this.loopStart

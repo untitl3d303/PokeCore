@@ -12,7 +12,7 @@ const scale = (): { k: number; dpr: number } => {
 }
 
 function DsBox({ skin, box, k, dpr }: { skin: DsSkin; box: MoneyBox; k: number; dpr: number }) {
-  const img = useMemo(() => moneyBoxImage(skin, box.title, box.line.replace('{DS0}', String(box.amount))), [skin, box])
+  const img = useMemo(() => moneyBoxImage(skin, box.title, box.line.replace('{DS0}', String(box.amount)), box.left, box.rows), [skin, box])
   return <DsCanvas img={img} k={k} dpr={dpr} />
 }
 
@@ -34,7 +34,7 @@ export default function SinnohMoneyBox() {
         ) : (
           <div key={i} className="hud-menu min-w-[11rem] p-2.5 text-lg font-semibold text-white">
             {box.title && <div className="uppercase">{box.title}</div>}
-            <div className="text-right">{box.line.replace('{DS0}', String(box.amount))}</div>
+            {box.rows ? box.rows.map((r, n) => <div key={n} className="whitespace-pre">{r}</div>) : <div className="text-right">{box.line.replace('{DS0}', String(box.amount))}</div>}
           </div>
         )
       )}

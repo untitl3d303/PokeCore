@@ -28,5 +28,5 @@ export const SCRIPT = { rockclimb: 10003, surf: 10004, waterfall: 10006, strengt
 /** Météo de la zone DS (octet de l'en-tête). */
 export const DS_FOG = [14, 15]
 // numéro DS -> météo du moteur (pluie, averse, orage, neige, grosse neige, blizzard, cendres, sable)
-export const DS_SKY: Record<number, number> = { 2: 3, 3: 13, 4: 5, 5: 4, 6: 4, 7: 16, 9: 7, 10: 8 }
+export const DS_SKY: Record<number, number> = { 2: 3, 3: 13, 4: 5, 5: 4, 6: 4, 7: 16, 9: 7, 10: 8, 11: 18 }
 export const DS_DARK = 16

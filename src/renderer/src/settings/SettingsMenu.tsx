@@ -12,6 +12,7 @@ import TextTab from './TextTab'
 import NetTab from './NetTab'
 import SoundTab from './SoundTab'
 import RunTab from './RunTab'
+import BirthdaySection from './BirthdaySection'
 import LauncherFriends from '../LauncherFriends'
 import type { RestartFn } from './RestartPanel'
 import GraphicsTab from './GraphicsTab'
@@ -259,7 +260,7 @@ export default function SettingsMenu({ onClose, initialTab = 'keys', onRestart, 
             {tab === 'sound' && <SoundTab />}
             {tab === 'save' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><SaveTab /></div>}
             {tab === 'friends' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><LauncherFriends onInvite={onInvite} /></div>}
-            {tab === 'run' && <div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><RunTab onRestart={onRestart} /></div>}
+            {tab === 'run' && <><div className="hud-panel rounded-xl border border-slate-700 bg-slate-800/50 p-4"><RunTab onRestart={onRestart} /></div><div className="mt-4"><BirthdaySection /></div></>}
           </div>
         </div>
       </div>

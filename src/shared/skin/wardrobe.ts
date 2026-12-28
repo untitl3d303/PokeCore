@@ -5,6 +5,7 @@ import type { SkinRegion } from './skins'
 import { BODY, HEAD, type Fig } from './cut'
 import { person, pose, type Person } from './figs'
 import { canDye, goodBody, mix } from './mix'
+import { withRun } from './runPose'
 import { hairColor, HEROES, SKINS, type Skin } from './skins'
 import { CORPS_SANS, PERSONNES, SANS } from './tables'
 
@@ -45,7 +46,7 @@ export function render(w: Wardrobe, s: Skin, v = 0): View {
   return { w: b.w, h: b.h, px: mix(figOf(w, s[0]), b, v, hairColor(s[2]), SKINS[s[3]]) }
 }
 
-/** Planche complète, images côte à côte comme celle du corps choisi (9 images, 18 avec la course). */
+/** Planche complète, images côte à côte : marche, puis course (celle de la ROM, ou la marche penchée comme le héros). */
 export function drawSheet(w: Wardrobe, s: Skin): { width: number; height: number; frames: number; data: Uint8ClampedArray } | null {
   if (!fits(w, s)) return null
   const p = w.people.get(s[1])!, { width: fw, height, frames } = p.sheet, width = fw * frames
@@ -63,7 +64,8 @@ export function drawSheet(w: Wardrobe, s: Skin): { width: number; height: number
       put((y * width + f * fw + x) * 4, c)
     })
   }
-  return { width, height, frames, data }
+  const hero = HEROES[w.region][0]
+  return withRun(w.region, hero, w.people.get(hero)!, p, s[1], { width, height, frames, data })
 }
 
 /** Une seule pièce, recadrée ; `v` : la vue. */

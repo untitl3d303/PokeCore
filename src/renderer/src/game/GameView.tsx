@@ -8,6 +8,7 @@ import MuseumFossil from './MuseumFossil'
 import { KANTO_PARTY_SPECIALS, massageStep, NAME_RATER_CHANGED, type FossilPic } from '@shared/kantoServices'
 import { startLeagueLight, type LeagueLightFx } from './leagueLightFx'
 import DiplomaScreen from './DiplomaScreen'
+import { dsRoadArrive } from './dsRoad'
 import KantoFloorWindow, { type FloorWindow } from './KantoFloorWindow'
 import type { DiplomaPage } from '@shared/kantoSpecials'
 import { useEffect, useRef, useState, useCallback } from 'react'
@@ -51,9 +52,10 @@ import type { StageOp } from '@shared/scriptVm'
 import { addRotSpots, rotSpotOps } from '@shared/rotatingTiles'
 import { arrivalOrientations } from '@shared/rotatingGate'
 import { audio } from '../audio'
+import { watchSoundPlates } from './dsSoundPlates'
 import { BERRY_SPECIALS, berryItemText, isBerryItem, EM_BERRY_PICK, EM_BERRY_PLANT, EM_BERRY_REMOVE, EM_BERRY_WATER, VAR_ITEM_ID } from '@shared/berryTree'
 import { loadBerryField, markBerryObjects, type BerryField } from './berryField'
-import MapScene, { animateFlashLevel, enterMapFlash, isFlashOn, isSeamlessPending, isSurfing, setFlash, setFlashLevel, takeHoleArrival, setPyramidLight, waitBorderStep, type MapSceneData, type SpriteImage } from './MapScene'
+import MapScene, { animateFlashLevel, enterMapFlash, isFlashOn, isSeamlessPending, isSurfing, setFlash, setFlashLevel, takeHoleArrival, setPyramidLight, PLAYER_ID, waitBorderStep, type MapSceneData, type SpriteImage } from './MapScene'
 import { loadRotGate, rotGateOf } from './rotGateFx'
 import { coordWeather, enterMapWeather, loadWeatherData, resetWeatherData, scriptWeather, showSavedWeather } from './weatherFx'
 import { mapTexture } from './mapTextures'
@@ -75,6 +77,8 @@ import { ROM_BASE } from '@shared/scriptIr'
 import { clearTempFieldData, runScript, VAR_RESULT, VOBJ_BASE, type ScriptState } from '@shared/scriptVm'
 import { rematchableType, rematchReady } from '@shared/trainerRematch'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
+import { itemFromDs } from '@shared/sinnohItems'
+import { JOURNAL_ITEM_DS } from '@shared/sinnohJournal'
 import { VsSeekerField } from './vsSeekerField'
 import { capWait } from '@shared/scriptGuards'
 import { playScriptCry, playScriptSound, waitScriptSound } from './scriptSounds'
@@ -162,11 +166,16 @@ import { DEWFORD_SPECIALS } from '@shared/dewfordTrend'
 import { EM_NAME_RATER_SHOW, PARTY_SPECIALS } from '@shared/partySpecials'
 import { isConfirmKey, menuDirection, yesNoCursor } from './menuNav'
 import BadgeScreen, { BADGES } from './BadgeScreen'
-import { SINNOH_BADGE, SINNOH_GYM_CLOCK, SINNOH_STRENGTH } from '@shared/sinnohFlags'
+import { SINNOH_BADGE, SINNOH_FORCE_BIKE_GATE, SINNOH_GYM_CLOCK, SINNOH_STRENGTH } from '@shared/sinnohFlags'
 import { sinnohHost } from './sinnohHost'
 import { inUnys, unysMissing, unysTurnBack } from './unysTalk'
 import { unysCastCell, unysSpotShow, unysSpotTake } from './unysSpots'
-import { sinnohZone } from '@shared/sinnoh'
+import { playDig, playRadar, showSphere } from './sinnohUnderDig'
+import { isUnderZone } from '@shared/sinnohUnder'
+import { sinnohMapId, sinnohZone } from '@shared/sinnoh'
+import { decodeSpot, EXPLORER_KIT_DS, friendNumber, UNDER_KIT_GROUP } from '../../../shared/sinnohUnder'
+import { SINNOH_TRAM_VAR, tramStop } from '@shared/sinnohMarsh'
+import { denArrive } from '@shared/johtoDen'
 import { unysPushScript } from '@shared/unysPush'
 import { unysGust, unysWindStage } from '@shared/unysWind'
 import { unysPlaceShown } from '@shared/unysPlace'
@@ -178,7 +187,7 @@ import { unysDaily } from '@shared/unysDaily'
 import { unysDropPartner } from '@shared/unysAlly'
 import SinnohMoneyBox from './SinnohMoneyBox'
 import { clearBoxes } from './sinnohBoxStore'
-import { SINNOH_PARTNER } from '@shared/sinnohFlags'
+import { SINNOH_HIGH_GEAR, SINNOH_PARTNER } from '@shared/sinnohFlags'
 import { isVariableLook, SINNOH_ASK_GENDER, variableLook } from '@shared/sinnohLooks'
 import { todayNumber } from '@shared/dailyFlags'
 import { treeLook } from '@shared/johtoApricorns'
@@ -196,6 +205,8 @@ import { useGameRoom } from '../net/gameRoomService'
 import { getBindings, isBackKey, isPaused, menuActionOf, setControlsPaused } from './controls'
 import { PAD_EVENT } from '../input/gamepad'
 import { bikeOfKey, keepRidingOnMap } from '@shared/bike'
+import { DOWSING_KEY, dowsingText } from '@shared/johtoDowsing'
+import { openJuiceBox } from './johtoJuiceBox'
 import { rodOfItem, type Rod } from '@shared/fishing'
 import { heroPronoun, setHeroPronoun } from './heroPronoun'
 import { worldGender } from '@shared/pronoun'
@@ -230,7 +241,8 @@ import { SB_TRAINER, type SbOwner } from '@shared/secretBaseBattle'
 import { isSbBattleSpecial, sbBattleSpecial } from './secretBaseBattleHost'
 import { closeHofPopup, recordLeagueWin, startHof, useHofPopup } from '../net/hofService'
 import FieldMoveBand from './FieldMoveBand'
-import { teamMoves, askClimb, askSurf, askWaterfall, askWhirlpool, defog, fieldUsed, fly, flyer, fromTeam, ruinsAt, type SinnohMoveDeps } from './sinnohFieldMoves'
+import { dsFly } from './dsFlightScreen'
+import { teamMoves, askClimb, askSurf, askWaterfall, askWhirlpool, defog, fieldUsed, fly, flyer, fromTeam, headbutt, ruinsAt, type SinnohMoveDeps } from './sinnohFieldMoves'
 import HudIcon from '../ui/HudIcon'
 import { FLDEFF, type FieldFxMeta } from '@shared/fieldFx'
 import { fieldBadgeFlag } from '@shared/fieldBadges'
@@ -385,6 +397,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const [starterCase, setStarterCase] = useState<{ data: StarterCaseData<string>; done: (i: number | null) => void } | null>(null) // mallette de Sinnoh
   const [johtoCase, setJohtoCase] = useState<{ data: JohtoCaseData<string>; done: (i: number | null) => void } | null>(null) // machine aux Balls de Johto
   const [starterPick, setStarterPick] = useState<{ done: (i: number) => void } | null>(null) // sac du Prof. Seko (Émeraude)
+  const [digging, setDigging] = useState(false) // Souterrain : fouille ouverte
   const [pcItems, setPcItems] = useState<{ done: () => void } | null>(null) // PC du joueur (objets), ouvert par un script
   const [diploma, setDiploma] = useState<{ page: DiplomaPage; done: () => void } | null>(null) // special 264
   const [fossil, setFossil] = useState<FossilPic | null>(null) // specials 395/396 : image de fossile du musée
@@ -570,7 +583,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     choose: (options) => new Promise<number>((resolve) => setMenu({ options, cancelable: true, resolve })),
     band: playFieldMove,
     warp: (to) => setDest({ group: to.group, index: to.index, spawn: { x: to.x, y: to.y } }),
-    openMap: () => openSinnohMap()
+    flight: (warp) => dsFly(() => sceneRef.current, warp),
+    openMap: () => openSinnohMap(),
+    here: () => destRef.current,
+    wild: (species, level) => new Promise<number>((resolve) => setScriptedWild({ species, level, item: 0, legendary: false, resolve }))
   })
   const playFieldMove = async (slot: number): Promise<FieldFxMeta | null> => {
     const d = destRef.current
@@ -773,6 +789,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         fight: (id, defeat) => new Promise<boolean>((resolve) => setTrainerFight({ id, tent: true, defeat, resolve })),
         ask: askQuestion, // Tour de Combat : questions et choix de l'équipe
         pickParty: (exclude, hint) => new Promise<number>((resolve) => setTeamPick({ noEgg: true, exclude, hint, resolve })),
+        chat: (request) => new Promise((done) => setEasyChat({ request, done })),
         demo: () => new Promise<number>((resolve) => setScriptedWild({ species: 0, level: 1, item: 0, legendary: false, noCatch: true, wally: true, resolve })),
         nickname: async (slot) => {
           const info = await window.api.partySlot(slot)
@@ -1048,7 +1065,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         else if (kind === 'save') audio.setSavedMusic(id)
       },
       cry: (species, mode) => { if (!silent) playScriptCry(species, mode) },
-      musicFade: (volume, frames, fromZero) => (silent ? Promise.resolve() : audio.scriptFade(volume, frames, fromZero)),
+      musicFade: (volume, frames, fromZero, seq) => (seq !== undefined ? Promise.resolve(audio.setSongVolume(seq, volume)) : silent ? Promise.resolve() : audio.scriptFade(volume, frames, fromZero)),
       camera: {
         spawn: () => { if (!silent) sceneRef.current?.cameraSpawn() },
         move: (acts) => { if (!silent) sceneRef.current?.cameraMove(acts) },
@@ -1668,14 +1685,114 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const fieldCovered = battleOpen || trainerFight !== null || scriptedWild !== null || teamOpen || bagOpen || dexOpen || pcOpen || !!badgeFlags || mapHere !== undefined
   useEffect(() => audio.ambient.mute(fieldCovered), [fieldCovered])
   useEffect(() => () => audio.ambient.stop(), [])
+  // HeartGold : plaques sonores (arrêtées, et la musique rendue, en combat et dans les menus)
+  useEffect(() => (fieldCovered ? undefined : watchSoundPlates({ map: () => res0.current, tile: () => sceneRef.current?.getTile(), flags: () => story.current?.flags }, audio)), [fieldCovered])
 
   // Vélo : monter / descendre sur la carte en cours ; un refus s'affiche comme dans la ROM.
   const toggleBike = (key?: string): void => {
     const sc = sceneRef.current
     if (!sc) return
-    const no = sc.toggleBike(story.current?.flags.includes(sys.current.bike.roadFlag) ?? false, bikeOfKey(key) ?? 'plain')
+    const no = sc.toggleBike(!!story.current?.flags.some((f) => f === sys.current.bike.roadFlag || f === SINNOH_FORCE_BIKE_GATE), bikeOfKey(key) ?? 'plain')
     if (no) openDialog(no)
   }
+
+  // Trousse Explorateur : descendre au Souterrain ou en remonter (refus : dans l'eau, Piste Cyclable, pas dehors).
+  const underKit = async (): Promise<void> => {
+    const sc = sceneRef.current
+    const here = curMap.current
+    if (!sc || !here) return
+    const at = sc.getTile()
+    if (isUnderZone(sinnohZone(here.group, here.index)) && !(await underMenu(here.group, here.index))) return
+    const no = isSurfing() || !!story.current?.flags.includes(SINNOH_FORCE_BIKE_GATE)
+    const r = no ? 0 : await window.api.storyOp('underkit', [here.group, here.index, at.x, at.y])
+    if (!r) return openDialog(tr('Ce n’est pas possible ici.', 'You can’t use that here.'))
+    const to = decodeSpot(r)
+    setDest({ ...sinnohMapId(to.zone), spawn: { x: to.x, y: to.y } })
+  }
+  // Souterrain : saluer un ami (compte pour la Tour Perdue, une fois par descente)
+  const greetFriend = async (name: string): Promise<void> => {
+    await window.api.storyOp('undergreet', [friendNumber(name)])
+    openDialog(tr(`Tu salues ${name} !`, `You say hello to ${name}!`))
+  }
+  // Souterrain : A face à un mur = radar ; sur un point, question puis fouille (le principal décide des gains)
+  const underSay = (text: string): Promise<void> => new Promise((done) => openDialog(text, done))
+  const underWall = async (group: number, index: number, x: number, y: number): Promise<void> => {
+    const scene = sceneRef.current
+    await scene?.runLocked(async () => {
+      const radar = await window.api.underDig({ op: 'radar', group, index, x, y })
+      if (!radar || !('spots' in radar)) return
+      if (radar.talk) {
+        for (const line of radar.talk) await underSay(line)
+        return
+      }
+      if (!radar.spots.some((s) => s.x === x && s.y === y)) {
+        await playRadar(scene, radar)
+        if (radar.spots.length) await underSay(radar.ping)
+        return
+      }
+      if (!(await askQuestion(radar.question))) return
+      const start = await window.api.underDig({ op: 'dig', group, index, x, y })
+      if (!start || !('art' in start)) return
+      for (const line of start.intro) await underSay(line)
+      setDigging(true)
+      const end = await playDig(scene, start, async (cx, cy, hammer) => {
+        const step = await window.api.underDig({ op: 'hit', x: cx, y: cy, hammer })
+        return step && 'wall' in step && 'rock' in step ? step : null
+      }).finally(() => setDigging(false))
+      try {
+        for (const line of end.messages) await underSay(line)
+      } finally {
+        end.close()
+      }
+    })
+  }
+  // Au Souterrain, l'Explorakit propose de remonter ou d'ouvrir le sac des sphères
+  const underPick = (options: string[]): Promise<number> => new Promise((resolve) => setMenu({ options, cancelable: true, resolve }))
+  const underMenu = async (group: number, index: number): Promise<boolean> => {
+    const scene = sceneRef.current
+    const bag = await window.api.underDig({ op: 'bag' })
+    if (!scene || !bag || !('spheres' in bag)) return true
+    const first = await underPick([tr('Remonter', 'Go up'), tr('Sphères', 'Spheres') + ` (${bag.spheres.length})`, tr('Annuler', 'Cancel')])
+    if (first !== 1) return first === 0
+    if (!bag.spheres.length) {
+      openDialog(tr('Tu n’as aucune Sphère.', 'You have no Spheres.'))
+      return false
+    }
+    const slot = await underPick([...bag.spheres.map((s) => s.name), tr('Annuler', 'Cancel')])
+    const sphere = bag.spheres[slot]
+    if (!sphere) return false
+    await scene.runLocked(async () => {
+      const hide = await showSphere(scene, sphere.png)
+      try {
+        if (!(await askQuestion(`${sphere.desc}\n\n${tr('L’enterrer devant toi ?', 'Bury it in front of you?')}`))) return
+        const at = scene.getTile()
+        const d = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[scene.getFacing()]
+        const said = await window.api.underDig({ op: 'bury', group, index, slot, x: at.x + d[0], y: at.y + d[1] })
+        if (said && 'lines' in said) for (const line of said.lines) await underSay(line)
+      } finally {
+        hide()
+      }
+    })
+    return false
+  }
+  // Chaque pas sous terre : Pierrick à la première descente, pièges posés par le jeu
+  const underStep = async (group: number, index: number, x: number, y: number): Promise<void> => {
+    const res = await window.api.underDig({ op: 'step', group, index, x, y })
+    const scene = sceneRef.current
+    if (!res || !scene) return
+    await scene.runLocked(async () => {
+      if ('lines' in res) for (const line of res.lines) await underSay(line)
+      if (!('stun' in res)) return
+      await underSay(res.message)
+      if (res.dir && res.tiles) {
+        scene.moveObject(PLAYER_ID, Array.from({ length: res.tiles }, () => ({ k: 'walk' as const, d: res.dir!, frames: 8 })))
+        await scene.waitMovement(PLAYER_ID)
+      }
+      if (res.stun) await new Promise((done) => setTimeout(done, res.stun))
+    })
+  }
+  const bagWarp = (t: { group: number; index: number; x: number; y: number }): void =>
+    t.group === UNDER_KIT_GROUP ? void underKit() : setDest({ group: t.group, index: t.index, spawn: { x: t.x, y: t.y } })
 
   // Pêche : face à l'eau, la canne est lancée sur la carte ; sinon le refus de la ROM s'affiche.
   const startFishing = (rod: Rod): void => {
@@ -1683,7 +1800,24 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     if (no) openDialog(no)
   }
 
+  // HeartGold : la Boîte Noigrume, depuis le Sac
+  const juiceBox = (): void => {
+    const scene = sceneRef.current
+    void scene?.runLocked(() => openJuiceBox(scene, {
+      say: (t) => new Promise<void>((done) => openDialog(t, done)),
+      choose: (options) => new Promise<number>((resolve) => setMenu({ options, cancelable: true, resolve })),
+      pickParty: (hint) => new Promise<number>((resolve) => setTeamPick({ noEgg: true, hint, resolve }))
+    }))
+  }
+
   // Cherche VS utilisé depuis le Sac, SELECT ou un raccourci
+  // HeartGold : Cherch'Objet, depuis le Sac ou un raccourci
+  const dowse = (): void => {
+    const at = sceneRef.current?.getTile()
+    const here = destRef.current
+    if (!at || !here) return
+    void window.api.storyOp('johtodowsing', [here.group, here.index, at.x, at.y]).then((r) => new Promise<void>((done) => openDialog(dowsingText(r), done)))
+  }
   const seekVs = (): void => {
     const sc = sceneRef.current
     const here = curMap.current
@@ -1731,7 +1865,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const openQuick = (): void => {
     if (!quick) return
     if (isVsSeeker(quick.id)) return seekVs()
+    if (quick.id === DOWSING_KEY && (getMapRegion() as string) === 'sinnoh') return dowse()
     if (bikeOfKey(quick.id)) return toggleBike(quick.id) // objet enregistré = Bicyclette : SELECT monte / descend directement
+    if (quick.id === `item:${itemFromDs(EXPLORER_KIT_DS)}`) return void underKit()
     const rod = rodOfItem(Number(quick.id.split(':')[1]))
     if (rod !== null) return startFishing(rod) // canne enregistrée : SELECT pêche directement
     setBagKey(quick.id)
@@ -1799,6 +1935,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     setSinnohMap(data)
     setMapHere(here)
     return true
+  }
+  // ce qu'un appel de Johto change dans la partie (revanche demandée, cadeau promis)
+  const applyCall = (set: number[], clear: number[], vars: Record<number, number>): void => {
+    const st = story.current
+    if (!st || (!set.length && !clear.length && !Object.keys(vars).length)) return
+    st.flags = [...st.flags.filter((f) => !clear.includes(f) && !set.includes(f)), ...set]
+    Object.assign(st.vars, vars)
+    void window.api.setStory(st)
   }
   const openMap = (beforeShow?: () => void): void => {
     if ((getMapRegion() as string) === 'sinnoh') {
@@ -1984,11 +2128,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     if (rod !== null) return startFishing(rod)
     void window.api.getBag().then(async (bag) => {
       const info = bag.find((b) => b.id === it.id)
-      if (info && info.usable && info.field) {
+      if (info && info.usable && info.field && info.num !== itemFromDs(JOURNAL_ITEM_DS)) { // le Journal s'ouvre dans le Sac
         // objet de terrain : utilisé tout de suite, sans ouvrir le Sac
         const res = await window.api.useBagItem(it.id, 0)
         if (res.teleport) {
-          setDest({ group: res.teleport.group, index: res.teleport.index, spawn: { x: res.teleport.x, y: res.teleport.y } })
+          bagWarp(res.teleport)
           return
         }
         if (res.ok) void window.api.repelStatus().then((s) => setRepel(s.steps > 0 ? s : null))
@@ -2223,6 +2367,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     // nouvelle carte (pas la reprise d'une partie) : la musique retenue est oubliée, avant les scripts de la carte
     const newMap = curMap.current !== null && (curMap.current.group !== here.group || curMap.current.index !== here.index)
     if (newMap) audio.setSavedMusic(null)
+    const entered = curMap.current !== null // tout sauf la reprise d'une partie (un retour sur la même carte compte)
     if (curMap.current?.group !== here.group || curMap.current?.index !== here.index) {
       fromMap.current = curMap.current
       curMap.current = { group: here.group, index: here.index }
@@ -2330,11 +2475,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         let replaced = false // Sinnoh : carte en cours de remplacement (héros choisi), plus aucune scène ici
         // Scripts de carte au chargement et à l'arrivée (sans texte : ils posent surtout des drapeaux).
         await loadWeatherData()
-        enterMapWeather(res.map.weather ?? 0) // météo de l'en-tête, avant les scripts (comme le jeu)
+        enterMapWeather(res.map.weather ?? 0, res.map.dsAmbience) // météo de l'en-tête, avant les scripts (comme le jeu)
         const area = inUnys() ? unysEnterArea((await loadStory()).vars, res.map.unysRuins, !!res.map.dark) : null
         if (area?.changed) await window.api.setStory(await loadStory())
         enterMapFlash(!!res.map.dark, res.map.darkRadii, area?.lit) // obscurité de la grotte, avant les scripts (setflashlevel peut la changer)
         clearTempFieldData(await loadStory())
+        if (entered && denArrive((await loadStory()).vars)) await window.api.setStory(await loadStory()) // Ébènelle : plateformes à leur place
+        dsRoadArrive(await loadStory(), newMap) // piste cyclable de Platine : finie en changeant de carte
         if (newMap) delete (await loadStory()).savedMusic
         if (inUnys()) unysDaily(await loadStory()) // Unys : drapeaux du jour
         setFossil(null)
@@ -2436,12 +2583,15 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           scenery,
           daylight: res.map.daylight,
           sinnohAnim: res.map.sinnohAnim,
-          sharp: getMapRegion() === 'sinnoh' ? { group: here.group, index: here.index } : undefined,
+          sharp: getMapRegion() === 'sinnoh' && !res.map.dsUnder ? { group: here.group, index: here.index } : undefined,
+          dsUnder: res.map.dsUnder,
           johtoDecor: res.map.johtoDecor,
           johtoState: () => story.current,
           view: res.map.view,
           pcs: res.map.pcs,
           pcFx: await pcEffect(),
+          onGreet: (name: string) => void greetFriend(name),
+          onWall: (x: number, y: number) => void underWall(here.group, here.index, x, y),
           onPc: () => {
             // « X allume le PC. » (texte de la ROM) puis le menu ; l'écran s'éteint à la fermeture
             void window.api.getNurse().then((t) => {
@@ -2691,6 +2841,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           walls: res.map.walls,
           wildAttr: res.map.wildAttr?.slice(), // copie, comme la collision : la nature d'une case change avec setmetatile
           dsGym: res.map.dsGym,
+          dsVilla: res.map.dsVilla,
           iceBlocks: res.map.iceBlocks,
           dsFollow: res.map.dsFollow,
           boulderHoles: res.map.boulderHoles,
@@ -2702,7 +2853,13 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           runOk: res.map.runOk,
           runShoes: () => story.current?.flags.includes(sys.current.runShoes) ?? false,
           counters: res.map.counters,
+          tide: res.map.tide,
+          headbuttTrees: res.map.headbuttTrees,
+          askHeadbutt: (x, y) => headbutt(sinnohMoves(), x, y), // HeartGold : sans effet sans arbres
+          gymWon: () => story.current?.flags.includes(SINNOH_BADGE + 4) ?? false,
           gymClock: () => story.current?.vars[SINNOH_GYM_CLOCK] ?? 0,
+          dsMarsh: res.map.dsMarsh,
+          tramStop: () => tramStop(story.current?.vars[SINNOH_TRAM_VAR]),
           dwState: () => story.current, // Monde Distorsion
           strengthOn: () => story.current?.flags.includes((getMapRegion() as string) === 'sinnoh' ? SINNOH_STRENGTH : sys.current === sysIds('emerald') ? 0x889 : 0x805) ?? false, // FLAG_SYS_USE_STRENGTH : 0x805 (Rouge Feu) / 0x860 + 0x29 (Émeraude)
           // chute d'un rocher (ROM 0x806DE4C) : drapeau de l'objet posé (caché ici), drapeau « révélation » effacé (il apparaît en dessous)
@@ -2717,7 +2874,16 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           diveTo: res.map.diveTo,
           emergeTo: res.map.emergeTo,
           askClimb: (getMapRegion() as string) === 'sinnoh' ? () => askClimb(sinnohMoves()) : undefined,
-          dsBike: (getMapRegion() as string) === 'sinnoh',
+          dsBike: ({ sinnoh: 'gears', johto: 'fast' } as Record<string, 'gears' | 'fast'>)[getMapRegion() as string],
+          dsGear: (high?: boolean) => {
+            const st = story.current
+            if (st && high !== undefined) {
+              st.flags = st.flags.filter((f) => f !== SINNOH_HIGH_GEAR)
+              if (high) st.flags.push(SINNOH_HIGH_GEAR)
+              void window.api.setStory(st)
+            }
+            return st?.flags.includes(SINNOH_HIGH_GEAR) ?? false
+          },
           askWhirlpool: () => askWhirlpool(sinnohMoves()), // Johto seulement : la case n'existe pas ailleurs
           askDive: async (kind: 'dive' | 'emerge', x: number, y: number, sure = false): Promise<TransitionRequest | null> => {
             // PLONGÉE (badge 7, move 291) : question de la ROM, puis connexion de l'en-tête ou script « plongée » de la carte (setdivewarp)
@@ -2780,7 +2946,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           warpArrival: !!dest?.stepOut,
           surfBlobDirs: m.surfBlobDirs,
           spawn: here.spawn,
-          onMoved: (x: number, y: number, dir: Direction, run?: boolean) => coopRef.current.moved(here.group, here.index, x, y, dir, story.current?.flags ?? [], isSurfing(), isCycling(), run),
+          onMoved: (x: number, y: number, dir: Direction, run?: boolean) => {
+            coopRef.current.moved(here.group, here.index, x, y, dir, story.current?.flags ?? [], isSurfing(), isCycling(), run)
+            if (res.map.dsUnder) void underStep(here.group, here.index, x, y)
+          },
           onEncounter: (where: { kind: 'land' | 'water'; grass: boolean; beh?: number }) => {
             emWild()
             setWildBg({ grass: where.grass, water: where.kind === 'water', beh: sys.current === sysIds('emerald') || (getMapRegion() as string) === 'sinnoh' ? where.beh : undefined })
@@ -2799,6 +2968,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             emStep() // Émeraude : pas comptés pour les revanches, appel du Match Call
             if (vs.current.step()) void refreshRematch() // Cherche VS : 100 pas après, plus personne n'attend
             setSafari(r.safari)
+            if (r.park) {
+              // Parc de l'Amitié : une créature attendue sort des herbes (ou de l'eau)
+              setWildBg({ grass: !r.park.water, water: r.park.water })
+              setBattleOpen(true)
+            }
             if (r.safariEnd) void runSafari('timeUp') // « Ding-dong! Le temps est écoulé! »
             setRepel(r.steps > 0 ? { steps: r.steps, max: r.max } : null)
             if (r.ended) repelEnded(r.again)
@@ -2827,7 +3001,12 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               const roam = await roamerEncounter(dest.group, dest.index)
               if (roam) {
                 const outcome = await new Promise<number>((resolve) => setScriptedWild({ ...roam, item: 0, legendary: false, resolve }))
-                await roamerResult(outcome)
+                const kept = await roamerResult(outcome)
+                if (kept) {
+                  const s = await loadStory()
+                  s.vars[kept.id] = kept.value
+                  await window.api.setStory(s)
+                }
                 return false
               }
             }
@@ -2840,7 +3019,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
               return null
             }
             const target = await getMapCached(req.group, req.index)
-            if (target.status === 'error') return null
+            if (target.status === 'error') {
+              console.error(`[carte] ${req.group}-${req.index} : ${target.message}`) // sinon on reste sur place sans savoir pourquoi
+              return null
+            }
             const spawn = target.map.entrance ?? resolveSpawn(target.map, req)
             if (!spawn) return null
             const dyn = recordDynamic(req, { group: here.group, index: here.index, warps: res.map.warps }, target.map.warps)
@@ -2911,7 +3093,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
     []
   )
 
-  const bareScreen = !!intro || !!wallClock || !!starterPick // écrans plein cadre : l'ATH (boutons, lieu, aide, chat) est caché
+  const bareScreen = !!intro || !!wallClock || !!starterPick || digging // écrans plein cadre : l'ATH (boutons, lieu, aide, chat) est caché
 
   const finishIntro = async (r: { gender: 0 | 1; rivalName: string; playerName: string; pronoun?: 0 | 1 }): Promise<void> => {
     setNameVars({ RIVAL: r.rivalName, PLAYER: r.playerName })
@@ -3165,7 +3347,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       <ChainBadge />
       </div>
       <SinnohWatch hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} story={() => story.current} here={currentLocation} />
-      <JohtoGear hasMap={hasMap} openMap={() => openMap()} hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} story={() => story.current} at={() => destRef.current} />
+      <JohtoGear idle={() => !!sceneRef.current?.isIdle()} apply={applyCall} hasMap={hasMap} openMap={() => openMap()} hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} story={() => story.current} at={() => destRef.current} />
       <ShinyHuntPanel hidden={bareScreen || battleOpen || duelOpen || trainerFight !== null || scriptedWild !== null || ending !== null} />
       <p className={`absolute bottom-3 left-3 text-xs text-slate-400 ${bareScreen ? 'hidden' : ''}`}>
         {res0.current?.underwater && <span className="text-slate-100">{tr(`${getBindings().back.label} : remonter à la surface · `, `${getBindings().back.label}: surface · `)}</span>}
@@ -3470,7 +3652,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             onFly={(f) => {
               setMapHere(undefined)
               if (inUnys()) void window.api.unysSpot({ op: 'reset' }) // le jeu oublie la tache et ses pas
-              void playFieldMove(flySlot.current).then(() => setDest({ group: f.group, index: f.index, spawn: { x: f.x, y: f.y } }))
+              void window.api.storyOp('journal', [20, f.group, f.index]) // Platine : « Vol » au Journal (sans effet ailleurs)
+              if (sinnohMap.geo && !inUnys()) void roamerMoved(f.group, f.index | 0x200) // Johto : voler redistribue les errants
+              // Vol animé à Platine et HeartGold ; ailleurs (Unys) le changement de carte seul
+              void playFieldMove(flySlot.current).then(() => dsFly(() => sceneRef.current, () => setDest({ group: f.group, index: f.index, spawn: { x: f.x, y: f.y } })))
             }}
           />
         </MenuTabsContext.Provider>
@@ -3507,7 +3692,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           onTeleport={(t) => {
             setBagOpen(false)
             setBagKey(undefined)
-            setDest({ group: t.group, index: t.index, spawn: { x: t.x, y: t.y } })
+            bagWarp(t)
           }}
           onTownMap={(getMapRegion() as string) === 'sinnoh' ? () => openMap(() => {
             setBagOpen(false)
@@ -3528,6 +3713,16 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             setBagOpen(false)
             setBagKey(undefined)
             waterTreeFromBag()
+          }}
+          onDowsing={() => {
+            setBagOpen(false)
+            setBagKey(undefined)
+            dowse()
+          }}
+          onJuiceBox={() => {
+            setBagOpen(false)
+            setBagKey(undefined)
+            juiceBox()
           }}
           onVsSeeker={() => {
             setBagOpen(false)

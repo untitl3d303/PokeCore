@@ -1,5 +1,6 @@
 import { conditionsOf } from '@shared/pokeblock'
 import { isJohto, isSinnoh } from './sinnohPlay'
+import { dsRibbonsOf } from '@shared/dsGifts'
 import type { SaveData, StatId, StoredMon } from '@shared/mon'
 import type { GameNames } from '@shared/names'
 import { CATEGORY_FR, hiddenPower, NATURE_FR, TYPE_FR, type TeamMonView } from '@shared/team'
@@ -39,7 +40,8 @@ export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView 
       shiny: p.shiny,
       contestRibbons: p.contestRibbons?.some((r) => r > 0) ? p.contestRibbons : undefined,
       artistRibbon: p.ribbons?.includes('artist') || undefined,
-      sinnohRibbons: isSinnoh() && !isJohto() && p.sinnohRibbons?.some((r) => r > 0) ? p.sinnohRibbons : undefined,
+      dsRibbons: isSinnoh() ? dsRibbonsOf(p.ribbons) : undefined,
+      sinnohRibbons: isSinnoh() && p.sinnohRibbons?.some((r) => r > 0) ? p.sinnohRibbons : undefined,
       cond: isSinnoh() && !isJohto() && p.cond ? conditionsOf(p) : undefined,
       gender: p.gender,
       types: sp.types.map((t) => TYPE_FR[t.toLowerCase()] ?? t),

@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
+import { BAND_H, useMenuSize } from './menuSize'
 import { MenuTabBand, MenuTabsContext, useMenuTabs } from './menuTabs'
 
 interface Props {
@@ -10,27 +11,25 @@ interface Props {
   wide?: boolean // rectangle 16:9 au lieu du carré (Dex), au plus 76 % de la largeur et 66 % de la hauteur
 }
 
-// Format 16:9 des 5 menus à onglets (Équipe, Sac, Dresseur, Dex, Carte) : environ deux tiers de la fenêtre de jeu.
-export const WIDE_W = 'min(76cqw, 118cqh)'
-export const WIDE_H = 'min(42.75cqw, 66.4cqh)'
-const BAND_H = 40 // hauteur des onglets posés au-dessus de la fenêtre (menuTabs.css)
-
 // Cadre commun des menus : un carré centré, de côté = 94 % du plus petit côté de la fenêtre de jeu,
 // sur un fond assombri. cqmin = « container query min » : le parent est le conteneur de mesure.
 // Ouvert depuis la barre du jeu (onglets fournis par GameView) : format 16:9 et onglets en intercalaire au-dessus.
 export default function MenuFrame({ children, z = 20, backdrop = 'bg-black/70', className = '', fit = false, wide = false }: Props) {
   const tabs = useMenuTabs()
+  const back = useRef<HTMLDivElement>(null)
+  const size = useMenuSize(back)
   // avec onglets, même fond assombri pour les 5 menus (pas de saut de luminosité en changeant)
   const box = `hud-menu flex flex-col gap-3 overflow-y-auto overflow-x-hidden rounded-2xl border border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl ${className}`
   return (
     <div
+      ref={back}
       className={`absolute inset-0 flex items-center justify-center ${tabs ? 'bg-black/75' : backdrop}`}
       style={{ zIndex: z, containerType: 'size' }}
     >
       {tabs ? (
-        <div className="relative" style={{ width: WIDE_W, height: WIDE_H, marginTop: BAND_H }}>
+        <div className="relative" style={{ width: size?.w, height: size?.h, marginTop: BAND_H }}>
           <MenuTabBand value={tabs} />
-          <div className={`${box} h-full w-full`}>
+          <div className={`${box} h-full w-full`} style={{ zoom: size?.zoom }}>
             {/* les fenêtres ouvertes par-dessus (évolution, Coffret...) n'ont pas d'onglets */}
             <MenuTabsContext.Provider value={null}>{children}</MenuTabsContext.Provider>
           </div>
@@ -40,7 +39,7 @@ export default function MenuFrame({ children, z = 20, backdrop = 'bg-black/70', 
           className={box}
           style={
             wide
-              ? { width: WIDE_W, height: WIDE_H }
+              ? size ? { width: size.w / size.zoom, height: size.h / size.zoom, zoom: size.zoom } : undefined
               : fit
                 ? { width: '94cqmin', maxHeight: '94cqh' }
                 : { width: '94cqmin', height: '94cqmin' }

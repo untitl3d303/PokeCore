@@ -11,7 +11,7 @@ export const HOST_CHANNELS: ReadonlySet<string> = new Set([
   IPC.windowGet, IPC.windowSet, IPC.windowMode, IPC.romImport, IPC.romRemove, IPC.dsRemove, IPC.updateCheck, IPC.updateInstall,
   IPC.relaunch, IPC.perfGet, IPC.perfSet, IPC.langSet, IPC.dsSprites, IPC.openLogs, IPC.devOpen,
   IPC.romFolderGet, IPC.romFolderPick, IPC.romFolderRescan, IPC.romFolderUse, IPC.twinGet, IPC.twinTyping, IPC.twinSettings,
-  IPC.twinSwap, IPC.twinOpen, IPC.twinBoot, IPC.twinLeave, IPC.guestList, IPC.guestSave, IPC.guestDelete, IPC.guestSlots
+  IPC.twinSwap, IPC.twinOpen, IPC.twinBoot, IPC.twinLeave, IPC.twinNet, IPC.guestList, IPC.guestSave, IPC.guestDelete, IPC.guestSlots
 ])
 
 // Celles qui changent un réglage ou une ROM communs : seule l'application les écrit, puis le moteur 2 relit.

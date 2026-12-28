@@ -1,5 +1,7 @@
 // Johto : ce que les scènes d'histoire demandent à la partie (Coup d'Boule, Pichu Troizépi, renseignements sur une créature).
 import { johtoUnownCount } from './johtoUnown'
+import { johtoHeadbuttTree } from './johtoHeadbutt'
+import { johtoDowse } from './johtoDowsing'
 import { Dex } from '@pkmn/dex'
 import type { SaveData, StoredMon } from '@shared/mon'
 import { conditionsOf, MAX_CONDITION } from '@shared/pokeblock'
@@ -43,6 +45,8 @@ async function givePichu(save: SaveData): Promise<number> {
 export async function johtoStoryService(op: string, a: number[], save: SaveData): Promise<number | undefined> {
   const mon: StoredMon | undefined = save.party[a[0]]?.egg === undefined ? save.party[a[0]] : undefined
   switch (op) {
+    case 'johtodowsing': return johtoDowse(save, a)
+    case 'johtoheadbutttree': return johtoHeadbuttTree(save, a)
     case 'johtoheadbutt': {
       const rom = await platinumRom()
       if (!rom || !mon) return 0

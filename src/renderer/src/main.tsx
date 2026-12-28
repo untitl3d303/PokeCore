@@ -13,6 +13,7 @@ import { initAppearance } from './settings/displayStore'
 import { loadMyLook } from './game/avatarTexture'
 import { installGamepad } from './input/gamepad'
 import { installTextEditor } from './dev/textEditor'
+import { installDevSpeed } from './dev/devSpeed'
 import { initLang } from './settings/langStore'
 import { setRomWords } from '@shared/lang/words'
 import { initTwin } from './twin/twinStore'
@@ -22,7 +23,8 @@ import TwinFrame from './twin/TwinFrame'
 initAppearance()
 initTwin()
 installGamepad()
-const DEV = import.meta.env.DEV // F3, F8, F9 : seulement en développement, jamais dans la version des joueurs
+const DEV = import.meta.env.DEV // F3, F4, F8, F9 : seulement en développement, jamais dans la version des joueurs
+if (DEV && location.hash !== '#dev') installDevSpeed() // F4 : jeu x2
 if (DEV && location.hash !== '#dev') installTextEditor() // F8 : changer les textes des menus
 void loadMyLook()
 

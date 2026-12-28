@@ -73,6 +73,7 @@ export function readHgssZones(rom: NdsRom): ZoneHeader[] {
       camera: (code[o + 21] >> 4) | ((u16(o + 22) & 3) << 4),
       follow: (u16(o + 22) >> 2) & 3, // créature qui suit : 0 jamais, 1 petites seulement, 2 toutes
       radio: (u16(o + 22) & 0x8000) !== 0, // la radio se capte ici
+      calls: { out: (u16(o + 22) & 0x2000) !== 0, in: (u16(o + 22) & 0x4000) !== 0, mom: code[o + 19] >> 4 },
       // rangé comme sur Platine : type de carte (bits 0-6), fond de combat (bits 7-11)
       // vélo, course, corde et vol (bits 12-15) ; la course est permise partout : le jeu n'utilise plus ce réglage
       flags: (code[o + 21] & 15) | (((u16(o + 22) >> 4) & 0x1ff) << 7) | RUN

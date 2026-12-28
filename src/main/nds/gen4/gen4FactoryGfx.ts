@@ -20,7 +20,7 @@ const kind = (b: Buffer): string => {
 const LETTER: Record<string, string> = { RGCN: 'G', RCSN: 'S', RNAN: 'N', RECN: 'E', RLCN: 'L' }
 const shape = (files: Buffer[], n: number): string => files.slice(0, n).map((f) => LETTER[kind(f)] ?? '?').join('')
 
-function findArchive(rom: NdsRom, min: number, max: number, want: string): Buffer[] {
+export function findArchive(rom: NdsRom, min: number, max: number, want: string): Buffer[] {
   const seen = new Set<number>()
   for (const [path, [start]] of rom.files) {
     if (seen.has(start)) continue

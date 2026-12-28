@@ -21,7 +21,7 @@ import type { TeamMap } from '@shared/coop/teams'
 import { getMyLook, getMyNameColor } from './avatarTexture'
 import { bikeGirl } from './bikeState'
 import { getMapRegion, getPlayRegion } from './neighbors'
-import { followerDex, followerForm, onFollowerChange } from './follower'
+import { followerDex, followerForm, followerTraits, onFollowerChange } from './follower'
 
 // Ce que le salon transmet au jeu quand l'hôte lance.
 export interface CoopLaunch {
@@ -60,7 +60,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     () =>
       onFollowerChange(() => {
         const l = sync.current?.local
-        if (l) sync.current?.setLocal({ ...l, pet: followerDex() ?? undefined, petForm: followerForm() })
+        if (l) sync.current?.setLocal({ ...l, petFemale: undefined, petShiny: undefined, pet: followerDex() ?? undefined, petForm: followerForm(), ...followerTraits() })
       }),
     []
   )
@@ -138,7 +138,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     sync: getCoop(),
     moved: (group, map, x, y, dir, flags, surf, bike, run) => {
       const badges = (getMapRegion() as string) === 'sinnoh' ? countBadges((f) => flags.includes(f), 'sinnoh') : countBadges((f) => flags.includes(f - 0x820 + badgeBase()))
-      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook(getPlayRegion()) ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(isDiving() ? { dive: true } : {}), ...(run ? { run: true } : {}), girl: bikeGirl(), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined, petForm: followerForm(), ...(baseOwnerHere() ? { base: baseOwnerHere() } : {}) })
+      sync.current?.setLocal({ group, map, x, y, dir, badges, look: getMyLook(getPlayRegion()) ?? undefined, ...(getMyNameColor() >= 0 ? { nameColor: getMyNameColor() } : {}), ...(surf ? { surf: true } : {}), ...(bike ? { bike: true } : {}), ...(isDiving() ? { dive: true } : {}), ...(run ? { run: true } : {}), girl: bikeGirl(), ...(spec.current ? { spectator: true } : {}), pet: followerDex() ?? undefined, petForm: followerForm(), ...followerTraits(), ...(baseOwnerHere() ? { base: baseOwnerHere() } : {}) })
     }
   }
 }

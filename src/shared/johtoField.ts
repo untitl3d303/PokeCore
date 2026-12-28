@@ -15,8 +15,8 @@ export const JOHTO_SCRIPT = { cut: 10000, rocksmash: 10001, strength: 10002, roc
 /** Scripts joués depuis l'équipe (emplacement du monstre dans la variable 0x8000). VOL n'en a pas. */
 export const JOHTO_MENU_SCRIPT = { cut: 10007, rocksmash: 10008, strength: 10009, rockclimb: 10010, surf: 10011, waterfall: 10012, flash: 10013, whirlpool: 10017, headbutt: 10018 } as const
 
-/** Attaques proposées dans l'équipe (COUP D'BOULE pas encore branché). */
-export const JOHTO_TEAM_MOVES = (Object.keys(JOHTO_MOVE) as JohtoMoveName[]).filter((m) => m !== 'headbutt')
+/** Attaques proposées dans l'équipe. */
+export const JOHTO_TEAM_MOVES = Object.keys(JOHTO_MOVE) as JohtoMoveName[]
 
 export const hasJohtoBadge = (flags: number[], name: JohtoMoveName): boolean => {
   const badge = JOHTO_MOVE_BADGE[name]

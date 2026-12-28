@@ -1,12 +1,16 @@
 import { isJohto, isSinnoh, isUnys } from './sinnohPlay'
+import { DOWSING_KEY } from '@shared/johtoDowsing'
+import { JUICE_BOX_KEY } from '@shared/johtoJuice'
 import { itemToUnys } from '@shared/unysItems'
 import { UNYS_WINGS, useUnysWing } from './unysItemData'
 import { isUnysSplicer, useUnysSplicer } from './unysFusion'
 import { tr } from '@shared/lang/tr'
-import { DS_ITEM_BASE, itemToDs } from '@shared/sinnohItems'
+import { DS_ITEM_BASE, itemFromDs, itemToDs } from '@shared/sinnohItems'
+import { EXPLORER_KIT_DS } from '../shared/sinnohUnder'
 import { VS_SEEKER_ITEM } from '@shared/vsSeeker'
 import { POKEBLOCK_CASE_ITEM, WAILMER_PAIL_ITEM } from '@shared/pokeblockCase'
 import { POFFIN_CASE_ITEM } from '@shared/sinnohPoffinBox'
+import { JOURNAL_ITEM, journalView } from './sinnohJournal'
 import { logEvent } from '@shared/trust'
 import { msg } from './gameLang'
 import type { SaveData } from '@shared/mon'
@@ -82,13 +86,14 @@ export async function buildBagFull(save: SaveData, names: GameNames | null): Pro
 
 // Objets qui se servent sans cible, ou avec choix d'une attaque.
 const HONEY = DS_ITEM_BASE + 94 // Sinnoh : pas d'arbre à Miel ici
+const EXPLORER_KIT = itemFromDs(EXPLORER_KIT_DS) // Platine : Trousse Explorateur (Souterrain)
 const ESCAPE_ROPE_NUM = 85 // Corde Sortie : traitée dans ipc.ts (téléportation)
 const FLUTES = [42, 43] // Flûtes Noire et Blanche : traitées dans ipc.ts
 // Bicyclette : montée / descente gérée par l'écran du Sac et la carte (renderer), jamais par useBagItem.
 // Cherche VS : utilisé sur la carte (renderer game/vsSeekerField.ts), jamais par useBagItem.
-const NO_TARGET = (n: number): boolean => n === HONEY || n === VS_SEEKER_ITEM || n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in BIKE_ITEMS || rodOfItem(n) !== null
+const NO_TARGET = (n: number): boolean => n === EXPLORER_KIT || n === HONEY || n === VS_SEEKER_ITEM || n in REPEL_STEPS || n === SACRED_ASH || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in BIKE_ITEMS || rodOfItem(n) !== null
 export const isUsable = (n: number | null): boolean =>
-  n !== null && (n === VS_SEEKER_ITEM || n === HONEY || n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || isDsTm(n) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH || n in UNYS_WINGS || isUnysSplicer(n))
+  n !== null && (n === EXPLORER_KIT || n === VS_SEEKER_ITEM || n === HONEY || n in BIKE_ITEMS || rodOfItem(n) !== null || n in ITEM_EFFECTS || n === RARE_CANDY || isStone(n) || (n >= TM_FIRST_ITEM && n < TM_FIRST_ITEM + 58) || isDsTm(n) || n in REPEL_STEPS || n === ESCAPE_ROPE_NUM || FLUTES.includes(n) || n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX || n === SACRED_ASH || n in UNYS_WINGS || isUnysSplicer(n))
 
 export function itemLabel(key: string, names: GameNames | null): string {
   const n = itemNumberOf(key)
@@ -112,7 +117,7 @@ export function buildBag(save: SaveData, names: GameNames | null): BagEntry[] {
       if (pocket === 1 && n !== null && (n in ITEM_EFFECTS || n === RARE_CANDY)) pocket = 6 // poche « Soins » (ajoutée par nous)
       if (pocket === 1 && n !== null && (n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX)) pocket = 6
       const desc = names?.itemDescs?.[num] || undefined
-      const tool = (hoenn && isHoennTool(n)) || (isSinnoh() && !isJohto() && num === POFFIN_CASE_ITEM) // Platine : Boîte à Poffins
+      const tool = (isJohto() && (id === DOWSING_KEY || id === JUICE_BOX_KEY)) || (hoenn && isHoennTool(n)) || (isSinnoh() && !isJohto() && (num === POFFIN_CASE_ITEM || num === JOURNAL_ITEM)) // Platine : Boîte à Poffins, Journal
       return { id, num, name: itemLabel(id, names), count, usable: tool || isUsable(n), pocket, field: tool || (n !== null && NO_TARGET(n)), desc }
     })
 }
@@ -125,6 +130,7 @@ export interface UseResult {
   evo?: EvoInfo // le monstre peut évoluer : l'écran d'évolution prend le relais
   verb?: string // avec `forget` : « Oublier » (défaut), « Restaurer » ou « Augmenter »
   learn?: PendingLearn // Super Bonbon : attaques de niveau à proposer (4 attaques déjà)
+  journal?: string[] // Platine : pages du Journal (images)
 }
 
 function consume(save: SaveData, key: string): void {
@@ -282,6 +288,10 @@ export async function useBagItem(save: SaveData, key: string, slot: number, name
   const banned = nzBagRefusal(save, key) // Nuzlocke : soins / Repousses interdits
   if (banned) return { ok: false, message: banned }
   if (n === HONEY) return { ok: false, message: tr('Une douce odeur se dégage... mais rien ne vient.', 'A sweet scent spreads... but nothing comes.') }
+  if (n === JOURNAL_ITEM && isSinnoh() && !isJohto()) {
+    const journal = await journalView(save)
+    return journal.length ? { ok: true, message: '', journal } : { ok: false, message: msg().impossible }
+  }
   // un oeuf ne reçoit aucun objet (soin, vitamine, CT, pierre, Super Bonbon...) : « ça n'aura aucun effet » ; Repousse et Cendre Sacrée n'ont pas de cible
   if (save.party[slot]?.egg !== undefined && !(n !== null && NO_TARGET(n))) return { ok: false, message: msg().noEffect }
   if (isStone(n)) {

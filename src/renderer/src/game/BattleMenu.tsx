@@ -1,4 +1,3 @@
-import BattleMoveInfo from './BattleMoveInfo'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MonLook } from '@shared/monLook'
 import { onRomRegionChange } from './neighbors'
@@ -414,15 +413,6 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   )
   const link = 'mt-2 text-sm text-slate-300 underline'
 
-  // fiche de l'attaque sous le curseur, au-dessus du menu (choix d'attaque et attaque à oublier)
-  const infoMove = learn ? learn.ids?.[selected] : current === 'moves' && !(ask && !ask.picking) ? (view.reserve?.find((r) => r?.slot === turned)?.moves ?? view.moves)[selected]?.id : undefined
-  const withInfo = (node: React.JSX.Element): React.JSX.Element => (
-    <>
-      {node}
-      {infoMove && <BattleMoveInfo move={infoMove} slot={gbaSlot} />}
-    </>
-  )
-
   if (unysLearn && unys && learn) return createPortal(<UnysBattleLearn kit={unys} mon={learn.mon} moves={unysLearn} onForget={(forget) => onAct({ type: 'learn', forget })} />, document.body)
   if (dsLearn && screenSlot) return createPortal(<DsLearnMenu skin={ds as DsMenuSkin} learn={dsLearn} onAnswer={(forget) => onAct({ type: 'learn', forget })} />, screenSlot)
   if (romScreen && unys && screenSlot) {
@@ -486,7 +476,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
     )
   }
   if (glass && gbaSlot && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
-    return withInfo(createPortal(
+    return createPortal(
       <ModernTextbox
         layout={current === 'main' ? 1 : 2}
         lines={current === 'main' ? [tr(`Que doit faire ${who} ?`, `What will ${who} do?`)] : []}
@@ -513,7 +503,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         onHover={setCursor}
       />,
       gbaSlot
-    ))
+    )
   }
   if (unys && !glass && gbaSlot && !learn && ask && !ask.picking) {
     return createPortal(
@@ -523,7 +513,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   }
   const bandEntry = (i: number): number => (reserve && i >= 4 ? nMoves + i - 4 : i)
   if (unys && !glass && gbaSlot && !learn && (current === 'main' || current === 'moves')) {
-    return withInfo(createPortal(
+    return createPortal(
       <UnysBandView
         kit={unys}
         band={
@@ -548,10 +538,10 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         onBack={current === 'moves' ? back : undefined}
       />,
       gbaSlot
-    ))
+    )
   }
   if (ds && gbaSlot && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
-    return withInfo(createPortal(
+    return createPortal(
       current === 'main' ? (
         <DsBattleBand
           skin={ds}
@@ -574,7 +564,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         />
       ),
       gbaSlot
-    ))
+    )
   }
   if (!glass && gbaSlot && ui?.textbox && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
     const items = entries.map((en) => ({
@@ -584,7 +574,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
     }))
     while (current === 'moves' && items.length < 4) items.push({ label: '-', disabled: false, onPick: () => undefined })
     const mv = current === 'moves' ? view.moves[selected] : undefined
-    return withInfo(createPortal(
+    return createPortal(
       <GbaTextbox
         ui={ui}
         layout={current === 'main' ? 1 : 2}
@@ -595,7 +585,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         info={mv ? { pp: mv.pp, maxPp: mv.maxPp, type: gbaUpper(t.types[mv.type] ?? mv.type) } : undefined}
       />,
       gbaSlot
-    ))
+    )
   }
 
   // « Voulez-vous changer de monstre ? » : petite fenêtre OUI/NON collée en haut à droite de la boîte de texte,
@@ -614,7 +604,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   // bande de texte (HUD ou GBA) qui remplit le bas de l'écran : Sac, équipe, cible, nouvelle attaque se dessinent
   // dans sa moitié droite (le message reste visible à gauche), au lieu de sous l'écran
   if (gbaSlot) {
-    return withInfo(createPortal(
+    return createPortal(
       <div className="flex h-full w-full justify-end p-2 pointer-events-none">
         <div
           className={`pointer-events-auto h-full overflow-y-auto px-3 pb-3 ${glass ? '' : 'rounded-lg bg-slate-950/95'}`}
@@ -624,9 +614,9 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         </div>
       </div>,
       gbaSlot
-    ))
+    )
   }
-  return withInfo(body)
+  return body
 
   function menuBody(): React.JSX.Element {
   if (learn) {

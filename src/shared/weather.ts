@@ -17,7 +17,8 @@ export const WEATHER = {
   drought: 12,
   downpour: 13,
   bubbles: 14,
-  blizzard: 16 // Sinnoh seulement ; pas 15, pris par la météo anormale d’Émeraude
+  blizzard: 16, // Sinnoh seulement ; pas 15, pris par la météo anormale d’Émeraude
+  hail: 18 // Sinnoh : grêle à l’écran seulement (pas en combat) ; 17 = poussière de diamant
 } as const
 
 import type { DsSky } from './dsSky'

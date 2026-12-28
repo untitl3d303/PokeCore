@@ -1,6 +1,7 @@
 // Le son de la ROM Platine : musiques et fanfares (même format que les chansons GBA : Float32 + boucle),
 // bruitages (PCM 16 bits, comme ceux des attaques) et cris. Tout est rendu en mémoire à la demande, rien sur disque.
 import { GEN4_BGM, GEN4_FANFARE, GEN4_REVERB, GEN4_SE, isGen4Night, trainerEncounterRank, victoryName, wildEncounterRank, type Gen4SeName } from '@shared/gen4Songs'
+import { isUnderZone, UNDER_ZONE } from '../../../shared/sinnohUnder'
 import { openCries, type Cry } from '../cry'
 import type { NdsRom } from '../ndsRom'
 import { swavWave } from '../dsSe'
@@ -113,7 +114,7 @@ export function openGen4Sound(rom: NdsRom): Gen4Sound | null {
     tables, names, id, job, song, se,
     cry: (num) => cries.cry(num),
     zoneMusic: (zone, hour) => {
-      const z = tables.zones[zone]
+      const z = tables.zones[isUnderZone(zone) ? UNDER_ZONE : zone] // blocs du Souterrain : sa musique
       return z ? (isGen4Night(hour) ? z.night : z.day) : -1
     },
     wildMusic: (species, double, palPark) => tables.battle[wildEncounterRank(species, double, palPark)],

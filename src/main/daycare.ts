@@ -360,6 +360,7 @@ export async function daycareTick(save: SaveData): Promise<DaycareTick | null> {
     const e = stepEggCycle(save)
     if (e) {
       noteShinyGift(save, e) // dex Shiny : un Shiny éclos compte
+      if (save.region === 'sinnoh') save.dsCounts = { ...save.dsCounts, hatched: (save.dsCounts?.hatched ?? 0) + 1 } // villa
       const t = await loadTexts()
       const c = await context()
       const name = c.nick(e)

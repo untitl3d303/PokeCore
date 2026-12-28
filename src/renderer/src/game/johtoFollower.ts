@@ -10,7 +10,7 @@ import { decodeCached } from './neighbors'
 import { addPaddedSheet } from './paddedSheet'
 
 const TILE = 16
-export const PET_POSE_MS = 250 // à l'arrêt (cadence supposée) ; en marche : deux poses par case
+export const PET_POSE_MS = 1000 / 3 // 10 images à 30 par seconde (suites de la ROM), toujours : à l'arrêt, en marche ou en course
 
 export interface PetSkin {
   key: string

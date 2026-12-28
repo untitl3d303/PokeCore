@@ -62,8 +62,7 @@ function write(font: DsGlyphs, text: string, ink: number[], shadow: number[]): I
   return out
 }
 
-export function gen4WatchApps(rom: NdsRom, w: Buffer[]): { art: Omit<WatchArt, 'screens' | 'digits' | 'small' | 'reset' | 'dark' | 'mid' | 'ink' | 'back'>; screens: Omit<WatchArt['screens'], 'clock' | 'steps' | 'party'> } {
-  const pal = palette(w[0])
+export function gen4WatchApps(rom: NdsRom, w: Buffer[], pal: Uint8Array = palette(w[0]).slice(0, 64)): { art: Omit<WatchArt, 'more' | 'screens' | 'digits' | 'small' | 'reset' | 'dark' | 'mid' | 'ink' | 'back'>; screens: Omit<WatchArt['screens'], 'clock' | 'steps' | 'party' | 'memo' | 'counter' | 'analog' | 'link' | 'coin' | 'calendar' | 'dotart' | 'roulette' | 'kitchen' | 'color'> } {
   const color = (i: number): number[] => [...pal.subarray(i * 4, i * 4 + 3)]
   const lcd = (): Img => {
     const c = canvas(256, 192)

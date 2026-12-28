@@ -2,7 +2,8 @@ import { WEATHER, type WeatherData, type WeatherPayload } from '@shared/weather'
 import { moveDetails } from './moveDetail'
 import { captureRecap, noteCapture } from './captureRecap'
 import { UNYS_PAIRED } from '@shared/unysFlags'
-import { isDsItem } from '@shared/sinnohItems'
+import { isDsItem, itemFromDs } from '@shared/sinnohItems'
+import { EXPLORER_KIT_DS, UNDER_KIT_GROUP } from '../shared/sinnohUnder'
 import { sinnohItemIcon } from './sinnohItemData'
 import { sinnohBallContext } from './sinnohBallContext'
 import type { RotGateData } from '@shared/rotatingGate'
@@ -45,6 +46,9 @@ import { loadRegionalDex } from './regionalDex'
 import { pcItemsAct, pcItemStoryOp, pcItemsView } from './pcItems'
 import type { PcItemsAction } from '@shared/pcItems'
 import { getMapData } from './mapData'
+import { PARK_BALLS } from '@shared/sinnohPark'
+import { parkCaught, parkFoe, parkGet, parkHud, parkStep, sinnohParkScreen } from './sinnohPark'
+import { SinnohParkBattle } from './sinnohParkBattle'
 import { canJoinMap, getTownMap, markVisited } from './townMapData'
 import { miniMapPlace, miniMapRoads } from './miniMapData'
 import { ferryDest } from './gbaFerry'
@@ -82,12 +86,13 @@ import { starterCaseData } from './starterCaseData'
 import { johtoStarterCaseData } from './johtoStarterCaseData'
 import { johtoLabBalls } from './johtoLabBallsData'
 import { johtoPhoneCaller } from './johtoPhoneData'
-import { johtoGearCall, johtoGearOpen } from './johtoGearData'
+import type { CallContext } from '../shared/johtoCall'
+import { johtoCallRing, johtoGearCall, johtoGearOpen } from './johtoGearData'
 import { johtoRivalName } from './johtoRivalName'
 import { johtoFollower, johtoFollowerTalk } from './johtoFollower'
 import { johtoPlaceSign } from './johtoPlaceSign'
 import { sinnohSignBoard } from './sinnohSign'
-import { sinnohWatch, sinnohWatchData, sinnohWatchIcon, sinnohWatchMarks, sinnohWatchSteps } from './sinnohWatch'
+import { sinnohWatch, sinnohWatchData, sinnohWatchIcon, sinnohWatchMarks, sinnohWatchPrefs, sinnohWatchSteps } from './sinnohWatch'
 import { sinnohPlants } from './sinnohBerries'
 import { sinnohGender } from './sinnohGender'
 import { johtoIntroData } from './johtoIntroData'
@@ -119,6 +124,8 @@ import { stevenDone, stevenPartner, stevenPending, stevenSelection } from './ste
 import { TENT_PARTNER } from '@shared/battleTent'
 import { TENT_TRAINER, tentBattle, tentPick, tentSpecial, tentDomeKeep, tentDomePick, tentDomeView, tentView } from './battleTent'
 import { dsTowerBattle, dsTowerCall } from './sinnohFrontierDesk'
+import { johtoHouseBattle } from './johtoTrials'
+import { fromTree } from './johtoHeadbutt'
 import { dsBpShop, dsBpShopKind } from './sinnohFrontierBp'
 import { unysBpShop } from './unysPointShop'
 import { unysKeepSim } from './unysTrialHost'
@@ -135,6 +142,9 @@ import { loadBattleTexts } from './battleTextStore'
 import { fillText } from '@shared/battleTexts'
 import { scaleLevel, type Difficulty } from '@shared/difficulty'
 import { itemKey, storyOp } from './storyOps'
+import { underDig } from './sinnohUnderDig'
+import { underResume } from './sinnohUnderData'
+import { journalFight, journalPc, journalShop, journalVisit, type JournalFight } from './sinnohJournal'
 import type { GameNames } from '@shared/names'
 import { daycareSpecial, daycareTick } from './daycare'
 import { annexSpecial } from './frontierAnnex'
@@ -192,6 +202,7 @@ import type { Rod } from '@shared/fishing'
 import { palNotice, type DsFishInfo } from '@shared/fishingDs'
 import { applyPcAction, type PcAction, type PcView } from '@shared/pcStorage'
 import { buildPcView, sortInfo } from './pcView'
+import { withWallpapers } from './johtoWallpapers'
 import { buildTeamView } from './teamView'
 import { unysTeamView } from './unysTeamView'
 import { pikeBlackout, pikeKeep, pikeWildEncounter, pikeWildSetup } from './frontierPikeBattle'
@@ -201,6 +212,7 @@ import { bagAsItems, bagTake } from '@shared/frontierPyramid'
 import { loadFrontier } from './frontierTower'
 import { RUN_LOCK_EN, RUN_LOCK_FR } from '@shared/frontierRun'
 import { buildBagFull, itemLabel, useBagItem } from './bagUse'
+import { johtoJuiceBox, johtoJuiceStep } from './johtoJuice'
 import { itemNumber, REPEL_STEPS } from '@shared/itemUse'
 import { learnMove, moveLearnView } from './moveTutor'
 import { tutorTeach, tutorView } from './tutorSpecial'
@@ -226,6 +238,8 @@ import { johtoScene } from './johtoScenes'
 import { sealScreen, wornByUid } from './sinnohSeals'
 import { poffinScreen } from './sinnohPoffins'
 import { contestScreen } from './sinnohContestShow'
+import { dsPhotoScreen } from './dsPhoto'
+import { dsFlightArt } from './dsFlight'
 import { johtoNewDay } from './johtoDaily'
 import { startJohtoSafari, type JohtoSafariBattle } from './johtoSafariBattle'
 import { SAFARI_ZONE } from '@shared/johtoSafari'
@@ -267,18 +281,19 @@ async function safariEmSetup(foe: StoredMon, save: SaveData): Promise<SafariSetu
   const r = await activeReader()
   return data ? { data, nature: Math.max(0, NATURE_ORDER.indexOf(foe.nature)), blocks: save.pokeblocks ?? [], colors: (r && extractPokeblock(r)?.colors) || undefined } : undefined
 }
-let safariCur: SafariBattle | JohtoSafariBattle | null = null // combat du Parc Safari en cours (à la place de `current`)
-let pendingEnc: { group: number; index: number; enc: Encounter; water?: boolean } | null = null // tirée par le contrôle du Repousse (water : sur l'eau ou à la canne)
+let safariCur: SafariBattle | JohtoSafariBattle | SinnohParkBattle | null = null // combat du Parc Safari en cours (à la place de `current`)
+let pendingEnc: { group: number; index: number; enc: Encounter; water?: boolean; fished?: boolean } | null = null // tirée par le contrôle du Repousse (water : sur l'eau ou à la canne)
 let lastWildStart: { group: number; index: number; enc: Encounter; at: number } | null = null // dernier combat lancé
 
 // Écrit dans la sauvegarde l'état de l'équipe à la fin du combat (PV, statut, PP).
 // Provisoire : en cas de défaite totale, l'équipe est soignée (le Centre de soins arrivera à l'étape 43).
-async function saveBattleResult(result: BattleResult, results: PartyResult[], captured?: StoredMon, prize = 0, wild = false): Promise<void> {
+async function saveBattleResult(result: BattleResult, results: PartyResult[], captured?: StoredMon, prize = 0, wild = false, journal?: JournalFight): Promise<void> {
   const save = await loadSave()
   if (result === 'win') save.money += prize
   if (wild && result === 'win') save.wildKos = (save.wildKos ?? 0) + 1 // sauvage mis K.O. (carte Dresseur)
-  if (captured) noteCapture(save, captured)
+  if (captured) noteCapture(captured)
   if (captured && !johtoBugCatch(save, captured)) addCaptured(save, captured) // concours d'insectes : gardé à part
+  if (journal || captured) journalFight(save, result, journal ?? {}, captured) // Platine : Journal
   settleShiny(save, result, captured) // Shiny Hunt : chaîne de captures, dex Shiny
   await nzSettle(save, result, results, captured) // Nuzlocke / Mode K.O. : zone, capture, morts (avant le soin de défaite)
   for (const p of save.party) {
@@ -335,6 +350,7 @@ async function throwFromBag(ball: string): Promise<void> {
 }
 
 const ESCAPE_ROPE = 'item:85' // Corde Sortie (vérifié dans names.json)
+const EXPLORER_KIT = `item:${itemFromDs(EXPLORER_KIT_DS)}`
 
 async function loadHealInfo(): Promise<HealInfo | null> {
   const rom = isSinnoh() || isUnys() ? null : await activeRom() // les Centres de la ROM GBA ne sont pas à Sinnoh
@@ -482,9 +498,30 @@ export function registerIpc(): void {
     async (event, group: number, index: number, forced?: { species: number; level: number; noCatch?: boolean; firstBattle?: boolean; wally?: boolean }): Promise<BattleStartResult> => {
       const valid = (n: number): boolean => Number.isInteger(n) && n >= 0 && n <= 255
       if (!valid(group) || !valid(index)) return { status: 'error', message: tr('Carte invalide.', 'Invalid map.') }
+      // Parc de l'Amitié : la créature qui attend au parc, telle quelle ; ni équipe du joueur, ni rangement ici
+      const parked = forced ? null : await parkFoe(group, index)
+      if (parked) {
+        const save = await loadSave()
+        const num = gameDex.species.get(parked.species).num
+        const maxHp = computeStats(parked)?.hp ?? parked.currentHp
+        const named = parked.nickname ?? speciesName(await loadGameNames(), parked.species) ?? parked.species
+        const bs = event.sender
+        const fight: SinnohParkBattle = new SinnohParkBattle(
+          { name: named, level: parked.level, hp: maxHp, maxHp, dexNum: num, look: formOf(num, parked) ? { form: formOf(num, parked) } : undefined, shiny: parked.shiny, gender: parked.gender === 'M' || parked.gender === 'F' ? parked.gender : undefined },
+          PARK_BALLS - (save.park?.order.length ?? 0),
+          save.trainerName,
+          (view) => { if (safariCur === fight && !bs.isDestroyed()) bs.send(IPC.battleUpdate, view) },
+          () => parkCaught(parked.uid)
+        )
+        current = null
+        safariCur = fight
+        fight.start()
+        return { status: 'ok' }
+      }
       // combat sauvage scripté (légendaire, monstre statique) : espèce et niveau imposés par le script
       let enc: Encounter | null
       let onWater = false // Scuba Ball à Sinnoh
+      let fished = false // Appât Ball à Johto
       // capture guidée de Timmy (Émeraude) : monstre prêté à Timmy contre le monstre sauvage de la ROM (wally-battle.json)
       const wally = forced?.wally ? await loadWallyBattle() : null
       if (forced?.wally && !wally) return { status: 'error', message: tr('Combat de Timmy introuvable (réimporte ta ROM).', 'Wally battle not found (re-import your ROM).') }
@@ -500,6 +537,7 @@ export function registerIpc(): void {
         if (p && p.group === group && p.index === index) {
           enc = p.enc
           onWater = p.water === true
+          fished = p.fished === true
           lastWildStart = { ...p, at: Date.now() }
         } else if (again) enc = lastWildStart!.enc // 2e démarrage du même combat (React StrictMode relance l'effet) : même monstre
         else enc = await pickEncounter(getActiveRegion(), group, index)
@@ -535,7 +573,7 @@ export function registerIpc(): void {
       if (save.party.length === 0 || !foe) return { status: 'error', message: tr('Impossible de créer le combat.', 'Could not create the battle.') }
       if (!wally && !pikeW && !save.party.some((p) => canFight(p))) return { status: 'error', message: tr('Aucun {#Mon} en état de combattre.', 'No {#Mon} able to battle.') }
       const johtoPark = !forced && !!johtoSafariStatus(save) && sinnohZone(group, index) === SAFARI_ZONE
-      const nzMsg = wally || pikeW ? '' : await nzWildStart(save, group, index, foe, forced ? 'forced' : save.safari || johtoPark ? 'safari' : 'wild')
+      const nzMsg = wally || pikeW ? '' : await nzWildStart(save, group, index, foe, forced && !fromTree(forced.species, forced.level) ? 'forced' : save.safari || johtoPark ? 'safari' : 'wild')
       if (!wally && !pikeW) save.wildBattles = (save.wildBattles ?? 0) + 1 // carte Dresseur (écrit avec markSeen plus bas)
       const sender = event.sender
       if (save.safari && !forced) {
@@ -602,7 +640,7 @@ export function registerIpc(): void {
           else if (pikeW) void pikeKeep(party, result, true) // Fosse : PV, PP et statut des copies gardés
           else if (!wally) { // combat de Timmy : rien ne change pour le joueur
             const state = roam ? session.foeState() : null
-            const saved = saveBattleResult(result, party, captured, 0, true)
+            const saved = saveBattleResult(result, party, captured, 0, true, { foe })
             if (roam) void saved.then(() => keepRoamer(state))
           }
         }
@@ -619,7 +657,7 @@ export function registerIpc(): void {
       const aiData = await loadAi()
       session.aiSetup = aiData ? { data: aiData, flags: 0 } : null
       session.itemNames = names?.items ?? []
-      if (isSinnoh() && !wally && !pikeW) session.ballContext = await sinnohBallContext(save, group, index, onWater, foe.species)
+      if (isSinnoh() && !wally && !pikeW) session.ballContext = { ...(await sinnohBallContext(save, group, index, onWater, foe.species)), fishing: fished }
       if (isUnys()) session.ballContext = await unysBallContext(save, group, index, onWater, foe.species)
       session.setBalls(johtoBugBalls(save) ?? save.items)
       session.noCatch = forced?.noCatch === true || forced?.firstBattle === true || !!pikeW // Fosse : capture impossible // Ossatueur de la Tour de Lavanville (combat GHOST de la ROM : balle esquivée)
@@ -653,7 +691,7 @@ export function registerIpc(): void {
     const growth = await loadGrowth()
     const rateOf = (species: string): number | undefined => growth?.growthRate[gameDex.species.get(species).num]
     // Tour de Combat de Sinnoh : copies de l'équipe ; la série est écrite « en combat » avant de lire la partie
-    const tower = isSinnoh() ? await dsTowerBattle(id, rateOf) : isUnys() ? await unysCupBattle(id, rateOf) : null // Unys : le tournoi
+    const tower = isSinnoh() ? (await johtoHouseBattle(id, rateOf)) ?? (await dsTowerBattle(id, rateOf)) : isUnys() ? await unysCupBattle(id, rateOf) : null // Unys : le tournoi
     const tree = isUnys() ? await unysTreeFoe(id) : null // Arbre Creux : la vraie équipe, sans soin
     if (tower === 'refused') return { status: 'error', message: tr('Impossible de créer le combat de dresseur.', 'Could not create the Trainer battle.') }
     const save = await loadSave()
@@ -703,7 +741,7 @@ export function registerIpc(): void {
         else if (tent?.dome) void tentDomeKeep(session.tied, session.lastMoves)
         else if (tent?.keep) void pikeKeep(party, result, false) // Fosse : PV, PP et statut des copies gardés
         else if (tree) void saveBattleResult(result, party, captured, session.prizeMoney).then(() => (result === 'lose' ? unysTreeLoss() : undefined))
-        else if (!tent && !steven) void saveBattleResult(result, party, captured, session.prizeMoney)
+        else if (!tent && !steven) void saveBattleResult(result, party, captured, session.prizeMoney, false, { trainer: { cls: setup.cls, name: setup.name } })
       }
     )
     session.catchRates = growth?.catchRate ?? null
@@ -728,6 +766,7 @@ export function registerIpc(): void {
       session.two = { owners: pair.owners, labels: [lbl(setup), lbl(setup2)], aiB: aiData ? { data: aiData, flags: setup2.ai >>> 0 } : null }
     }
     session.fieldWeather = fieldWeather
+    if (tower && 'opening' in tower) session.opening = tower.opening
     session.foeItems = setup.items
     session.itemNames = names?.items ?? []
     session.difficulty = diff
@@ -907,7 +946,10 @@ export function registerIpc(): void {
     }
   )
 
-  ipcMain.handle(IPC.pcGet, async (): Promise<PcView> => buildPcView(await loadSave(), await loadGameNames()))
+  ipcMain.handle(IPC.pcGet, async (): Promise<PcView> => {
+    const save = await loadSave()
+    return withWallpapers(buildPcView(save, await loadGameNames()), save)
+  })
   ipcMain.handle(IPC.pcItemsGet, () => pcItemsView())
   ipcMain.handle(IPC.pcLastMon, async () => {
     const save = await loadSave()
@@ -1063,6 +1105,7 @@ export function registerIpc(): void {
     const save = await loadSave()
     const reason = shopAct(save, names, items, act)
     if (!reason) await writeSave(save)
+    if (!reason) await journalShop(act.type)
     return withTmInfo(buildShop(save, names, items, reason ?? undefined), save, names)
   })
 
@@ -1158,6 +1201,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.sinnohPlants, (_e, seen: number[]) => sinnohPlants(seen))
   ipcMain.handle(IPC.sinnohWatchData, (_e, at: SaveLocation | null) => sinnohWatchData(at))
   ipcMain.handle(IPC.sinnohWatchMarks, (_e, marks: { x: number; y: number }[]) => sinnohWatchMarks(marks))
+  ipcMain.handle(IPC.sinnohWatchPrefs, (_e, patch: import('../shared/sinnohWatchAppState').WatchPrefs) => sinnohWatchPrefs(patch))
   ipcMain.handle(IPC.sinnohWatchIcon, (_e, species: number) => sinnohWatchIcon(species))
   ipcMain.handle(IPC.sinnohWatchSteps, (_e, reset: boolean) => sinnohWatchSteps(reset === true))
   ipcMain.handle(IPC.sinnohSignBoard, (_e, group: number, index: number, type: number, icon: number, local: number) => sinnohSignBoard(group, index, type, icon, local))
@@ -1172,6 +1216,7 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.wildMusic, () => getWildMusic())
   ipcMain.handle(IPC.playerBack, (_e, who?: unknown) => (who && isSinnoh() ? (who === 'wally' ? demoBack() : currentAllyBack()) : getPlayerBack(who === 'wally' || who === 'steven' ? who : undefined)))
   ipcMain.handle(IPC.townVisit, async (_e, g: number, i: number) => {
+    await journalVisit(g, i) // Platine : Journal (avant que le lieu soit noté visité)
     await markVisited(g, i)
     // changement de carte : l'effet des Flûtes Noire / Blanche prend fin
     const save = await loadSave()
@@ -1250,14 +1295,16 @@ export function registerIpc(): void {
     // Parc Safari : un pas de moins ; au dernier, le script « temps écoulé » de la ROM est joué par la carte
     const inSafari = save.safari !== undefined
     const safariEnd = safariStep(save)
-    const safari = save.safari ? { ...save.safari } : await johtoHudStatus(save)
+    const park = (await parkStep(save, pos)) ?? undefined // Parc de l'Amitié : un pas de l'épreuve
+    const safari = save.safari ? { ...save.safari } : (parkHud(save) ?? (await johtoHudStatus(save)))
     const johtoCall = await johtoSafariTakeCall(save, pos) // Johto : Baoba rappelle, dit par le script « timeUp »
     const walked = isUnys() && (await unysWalk(save, unysRom))
-    if (left > 0 || daycare || inSafari || vsCharge || johtoCall || walked) await writeSave(save)
+    const juiced = await johtoJuiceStep(save) // HeartGold : le Shaker secoué en marchant
+    if (left > 0 || daycare || inSafari || vsCharge || johtoCall || walked || juiced) await writeSave(save)
     const spotRom = isUnys() && pos?.group !== undefined ? await unysRom() : null
     const spot = spotRom ? unysSpotStep(save, spotRom, pos!.group!, pos!.map, pos!.x, pos!.y, undefined, pos!.busy) : undefined // Unys : les taches
     const max = save.repelMax ?? left
-    if (left <= 0) return { active: false, ended: false, steps: 0, max, rate, daycare, safari, safariEnd: safariEnd || johtoCall, spot }
+    if (left <= 0) return { park, active: false, ended: false, steps: 0, max, rate, daycare, safari, safariEnd: safariEnd || johtoCall, spot }
     const ended = left - 1 === 0
     // effet dissipé : propose le même Repousse s'il en reste, sinon un autre du sac
     let again: { id: string; name: string } | undefined
@@ -1266,8 +1313,9 @@ export function registerIpc(): void {
       const k = keys.find((x): x is string => !!x && (save.items[x] ?? 0) > 0)
       if (k) again = { id: k, name: itemLabel(k, await loadGameNames()) }
     }
-    return { active: left - 1 > 0, ended, steps: left - 1, max, again, rate, daycare, safari, safariEnd: safariEnd || johtoCall, spot }
+    return { park, active: left - 1 > 0, ended, steps: left - 1, max, again, rate, daycare, safari, safariEnd: safariEnd || johtoCall, spot }
   })
+  ipcMain.handle(IPC.johtoJuice, (_e, op: string, a: number) => johtoJuiceBox(String(op), Number(a)))
   ipcMain.handle(IPC.vsSeekerGet, () => vsSeekerData())
   ipcMain.handle(IPC.vsSeekerCheck, (_e, group: number, index: number) => vsSeekerCheck(Number(group), Number(index)))
   ipcMain.handle(IPC.vsSeekerDrain, () => vsSeekerDrain())
@@ -1302,9 +1350,12 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.sinnohSeals, (_e, ask) => sealScreen(ask))
   ipcMain.handle(IPC.sinnohPoffins, (_e, ask) => poffinScreen(ask))
   ipcMain.handle(IPC.sinnohContest, (_e, ask) => contestScreen(ask))
-  ipcMain.handle(IPC.safariGet, async () => isJohto()
+  ipcMain.handle(IPC.dsPhoto, (_e, ask) => dsPhotoScreen(ask))
+  ipcMain.handle(IPC.dsFlight, () => dsFlightArt())
+  ipcMain.handle(IPC.sinnohPark, (_e, ask) => sinnohParkScreen(ask))
+  ipcMain.handle(IPC.safariGet, async () => (await parkGet()) ?? (isJohto()
     ? { status: await johtoHudStatus(await loadSave()), data: await johtoSafariData(), park: await johtoSafariPark() }
-    : { status: (await loadSave()).safari, data: await loadSafariData() })
+    : { status: (await loadSave()).safari, data: await loadSafariData() }))
   ipcMain.handle(IPC.daycareSpecial, (_e, id: number, v8004: number, v8005: number) =>
     Number.isInteger(id) ? daycareSpecial(id, Number(v8004) || 0, Number(v8005) || 0) : null
   )
@@ -1400,11 +1451,11 @@ export function registerIpc(): void {
     const r = (rod === 1 || rod === 2 ? rod : 0) as Rod
     const rare = isUnys() && front ? await unysSpotFish(group, index, front.x, front.y, roll) : false // Unys : canne sur l'eau qui bouge
     if (rare === true) return { ok: true, texts, sure: true }
-    if (rare) return (pendingEnc = { group, index, enc: rare, water: true }), { ok: true, texts }
+    if (rare) return (pendingEnc = { group, index, enc: rare, water: true, fished: true }), { ok: true, texts }
     if (roll && isUnys() && !(await unysBites(group, index))) return { ok: false, texts }
     const enc = await pickEncounter(getActiveRegion(), group, index, 'fish', r)
     if (!enc) return { ok: false, texts, ds: await dsFish(group, index, r) }
-    if (roll) pendingEnc = { group, index, enc, water: true }
+    if (roll) pendingEnc = { group, index, enc, water: true, fished: true }
     return { ok: true, texts, ds: await dsFish(group, index, r) }
   })
 
@@ -1431,7 +1482,8 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.johtoLabBalls, (_e, group: unknown, index: unknown) => (Number.isInteger(group) && Number.isInteger(index) ? johtoLabBalls(group as number, index as number) : null))
   ipcMain.handle(IPC.johtoPhoneCaller, (_e, who: number) => johtoPhoneCaller(who))
   ipcMain.handle(IPC.johtoGear, () => johtoGearOpen())
-  ipcMain.handle(IPC.johtoGearCall, (_e, id: unknown) => (Number.isInteger(id) ? johtoGearCall(id as number) : null))
+  ipcMain.handle(IPC.johtoGearCall, (_e, id: unknown, ctx: CallContext, incoming: unknown) => (Number.isInteger(id) ? johtoGearCall(id as number, ctx, incoming === true) : null))
+  ipcMain.handle(IPC.johtoCallRing, (_e, ctx: CallContext, skip: number[]) => johtoCallRing(ctx, skip))
   ipcMain.handle(IPC.sinnohStarter, (_e, pick?: number) => sinnohStarter(Number.isInteger(pick) ? pick : undefined))
   ipcMain.handle(IPC.sinnohHealed, (_e, at: SaveLocation) => sinnohHealed(at))
 
@@ -1458,6 +1510,7 @@ export function registerIpc(): void {
       await writeSave(save)
       return { ok: true, message: tr("Tu t'échappes !", 'You escaped!'), teleport: { group: h.group, index: h.map, x: h.x, y: h.y } }
     }
+    if (key === EXPLORER_KIT && (save.items[key] ?? 0) >= 1 && !isJohto()) return { ok: true, message: '', teleport: { group: UNDER_KIT_GROUP, index: 0, x: 0, y: 0 } } // Souterrain : l'écran s'en charge
     const fl = key === 'item:42' ? 'black' : key === 'item:43' ? 'white' : null
     if (fl && (save.items[key] ?? 0) >= 1) {
       // Flûtes Noire / Blanche (descriptions de la ROM : repousse / attire les monstre sauvages)
@@ -1534,7 +1587,8 @@ export function registerIpc(): void {
     const res = applyPcAction(save, action, (m) => sortInfo(m, names))
     if (res.ok && action.type === 'revive') healRevived(save, action.box, action.slot)
     if (res.ok) await writeSave(save)
-    return buildPcView(save, names, res.ok ? undefined : res.reason)
+    if (res.ok) await journalPc()
+    return withWallpapers(buildPcView(save, names, res.ok ? undefined : res.reason), save)
   })
 
   // La ROM du joueur reste sur sa machine : elle sert à exécuter le code des animations (jamais copiée ni envoyée).
@@ -1600,6 +1654,7 @@ export function registerIpc(): void {
   })
   ipcMain.handle(IPC.storyOp, (_e, op: string, args: number[]) =>
     op === 'johtorivalname' ? johtoRivalName(args) : op === 'addpcitem' || op === 'checkpcitem' ? pcItemStoryOp(op, args[0] ?? 0, args[1] ?? 1) : storyOp(op, args))
+  ipcMain.handle(IPC.underDig, (_e, req) => underDig(req))
   ipcMain.handle(IPC.namesGet, () => loadGameNames())
   ipcMain.handle(IPC.oakIntro, async (): Promise<IntroPayload | null> => {
     const sinnoh = (await rowanIntroData()) ?? (await johtoIntroData()) // Sinnoh, Johto : leur discours vient de la ROM DS
@@ -1712,7 +1767,10 @@ export function registerIpc(): void {
   ipcMain.handle(IPC.coopCanJoin, (_e, g: number, m: number) => canJoinMap(g, m))
   ipcMain.handle(IPC.runSet, (_e, r: unknown) => setRun(r ?? {}))
   ipcMain.handle(IPC.runForceGroup, (_e, r: unknown) => forceGroupRules(cleanRules(r)))
-  ipcMain.handle(IPC.saveStatus, () => saveStatus())
+  ipcMain.handle(IPC.saveStatus, async () => {
+    const status = await saveStatus() // Souterrain illisible : on reprend en surface
+    return isSinnoh() ? underResume(status, await loadSave(), (g, i) => getMapData('sinnoh', g, i)) : status
+  })
   ipcMain.handle(IPC.trainerCard, async () => {
     const card = await trainerCard()
     const rom = isSinnoh() ? await platinumRom() : null

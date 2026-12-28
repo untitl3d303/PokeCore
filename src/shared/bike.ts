@@ -16,7 +16,14 @@ export const FLAG_ON_CYCLING_ROAD = 0x830
 // Émeraude : deux vélos (Rydel, Lavandia). Objets 259 / 272 donnés par giveitem dans le magasin de vélos (vérifié FR/USA,
 // romEmerald.test) ; GetPlayerAvatarBike (EM230) rend 1 = Cross, 2 = Course. Vélo Course : sMachBikeSpeeds = marche,
 // rapide, plus rapide (16, 8, 4 images par case, un cran de plus à chaque case sans s'arrêter) ; Cross : 6 images (RideWaterCurrent).
-export type BikeKind = 'plain' | 'mach' | 'acro'
+export type BikeKind = 'plain' | 'mach' | 'acro' | 'ds'
+// Platine et HeartGold (kind 'ds') : images à 60 par seconde, par case. Platine a deux braquets, changés avec B (petit au
+// départ) : le petit roule toujours pareil et s'arrête net ; le grand part lentement, gagne un cran par case (les virages
+// ne le ralentissent pas) et roule encore une ou deux cases une fois la flèche lâchée. HeartGold : le grand seulement.
+export const DS_LOW_GEAR_FRAMES = 6
+export const DS_HIGH_GEAR_FRAMES = [12, 8, 6, 4]
+export const DS_RAMP = { leap: 24, hop: 32 } as const // tremplin : bond de trois cases au grand braquet, petit saut au petit
+export const DS_SLOPE = { ride: 4, slip: 32 } as const // pente boueuse : dévalée ou montée lancé, sinon on recule doucement
 export const MACH_BIKE_ITEM = 259
 export const ACRO_BIKE_ITEM = 272
 export const BIKE_ITEMS: Record<number, BikeKind> = { [BICYCLE_ITEM]: 'plain', [MACH_BIKE_ITEM]: 'mach', [ACRO_BIKE_ITEM]: 'acro' }

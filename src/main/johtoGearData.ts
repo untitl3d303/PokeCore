@@ -1,8 +1,10 @@
 // Appareil de poche de Johto : habillage lu dans la ROM HeartGold (horloge, onglets, chiffres), répertoire et appels.
-import { phoneFlag, type GearArt, type GearCall, type GearOpen } from '../shared/johtoGear'
+import { phoneFlag, type GearArt, type GearOpen } from '../shared/johtoGear'
+import type { CallContext, JohtoCall } from '../shared/johtoCall'
+import { johtoCallPick, johtoCallTalk, type CallWho } from './johtoCallTalk'
 import type { NdsRom } from './nds/ndsRom'
 import { canvas, cellImage, chars, drawScreen, palette, pngUrl, readScreen, type Img } from './nds/gen4/gen4UiGfx'
-import { hgssPhone, phonePortrait, type PhoneContact } from './nds/hgss/hgssPhone'
+import { hgssPhone } from './nds/hgss/hgssPhone'
 import { platinumRom } from './sinnohData'
 import { isJohto } from './sinnohPlay'
 import { loadSave } from './saveStore'
@@ -32,14 +34,6 @@ export function gearArt(rom: NdsRom): GearArt {
   }
 }
 
-// Réplique d'un appel passé depuis le répertoire : un salut de sa banque (le choix selon l'histoire n'est pas fait).
-function greeting(lines: string[], contact: PhoneContact, girl: number): string {
-  const fixed: Record<number, number> = { 0: 7, 1: 1 + girl, 2: 3 }
-  const at = fixed[contact.id]
-  if (at !== undefined && lines[at]) return lines[at]
-  return lines.slice(1).find((l) => !/\{(?!10[13]:)\d+:/.test(l)) ?? lines[1] ?? ''
-}
-
 async function gearRom(): Promise<NdsRom | null> {
   return isJohto() ? platinumRom() : null
 }
@@ -58,22 +52,29 @@ export async function johtoGearOpen(): Promise<GearOpen | null> {
   }
 }
 
-export async function johtoGearCall(id: number): Promise<GearCall | null> {
+async function caller(): Promise<CallWho> {
+  const save = await loadSave()
+  return { name: save.trainerName ?? '', girl: save.intro?.gender === 1 ? 1 : 0 }
+}
+
+export async function johtoGearCall(id: number, ctx: CallContext, incoming: boolean): Promise<JohtoCall | null> {
   const rom = await gearRom()
   if (!rom) return null
   try {
-    const phone = hgssPhone(rom)
-    const contact = phone?.contacts.find((c) => c.id === id)
-    if (!phone || !contact) return null
-    const save = await loadSave()
-    const girl = save.intro?.gender === 1 ? 1 : 0
-    const text = greeting(phone.lines(contact.bank), contact, girl)
-      .replace(/\{103:[^}]*\}/g, save.trainerName ?? '')
-      .replace(/\{101:[^}]*\}/g, save.trainerName ?? '')
-      .replace(/\{[^}]*\}/g, '')
-    return { name: contact.name, art: phonePortrait(rom, contact), pages: text.split(/[\r\f]+/).map((p) => p.trim()).filter(Boolean) }
+    return johtoCallTalk(rom, id, incoming, ctx, await caller())
   } catch (e) {
     console.error('Johto, appel illisible :', e)
+    return null
+  }
+}
+
+export async function johtoCallRing(ctx: CallContext, skip: number[]): Promise<number | null> {
+  const rom = await gearRom()
+  if (!rom) return null
+  try {
+    return johtoCallPick(rom, ctx, skip)
+  } catch (e) {
+    console.error('Johto, sonnerie illisible :', e)
     return null
   }
 }

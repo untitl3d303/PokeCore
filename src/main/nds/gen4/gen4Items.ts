@@ -1,10 +1,14 @@
 // Données des objets de Platine : noms, descriptions, prix, poches, CT/CS, boutiques, objets cachés, baies.
 // Les tables du programme sont retrouvées par leur forme, jamais par adresse.
 import { isFactoryCounter } from './gen4FactoryData'
+import { isHallCounter } from './gen4HallData'
+import { isArcadeCounter } from './gen4ArcadeData'
+import { isCastleCounter } from './gen4CastleData'
 import { findContestShop, findFashionBanks, type AccessoryTrade } from './gen4ContestShop'
 import { itemFromDs, DS_ITEM_COUNT } from '../../../shared/sinnohItems'
 import { dsWord } from '../dsLang'
 import type { NdsRom } from '../ndsRom'
+import { easyWordBanks } from './gen4Words'
 import { readArm9 } from '../ndsIcons'
 import { overlayCount, readOverlay } from '../ndsOverlay'
 import { isHgss } from '../hgss/hgssRom'
@@ -47,6 +51,7 @@ export interface Gen4ItemBanks {
   plurals: number
   pockets: number
   menu: number // entrées des menus communs
+  words?: number[] // écran des mots : noms des groupes puis les onze listes (gen4Words)
   /** Boîtes d'argent et de jetons des scripts : banque et réplique de la somme (le titre de l'argent la précède). */
   moneyBank: number
   moneyLine: number
@@ -55,6 +60,9 @@ export interface Gen4ItemBanks {
   /** Réplique « N PCo » de la banque des menus (boîte des points de combat) ; -1 si absente. */
   bpLine: number
   factoryCounter: number // comptoir de l'Usine de Combat ; -1 si absent
+  hallCounter: number // comptoir du Hall de Combat ; -1 si absent
+  arcadeCounter: number // comptoir de l'Arcade de Combat ; -1 si absent
+  castleCounter: number // comptoir du Castel de Combat ; -1 si absent
   classes: number
   trainers: number
   places: number
@@ -183,12 +191,16 @@ function findBanks(rom: NdsRom, banks: string[][], count: number, partial = fals
     bpLine: banks[menu]?.findIndex((s) => w(/^\{135:[^}]*\} PCo$/, /^\{135:[^}]*\} BP$/).test(s)) ?? -1,
     moneyBank,
     factoryCounter: banks.findIndex(isFactoryCounter),
+    hallCounter: banks.findIndex(isHallCounter),
+    arcadeCounter: banks.findIndex(isArcadeCounter),
+    castleCounter: banks.findIndex(isCastleCounter),
     moneyLine: banks[moneyBank]?.findIndex(isMoney) ?? -1,
     coinBank,
     coinLine: banks[coinBank]?.findIndex(isCoins) ?? -1,
     items: find('objets', (t) => t.length === count && t[17] === potion),
     plurals: banks.map((t) => t.length === count && t[17] === w('Potion', 'Potions')).lastIndexOf(true), // en français, le pluriel s'écrit pareil
     pockets: find('poches', (t) => t.length === 8 && t[0].endsWith(w('OBJETS', 'ITEMS')) && t[4].endsWith(w('BAIES', 'BERRIES'))),
+    words: easyWordBanks(banks, w),
     menu,
     classes: find('classes', (t) => t.length > 90 && t.length < 140 && t[2] === w('Gamin', 'Youngster')),
     trainers: find('dresseurs', (t) => t.length > 900 && t[1] !== undefined && t[0].trim() === '-'),
@@ -246,6 +258,7 @@ export function readGen4Items(rom: NdsRom): Gen4Items {
           dailyHidden: [],
           berries: [], // HeartGold n'a pas de plants déjà garnis en début de partie
           fossils: readHgssFossils(rom),
+          fashion: findFashionBanks(banks),
           banks: findBanks(rom, banks, names.length, true)
         }
       : {

@@ -65,6 +65,24 @@ export const translateFrontier: Translate = (t) => {
     t.push(['dsfrfactory', 0x4004], ['closemessage'], ['releaseall'], ['end'])
     return 'end'
   }
+  // Hall de Combat : même première commande, banque du comptoir du Hall (0x4004 : Multi)
+  if (t.c.cmd === 0x313 && t.bank === t.items()?.banks.hallCounter) {
+    t.push(['dsfrhall', 0x4004], ['closemessage'], ['releaseall'], ['end'])
+    return 'end'
+  }
+  // Arcade de Combat : même première commande, banque de son comptoir
+  if (t.c.cmd === 0x313 && t.bank === t.items()?.banks.arcadeCounter) {
+    t.push(['dsfrarcade', 0x4004], ['closemessage'], ['releaseall'], ['end'])
+    return 'end'
+  }
+  // Castel de Combat : de même
+  if (t.c.cmd === 0x313 && t.bank === t.items()?.banks.castleCounter) {
+    t.push(['dsfrcastle', 0x4004], ['closemessage'], ['releaseall'], ['end'])
+    return 'end'
+  }
+  // panneaux des records (les deux jeux) : l'écran des records ; Scène : choix de la créature (Platine)
+  if (t.c.cmd === 0x2c8) return t.push(['dsfrrecords', t.v(0), t.v(1), t.v(2)])
+  if (t.c.cmd === 0x2de) return t.push(['dsfrhallmon', t.v(1), t.v(2)])
   const points = translatePoints(t)
   if (points !== null) return points
   const { a, c, v, push } = t

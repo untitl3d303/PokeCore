@@ -6,8 +6,8 @@ import type { Translate, TranslateCtx } from './types'
 
 // Effets de scène sans suite ici : décor du Monde Distorsion, animations, caméra, télé, records...
 const SKIPPED = new Set([
-  0x133, 0x18c, 0x1b2, 0x1d2, 0x1d5, 0x1e5, 0x25a, 0x25c, 0x25f, 0x270, 0x29f, 0x2b5, 0x2f2, 0x2fb,
-  0x123, 0x164, 0x1cc, 0x1cd, 0x22a, 0x231, 0x232, 0x333, 0x334, 0x335, 0x196, 0x197, 0x1b5, 0x2ec, 0x2ed, 0x22b, 0x22c, 0x285, 0x310, 0x311, 0x312, 0x31a, 0x31f, 0x320, 0x321, 0x322, 0x328, 0x32d, 0x32e, 0x331, 0x332
+  0x133, 0x18c, 0x1b2, 0x1d2, 0x1d5, 0x1e5, 0x25a, 0x25f, 0x270, 0x2b5, 0x2f2,
+  0x164, 0x1cc, 0x1cd, 0x22a, 0x231, 0x334, 0x335, 0x196, 0x197, 0x1b5, 0x22b, 0x22c, 0x285, 0x31a, 0x31f, 0x320, 0x32d, 0x32e, 0x331, 0x332
 ])
 // Commande -> quelle réponse de la partie (DS_SYS)
 const CHECKS: Record<number, number> = { 0x157: DS_SYS.dex, 0x159: DS_SYS.shoes, 0x132: DS_SYS.poketch, 0x166: DS_SYS.clear, 0x28f: DS_SYS.clear }
@@ -29,8 +29,8 @@ const SERVICES: Record<number, [string, ...number[]]> = {
   0x1aa: ['dsdayprice', 0, 1], 0x1ae: ['dsdaylevels', 0, 1], 0x1a4: ['dsdaytake', 0, 1], 0x1bc: ['dsdaymenu', 0, 1, 2, 3], 0x19c: ['dsboxmons', 0],
   0x202: ['dssafari', 0]
 }
-// pas tenu ici : la réponse est toujours 0 (rubans, Zarbi vus, fantôme, jardin, météo, étages)
-const ZERO: Record<number, number> = { 0x1ed: 0, 0x22f: 0, 0x230: 0, 0x284: 0, 0x292: 0, 0x315: 0, 0x31b: 0, 0x1d6: 0 }
+// pas tenu ici : la réponse est toujours 0 (Zarbi vus, fantôme, météo, étages)
+const ZERO: Record<number, number> = { 0x230: 0, 0x284: 0, 0x292: 0, 0x315: 0, 0x31b: 0, 0x1d6: 0 }
 // réponse dans le deuxième argument : pas de forme à remettre
 const ZERO2 = new Set([0x31e])
 
@@ -74,7 +74,7 @@ export const translateStory: Translate = (ctx: TranslateCtx) => {
     case 0x126: return op('dsdemo') // le compagnon montre comment attraper
     case 0x198: return op('dsmonspecies', v(0), v(1))
     case 0x20d: return push(['setvar', v(1), 1]) // attente d'une animation : finie
-    case 0x22d: return a[0] === 2 ? (ctx.stdMsg ? push(['setvar', v(1), 0]) : op('dsnatdex', v(1))) : undefined // Dex national : après la Ligue
+    case 0x22d: return a[0] === 2 ? op('dsnatdex', v(1), ctx.stdMsg ? 1 : 0) : undefined // Dex national : après la Ligue (Johto : donné au port d'Oliville)
     case 0x246: return push(['setvar', v(0), 12]) // version Platine
     case 0x1c0: return op('dshasspecies', v(0), v(1))
     case 0x262: return op('dshasspecies', v(1), v(0))

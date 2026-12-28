@@ -13,7 +13,7 @@ interface Choice {
   main?: boolean
 }
 
-function ChoiceDialog({ title, text, choices, onBack }: { title: string; text: string; choices: Choice[]; onBack: () => void }) {
+export function ChoiceDialog({ title, text, choices, onBack }: { title: string; text: string; choices: Choice[]; onBack: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useMenuNav(ref, { priority: 10, onBack })
   return (
@@ -61,7 +61,7 @@ function QuitDialog({ reason, save, onQuit, onCancel }: { reason?: string; save:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  const extra = others > 0 ? (room.role === 'host' ? tr(' Un autre joueur deviendra l’hôte.', ' Another player will become the host.') : tr(' Les autres joueurs continuent sans toi.', ' The other players keep playing without you.')) : ''
+  const extra = others > 0 ? tr(' Les autres joueurs continuent sans toi.', ' The other players keep playing without you.') : ''
   if (upToDate === null) return null
   const title = reason ? tr(`Quitter ${reason} ?`, `Leave ${reason}?`) : tr('Quitter la partie ?', 'Leave the game?')
   if (upToDate) {
@@ -99,7 +99,7 @@ function QuitDialog({ reason, save, onQuit, onCancel }: { reason?: string; save:
   )
 }
 
-// Hôte : un joueur est parti -> continuer, tout mettre en pause en l'attendant, ou quitter.
+// Un joueur est parti (demandé à un seul des restants) -> continuer, tout mettre en pause en l'attendant, ou quitter.
 function PlayerLeftDialog({ name, onQuit }: { name: string; onQuit: () => void }) {
   const done = (): void => getGameRoom()?.dismissLeft(name)
   return (
@@ -116,19 +116,15 @@ function PlayerLeftDialog({ name, onQuit }: { name: string; onQuit: () => void }
   )
 }
 
-function PauseOverlay({ waitFor, host }: { waitFor: string; host: boolean }) {
+function PauseOverlay({ waitFor }: { waitFor: string }) {
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75" role="status">
       <div className="flex flex-col items-center gap-3 rounded-2xl border-2 border-amber-300 bg-slate-900 px-8 py-6 text-slate-100 shadow-2xl">
         <div className="text-2xl font-bold text-amber-300">{tr('⏸ Pause', '⏸ Paused')}</div>
         <p className="text-sm text-slate-300">{tr('En attente de', 'Waiting for')} <strong>{waitFor}</strong>… {tr('La partie reprend dès son retour.', 'The game resumes when they return.')}</p>
-        {host ? (
-          <button type="button" onClick={() => getGameRoom()?.act({ type: 'resume', by: '' })} className="rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-bold text-slate-950 hover:brightness-110">
-            {tr('Reprendre sans lui', 'Resume without them')}
-          </button>
-        ) : (
-          <p className="text-xs text-slate-500">{tr('Seul l’hôte peut reprendre avant son retour.', 'Only the host can resume before they return.')}</p>
-        )}
+        <button type="button" onClick={() => getGameRoom()?.act({ type: 'resume', by: '' })} className="rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-bold text-slate-950 hover:brightness-110">
+          {tr('Reprendre sans attendre', 'Resume without waiting')}
+        </button>
       </div>
     </div>
   )
@@ -185,7 +181,7 @@ export default function CoopSessionLayer(p: SessionProps) {
   const left = room.role === 'host' && !paused ? room.left[0] : undefined
   return (
     <>
-      {paused && !p.quitAsk && <PauseOverlay waitFor={paused} host={room.role === 'host'} />}
+      {paused && !p.quitAsk && <PauseOverlay waitFor={paused} />}
       {left && !p.quitAsk && <PlayerLeftDialog name={left} onQuit={p.onAskQuit} />}
       {p.inviteOpen && p.onInvite && <InvitePanel onInvite={p.onInvite} onClose={p.onCloseInvite} />}
       {p.quitAsk && <QuitDialog reason={p.quitReason} save={p.save} onQuit={p.onExit} onCancel={p.onCancelQuit} />}

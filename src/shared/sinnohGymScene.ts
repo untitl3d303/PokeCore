@@ -99,6 +99,9 @@ export function gymSprites(data: GymData, s: GymState, v: GymView, width: number
       // dressée : une image par angle ; couchée : on fait tourner l'image
       add(`gear${i}`, g.piece, at, FLOOR + i * 0.0001, g.vertical ? { frame: ((Math.round((angle / 360) * frames) % frames) + frames) % frames } : { angle: -angle })
     })
+  } else if (data.kind === 'hearthome') {
+    // symbole de la bonne porte, posé à plat sur le sol
+    if (s.clue) add('clue', `clue${s.level}`, gymPoint(s.clue[0] * TILE + 8, s.clue[1] * TILE + 8 - 4, -3), FLOOR)
   } else if (data.kind === 'snowpoint') v.balls.forEach(([x, y, frame]) => solid(`ball${x},${y}`, 'ball', x, y, { frame }))
   return out
 }

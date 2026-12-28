@@ -33,17 +33,18 @@ export interface DressDeps {
   finish: (items: Piece[]) => void // « terminé » ou temps écoulé
   quit: () => void
   sfx: () => void
+  studio?: boolean // studio photo : ni consignes, ni thème, ni temps
 }
 
-export function dressPhase({ open, pics, font, go, finish, quit, sfx }: DressDeps): { view: View; tick: () => void } {
+export function dressPhase({ open, pics, font, go, finish, quit, sfx, studio }: DressDeps): { view: View; tick: () => void } {
   const off = open.yOffsets[0]
   const placed: Piece[] = []
   let held: Held | null = null
   let selected: Piece | null = null
   let page = 0
-  let intro = 0 // page de consignes ; -1 : l'habillage est commencé
+  let intro = studio ? -1 : 0 // page de consignes ; -1 : l'habillage est commencé
   let since = performance.now()
-  let deadline = 0
+  let deadline = studio ? Infinity : 0
   let asking: 'quit' | 'ok' | null = null
   let over = false
   let dragged = false
@@ -130,12 +131,17 @@ export function dressPhase({ open, pics, font, go, finish, quit, sfx }: DressDep
 
   const spots = (): Spot[] => (intro >= 0 || held ? [] : [...onPage().map((_, k) => cell(k)), ...BUTTONS.slice(0, 2), ...placed.map(box), ...BUTTONS.slice(2)])
 
+  const count = (pen: Pen): void => {
+    pen.panel(72, 112, 112, 20)
+    pen.text(`${placed.length + (held ? 1 : 0)} / ${open.limit}`, 128, 114, 1, full() ? '#c01858' : undefined)
+  }
   const paintTop = (pen: Pen): void => {
     const { g } = pen
     if (pics.top.width) g.drawImage(pics.top, 0, 0)
     else { g.fillStyle = '#f870d0'; g.fillRect(0, 0, 256, 192) }
-    pen.panel(32, 10, 192, 40)
+    pen.panel(32, 10, 192, studio ? 24 : 40)
     fit(pen, font, open.labels.contest, 128, 14, 180, 1)
+    if (studio) return void count(pen)
     fit(pen, font, `${open.labels.theme}${open.labels.themeName}`, 128, 30, 180, 1, '#c01858')
     const rest = intro >= 0 ? open.seconds : Math.max(0, Math.ceil((deadline - performance.now()) / 1000))
     pen.panel(96, 62, 64, 40)
@@ -144,8 +150,7 @@ export function dressPhase({ open, pics, font, go, finish, quit, sfx }: DressDep
       put(pen, tens, 115, 82)
       put(pen, pics.digits[rest % 10], 141, 82)
     } else pen.text(String(rest), 128, 74, 1)
-    pen.panel(72, 112, 112, 20)
-    pen.text(`${placed.length + (held ? 1 : 0)} / ${open.limit}`, 128, 114, 1, full() ? '#c01858' : undefined)
+    count(pen)
     if (intro >= 0) {
       pen.panel(4, 140, 248, 50)
       const lines = (open.intro[intro] ?? '').split('\n').flatMap((l) => wrap(font, l, 236)).slice(0, 3)
@@ -202,7 +207,8 @@ export function dressPhase({ open, pics, font, go, finish, quit, sfx }: DressDep
     pen.g.clearRect(0, 0, 512, 192)
     paintTop(pen)
     paintTouch(pen)
-    if (asking === 'quit') question(pen, [tr('Abandonner le concours ?', 'Give up the contest?'), tr('Rien ne sera perdu.', 'Nothing will be lost.'), tr('Le temps continue !', 'The clock keeps running!')])
+    if (asking === 'quit' && studio) question(pen, [tr('Sortir sans photo ?', 'Leave without a photo?')])
+    else if (asking === 'quit') question(pen, [tr('Abandonner le concours ?', 'Give up the contest?'), tr('Rien ne sera perdu.', 'Nothing will be lost.'), tr('Le temps continue !', 'The clock keeps running!')])
     else if (asking === 'ok') question(pen, open.labels.done.split('\n').flatMap((l) => wrap(font, l, 210)), '#c8f0c0')
   }
 

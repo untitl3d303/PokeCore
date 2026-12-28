@@ -32,7 +32,9 @@ function plane(f: FieldFrame, i: number, x: number, y: number, z: number, d: num
   p[o + 3] = d
 }
 
-/** Prépare une image. L'angle vertical est celui de la ROM quelle que soit la largeur : un écran large voit plus sur les côtés. */
+const CONSOLE = 256 / 192
+
+/** Prépare une image. L'angle vertical est celui de la ROM : un écran large voit plus sur les côtés. */
 export function aimField(f: FieldFrame, cam: FieldCam, w: number, h: number): void {
   const { eye, right: r, up: u, front: n, matrix: m } = f
   let len = 0
@@ -53,7 +55,8 @@ export function aimField(f: FieldFrame, cam: FieldCam, w: number, h: number): vo
   u[2] = r[0] * n[1] - r[1] * n[0]
   f.w = w
   f.h = h
-  f.ky = 1 / Math.tan(cam.fov)
+  // fenêtre plus étroite que la console (moitié d'écran) : on garde sa largeur de vue, le reste se voit en hauteur
+  f.ky = Math.min(1, w / h / CONSOLE) / Math.tan(cam.fov)
   f.kx = (f.ky * h) / w
   f.near = cam.near
   f.far = cam.far

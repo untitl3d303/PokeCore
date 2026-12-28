@@ -4,7 +4,6 @@ import type { DsMenuSkin, DsMon } from '@shared/dsMenus'
 import type { LearnPrompt } from '@shared/battle'
 import type { Img } from '@shared/dsImg'
 import DsScreen, { useDsKeys } from './DsScreen'
-import DsMoveEffects from './DsMoveEffects'
 import { moveOn } from '@shared/dsMenus'
 import { audio } from '../audio'
 import { loadImage } from './gameText'
@@ -60,9 +59,6 @@ export default function DsLearnMenu({ skin, learn, onAnswer }: { skin: DsMenuSki
     back: () => (at === null ? onAnswer(-1) : back())
   })
   return (
-    <>
-      <DsScreen scene={scene} labels={labels} onHover={setCursor} onPick={pick} />
-      <DsMoveEffects move={learn.sheet.moves[at ?? cursor]?.num} />
-    </>
+    <DsScreen scene={scene} labels={labels} onHover={setCursor} onPick={pick} />
   )
 }

@@ -1,9 +1,10 @@
 // Sauvegardes multi : une partie jouée à plusieurs. Chaque joueur garde sa propre sauvegarde (histoire individuelle) ;
 // l'entrée « multi » retient qui a participé, pour qu'on ne relance pas sans tout le monde.
 import { isValidUsername, normalizeUsername } from './netProtocol'
-import { DEFAULT_SETTINGS, type LobbySettings } from './lobby'
+import { DEFAULT_SETTINGS, MAX_TEAMS, type LobbySettings } from './lobby'
 import { cleanRulesPatch } from '../rules'
 import { isDsRegion, type Region } from '../game'
+import { cleanIds } from './gameIds'
 
 export interface MultiSave {
   id: string // identifiant du groupe, le même chez tous les joueurs
@@ -17,9 +18,17 @@ export interface MultiSave {
   lastPlayedAt: string | null
   region?: Region // région jouée par le groupe (absente = Kanto)
   settings?: LobbySettings // règles de la partie, reprises à chaque relance (et pour ceux qui rejoignent)
+  was?: string[] // autres identifiants de la même partie (gameIds.ts)
+  rulesRev?: number // votes acceptés : entre deux copies des règles, la plus récente gagne
+  teams?: Record<string, number> // mode Équipes : dernière équipe de chacun
 }
 
 const uniq = (l: string[]): string[] => [...new Set(l.map(normalizeUsername).filter(isValidUsername))]
+
+export function cleanTeams(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {}
+  return Object.fromEntries(Object.entries(raw).filter(([n, t]) => isValidUsername(n) && Number.isInteger(t) && (t as number) > 0 && (t as number) <= MAX_TEAMS)) as Record<string, number>
+}
 
 export function cleanMulti(raw: unknown): MultiSave[] {
   if (!Array.isArray(raw)) return []
@@ -29,6 +38,8 @@ export function cleanMulti(raw: unknown): MultiSave[] {
     const id = String(e?.id ?? '')
     if (!id || seen.has(id)) continue
     seen.add(id)
+    const was = cleanIds(e.was).filter((x) => x !== id)
+    const teams = cleanTeams(e.teams)
     out.push({
       id,
       slotId: String(e.slotId ?? ''),
@@ -40,7 +51,10 @@ export function cleanMulti(raw: unknown): MultiSave[] {
       createdAt: String(e.createdAt ?? new Date(0).toISOString()),
       lastPlayedAt: e.lastPlayedAt ? String(e.lastPlayedAt) : null,
       ...(e.region === 'hoenn' || isDsRegion(e.region) ? { region: e.region } : {}),
-      ...(e.settings && typeof e.settings === 'object' ? { settings: { ...DEFAULT_SETTINGS, ...cleanRulesPatch(e.settings) } } : {})
+      ...(e.settings && typeof e.settings === 'object' ? { settings: { ...DEFAULT_SETTINGS, ...cleanRulesPatch(e.settings) } } : {}),
+      ...(was.length ? { was } : {}),
+      ...(Number.isInteger(e.rulesRev) && e.rulesRev! > 0 ? { rulesRev: e.rulesRev } : {}),
+      ...(Object.keys(teams).length ? { teams } : {})
     })
   }
   return out
@@ -68,6 +82,39 @@ export const sameRegion = (a: Region | undefined, b: Region | undefined): boolea
 
 // Salons ouverts mais jamais lancés : rien n'a été joué, on ne les garde pas (la partie choisie pour rejoindre redevient libre).
 export const onlyStarted = (l: MultiSave[]): MultiSave[] => l.filter((m) => m.started)
+
+export const saveIds = (m: MultiSave): string[] => [m.id, ...(m.was ?? [])]
+
+// La sauvegarde connue sous cet identifiant (le sien d'abord, sinon un ancien).
+export const findMulti = (l: MultiSave[], id: string): MultiSave | undefined => l.find((m) => m.id === id) ?? l.find((m) => m.started && m.was?.includes(id))
+
+// Une sauvegarde = une partie. Venue dans un nouveau salon avec la sauvegarde d'une partie commencée : une seule entrée,
+// la plus récente, qui garde les anciens identifiants pour que tout le groupe s'y retrouve.
+export function mergeSlots(l: MultiSave[]): MultiSave[] {
+  const out: MultiSave[] = []
+  const at = (m: MultiSave): string => m.lastPlayedAt ?? m.createdAt
+  for (const m of l) {
+    const i = m.started && !m.kicked && m.slotId ? out.findIndex((o) => o.started && !o.kicked && o.slotId === m.slotId && sameRegion(o.region, m.region)) : -1
+    if (i < 0) {
+      out.push(m)
+      continue
+    }
+    const [a, b] = at(out[i]) > at(m) ? [out[i], m] : [m, out[i]]
+    out[i] = {
+      ...a,
+      was: cleanIds([...(a.was ?? []), ...saveIds(b)].filter((id) => id !== a.id)),
+      players: uniq([...a.players, ...b.players]).filter((p) => !a.banned.includes(p)),
+      createdAt: a.createdAt < b.createdAt ? a.createdAt : b.createdAt
+    }
+  }
+  return out
+}
+
+// Parties déjà commencées avec ce joueur, la plus récente d'abord.
+export const startedWith = (l: MultiSave[], name: string): MultiSave[] =>
+  l
+    .filter((m) => m.started && !m.kicked && m.players.includes(normalizeUsername(name)))
+    .sort((a, b) => (b.lastPlayedAt ?? b.createdAt).localeCompare(a.lastPlayedAt ?? a.createdAt))
 
 export const isHost = (m: MultiSave, me: string): boolean => m.hostName === normalizeUsername(me)
 

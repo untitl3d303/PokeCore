@@ -4,7 +4,7 @@ import type { DsHealArt } from './dsHeal'
 import type { MapEvents } from './mapEvents'
 import type { ScriptIR } from './scriptIr'
 
-export const CACHE_VERSION = 166
+export const CACHE_VERSION = 167
 
 // Durée d'une image des animations de décor (reconstituée : le jeu la règle par du code compilé, ~16 images à 60 Hz).
 export const TILE_ANIM_MS = 267
@@ -141,16 +141,24 @@ export interface MapData {
   runOk?: boolean // course permise (octet 0x19 bit 1 de l'en-tête) ; absent = permise
   mapsec?: number // section de la carte (lieu) : certaines gardent leur musique même à vélo
   weather?: number // météo de l'en-tête (octet 0x16, numéros de shared/weather) ; absent = aucune
+  dsAmbience?: import('./dsAmbience').DsAmbience // Platine : brouillard et voile de la zone
+  dsPlates?: import('./dsSoundPlates').SoundPlate[] // HeartGold : bruits d'ambiance par zone
+  dsDiploma?: [string, string] // Platine et HeartGold : diplômes du {#Dex} (régional, National), maison qui les montre
   width: number
   height: number
   collision: number[]
   counters?: number[] // indices des cases comptoir (on parle au PNJ qui est derrière)
   dsGym?: import('./sinnohGym').GymData // Sinnoh : mécanisme de l'arène
+  dsVilla?: import('./dsGifts').VillaPiece[] // Sinnoh : meubles achetés de la villa
   boulderHoles?: [number, number][] // Johto : trous où un rocher poussé tombe à l'étage du dessous
   iceBlocks?: number[] // Johto : personnages qui sont des blocs de glace à pousser
   dw?: import('./distortion').DwData // Monde Distorsion : murs dépliés, sauts, rochers
+  dsMarsh?: import('./sinnohMarsh').DsMarsh // Platine : tramway du Grand Marais, télé de la bibliothèque
   dsFollow?: number // Johto : créature qui suit dans ce lieu (shared/johtoFollower petAllowed)
+  dsUnder?: boolean // Platine : carte du Souterrain (les amis s'y saluent)
   dsField?: Record<string, number> // Sinnoh : scripts des attaques de terrain (shared/sinnohField SCRIPT)
+  tide?: true // HeartGold, Lac Colère et route 43 : le terrain change selon le jour (partie reprise : spawnRescue)
+  headbuttTrees?: number[] // HeartGold : cases des arbres à Coup d'Boule
   ledges?: number[] // corniches : 0 rien, 1 saut vers l'est, 2 ouest, 3 nord, 4 sud
   elevations?: number[] // hauteur de chaque case 0-15 (plateaux de grotte, ponts) ; absent = une seule hauteur
   walls?: number[] // bords à sens unique (liserés de plateau), codes de shared/tileWalls ; absent = aucun
