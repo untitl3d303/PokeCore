@@ -1,6 +1,8 @@
 // « Choisir un dossier » à côté de « Ajouter une ROM » : lecture en cours, puis ce qui a été trouvé, jeu par jeu.
 import { useEffect, useState } from 'react'
+import { GEN7_PLAYABLE } from '@shared/gen7Gate'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
+import { ultraTitle } from '@shared/ultraRom'
 import { JOHTO_PLAYABLE } from '@shared/johtoGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { tr } from '@shared/lang/tr'
@@ -17,20 +19,26 @@ const slotName = (s: RomSlot): string =>
     hoenn: tr('Hoenn : Émeraude', 'Hoenn: Emerald'),
     sinnoh: tr('Sinnoh : Platine', 'Sinnoh: Platinum'),
     johto: tr('Johto : HeartGold', 'Johto: HeartGold'),
-    ds: tr('Blanc 2 ou Noir 2', 'White 2 or Black 2')
+    ds: tr('Blanc 2 ou Noir 2', 'White 2 or Black 2'),
+    ultra: tr('Ultra-Soleil ou Ultra-Lune', 'Ultra Sun or Ultra Moon')
   })[s]
 
-const SHOWN: Record<RomSlot, boolean> = { kanto: true, hoenn: HOENN_PLAYABLE, sinnoh: SINNOH_PLAYABLE, johto: JOHTO_PLAYABLE, ds: true }
+const SHOWN: Record<RomSlot, boolean> = { kanto: true, hoenn: HOENN_PLAYABLE, sinnoh: SINNOH_PLAYABLE, johto: JOHTO_PLAYABLE, ds: true, ultra: GEN7_PLAYABLE }
 
 const why = (w: IgnoredWhy): string =>
   ({
     unsupported: tr('pas gérée', 'not supported'),
     damaged: tr('fichier abîmé', 'damaged file'),
     unreadable: tr('illisible : version non gérée ou fichier abîmé', 'unreadable: unsupported version or damaged file'),
-    soon: tr('bientôt', 'coming soon')
+    soon: tr('bientôt', 'coming soon'),
+    encrypted: tr('chiffrée : copie déchiffrée nécessaire', 'encrypted: a decrypted copy is needed')
   })[w]
 
-const title = (r: FoundRom): string => (r.slot === 'ds' ? (dsTitle(r.gameCode) ?? r.name) : romTitle({ gameCode: r.gameCode, gameName: r.name }))
+const title = (r: FoundRom): string =>
+  r.slot === 'ultra' ? ultraTitle(r.gameCode) : r.slot === 'ds' ? (dsTitle(r.gameCode) ?? r.name) : romTitle({ gameCode: r.gameCode, gameName: r.name })
+
+// La ROM 3DS contient toutes les langues : son code n'en dit aucune.
+const language = (r: FoundRom): string => (r.slot === 'ultra' ? tr('plusieurs langues', 'multiple languages') : romLanguage(r.gameCode))
 
 const secondary = 'rounded-xl bg-slate-800 px-4 py-1.5 text-sm font-semibold hover:bg-slate-700 disabled:opacity-50'
 
@@ -48,8 +56,8 @@ export default function RomFolder({ busy, onBusy, onAdd, onChange }: Props) {
   const [notice, setNotice] = useState<Notice>(null)
 
   const marks = (): void => {
-    void Promise.all([window.api.romEntries(), window.api.getDsRom()])
-      .then(([l, ds]) => setCurrent([...l.filter((e) => e.status === 'ok').map((e) => e.path), ...(ds.status === 'ok' && ds.path ? [ds.path] : [])]))
+    void Promise.all([window.api.romEntries(), window.api.getDsRom(), window.api.getUltraRom()])
+      .then(([l, ds, ultra]) => setCurrent([...l.filter((e) => e.status === 'ok').map((e) => e.path), ...[ds, ultra].flatMap((r) => (r.status === 'ok' && r.path ? [r.path] : []))]))
       .catch(() => undefined)
   }
   useEffect(() => {
@@ -117,7 +125,9 @@ function Report({ report, current, busy, onTake }: { report: FolderReport; curre
   return (
     <div className="flex flex-col gap-2 rounded-xl border-2 border-slate-700 bg-slate-900 p-3 text-xs">
       <p className="text-sm font-semibold">
-        {tr(`Trouvé dans le dossier (fichiers .gba et .nds : ${report.total})`, `Found in the folder (.gba and .nds files: ${report.total})`)}
+        {GEN7_PLAYABLE
+          ? tr(`Trouvé dans le dossier (fichiers .gba, .nds et .3ds : ${report.total})`, `Found in the folder (.gba, .nds and .3ds files: ${report.total})`)
+          : tr(`Trouvé dans le dossier (fichiers .gba et .nds : ${report.total})`, `Found in the folder (.gba and .nds files: ${report.total})`)}
       </p>
       {ROM_SLOTS.filter((s) => SHOWN[s]).map((slot) => {
         const list = report.found.filter((r) => r.slot === slot)
@@ -130,7 +140,7 @@ function Report({ report, current, busy, onTake }: { report: FolderReport; curre
             {list.map((r) => (
               <div key={r.path} className="flex items-center gap-2" title={r.path}>
                 <span className="min-w-0 flex-1 break-all text-slate-400">
-                  <span className="text-slate-200">{title(r)}</span> · {romLanguage(r.gameCode)} · {r.path.slice(report.folder.length + 1)}
+                  <span className="text-slate-200">{title(r)}</span> · {language(r)} · {r.path.slice(report.folder.length + 1)}
                 </span>
                 {current.includes(r.path) ? (
                   <span className="shrink-0 rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-300">✓ {tr('Choisie', 'Selected')}</span>

@@ -1,6 +1,6 @@
 import type { AiData, AiMoveData } from '@shared/battleAiData'
-import { gameDex } from './gameData'
-import { TYPE_ID } from './aiShowdown'
+import { gameDex, rulesGen, ULTRA_GEN } from './gameData'
+import { typeId } from './aiShowdown'
 
 // Les attaques des générations 4 et 5 (numéros 355 à 559) n'ont pas de case dans la table de la ROM : l'IA des dresseurs
 // les ignorait. On leur fabrique une case : puissance, type, précision, PP et priorité viennent de Showdown ;
@@ -24,7 +24,7 @@ function entry(data: AiData, num: number, m: ReturnType<typeof gameDex.moves.get
   return {
     effect: data.moves[role]?.effect ?? 0,
     power: status ? 0 : m.basePower || VARIABLE_POWER,
-    type: TYPE_ID[m.type] ?? 0,
+    type: typeId(m.type) ?? 0,
     accuracy: m.accuracy === true ? 0 : m.accuracy,
     pp: m.pp,
     secondary: m.secondary?.chance ?? 0,
@@ -39,7 +39,8 @@ export function withModernMoves(data: AiData): AiData {
   const known = cache.get(data)
   if (known) return known
   const moves = data.moves.slice(0, LAST_ROM_MOVE + 1)
-  for (const m of gameDex.moves.all()) if (m.num > LAST_ROM_MOVE && m.num <= 559) moves[m.num] = entry(data, m.num, m)
+  const last = rulesGen() === ULTRA_GEN ? 728 : 559 // 7e génération : ses attaques aussi (capacités Z à part)
+  for (const m of gameDex.moves.all()) if (m.num > LAST_ROM_MOVE && m.num <= last && !m.isZ) moves[m.num] = entry(data, m.num, m)
   const out = { ...data, moves }
   cache.set(data, out)
   return out

@@ -1,3 +1,4 @@
+import { ballNumber } from './balls'
 // Effets généraux de Sinnoh : numéro de l'animation de la ROM Platine selon l'effet annoncé par le combat.
 // Le combat les désigne par les numéros de la liste DS des générations suivantes (battleAnims DS_FX).
 import { DS_FX } from './battleAnims'
@@ -28,8 +29,4 @@ export const g4Weather = (ds: number | undefined): number | null =>
 // Attaques en deux temps qui font disparaître le lanceur au premier : Vol, Tunnel, Plongée, Rebond, Revenant.
 export const G4_VANISHING = new Set([19, 91, 291, 340, 467])
 
-const BALL_ITEMS: Record<string, number> = {
-  masterball: 1, ultraball: 2, greatball: 3, pokeball: 4, safariball: 5, netball: 6, diveball: 7, nestball: 8,
-  repeatball: 9, timerball: 10, luxuryball: 11, premierball: 12, duskball: 13, healball: 14, quickball: 15, cherishball: 16
-}
-export const g4BallItem = (id: string): number => BALL_ITEMS[id] ?? BALL_ITEMS.pokeball
+export const g4BallItem = (id: string): number => ballNumber(id) || ballNumber('pokeball')

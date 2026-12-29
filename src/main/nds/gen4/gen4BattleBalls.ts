@@ -97,7 +97,8 @@ export function ballSounds(rom: NdsRom): G4BallSounds {
 
 /** Images et particules de la Ball `item` (objet inconnu : la Ball ordinaire). */
 export function loadGen4Ball(rom: NdsRom, item: number): G4BallData {
-  const id = IMAGE[item] === undefined ? 4 : item
+  // HeartGold a en plus les images des {#Ball}s de Fargas et de la {#Ball} Compét' (17 à 24)
+  const id = IMAGE[item] !== undefined || (isHgss(rom) && item >= 17 && item <= 24) ? item : 4
   // l'archive change de dossier selon la langue
   const path = [...rom.files.keys()].find((p) => p.endsWith('pl_batt_obj.narc'))
   if (!path) throw new Error('archive des Balls introuvable')
@@ -111,7 +112,7 @@ export function loadGen4Ball(rom: NdsRom, item: number): G4BallData {
     burst: particles[f.burst],
     effect: particles[f.effect],
     recall: particles[f.recall],
-    color: ballColors(rom)[id],
+    color: ballColors(rom)[id] ?? ballColors(rom)[4], // Fargas : teinte ordinaire (supposé)
     motion: ballMotion(rom),
     sounds: ballSounds(rom)
   }

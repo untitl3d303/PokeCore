@@ -3,10 +3,9 @@ import { msg } from './gameLang'
 import { attemptCatch, type Rng } from '../shared/catch'
 import type { StoredMon } from '@shared/mon'
 import { collectSide } from './battleSetup'
-import { rulesGen } from './gameData'
 import { fillText, type BattleTexts } from '@shared/battleTexts'
-import { unysBallBonus, unysCatch } from '@shared/unysBattle'
-import { isHealBall, sinnohBonus, type BallContext } from '@shared/sinnohBalls'
+import { unysCatch } from '@shared/unysBattle'
+import { ballBonus, isHealBall, type BallContext } from '@shared/balls'
 import { FRIEND, FRIEND_BALL_HAPPINESS, kurtBonus } from '@shared/johtoBalls'
 
 export interface ThrowOutcome {
@@ -24,25 +23,25 @@ export function throwBall(
   foeLabel: string,
   trainer: string,
   rng: Rng,
-  sinnoh?: { ctx: BallContext; name?: string }, // Balls de Sinnoh : taux selon la situation, soin complet
+  special?: { ctx: BallContext; name?: string }, // {#Ball}s en plus : taux selon la situation, soin complet
   rom?: BattleTexts['ballThrow'], // phrases de la ROM jouée (Platine)
   mon = battle.sides[1].active[0] // visé (le dernier debout de deux sauvages)
 ): ThrowOutcome {
-  const name = sinnoh?.name ?? msg().ballNames[ball] ?? msg().ballNames.pokeball
+  const name = special?.name ?? msg().ballNames[ball] ?? msg().ballNames.pokeball
   const lines = [rom ? fillText(rom.used.replace(/\{ITEM\}/g, () => name), { player: trainer }) : msg().throwBall(name)]
   if (!mon) return { lines, shakes: 0 }
   const status = mon.status ? String(mon.status) : undefined
-  const bonus = sinnoh && sinnohBonus(ball, sinnoh.ctx, { turn: battle.turn, level: mon.level, types: mon.types })
-  const g5 = sinnoh?.ctx.gen5
+  const bonus = special && ballBonus(ball, special.ctx, { turn: battle.turn, level: mon.level, types: mon.types, species: mon.species.num })
+  const g5 = special?.ctx.gen5
   // Balls de Fargas : elles changent le taux de l'espèce, d'après le monstre envoyé
   const me = battle.sides[0].active[0]
-  const kurt = sinnoh && !g5 && me
-    ? kurtBonus(ball, { fishing: !!sinnoh.ctx.fishing, level: me.level, species: me.species.num, gender: me.gender },
+  const kurt = special && !g5 && me
+    ? kurtBonus(ball, { fishing: !!special.ctx.fishing, level: me.level, species: me.species.num, gender: me.gender },
       { rate: catchRate, level: mon.level, species: mon.species.num, gender: mon.gender, baseSpeed: mon.species.baseStats.spe, weight: Math.round(mon.species.weightkg * 10) })
     : undefined
   const res = g5
-    ? unysCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate, ball, status, bonus: unysBallBonus(ball, battle.turn, mon.level) ?? bonus }, g5, rng)
-    : attemptCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate: kurt?.rate ?? catchRate, ball, status, bonus: kurt?.mult ?? bonus, ds: rulesGen() === 4 }, rng)
+    ? unysCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate, ball, status, bonus }, g5, rng)
+    : attemptCatch({ hp: mon.hp, maxHp: mon.maxhp, catchRate: kurt?.rate ?? catchRate, ball, status, bonus: kurt?.mult ?? bonus }, rng)
   if (!res.caught) return { lines: [...lines, rom?.fails[Math.min(3, res.shakes)] ? fillText(rom.fails[Math.min(3, res.shakes)], {}) : msg().catchFail(res.shakes)], shakes: res.shakes }
   const state = collectSide(battle, 1).find((s) => s.uid === mon.name) ?? collectSide(battle, 1)[0]
   const captured: StoredMon = {
@@ -56,6 +55,6 @@ export function throwBall(
     pp: state?.pp ?? foe.pp
   }
   if (ball === FRIEND) captured.friendship = FRIEND_BALL_HAPPINESS
-  if (sinnoh && isHealBall(ball)) Object.assign(captured, { currentHp: mon.maxhp, status: undefined, pp: undefined })
+  if (special && isHealBall(ball)) Object.assign(captured, { currentHp: mon.maxhp, status: undefined, pp: undefined })
   return { lines: [...lines, rom ? fillText(rom.caught, { mon: foeLabel }) : msg().caught(foeLabel)], captured, shakes: res.shakes }
 }

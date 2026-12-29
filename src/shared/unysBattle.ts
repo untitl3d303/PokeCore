@@ -1,6 +1,5 @@
 // Règles de combat de la 5e génération qui ne sont pas dans le simulateur : expérience, capture, décor.
 import { BALL_BONUS, type CatchInput, type CatchResult, type Rng } from './catch'
-import { QUICK } from './sinnohBalls'
 
 /** Décor de combat d'Unys rangé dans un « terrain » : 1000 + type de lieu × 32 + terrain de la ROM. */
 export const UNYS_BG = {
@@ -31,14 +30,6 @@ export interface Gen5Catch {
 const DARK_GRASS_CATCH: [number, number][] = [[600, 1], [450, 0.9], [300, 0.8], [150, 0.7], [30, 0.5], [-1, 0.3]]
 const CRITICAL: [number, number][] = [[600, 2.5], [450, 2], [300, 1.5], [150, 1], [30, 0.5], [-1, 0]]
 const step = (table: [number, number][], owned: number): number => table.find(([n]) => owned > n)![1]
-
-/** Balls dont le taux change en 5e génération ; undefined = celui des autres régions. */
-export function unysBallBonus(ball: string, turn: number, level: number): number | undefined {
-  if (ball === 'timerball') return Math.min(4, 1 + Math.max(0, turn - 1) * 0.3)
-  if (ball === QUICK) return turn <= 1 ? 5 : 1
-  if (ball === 'nestball') return level < 30 ? Math.min(40, 41 - level) / 10 : 1
-  return undefined
-}
 
 /** Lancer : sommeil et gel × 2,5, trois secousses au plus, capture critique (une seule secousse). */
 export function unysCatch(input: CatchInput, g: Gen5Catch, rng: Rng): CatchResult & { critical?: boolean } {

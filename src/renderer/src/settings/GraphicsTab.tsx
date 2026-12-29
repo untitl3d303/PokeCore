@@ -1,11 +1,13 @@
 // Onglet « Graphismes » : décors 3D, zoom de la carte, fenêtre, performances.
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { GEN7_PLAYABLE } from '@shared/gen7Gate'
 import { JOHTO_PLAYABLE } from '@shared/johtoGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { RESOLUTIONS, VIEW_ZOOMS, type WindowSettings } from '@shared/settings'
 import { tr } from '@shared/lang/tr'
 import { getDisplay, saveDisplay, subscribeDisplay } from './displayStore'
 import DecorSection from './DecorSection'
+import Quality3dSection from './Quality3dSection'
 import PerfSection from './PerfSection'
 import { Chips, Row, Section, chip } from './Section'
 
@@ -27,6 +29,7 @@ export default function GraphicsTab() {
   return (
     <div className="space-y-3 text-sm">
       {(SINNOH_PLAYABLE || JOHTO_PLAYABLE) && <DecorSection />}
+      {GEN7_PLAYABLE && <Quality3dSection />}
 
       <Section title={tr('Tous les jeux', 'All games')}>
         <Row label={tr('Zoom de la carte', 'Map zoom')} help={tr('Voir plus large autour de vous', 'See a wider area around you')}>

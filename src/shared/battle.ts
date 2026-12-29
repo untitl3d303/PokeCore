@@ -38,7 +38,7 @@ export interface BattleMove {
 export const TYPE_COLOR: Record<string, string> = {
   Normal: '#9099a1', Fire: '#ff9c54', Water: '#4d90d5', Electric: '#f3d23b', Grass: '#63bc5a', Ice: '#74cec0',
   Fighting: '#ce416b', Poison: '#ab6ac8', Ground: '#d97746', Flying: '#8fa8dd', Psychic: '#f97176', Bug: '#90c12c',
-  Rock: '#c7b78b', Ghost: '#5269ac', Dragon: '#0a6dc4', Dark: '#5a5465', Steel: '#5a8ea1'
+  Rock: '#c7b78b', Ghost: '#5269ac', Dragon: '#0a6dc4', Dark: '#5a5465', Steel: '#5a8ea1', Fairy: '#ec8fe6'
 }
 
 export function effectLabel(mult: number): string {
@@ -81,7 +81,7 @@ export interface PartyMember {
 }
 
 // Un événement de combat à jouer dans l'ordre : texte + effet visuel.
-export type BattleFx = 'text' | 'enter' | 'move' | 'hit' | 'heal' | 'hp' | 'faint' | 'status' | 'stat' | 'swap' | 'rotate'
+export type BattleFx = 'text' | 'enter' | 'move' | 'hit' | 'heal' | 'hp' | 'faint' | 'status' | 'stat' | 'swap' | 'rotate' | 'mega'
 export type TriSlot = 0 | 1 | 2 // place d'un monstre de son côté (2 : combats triples et rotatifs de Blanc 2)
 export interface BattleEvent {
   seq: number // numéro croissant : sert à ne jouer chaque événement qu'une fois
@@ -126,6 +126,7 @@ export interface BattleView {
   party: PartyMember[]
   trapped?: boolean // piégé (Ligotage...) : changer de monstre est impossible
   mustSwitch: boolean // le monstre actif est K.O. : il faut en envoyer un autre
+  canMega?: boolean // le monstre qui choisit peut méga-évoluer : bouton dans le choix d'attaque
   struggle?: boolean // plus aucun PP : ATTAQUE lance Lutte directement (Sac, changement et fuite restent possibles)
   log: string[]
   events: BattleEvent[] // derniers événements (les plus récents en dernier)
@@ -188,7 +189,7 @@ export interface LearnPrompt {
 }
 
 export type BattleAction =
-  | { type: 'move'; index: number; rotate?: 1 | 2 } // rotate : le monstre de cette place passe devant d'abord
+  | { type: 'move'; index: number; rotate?: 1 | 2; mega?: boolean } // rotate : le monstre de cette place passe devant d'abord
   | { type: 'shift' } // combat triple : aller au centre
   | { type: 'switch'; index: number } // index dans view.party
   | { type: 'run' }
@@ -250,5 +251,6 @@ export const TYPE_FR: Record<string, string> = {
   Psychic: 'Psy',
   Ice: 'Glace',
   Dragon: 'Dragon',
-  Dark: 'Ténèbres'
+  Dark: 'Ténèbres',
+  Fairy: 'Fée'
 }

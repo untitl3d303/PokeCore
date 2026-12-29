@@ -5,6 +5,7 @@ import type { MonLook } from '@shared/monLook'
 import { EGG_DEX } from '@shared/team'
 import { arenaSprites } from './nds/dsStore'
 import { dsMonIcon, dsPng } from './nds/dsSprites'
+import { gen7Icon, gen7Sprites, isGen7Num } from './n3ds/stills'
 import { creatureYOffset, eggImage, SPECIES_COUNT } from './nds/gen4/gen4Creatures'
 import { gen4BattleSprites, monFrames, monShadowImage, substituteImage, type MonOptions } from './nds/gen4/gen4BattleMons'
 import { monBattleData, monEntryAnim } from './nds/gen4/gen4MonAnim'
@@ -47,8 +48,14 @@ async function romFor(num: number): Promise<NdsRom | null> {
 
 /** null = à traiter comme ailleurs (autre région, Arène, espèce plus récente). */
 export async function sinnohBattleSprites(num: number, shiny: boolean, look: MonLook = {}): Promise<BattleSprites | null> {
+  if (isGen7Num(num)) return gen7Sprites(null, num, shiny, look.female === true)
   const rom = await romFor(num)
-  if (!rom) return null
+  return rom ? gen4MonSprites(rom, num, shiny, look) : null
+}
+
+/** Images de cette ROM de 4e génération ; null si elle n'a pas ce monstre. */
+export function gen4MonSprites(rom: NdsRom, num: number, shiny: boolean, look: MonLook = {}): BattleSprites | null {
+  if (!known(num)) return null
   try {
     if (num === EGG_DEX) {
       const egg = eggImage(rom)
@@ -65,6 +72,7 @@ export async function sinnohBattleSprites(num: number, shiny: boolean, look: Mon
 }
 
 export async function sinnohMonImageIcon(num: number, form = 0): Promise<string | null> {
+  if (isGen7Num(num)) return gen7Icon(num)
   const rom = await romFor(num)
   if (!rom) return null
   if (num !== EGG_DEX) return dsMonIcon(rom, num, form)

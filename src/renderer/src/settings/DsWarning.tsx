@@ -16,9 +16,12 @@ export function useDsRom(): { ds: DsRomView | null; refresh: () => void } {
   return { ds, refresh }
 }
 
+/** ce que la ROM DS et Ultra-Soleil ajoutent, dans l'ordre de genCap */
+export const dsCaps = (ds: DsRomView | null | undefined): [boolean, boolean] => [ds?.status === 'ok', ds?.usum === true]
+
 export async function readGenCap(): Promise<number> {
   const [roms, ds] = await Promise.all([window.api.listRoms().catch(() => ({})), window.api.getDsRom().catch(() => null)])
-  return genCap(roms, ds?.status === 'ok')
+  return genCap(roms, ...dsCaps(ds))
 }
 
 // Dernière génération dont les ROM présentes donnent les images ; null tant que les ROM ne sont pas lues.
@@ -33,7 +36,7 @@ export function useGenCap(): { cap: number | null; ds: DsRomView | null; roms: R
     refreshDs()
     refreshRoms()
   }, [refreshDs, refreshRoms])
-  return { cap: ds && roms ? genCap(roms, ds.status === 'ok') : null, ds, roms, refresh }
+  return { cap: ds && roms ? genCap(roms, ...dsCaps(ds)) : null, ds, roms, refresh }
 }
 
 // Bouton « choisir la ROM DS », avec l'erreur éventuelle.
@@ -65,18 +68,18 @@ export function AddDsButton({ onDone }: { onDone: () => void }) {
 
 // Avertissement : la partie a des monstres qu'aucune ROM de cet ordinateur ne peut montrer. On ne la lance pas.
 export default function DsWarning({ random, onDone }: { random: RandomOptions | null | undefined; onDone?: () => void }) {
-  const { cap, refresh } = useGenCap()
+  const { cap, ds, refresh } = useGenCap()
   const why = cap === null ? null : genBlock(random, cap)
   if (!why) return null
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/60 bg-amber-950/30 px-3 py-2 text-sm text-amber-200">
       <span>{why}</span>
-      <AddDsButton
+      {ds?.status !== 'ok' && <AddDsButton
         onDone={() => {
           refresh()
           onDone?.()
         }}
-      />
+      />}
     </div>
   )
 }

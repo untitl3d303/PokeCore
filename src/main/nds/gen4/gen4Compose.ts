@@ -15,7 +15,7 @@ import { zoneBlocks } from './gen4Zone'
 import { isUnderZone, UNDER_ZONE, underBlockOf } from '../../../shared/sinnohUnder'
 
 /** À augmenter quand le dessin change : les anciens fichiers ne sont plus relus. */
-export const SINNOH_IMAGES_VERSION = 10
+export const SINNOH_IMAGES_VERSION = 12
 
 export interface SinnohImages {
   png: Buffer

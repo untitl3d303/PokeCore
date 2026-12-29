@@ -102,6 +102,16 @@ export function cellOf(t: Tile | null, warp: boolean): Cell {
   return out
 }
 
+/** Côtés fermés sans ceux du tour du rectangle (x, y, w, h) : une plateforme mobile y décide elle-même. */
+export function openEdges(closed: number[], width: number, x: number, y: number, w: number, h: number): number[] {
+  const inside = (i: number): boolean => i % width >= x && i % width < x + w && Math.floor(i / width) >= y && Math.floor(i / width) < y + h
+  return closed.map((c, i) => {
+    let out = c
+    for (const [side, j] of [[E, i + 1], [S, i + width]]) if (inside(i) !== inside(j)) out &= ~side
+    return out
+  })
+}
+
 /** Codes de barrière (shared/tileWalls). Deux côtés opposés : l'un des deux est porté par la voisine. */
 export function wallCodes(closed: number[], width: number): number[] | undefined {
   const mask = closed.slice()

@@ -14,6 +14,7 @@ export interface DialogEnv {
   now: () => number // ms, même horloge que les appuis (event.timeStamp)
   beep: () => void // changement de page
   fill: (text: string) => string // noms insérés à l'affichage
+  paginate?: (page: string) => string[] // cadres d'un autre jeu : page recoupée si elle ne tient pas dans sa boîte
 }
 
 export function splitPages(text: string): string[] {
@@ -114,7 +115,7 @@ export function createDialog(env: DialogEnv) {
 
   function start(box: Box): void {
     const text = env.fill(box.text)
-    pages = splitPages(text)
+    pages = env.paginate ? splitPages(text).flatMap(env.paginate) : splitPages(text)
     endWait = box.kind === 'auto' && endsWithWait(text)
     kind = box.kind
     read = false

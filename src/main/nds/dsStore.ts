@@ -5,6 +5,7 @@ import { mkdir, readFile, stat, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import { tr } from '@shared/lang/tr'
 import { dsTitle, type DsCry, type DsRomView, type SpriteSource } from '@shared/dsRom'
+import { battleChoice, type BattleChoice } from '@shared/battleStyle'
 import { isUnys } from '../sinnohPlay'
 import { openCries, type Cries } from './cry'
 import { readNdsNames, type NdsNames } from './ndsNames'
@@ -17,6 +18,7 @@ interface Stored {
   size?: number
   mtimeMs?: number
   sprites?: SpriteSource
+  battle?: BattleChoice // style des combats ; absent : déduit de sprites (shared/battleStyle)
   defaults?: number // version des réglages par défaut déjà appliqués (1 = sprites Blanc 2, version 0.5)
 }
 
@@ -124,20 +126,39 @@ export function forceDsSprites(on: boolean): void {
   arenaForced = on === true
 }
 
-export async function spriteSource(): Promise<SpriteSource> {
+/** le réglage retenu, tel quel */
+export async function spriteChoice(): Promise<SpriteSource> {
+  const s = (await load()).sprites
+  return s === 'oldest' || s === 'usum' ? s : 'ds'
+}
+
+// Images hors 3D : « oldest » ou « ds » seulement.
+export async function spriteSource(): Promise<'oldest' | 'ds'> {
   if (arenaForced || isUnys()) return 'ds' // Unys : la ROM de la partie est Blanc 2
-  return (await load()).sprites === 'oldest' ? 'oldest' : 'ds'
+  const choice = await spriteChoice()
+  if (choice === 'usum') return (await current()) ? 'ds' : 'oldest'
+  return choice
+}
+
+/** style des combats choisi par le joueur */
+export async function battleSetting(): Promise<BattleChoice> {
+  return battleChoice(await load())
+}
+
+// Choisir ne touche pas au réglage des images hors combat (sprites).
+export async function setBattleSetting(v: unknown): Promise<void> {
+  await save({ ...(await load()), battle: battleChoice({ battle: v }) })
 }
 
 export async function dsView(): Promise<DsRomView> {
   const s = await load()
-  const sprites: SpriteSource = s.sprites === 'oldest' ? 'oldest' : 'ds' // réglage du joueur (pas le forçage de l'Arène)
+  const sprites = await spriteChoice() // réglage du joueur (pas le forçage de l'Arène)
   if (!s.path) return { status: 'none', sprites }
   return { status: (await current()) ? 'ok' : 'missing', title: dsTitle(s.code ?? '') ?? undefined, code: s.code, path: s.path, sprites }
 }
 
 export async function setSpriteSource(v: unknown): Promise<DsRomView> {
-  await save({ ...(await load()), sprites: v === 'ds' ? 'ds' : 'oldest' })
+  await save({ ...(await load()), sprites: v === 'ds' || v === 'usum' ? v : 'oldest' })
   return dsView()
 }
 
@@ -177,7 +198,7 @@ export async function importDs(path: string): Promise<{ ok: true; title: string 
 
 export async function removeDs(): Promise<DsRomView> {
   closeRom()
-  const { sprites, defaults } = await load()
-  await save({ sprites, defaults })
+  const { sprites, defaults, battle } = await load()
+  await save({ sprites, defaults, battle })
   return dsView()
 }

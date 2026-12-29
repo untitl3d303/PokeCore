@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { trayAt, type TrayPose } from '@shared/battleIntro'
+import { useBandSkins } from './framePack'
 import { useDsSkin } from './dsSkin'
 import DsTray from './DsTray'
 import { useUnysKit } from './unysKit'
@@ -57,8 +58,7 @@ export function useTrayPose(side: 'player' | 'foe', balls: TrayBall[]): TrayPose
 }
 
 export default function PartyTray(p: Props) {
-  const ds = useDsSkin()
-  const unys = useUnysKit() // combat de Blanc 2
+  const { ds, unys } = useBandSkins(useDsSkin(), useUnysKit()) // combat de Blanc 2, ou cadres choisis
   if (unys) return <UnysTray kit={unys} side={p.side} balls={p.balls} leaving={p.leaving} />
   if (ds) return <DsTray skin={ds} side={p.side} balls={p.balls} leaving={p.leaving} />
   return <RomTray {...p} />

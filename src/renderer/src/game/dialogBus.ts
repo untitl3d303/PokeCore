@@ -1,6 +1,7 @@
 import { createDialog, type DialogState } from '@shared/dialogMachine'
 import { audio } from '../audio'
 import { getDialogStyle } from './dialogStyle'
+import { paginatePage } from './framePack'
 
 // La boîte de dialogue de la fenêtre ; sa logique (pages, attentes, file) est dans shared/dialogMachine.
 export type { DialogState }
@@ -22,7 +23,8 @@ const dialog = createDialog({
   speed: () => getDialogStyle().speed,
   now: () => performance.now(),
   beep: () => audio.se('select'),
-  fill: fillText
+  fill: fillText,
+  paginate: paginatePage
 })
 
 export const subscribeDialog = dialog.subscribe

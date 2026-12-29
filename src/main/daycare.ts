@@ -18,7 +18,7 @@ import { buildEggMoves } from './eggMoves'
 import { stepEggCycle } from './eggHatch'
 import { eggCycleLength } from '@shared/eggSteps'
 import { loadGameNames } from './frNames'
-import { evolutionAllowed, gameDex, GEN, levelUpMoves, movesLearnedAt } from './gameData'
+import { evolutionAllowed, gameDex, GEN, levelUpMoves, movesLearnedAt, regionDex } from './gameData'
 import { loadGrowth } from './growthStore'
 import { cacheDirFor } from './mapCache'
 import { createMon, createWithMoves, computeStats, perfectShiny } from './dex'
@@ -72,7 +72,7 @@ async function loadTexts(): Promise<DaycareTexts | null> {
   return data
 }
 
-const numOf = (m: StoredMon): number => gameDex.species.get(m.species).num
+const numOf = (m: StoredMon): number => regionDex.species.get(m.species).num
 
 // Espèce (numéro national) -> identifiant du simulateur.
 function speciesIdOf(num: number): string | null {
@@ -97,9 +97,9 @@ async function context(): Promise<{
   const names = await loadGameNames()
   return {
     rate: (m) => growth?.growthRate[numOf(m)] ?? 0,
-    nick: (m) => (m ? m.nickname || names?.species[numOf(m)] || gameDex.species.get(m.species).name : ''),
+    nick: (m) => (m ? m.nickname || names?.species[numOf(m)] || regionDex.species.get(m.species).name : ''),
     groups: (m) => growth?.eggGroups?.[numOf(m)] ?? [],
-    speciesName: (num) => names?.species[num] || (speciesIdOf(num) ? gameDex.species.get(speciesIdOf(num)!).name : '')
+    speciesName: (num) => names?.species[num] || (speciesIdOf(num) ? regionDex.species.get(speciesIdOf(num)!).name : '')
   }
 }
 
@@ -145,9 +145,9 @@ async function makeEgg(save: SaveData, d: DaycareData): Promise<StoredMon | null
   const [a, b] = d.mons.map((s) => s.mon)
   const mother = c.groups(a).includes(EGG_GROUP_DITTO) ? b : c.groups(b).includes(EGG_GROUP_DITTO) ? a : a.gender === 'F' ? a : b
   const father = mother === a ? b : a
-  let sp = gameDex.species.get(mother.species)
+  let sp = regionDex.species.get(mother.species)
   for (let i = 0; i < 5 && sp.prevo; i++) {
-    const p = gameDex.species.get(sp.prevo)
+    const p = regionDex.species.get(sp.prevo)
     if (!p.exists || (p.gen > GEN && !evolutionAllowed({ gen: 0 }, p))) break // bébé d'une génération non cochée : pas pondu
     sp = p
   }
@@ -159,7 +159,7 @@ async function makeEgg(save: SaveData, d: DaycareData): Promise<StoredMon | null
   if (id === 'illumise' && Math.random() < 0.5) id = 'volbeat'
   const moves = await buildEggMoves(id, father.moves, mother.moves) // niveau 5, attaques oeuf et CT du père, attaques communes
   const growth = await loadGrowth()
-  const num = gameDex.species.get(id).num
+  const num = regionDex.species.get(id).num
   const egg = createMon(id, 5, {
     moves: moves.length > 0 ? moves : ['tackle'],
     growthRate: growth?.growthRate[num],

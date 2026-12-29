@@ -6,6 +6,8 @@ import type { GameNames } from '@shared/names'
 import { CATEGORY_FR, hiddenPower, NATURE_FR, TYPE_FR, type TeamMonView } from '@shared/team'
 import { maxPpOf } from '@shared/itemUse'
 import { gameDex } from './gameData'
+import { abilityNow } from './rulesAdapt'
+import { abilityFr } from './abilityNames'
 import { formOf } from '@shared/unown'
 import { computeStats } from './dex'
 import { itemLabel, itemNumberOf } from './bagUse'
@@ -48,7 +50,7 @@ export function teamMonView(p: StoredMon, names: GameNames | null): TeamMonView 
       nature: NATURE_FR[nat.id] ?? nat.name,
       natureUp: nat.plus as StatId | undefined,
       natureDown: nat.minus as StatId | undefined,
-      ability: gameDex.abilities.get(p.ability).name || p.ability,
+      ability: abilityFr(abilityNow(p.species, p.ability), names),
       heldItem: p.heldItem ? itemLabel(p.heldItem, names) : undefined,
       heldItemNum: p.heldItem ? itemNumberOf(p.heldItem) || undefined : undefined,
       hp: p.currentHp,

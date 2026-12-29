@@ -7,11 +7,13 @@ import { tr, trLang } from '@shared/lang/tr'
 import type { RomImportResult } from '@shared/rom'
 import type { FolderReport, FolderState } from '@shared/romFolder'
 import { refreshLang } from './gameLang'
+import { importUltra, ultraView } from './n3ds/ultraStore'
 import { dsView, importDs } from './nds/dsStore'
 import { scanFolder } from './romFolder'
 import { applyFolder } from './romFolderApply'
 import { importRomFile } from './romImport'
 import { listRomEntries } from './romStore'
+import { syncUltra } from './ultraSync'
 import { importUnys } from './unysImport'
 
 const file = (): string => join(app.getPath('userData'), 'romfolder.json')
@@ -40,8 +42,11 @@ async function read(event: IpcMainInvokeEvent, folder: string): Promise<FolderSt
     ds: dsView,
     importRom: (p) => importRomFile(p, () => send(IPC.romExtract)),
     importDs,
+    ultra: async () => ultraView(),
+    importUltra,
     importUnys
   })
+  await syncUltra()
   await refreshLang()
   last = report
   return state()

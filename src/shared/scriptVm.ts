@@ -152,7 +152,7 @@ export interface VmHost {
   trainerSight?: (trainerId: number) => void // le dresseur vous repère : musique de rencontre
   trainerBattle?: (trainerId: number, second?: number, canLose?: boolean) => Promise<boolean> // combat de dresseur ; vrai = victoire ; second = 2e dresseur (combat double à deux adversaires) ; canLose = la défaite ne renvoie pas au Centre
   hillBattle?: () => Promise<boolean> // Butte d'entraînement (trainerbattle de type 12) : texte, combat, suite ; faux = défi perdu, le script s'arrête
-  pyramidBattle?: () => Promise<number | null> // Pyramide de Combat (trainerbattle de type 9) : null = gagné (ou déjà battu) ; sinon script à suivre (défi perdu)
+  pyramidBattle?: () => Promise<number | null | undefined> // Pyramide de Combat (trainerbattle de type 9) : undefined = pas dans la Pyramide (combat normal, le rival à Kanto) ; null = gagné (ou déjà battu) ; sinon script à suivre (défi perdu)
   pairWith?: (trainerId: number) => number[] | null // Émeraude : arguments du trainerbattle de l'autre dresseur qui voit le joueur en même temps (null = combat seul)
   canDouble?: () => Promise<boolean> // au moins 2 monstres en forme (combat double) ; absent = on suppose que oui
   rematch?: (trainerId: number, type: number, flags: Set<number>) => number // réglage « Dresseurs reset » : dresseur à affronter (0 = pas de revanche)
@@ -496,8 +496,10 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
           }
           if (a[0] === 9 && host.pyramidBattle) {
             const lost = await host.pyramidBattle()
-            if (lost !== null) cur = at(lost)
-            break
+            if (lost !== undefined) {
+              if (lost !== null) cur = at(lost)
+              break
+            }
           }
           // a = [type, numéro du dresseur, 0, ...pointeurs en deux demi-mots]
           const ptr = (i: number): number => ((a[i] | (a[i + 1] << 16)) >>> 0)
@@ -553,7 +555,9 @@ export async function runScript(ir: ScriptIR, entry: number, state: ScriptState,
               await (host.showText ?? host.message)(textAt(ptrB(3)))
               await host.waitButton?.()
             }
-            const won = host.trainerBattle ? await host.trainerBattle(id, b ? b[1] : undefined) : true
+            // rival avec soin après (a[2], bit 0 : le labo) : la défaite ne renvoie pas au Centre, le script continue et soigne
+            const canLose = a[0] === 9 && (a[2] & 1) !== 0
+            const won = !host.trainerBattle ? true : await (canLose ? host.trainerBattle(id, undefined, true) : host.trainerBattle(id, b ? b[1] : undefined))
             if (!won) {
               if (a[0] !== 9) return // défaite : le script s'arrête
               await (host.showText ?? host.message)(textAt(ptr(5))) // le rival gagne : l'histoire continue

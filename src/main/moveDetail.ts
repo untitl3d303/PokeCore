@@ -10,6 +10,7 @@ import { loadGameNames } from './frNames'
 import { activeRom, activeRomPath } from './romStore'
 import { readMoveDescs } from './gbaMoveDescs'
 import { anyNames } from './nds/dsFallback'
+import { gen7Data } from './n3ds/gen7Data'
 import { fromPlatine } from './source/platine'
 import { readGen4DexTexts } from './nds/gen4/gen4Dex'
 import type { NdsRom } from './nds/ndsRom'
@@ -44,7 +45,7 @@ export async function moveDetails(keys: MoveKey[]): Promise<(MoveDetail | null)[
     const m = gameDex.moves.get(typeof key === 'number' ? byNum!.get(key) ?? '' : key)
     if (!m.exists) return null
     // les attaques au-delà de la ROM de la région (Random) prennent le texte de la ROM DS
-    const desc = descs[m.num] || ds?.moveDescs[m.num] || m.shortDesc || m.desc || ''
+    const desc = descs[m.num] || ds?.moveDescs[m.num] || gen7Data()?.moveTexts[m.num] || m.shortDesc || m.desc || ''
     return {
       id: m.id,
       name: names?.moves[m.num] || m.name,

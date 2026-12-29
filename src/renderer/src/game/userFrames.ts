@@ -64,8 +64,8 @@ async function composeTextbox(base: string, frame: string): Promise<string> {
 }
 
 /** Boîte de texte du combat avec le cadre choisi ; `base` telle quelle sans choix, ou en attendant. */
-export function useUserTextbox(base: string | null | undefined, menu: string | null | undefined): string | null | undefined {
-  const chosen = useUserFrame(menu)
+export function useUserTextbox(base: string | null | undefined, menu: string | null | undefined, from?: Region): string | null | undefined {
+  const chosen = useUserFrame(menu, from)
   const key = base && chosen && chosen !== menu ? `${chosen}|${base}` : null
   const [done, setDone] = useState<{ key: string; url: string } | null>(null)
   useEffect(() => {
@@ -82,12 +82,9 @@ export function useUserTextbox(base: string | null | undefined, menu: string | n
 }
 
 /** `base` : le cadre habituel du jeu en cours ; rendu tel quel sans choix, hors GBA, ou en attendant. */
-export function useUserFrame<T extends string | null | undefined>(base: T): T | string {
-  const n = useSyncExternalStore(subscribeDisplay, () => {
-    const r = getPlayRegion()
-    return r === 'kanto' || r === 'hoenn' ? getDisplay().frames[r] : 0
-  })
-  const region = getPlayRegion()
+export function useUserFrame<T extends string | null | undefined>(base: T, from?: Region): T | string {
+  const region = from ?? getPlayRegion() // `from` : cadres empruntés à un autre jeu (framePack)
+  const n = useSyncExternalStore(subscribeDisplay, () => (region === 'kanto' || region === 'hoenn' ? getDisplay().frames[region] : 0))
   const list = useSyncExternalStore(subscribe, () => lists.get(region))
   useEffect(() => {
     if (n) loadUserFrames(region)

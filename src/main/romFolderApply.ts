@@ -10,6 +10,8 @@ export interface SlotStore {
   ds: () => Promise<{ status: string; code?: string }>
   importRom: (path: string) => Promise<RomImportResult>
   importDs: (path: string) => Promise<{ ok: boolean }>
+  ultra: () => Promise<{ status: string; code?: string }>
+  importUltra: (path: string) => Promise<{ ok: boolean }>
   importUnys: (path: string) => Promise<RomImportResult>
 }
 
@@ -27,6 +29,8 @@ export async function applyFolder(report: FolderReport, lang: 'fr' | 'en', store
     await fill(of(slot, held), async (p) => (await store.importRom(p)).status === 'ok')
   }
   if (ds.status !== 'ok') await fill(of('ds', ds), async (p) => (await store.importDs(p)).ok)
+  const ultra = await store.ultra()
+  if (ultra.status !== 'ok') await fill(of('ultra', ultra), async (p) => (await store.importUltra(p)).ok)
   // Unys : sa région a sa propre case (Blanche 2 seulement).
   const unys = regions.find((e) => e.region === 'unys')
   if (UNYS_PLAYABLE && unys?.status !== 'ok') {

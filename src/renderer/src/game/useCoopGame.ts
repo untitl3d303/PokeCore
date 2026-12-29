@@ -71,7 +71,7 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
     const r = coop.settings.random
     // Rejoindre une sauvegarde coop impose les règles en cours, y compris à une sauvegarde déjà commencée.
     if (!coop.keepRun) {
-      const rules = { ...coop.settings, random: r ? { ...r, seed: playerSeed(r, coop.me) } : null }
+      const rules = { ...coop.settings, battleRules: coop.settings.battleRules ?? ('game' as const), mega: coop.settings.mega ?? false, random: r ? { ...r, seed: playerSeed(r, coop.me) } : null }
       void window.api.setRun(rules).then(() => window.api.forceGroupRules(rules))
     }
     setRoom({ me: coop.me, players: coop.players, teams: coop.teams, settings: coop.settings })
@@ -100,6 +100,8 @@ export function useCoopGame(coop: CoopLaunch | null | undefined, badgeBase: () =
       if (prev && JSON.stringify(prev.settings) !== JSON.stringify(next.settings)) {
         const { random: _r, mode: _m, ...rest } = next.settings
         void window.api.setRun(rest).then(() => alive && push()) // bonus coupé ou allumé : affichage à jour tout de suite
+        if (prev.settings.battleRules !== next.settings.battleRules) void window.api.setBattleRules(next.settings.battleRules ?? 'game')
+        if (prev.settings.mega !== next.settings.mega) void window.api.setSaveMega(next.settings.mega === true)
       }
       setRoom({ me: coop.me, players: names, teams: next.settings.teams ? teamsOf(next) : undefined, settings: next.settings })
       s.setPlayers(names)

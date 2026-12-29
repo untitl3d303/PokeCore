@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.9.0
+- Combats 3D avec Ultra-Soleil
+- Générations 6 et 7
+- Méga-Évolutions
+- Styles de combat réglables
+- Combats du rival rétablis
+- Balls spéciales corrigées
+
 ## 0.8.17
 - Sols fissurés d'Émeraude corrigés
 - Virages à vélo corrigés

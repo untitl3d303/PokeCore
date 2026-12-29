@@ -3,7 +3,8 @@
 import { tr } from './lang/tr'
 
 // « oldest » : image de la plus ancienne génération disponible (GBA jusqu'à 386, DS ensuite) ; « ds » : DS pour tous.
-export type SpriteSource = 'oldest' | 'ds'
+// « usum » : combats affichés en 3D avec Ultra-Soleil ; hors combat, comme « ds » (ou « oldest » sans ROM DS).
+export type SpriteSource = 'oldest' | 'ds' | 'usum'
 
 export interface DsRomView {
   status: 'none' | 'ok' | 'missing' // missing = fichier déplacé, supprimé ou changé
@@ -11,6 +12,7 @@ export interface DsRomView {
   code?: string
   path?: string
   sprites: SpriteSource
+  usum?: boolean // ROM d'Ultra-Soleil présente : le choix « usum » est permis
 }
 
 export interface DsCry {

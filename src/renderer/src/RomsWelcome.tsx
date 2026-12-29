@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { APP_NAME } from '@shared/constants'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { tr } from '@shared/lang/tr'
-import { missingRoms, type RomKind } from '@shared/romKinds'
+import { missingRoms, ROMS_ASKED, romsAsked, welcomeRoms, type RomKind } from '@shared/romKinds'
 import RomStep from './RomStep'
 import HudFrame from './ui/HudFrame'
 import { useMenuNav } from './ui/useMenuNav'
 
-// Version 0.7 : Émeraude est jouable. À l'ouverture du lanceur, on demande une fois à ceux qui jouaient déjà les ROM
-// qui leur manquent, et seulement celles-là (Émeraude, Blanc 2, ou les deux). « Plus tard » ne redemande pas.
+// À l'ouverture du lanceur, on demande une fois à ceux qui jouaient déjà les ROM qui leur manquent, et seulement
+// celles-là. « Plus tard » ne redemande pas. Quand c'est redemandé : shared/romKinds (welcomeRoms).
 const ASKED_KEY = 'pokecoop-roms-asked'
-const ASKED = '0.7'
+
+function askedMark(): string | null {
+  return localStorage.getItem(ASKED_KEY)
+}
 
 export function isRomsAsked(): boolean {
   try {
-    return localStorage.getItem(ASKED_KEY) === ASKED
+    return romsAsked(askedMark())
   } catch {
     return true
   }
@@ -22,7 +24,7 @@ export function isRomsAsked(): boolean {
 
 export function markRomsAsked(): void {
   try {
-    localStorage.setItem(ASKED_KEY, ASKED)
+    localStorage.setItem(ASKED_KEY, ROMS_ASKED)
   } catch {
     // stockage indisponible
   }
@@ -39,11 +41,12 @@ export default function RomsWelcome({ onDone }: { onDone: () => void }) {
     onDone()
   }
   const check = async (): Promise<RomKind[]> => {
-    const [gba, ds] = await Promise.all([window.api.romEntries().catch(() => []), window.api.getDsRom().catch(() => null)])
-    return missingRoms(gba, ds?.status === 'ok', HOENN_PLAYABLE)
+    const [gba, ds, ultra] = await Promise.all([window.api.romEntries().catch(() => []), window.api.getDsRom().catch(() => null), window.api.getUltraRom().catch(() => null)])
+    return missingRoms(gba, ds?.status === 'ok', HOENN_PLAYABLE, !ultra || ultra.status === 'ok')
   }
   useEffect(() => {
-    void check().then((l) => {
+    void check().then((all) => {
+      const l = welcomeRoms(askedMark(), all)
       if (l.length === 0) return done()
       setMissing(l)
       setLeft(l)
@@ -57,7 +60,7 @@ export default function RomsWelcome({ onDone }: { onDone: () => void }) {
       <HudFrame />
       <div className="hud-menu relative flex max-h-full w-full max-w-xl flex-col gap-4 overflow-y-auto rounded-2xl border-2 border-slate-700 bg-slate-950/60 p-6">
         <h1 className="text-xl font-semibold tracking-wide text-[var(--accent)]">
-          {missing.includes('hoenn') ? tr(`${APP_NAME} 0.7 : Hoenn est arrivé`, `${APP_NAME} 0.7: Hoenn is here`) : tr('D’autres ROM à ajouter', 'More ROMs to add')}
+          {missing.includes('ultra') ? tr('Combats en 3D : ajoute Ultra-Soleil ou Ultra-Lune', '3D battles: add Ultra Sun or Ultra Moon') : tr('D’autres ROM à ajouter', 'More ROMs to add')}
         </h1>
         <p className="text-sm text-slate-300">
           {missing.length > 1

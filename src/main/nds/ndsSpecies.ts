@@ -49,7 +49,8 @@ export interface NdsLearnMove {
 
 const RECORD_SIZE = 0x4c
 
-function parse(b: Buffer): NdsSpecies {
+/** fiche d'espèce ; la 7e génération range les mêmes champs aux mêmes places (main/n3ds/gen7Data) */
+export function parse(b: Buffer): NdsSpecies {
   const ev = b.readUInt16LE(0x0a)
   const bits = (n: number): number => (ev >> (n * 2)) & 3
   const tmBits: boolean[] = []

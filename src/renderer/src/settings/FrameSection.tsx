@@ -3,10 +3,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { DS_DIALOG } from '@shared/dsUi'
 import { isDsRegion, REGIONS, type Region } from '@shared/game'
 import { tr } from '@shared/lang/tr'
-import { getPlayRegion } from '../game/neighbors'
+import { useFrameRegion } from '../game/framePack'
 import { useUserFrames } from '../game/userFrames'
 import { getDisplay, saveDisplay, subscribeDisplay } from './displayStore'
-import { Chips, Row } from './Section'
+import { Chips } from './Section'
 
 const ZOOM = 2 // entier : tous les pixels gardent la même taille
 const { left, stretch, right } = DS_DIALOG.slices
@@ -82,16 +82,22 @@ export function FrameGrid({ region, frames, chosen, onPick }: { region: Region; 
 
 function Picker({ regions }: { regions: Region[] }) {
   const display = useSyncExternalStore(subscribeDisplay, getDisplay)
-  const [picked, setPicked] = useState<Region>(() => (regions.includes(getPlayRegion()) ? getPlayRegion() : regions[0]))
-  const region = regions.includes(picked) ? picked : regions[0]
+  const shown = useFrameRegion() // jeu dont les cadres sont affichés
+  const [picked, setPicked] = useState<Region | null>(null)
+  const region = picked && regions.includes(picked) ? picked : regions.includes(shown) ? shown : regions[0]
   const frames = useUserFrames(region)
   const games = REGIONS.filter((r) => regions.includes(r.id)).map((r): [Region, string] => [r.id, r.game])
   return (
     <>
+      {/* les boutons sous le texte : à côté, la fenêtre de 960x640 coupait les derniers jeux */}
       {games.length > 1 && (
-        <Row label={tr('Jeu', 'Game')} help={tr('Chaque jeu garde son cadre.', 'Each game keeps its own frame.')}>
+        <div className="flex flex-col gap-2 border-t border-[var(--hud-dim)] py-2">
+          <div>
+            <div className="font-semibold">{tr('Jeu', 'Game')}</div>
+            <div className="text-xs text-slate-400">{tr('Chaque jeu garde son cadre.', 'Each game keeps its own frame.')}</div>
+          </div>
           <Chips options={games} value={region} onPick={setPicked} />
-        </Row>
+        </div>
       )}
       <div className="border-t border-[var(--hud-dim)] pt-2">
         {frames ? (

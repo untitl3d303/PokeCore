@@ -45,7 +45,7 @@ export function dsVmFiles(rom: NdsRom): VmFiles {
 const SPREAD = new Set<number>([TARGET.allAdjacent, TARGET.adjacentFoes, TARGET.all, TARGET.field, TARGET.foeSide, TARGET.userSide, TARGET.userParty])
 let targets: Map<number, string> | null = null
 function showdownTarget(move: number): string | undefined {
-  targets ??= new Map(Dex.forGen(LAST_GEN).moves.all().map((m) => [m.num, m.target]))
+  targets ??= new Map(Dex.forGen(Math.min(5, LAST_GEN)).moves.all().map((m) => [m.num, m.target]))
   return targets.get(move)
 }
 

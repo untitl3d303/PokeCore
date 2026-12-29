@@ -5,13 +5,16 @@ import { cacheDirFor } from './mapCache'
 import { activeRom } from './romStore'
 import { anyKey, anySpecies } from './nds/dsFallback'
 import { withDsGrowth } from './nds/dsMerge'
+import { with7Growth } from './n3ds/gen7Merge'
 import { platineGrowth } from './source/platine'
 import { unysGrowth } from './unysSource'
 
 let loaded: { key: string; data: GrowthData } | null = null
 
 // Taux de capture, XP donnée et courbe de croissance (lus dans la ROM, voir gbaBaseStats.ts).
-export async function loadGrowth(): Promise<GrowthData | null> {
+export const loadGrowth = async (): Promise<GrowthData | null> => with7Growth(await regionGrowth())
+
+async function regionGrowth(): Promise<GrowthData | null> {
   const sinnoh = (await platineGrowth()) ?? (await unysGrowth())
   if (sinnoh) return sinnoh
   const rom = await activeRom()

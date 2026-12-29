@@ -27,6 +27,10 @@ const panel = (a: number): string => `rgb(var(--hud-panel-rgb) / ${a})`
 const INK = '#cfd1d6'
 const EDGE = 'drop-shadow(0 0 0.15cqw rgb(var(--hud-rgb) / 0.55)) drop-shadow(0 0 1cqw rgb(var(--hud-rgb) / 0.4))'
 const EDGE_TEXT = '0 0 0.15cqw rgb(var(--hud-rgb) / 0.55), 0 0 1cqw rgb(var(--hud-rgb) / 0.4)'
+// contour sombre des chiffres posés sans fond : lisibles aussi sur un décor clair (un seul tour, deux font un pavé noir)
+const DARK = ['0.25cqw 0', '-0.25cqw 0', '0 0.25cqw', '0 -0.25cqw']
+const OUTLINE = DARK.map((at) => `drop-shadow(${at} 0 rgb(0 0 0 / 0.9))`).join(' ')
+const OUTLINE_TEXT = DARK.concat(DARK).map((at) => `${at} 0.15cqw #000`).join(', ')
 const SKEW = 'skewX(-20deg)'
 const UNSKEW = 'skewX(20deg)'
 const X0 = 7 // bord gauche des bandeaux en haut du cadre (cqw)
@@ -77,15 +81,15 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
   // agrandissement des pixels du nom, repris par les symboles (sexe, Shiny)
   const k = font ? pixelScale(font, px(NAME_SIZE)) : Math.max(1, Math.round(px(NAME_SIZE) / 12))
   // texte : en pixels si la police est là, sinon Bahnschrift (couleur « --variable » = couleur du thème)
-  const text = (s: string, cqw: number, color = INK): React.JSX.Element =>
+  const text = (s: string, cqw: number, color = INK, outline = false): React.JSX.Element =>
     font ? (
-      <PixelText font={font} text={s} px={px(cqw)} color={color} style={{ filter: EDGE }} />
+      <PixelText font={font} text={s} px={px(cqw)} color={color} style={{ filter: outline ? OUTLINE : EDGE }} />
     ) : (
       <span
         style={{
           fontSize: `${cqw / 0.7}cqw`,
           color: color.startsWith('--') ? `rgb(var(${color}))` : color,
-          textShadow: EDGE_TEXT,
+          textShadow: outline ? OUTLINE_TEXT : EDGE_TEXT,
           whiteSpace: 'nowrap'
         }}
       >
@@ -167,7 +171,7 @@ export default function HudHealthBox({ mon, side, caught }: Props) {
         </div>
         {/* PV en chiffres (joueur) ou pourcentage (adversaire), sans fond */}
         <div style={{ position: 'relative', marginTop: '1.4cqw', paddingRight: '12cqw', display: 'flex', justifyContent: 'flex-end' }}>
-          {text(foe ? `${pct}%` : `${mon.hp}/${mon.maxHp}`, 4.2)}
+          {text(foe ? `${pct}%` : `${mon.hp}/${mon.maxHp}`, 4.2, INK, true)}
         </div>
         {!foe && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '1.4cqw', marginTop: '0.8cqw', padding: '0 14cqw 0 1cqw' }}>

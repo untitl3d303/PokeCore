@@ -21,6 +21,10 @@ import { loadSave } from './saveStore'
 import { platinumRom } from './sinnohData'
 import { allyTrainer, demoTrainer } from './sinnohPartner'
 import { isSinnoh } from './sinnohPlay'
+import { isGen4Style } from '@shared/battleStyle'
+import { gen4SceneOf } from '@shared/battleTerrain'
+import { gameRegion } from './battleStyle'
+import { gen4StyleRom, regionTerrain } from './battleStyleAssets'
 
 const encodeTrainer = (t: TrainerSprite | null): G4Trainer | null => t && { poses: t.poses.map((p) => dsPng(p)), sequences: t.sequences }
 export const g4Image = (img: Img, x = 0, y = 0): G4Image => ({ src: dsPng(img), w: img.width, h: img.height, x, y })
@@ -38,13 +42,18 @@ export function sinnohBattleChoice(rom: NdsRom, q: G4SceneQuery, hour = new Date
 
 /** null hors de Sinnoh ou sans ROM Platine. */
 export async function sinnohScene(q: G4SceneQuery): Promise<G4SceneData | null> {
-  const rom = isSinnoh() ? await platinumRom() : null
-  if (!rom || !q || !Number.isInteger(q.group) || !Number.isInteger(q.index)) return null
-  const choice = sinnohBattleChoice(rom, q)
+  if (!q || !Number.isInteger(q.group) || !Number.isInteger(q.index)) return null
+  // style d'un autre jeu : son décor, au même genre de lieu ; dresseurs et héros restent ceux du jeu joué
+  const elsewhere = q.style !== undefined && q.style !== gameRegion()
+  const rom = isGen4Style(q.style) ? await gen4StyleRom(q.style) : isSinnoh() ? await platinumRom() : null
+  if (!rom) return null
+  const choice = elsewhere ? gen4SceneOf(await regionTerrain(q.group, q.index, q.grass === true, q.water === true, q.tile), new Date().getHours()) : sinnohBattleChoice(rom, q)
   const platform = (side: 'player' | 'enemy'): G4Image => {
     const p = battlePlatform(rom, choice.ground, side, choice.time)
     return g4Image(p, PLATFORM[side].x + p.x, PLATFORM[side].y + p.y)
   }
+  const scene = { bg: dsPng(battleBackground(rom, choice.bg, choice.time)), platforms: { player: platform('player'), enemy: platform('enemy') } }
+  if (elsewhere) return { ...scene, foes: [], back: null, partner: null }
   const female = (await loadSave()).intro?.gender === 1
   const data = readDsTrainers(rom)
   const classOf = (trainer: number): number | undefined => dsTowerClassOf(trainer) ?? data.trainers[trainer]?.cls
@@ -57,8 +66,7 @@ export async function sinnohScene(q: G4SceneQuery): Promise<G4SceneData | null> 
   const demo = q.demo ? await demoTrainer() : null
   const ally = q.partner ? allyTrainer() : null
   return {
-    bg: dsPng(battleBackground(rom, choice.bg, choice.time)),
-    platforms: { player: platform('player'), enemy: platform('enemy') },
+    ...scene,
     foes,
     back: demo === null ? back(undefined, female) : isHgss(rom) ? back(undefined, !female) : back(classOf(demo), data.female?.[classOf(demo) ?? 0] ?? !female),
     partner: ally === null ? null : back(classOf(ally), data.female?.[classOf(ally) ?? 0] ?? false)

@@ -60,7 +60,7 @@ export const hasAnim = (rom: NdsRom, i: Instance): boolean => i.p.model.parts.so
 
 /** Tout ce que les terrains voisins posent, avec sa place dans le monde. */
 export function instances(rom: NdsRom, land: number, area: number, cx: number, cz: number, altitude: number): Instance[] {
-  return landScene(rom, land, area).map((p) => ({
+  return landScene(rom, land, area).filter((p) => !p.lift).map((p) => ({
     p,
     pos: [cx + p.pos[0], p.pos[1] + (p.terrain ? altitude : 0), cz + p.pos[2]],
     area,

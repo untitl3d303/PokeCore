@@ -5,6 +5,8 @@ import { NATIONAL_COUNT } from '@shared/dexOrder'
 import type { DsCry } from '@shared/dsRom'
 import { MAX_SPECIES } from '@shared/randomizer/options'
 import { platinumRom } from '../sinnohData'
+import { GEN7_FIRST, gen7Path } from '../n3ds/gen7Data'
+import { cry7 } from '../n3ds/soundIpc'
 import { openCries, type Cries } from './cry'
 import { isUnys } from '../sinnohPlay'
 import { dsCry, dsKey, dsNames, dsRom, dsSpecies, spriteSource } from './dsStore'
@@ -72,7 +74,7 @@ export async function anyKey(): Promise<string> {
 
 /** ROM DS qui fournit les images de ce monstre ; null = images de la GBA. */
 export async function monImageRom(num: number): Promise<NdsRom | null> {
-  if (num < 1 || num > MAX_SPECIES) return null
+  if (num < 1 || num > MAX_SPECIES || num >= GEN7_FIRST) return null // 650 et plus : modèles d'Ultra-Soleil (n3ds/stills)
   const source = await spriteSource()
   if (num <= NATIONAL_COUNT) return source === 'ds' ? dsRom() : null
   if (num > PLATINUM_LAST) return dsRom()
@@ -82,6 +84,7 @@ export async function monImageRom(num: number): Promise<NdsRom | null> {
 
 /** Cri d'un monstre récent ; null = silence. */
 export async function anyCry(num: number): Promise<DsCry | null> {
+  if (num >= GEN7_FIRST) return gen7Path() ? cry7(num) : null // générations 6 et 7 : Ultra-Soleil (650 à 721 seulement)
   if (num <= NATIONAL_COUNT || num > PLATINUM_LAST) return dsCry(num)
   const rom = await monImageRom(num)
   if (!rom || rom === (await dsRom())) return dsCry(num)

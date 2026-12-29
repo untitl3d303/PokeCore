@@ -32,8 +32,11 @@ export function DsDialogFrame({ skin, text, waiting }: { skin: DsSkin; text: str
   const fit = useFit(slot)
   const arrow = useArrowFrame(waiting)
   const sign = useSignBoard()
-  const bubble = useUnysBox() // Unys : cri, pensée ou message système ; 0 ailleurs
-  const tailAt = useUnysTail() // Unys : queue de la bulle ; null ailleurs
+  const unysSkin = 'unys' in skin // cadres empruntés : les bulles de Blanc 2 restent les siennes
+  const bubbleAt = useUnysBox()
+  const bubble = unysSkin ? bubbleAt : 0 // Unys : cri, pensée ou message système ; 0 ailleurs
+  const tailPos = useUnysTail() // Unys : queue de la bulle ; null ailleurs
+  const tailAt = unysSkin ? tailPos : null
   const img = useMemo(() => {
     const out = canvas(W, H)
     if (sign) {

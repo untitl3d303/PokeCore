@@ -14,6 +14,7 @@ interface Props {
   sceneW: number
   sceneH: number
   onDone: () => void
+  onMon?: (scale: number) => void // combat 3D : taille du monstre sauvage, qui n'est pas dessiné ici
 }
 
 const S = 4 // résolution de dessin : 4 pixels écran par pixel de la console
@@ -28,7 +29,7 @@ function load(src: string): Promise<HTMLImageElement> {
 }
 
 // Dessine l'animation de capture par-dessus le décor : balle, étincelles et monstre sauvage qui rétrécit.
-export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, foeSize = 64, geometry, sceneW, sceneH, onDone }: Props) {
+export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, foeSize = 64, geometry, sceneW, sceneH, onDone, onMon }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -59,6 +60,7 @@ export default function CaptureAnimation({ ball, shakes, caught, ui, foeSrc, foe
         if (!alive) return
         const ms = performance.now() - start
         const f = ballFrame(params, geometry, ms)
+        onMon?.(f.foe.visible ? f.foe.scale : 0)
         ctx.clearRect(0, 0, sceneW * S, sceneH * S)
         // monstre sauvage : il blanchit puis rétrécit dans la balle (et revient si elle s'ouvre)
         if (foe && wctx && f.foe.visible && f.foe.scale > 0) {

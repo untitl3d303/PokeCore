@@ -520,3 +520,6 @@ html.hud[data-hud-color='green'] {
 .chat-scroll.chat-scroll::-webkit-scrollbar-thumb { border: 0; border-radius: 3px; background: transparent; }
 .chat-scroll.chat-scroll:hover::-webkit-scrollbar-thumb,
 .chat-scroll.chat-scroll-on::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.22); }
+
+/* Plein écran : une case vide (catégorie du Sac sans objet) reste lisible sur le terrain */
+.hud-plein-menu button:disabled { opacity: 0.7; background-color: rgb(2 6 23 / 0.62) !important; }

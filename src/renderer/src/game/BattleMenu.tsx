@@ -6,7 +6,7 @@ import { isBackKey } from './controls'
 import { TYPE_COLOR, type BattleAction, type BattleView, type SafariAct } from '@shared/battle'
 import { useSyncExternalStore } from 'react'
 import { getDisplay, subscribeDisplay } from '../settings/displayStore'
-import { BALL_IDS } from '@shared/catch'
+import { menuBalls } from '@shared/balls'
 import { UI_MSG } from '@shared/lang/uiMsg'
 import { getLang, subscribeLang } from '../settings/langStore'
 import { audio } from '../audio'
@@ -19,7 +19,9 @@ import GbaTextbox from './GbaTextbox'
 import DsBattleBand, { dsType } from './DsBattleBand'
 import { useDsSkin } from './dsSkin'
 import { useUnysKit } from './unysKit'
+import { useBandSkins, useBandUi, useFrameRegion } from './framePack'
 import { UnysBandView } from './unysBattleView'
+import MegaToggle from './MegaToggle'
 import { UnysBattleBag, UnysBattleLearn, UnysBattleParty } from './unysBattleMenus'
 import { DS_TYPES } from '@shared/dsUi'
 import type { DsChip } from '@shared/dsDock'
@@ -68,6 +70,8 @@ interface Props {
   // écrans Équipe et Sac de la ROM, dessinés sur tout l'écran de combat (screenSlot)
   menus?: MenuScreens | null
   screenSlot?: HTMLElement | null
+  // combat 3D plein écran : menu en colonne et transparent (gbaSlot = zone en bas à droite)
+  plein?: boolean
 }
 
 type Screen = 'main' | 'moves' | 'party' | 'bag' | 'bagItems' | 'target' | 'ppMove' | 'blocks'
@@ -113,7 +117,7 @@ interface Entry {
 // Menu du combat : COMBAT / SAC / monstre / FUITE, puis le choix de l'attaque ou du monstre.
 // Au clavier : flèches, WASD ou ZQSD pour se déplacer, Entrée / Espace pour valider, Échap pour revenir,
 // et les chiffres 1 à 6 restent des raccourcis.
-export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot }: Props) {
+export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot, plein }: Props) {
   const [screen, setScreen] = useState<Screen>('main')
   const [cursor, setCursor] = useState(0)
   const [turned, setTurned] = useState<0 | 1 | 2>(0) // Blanc 2 rotatif : monstre en retrait dont on regarde les attaques
@@ -126,8 +130,11 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   const t = UI_MSG[useSyncExternalStore(subscribeLang, getLang)] // langue des libellés (réglage Texte)
   const glass = useSyncExternalStore(subscribeDisplay, () => getDisplay().modernHud)
   const ask = view.askSwitch
-  const ds = useDsSkin()
-  const unys = useUnysKit() // combat de Blanc 2 : bande, Sac et Équipe de sa ROM
+  const screenDs = useDsSkin()
+  const screenUnys = useUnysKit() // combat de Blanc 2 : Sac et Équipe de sa ROM
+  const { ds, unys } = useBandSkins(screenDs, screenUnys) // bande du bas : le pack de cadres choisi
+  const bandUi = useBandUi(ui ?? null)
+  const frameRegion = useFrameRegion()
   const hudBag = glass && Boolean(gbaSlot) // Sac moderne en 4 catégories, dans la bande du bas
   useEffect(() => {
     if (!hudBag) return
@@ -139,13 +146,15 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   }, [hudBag])
   const current: Screen = view.mustSwitch || ask?.picking ? 'party' : screen
   // Balles disponibles (stock > 0) ; la capture n'est possible que contre un monstre sauvage.
-  const balls = view.wild ? [...BALL_IDS, ...(view.extraBalls ?? []).map((b) => b.id)].filter((id) => (view.balls[id] ?? 0) > 0).map((id): [string, number] => [id, view.balls[id]]) : []
+  const balls = menuBalls(view)
   const ballName = (id: string): string => view.extraBalls?.find((b) => b.id === id)?.name ?? t.balls[id]
   const learn = view.learnPrompt
   const who = view.safari?.player ?? view.player?.name ?? '' // au Parc Safari, c'est le joueur qui agit
 
+  const [mega, setMega] = useState(false) // Méga demandée : allumée avant de choisir l'attaque
   const go = (s: Screen): void => {
     setScreen(s)
+    if (s !== 'moves') setMega(false)
     setCursor(0)
     setTurned(0)
   }
@@ -206,7 +215,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
       sub: `${t.types[m.type] ?? m.type} · PP ${m.pp}/${m.maxPp}${showEffect && m.mult !== undefined ? ` · ${t.effect(m.mult)}` : ''}`,
       color: TYPE_COLOR[m.type],
       disabled: m.disabled || m.pp === 0,
-      run: () => act({ type: 'move', index: i, ...(behind ? { rotate: behind.slot } : {}) })
+      run: () => act({ type: 'move', index: i, ...(behind ? { rotate: behind.slot } : {}), ...(mega && view.canMega ? { mega: true } : {}) })
     }))
   } else if (current === 'bag' && hudBag) {
     entries = BAG_CATEGORIES.map((c) => {
@@ -291,11 +300,11 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
 
   // cadres ROM : Équipe et Sac s'ouvrent en plein écran, avec leur propre clavier
   // Sinnoh, cinquième attaque : les écrans de la console
-  const dsLearn = !glass && ds?.menus?.sheet && screenSlot ? view.learnPrompt?.ds : undefined
-  const romScreen = !glass && (!!unys || (!!(ds?.menus || menus) && !!ui?.fontNormal && !!ui.font)) && !!screenSlot && !learn && !(ask && !ask.picking) && (current === 'party' || current === 'target' || current === 'bag')
+  const dsLearn = !glass && screenDs?.menus?.sheet && screenSlot ? view.learnPrompt?.ds : undefined
+  const romScreen = !glass && (!!screenUnys || (!!(screenDs?.menus || menus) && !!ui?.fontNormal && !!ui.font)) && !!screenSlot && !learn && !(ask && !ask.picking) && (current === 'party' || current === 'target' || current === 'bag')
 
   // Blanc 2, cinquième attaque : l'écran d'apprentissage de sa ROM
-  const unysLearn = unys && !glass ? view.learnPrompt?.moves : undefined
+  const unysLearn = screenUnys && !glass ? view.learnPrompt?.moves : undefined
 
   // « Voulez-vous changer de monstre ? » : le curseur démarre sur NON (case 2), le joueur va sur OUI lui-même.
   const askOpen = Boolean(ask && !ask.picking)
@@ -361,7 +370,8 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
           if (dsBand) return nextBox(dsBandBoxes(current === 'main' ? 'actions' : 'moves', entries.length), c, dir)
           if (unysBand && current === 'moves') return unysBandMove(c, dir, nMoves, Boolean(reserve))
           if (reserve) return sideNav(c, dir, nMoves)
-          return moveCursor(c, dir, entries.length, unysBand ? 4 : 2)
+          const column = plein && !reserve && (current === 'main' || current === 'moves' || current === 'bag')
+          return moveCursor(c, dir, entries.length, column ? 1 : unysBand ? 4 : 2)
         })
         return
       }
@@ -413,15 +423,16 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   )
   const link = 'mt-2 text-sm text-slate-300 underline'
 
-  if (unysLearn && unys && learn) return createPortal(<UnysBattleLearn kit={unys} mon={learn.mon} moves={unysLearn} onForget={(forget) => onAct({ type: 'learn', forget })} />, document.body)
-  if (dsLearn && screenSlot) return createPortal(<DsLearnMenu skin={ds as DsMenuSkin} learn={dsLearn} onAnswer={(forget) => onAct({ type: 'learn', forget })} />, screenSlot)
-  if (romScreen && unys && screenSlot) {
+  const megaButton = current === 'moves' && view.canMega && !learn && !askOpen ? <MegaToggle on={mega} slot={gbaSlot} right={plein} onToggle={() => (audio.se('select'), setMega((v) => !v))} /> : null
+  if (unysLearn && screenUnys && learn) return createPortal(<UnysBattleLearn kit={screenUnys} mon={learn.mon} moves={unysLearn} onForget={(forget) => onAct({ type: 'learn', forget })} />, document.body)
+  if (dsLearn && screenSlot) return createPortal(<DsLearnMenu skin={screenDs as DsMenuSkin} learn={dsLearn} onAnswer={(forget) => onAct({ type: 'learn', forget })} />, screenSlot)
+  if (romScreen && screenUnys && screenSlot) {
     return createPortal(
       current === 'bag' ? (
-        <UnysBattleBag kit={unys} balls={balls.map(([id, count]) => ({ key: id, name: ballName(id), count }))} items={view.items ?? []} onUse={(key) => entries.find((e) => e.key === key)?.run()} onBack={back} />
+        <UnysBattleBag kit={screenUnys} balls={balls.map(([id, count]) => ({ key: id, name: ballName(id), count }))} items={view.items ?? []} onUse={(key) => entries.find((e) => e.key === key)?.run()} onBack={back} />
       ) : (
         <UnysBattleParty
-          kit={unys}
+          kit={screenUnys}
           party={view.party.map((p, index) => ({ ...p, index })).filter((p) => !p.ally)}
           use={current === 'target' ? using : null}
           sendOut={Boolean(view.mustSwitch || ask?.picking)}
@@ -434,7 +445,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
     )
   }
   if (romScreen && ui && screenSlot) {
-    const Bag = ds?.menus ? DsBagMenu : RomBagMenu
+    const Bag = screenDs?.menus ? DsBagMenu : RomBagMenu
     const partyProps = {
       ui,
       menus: menus!, // l'écran DS ne s'en sert pas ; sans habillage DS, romScreen les exige
@@ -455,7 +466,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
           onUse={(key) => entries.find((e) => e.key === key)?.run()}
           onBack={back}
         />
-      ) : ds?.menus ? (
+      ) : screenDs?.menus ? (
         <DsPartyMenu {...partyProps} trapped={view.trapped} />
       ) : (
         <RomPartyMenu {...partyProps} />
@@ -466,6 +477,7 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
   if (hudBag && gbaSlot && !learn && !ask && (current === 'bag' || current === 'bagItems' || current === 'ppMove')) {
     return createPortal(
       <ModernTextbox
+        voile={plein}
         layout={current === 'bagItems' ? 3 : 1}
         lines={[current === 'ppMove' ? tr('Quelle attaque ?', 'Which move?') : tr("Quel type d'objet ?", 'What kind of item?')]}
         items={entries.map((en) => ({ label: en.text ?? '', icon: en.icon, note: en.note, center: en.center, color: en.color, disabled: en.disabled, onPick: en.run }))}
@@ -476,8 +488,9 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
     )
   }
   if (glass && gbaSlot && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
-    return createPortal(
+    return <>{megaButton}{createPortal(
       <ModernTextbox
+        voile={plein}
         layout={current === 'main' ? 1 : 2}
         lines={current === 'main' ? [tr(`Que doit faire ${who} ?`, `What will ${who} do?`)] : []}
         items={entries.map((en, i) => {
@@ -503,17 +516,17 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         onHover={setCursor}
       />,
       gbaSlot
-    )
+    )}</>
   }
   if (unys && !glass && gbaSlot && !learn && ask && !ask.picking) {
-    return createPortal(
+    return <>{megaButton}{createPortal(
       <UnysBandView kit={unys} band={{ kind: 'choice', labels: [t.yes, t.no], foe: [false, false], disabled: [false, false], cursor: selected, back: false }} labels={[t.yes, t.no]} onHover={setCursor} onPick={(i) => entries[i]?.run()} />,
       gbaSlot
-    )
+    )}</>
   }
   const bandEntry = (i: number): number => (reserve && i >= 4 ? nMoves + i - 4 : i)
   if (unys && !glass && gbaSlot && !learn && (current === 'main' || current === 'moves')) {
-    return createPortal(
+    return <>{megaButton}{createPortal(
       <UnysBandView
         kit={unys}
         band={
@@ -538,10 +551,10 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         onBack={current === 'moves' ? back : undefined}
       />,
       gbaSlot
-    )
+    )}</>
   }
   if (ds && gbaSlot && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
-    return createPortal(
+    return <>{megaButton}{createPortal(
       current === 'main' ? (
         <DsBattleBand
           skin={ds}
@@ -564,9 +577,9 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         />
       ),
       gbaSlot
-    )
+    )}</>
   }
-  if (!glass && gbaSlot && ui?.textbox && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
+  if (!glass && gbaSlot && bandUi?.textbox && !learn && !(ask && !ask.picking) && (current === 'main' || current === 'moves')) {
     const items = entries.map((en) => ({
       label: current === 'main' ? en.short ?? String(t.bigMain[en.key] ?? t.run) : gbaUpper(view.moves[entries.indexOf(en)]?.name ?? ''),
       disabled: en.disabled,
@@ -574,9 +587,10 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
     }))
     while (current === 'moves' && items.length < 4) items.push({ label: '-', disabled: false, onPick: () => undefined })
     const mv = current === 'moves' ? view.moves[selected] : undefined
-    return createPortal(
+    return <>{megaButton}{createPortal(
       <GbaTextbox
-        ui={ui}
+        ui={bandUi}
+        region={frameRegion}
         layout={current === 'main' ? 1 : 2}
         lines={current === 'main' ? [tr('Que doit faire', 'What will'), tr(`${gbaUpper(who)} ?`, `${gbaUpper(who)} do?`)] : []}
         items={items}
@@ -585,24 +599,33 @@ export default function BattleMenu({ view, onAct, gbaSlot, ui, menus, screenSlot
         info={mv ? { pp: mv.pp, maxPp: mv.maxPp, type: gbaUpper(t.types[mv.type] ?? mv.type) } : undefined}
       />,
       gbaSlot
-    )
+    )}</>
   }
 
   // « Voulez-vous changer de monstre ? » : petite fenêtre OUI/NON collée en haut à droite de la boîte de texte,
   // comme la console (fenêtre de combat 25,9 4x4 tuiles, réduite comme sur la carte) ; cadre ROM en GBA, menu HUD en moderne
   if (gbaSlot && ask && !ask.picking) {
-    return createPortal(
+    return <>{megaButton}{createPortal(
       <div className="pointer-events-none absolute inset-x-0 bottom-full" style={{ containerType: 'inline-size' }}>
         <div className="pointer-events-auto absolute bottom-0 right-0" style={glass ? { right: '0.5rem', bottom: '0.5rem' } : undefined}>
-          <ChoiceBox options={[t.yes, t.no]} cursor={selected} onHover={setCursor} onPick={(i) => entries[i]?.run()} unit="calc(100cqw / 240)" romUi={ui?.menu ? { frame: ui.menu, font: ui.fontNormal ?? null } : null} />
+          <ChoiceBox options={[t.yes, t.no]} cursor={selected} onHover={setCursor} onPick={(i) => entries[i]?.run()} unit="calc(100cqw / 240)" romUi={bandUi?.menu ? { frame: bandUi.menu, font: bandUi.fontNormal ?? null } : null} />
         </div>
+      </div>,
+      gbaSlot
+    )}</>
+  }
+  const body = <>{menuBody()}{megaButton}</>
+  // bande de texte (HUD ou GBA) qui remplit le bas de l'écran : Sac, équipe, cible, nouvelle attaque se dessinent
+  // dans sa moitié droite (le message reste visible à gauche), au lieu de sous l'écran
+  // plein écran : la liste a besoin de plus que la colonne du menu
+  if (gbaSlot && plein) {
+    return createPortal(
+      <div className="pointer-events-auto absolute bottom-0 right-0 overflow-y-auto px-3 pb-3" style={{ width: '170%', maxHeight: '195%', background: 'rgb(var(--hud-panel-rgb) / 0.8)' }}>
+        {body}
       </div>,
       gbaSlot
     )
   }
-  const body = menuBody()
-  // bande de texte (HUD ou GBA) qui remplit le bas de l'écran : Sac, équipe, cible, nouvelle attaque se dessinent
-  // dans sa moitié droite (le message reste visible à gauche), au lieu de sous l'écran
   if (gbaSlot) {
     return createPortal(
       <div className="flex h-full w-full justify-end p-2 pointer-events-none">

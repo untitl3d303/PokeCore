@@ -4,6 +4,7 @@ import type { MapConnection, MapData, WarpEvent } from '@shared/maps'
 import { DYNAMIC_MAP } from '../../../shared/dynamicWarp'
 import { SINNOH_HOME_ZONE, sinnohMapId } from '@shared/sinnoh'
 import { GEN4_CYCLING_ROAD_ZONE, isGen4Distortion } from '../../../shared/gen4Songs'
+import { LIFT_H, LIFT_W } from '../../../shared/dsLift'
 import type { NdsRom } from '../ndsRom'
 import { distortionLayout, type Layout } from './gen4DistortionMap'
 import { distortionArt } from './gen4DistortionArt'
@@ -13,10 +14,9 @@ import { distortionRides } from './gen4DistortionRides'
 import { readEvents, type Door } from './gen4Events'
 import { blockAltitude, readPlates, tileHeights } from './gen4Heights'
 import { ARCHIVES, readMatrix, readZoneHeaders, type MapMatrix, type ZoneHeader } from './gen4Maps'
-import { initIds, parseInitScripts } from './sinnohScenes'
-import { sinnohScripts } from './sinnohScripts'
+import { liftData } from './sinnohLift'
 import { readZone, zoneBlocks, type ZoneMap } from './gen4Zone'
-import { cellOf, relief, wallCodes } from './sinnohTiles'
+import { cellOf, openEdges, relief, wallCodes } from './sinnohTiles'
 import { isHgss } from '../hgss/hgssRom'
 import { spinCells } from '../hgss/hgssSpin'
 
@@ -103,13 +103,6 @@ export function heightsOf(rom: NdsRom, m: MapMatrix, map: ZoneMap): number[][] {
   })
 }
 
-/** Salle à plateforme élévatrice (Ligue, Île de Fer...) : son sol monte, les hauteurs fixes ne disent rien. */
-function hasLift(rom: NdsRom, zone: ZoneHeader): boolean {
-  const ids = initIds(parseInitScripts(rom.narc(ARCHIVES.scripts)[zone.initScripts]))
-  if (!ids.length) return false
-  return Object.values(sinnohScripts(rom, zone.id, ids).ir.scripts).some((code) => code.some((i) => i[0] === 'dslift'))
-}
-
 export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
   const w = world(rom)
   const zone = w.zones[zoneId]
@@ -135,9 +128,11 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
   const ledges = cells.map((c) => c.ledge)
   // Monde Distorsion : des plateformes à plat, sans relief
   const layout = isGen4Distortion(zoneId) ? distortionLayout(rom, zone) : null
-  const { elevations, lift, liftOver, cliffs } = relief(layout ? map.tiles.map(() => []) : heightsOf(rom, m, map), map.tiles, collision, width, true)
+  const heights = layout ? map.tiles.map(() => []) : heightsOf(rom, m, map)
+  const { elevations, lift, liftOver, cliffs } = relief(heights, map.tiles, collision, width, true)
   const flags = w.flags(zoneId)
-  const lifted = !isHgss(rom) && hasLift(rom, zone)
+  const dsLift = liftData(rom, zoneId, (x, y) => heights[y * width + x][0])
+  const edges = dsLift ? openEdges(cliffs, width, dsLift.x, dsLift.y, LIFT_W, LIFT_H) : cliffs
   return {
     width,
     height,
@@ -148,7 +143,8 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
     liftOver,
     owned: map.tiles.some((t) => !t) ? map.tiles.map((t) => (t ? 1 : 0)) : undefined,
     wildAttr: cells.map((c) => c.attr),
-    walls: wallCodes(cells.map((c, i) => c.closed | (lifted ? 0 : cliffs[i])), width),
+    walls: wallCodes(cells.map((c, i) => c.closed | edges[i]), width),
+    dsLift,
     warps,
     connections: layout ? [] : connectionsOf(w, zone, m, map),
     dw: layout ? distortionData(rom, layout) : undefined,

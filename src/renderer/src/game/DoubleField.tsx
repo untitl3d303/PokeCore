@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { BattleStyle } from '@shared/battleStyle'
 import { createPortal } from 'react-dom'
 import type { BattleMon, BattleSprites, TargetPrompt } from '@shared/battle'
 import type { BattleUi } from '@shared/battleUi'
@@ -21,9 +22,12 @@ import { isConfirmKey, menuDirection } from './menuNav'
 const BOX_W = 96 // cadre du jeu réduit aux 3/4 pour en caser deux de chaque côté
 const FOE_BOXES = [{ x: 4, y: 2 }, { x: 4, y: 27 }]
 const PLAYER_BOXES = [{ x: 140, y: 47 }, { x: 140, y: 78 }]
+// scène GBA (240x112) : cadres du joueur plus petits et plus bas, pour ne plus couvrir les adversaires
+const LOW_W = 80
+const LOW_BOXES = [{ x: 158, y: 60 }, { x: 158, y: 86 }]
 
 // Images de combat d'un monstre (face / dos), rechargées quand il change.
-export function useMonSprites(mon: BattleMon | null | undefined, scene = false): BattleSprites {
+export function useMonSprites(mon: BattleMon | null | undefined, scene = false, style?: BattleStyle): BattleSprites {
   const [s, setS] = useState<BattleSprites>({ front: null, back: null })
   const dex = mon?.dexNum
   const shiny = Boolean(mon?.shiny)
@@ -36,13 +40,13 @@ export function useMonSprites(mon: BattleMon | null | undefined, scene = false):
       return
     }
     let alive = true
-    void window.api.getBattleSprites(dex, shiny, { female, form, seed, scene }).then((r) => {
+    void window.api.getBattleSprites(dex, shiny, { female, form, seed, scene, style }).then((r) => {
       if (alive) setS(r)
     })
     return () => {
       alive = false
     }
-  }, [dex, shiny, female, form, seed, scene])
+  }, [dex, shiny, female, form, seed, scene, style])
   return s
 }
 
@@ -123,7 +127,7 @@ export function DoubleHud({ mons, shown, hold, ui, modernAt, edge, sceneW, scene
     return (
       <>
         {([0, 1] as const).map((side) => (
-          <div key={side} className="absolute flex flex-col gap-1" style={modernAt[side]}>
+          <div data-cover key={side} className="absolute flex flex-col gap-1" style={modernAt[side]}>
             {[side, side + 2].map((pos) => {
               const mon = mons[pos]
               return mon ? (
@@ -142,10 +146,11 @@ export function DoubleHud({ mons, shown, hold, ui, modernAt, edge, sceneW, scene
         const side = (pos % 2) as 0 | 1
         const slot = pos >> 1
         if (!mon || off(pos)) return null
-        const at = side === 0 ? PLAYER_BOXES[slot] : FOE_BOXES[slot]
-        const style: React.CSSProperties = { left: `${((at.x + (side === 0 ? edge : -edge)) / sceneW) * 100}%`, top: `${(at.y / sceneH) * 100}%`, width: `${(BOX_W / sceneW) * 100}%` }
+        const low = side === 0 && sceneH < 150 // la scène DS est plus haute : rien à changer
+        const at = side === 0 ? (low ? LOW_BOXES : PLAYER_BOXES)[slot] : FOE_BOXES[slot]
+        const style: React.CSSProperties = { left: `${((at.x + (side === 0 ? edge : -edge)) / sceneW) * 100}%`, top: `${(at.y / sceneH) * 100}%`, width: `${((low ? LOW_W : BOX_W) / sceneW) * 100}%` }
         return (
-          <div key={pos} className="absolute" style={style}>
+          <div data-cover key={pos} className="absolute" style={style}>
             <HealthBox mon={mon} side={side === 0 ? 'player' : 'foe'} ui={ui} doubles />
           </div>
         )
@@ -156,7 +161,7 @@ export function DoubleHud({ mons, shown, hold, ui, modernAt, edge, sceneW, scene
 
 // Choix de la cible d'une attaque : les cases suivent les places à l'écran ; flèches et touches des menus (la manette
 // les envoie aussi), valider, retour, chiffres et clic.
-export function TargetMenu({ prompt, onPick, slot, glass }: { prompt: TargetPrompt; onPick: (index: number) => void; slot?: HTMLElement | null; glass?: boolean }) {
+export function TargetMenu({ prompt, onPick, slot, glass, plein }: { prompt: TargetPrompt; onPick: (index: number) => void; slot?: HTMLElement | null; glass?: boolean; plein?: boolean }) {
   const grid = targetGrid(prompt)
   const [cursor, setCursor] = useState(() => targetStart(grid))
   const order = grid.cells.filter((c): c is number => c !== null) // ordre des chiffres = ordre à l'écran
@@ -203,6 +208,14 @@ export function TargetMenu({ prompt, onPick, slot, glass }: { prompt: TargetProm
     </div>
   )
   if (!slot) return cellsGrid
+  // plein écran : en bas à droite, à la place du menu
+  if (plein)
+    return createPortal(
+      <div className="pointer-events-auto absolute bottom-0 right-0 w-full rounded-lg px-3 pb-2" style={{ background: 'rgb(var(--hud-panel-rgb) / 0.6)' }}>
+        {cellsGrid}
+      </div>,
+      slot
+    )
   // dans la moitié droite de la bande, comme les autres sous-menus : le message reste lisible
   return createPortal(
     <div className="pointer-events-none flex h-full w-full justify-end p-2">

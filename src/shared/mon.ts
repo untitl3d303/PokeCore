@@ -1,3 +1,5 @@
+import type { BattleRules } from './battleRules'
+import type { MegaState } from './mega'
 import { emptyPc, type PcData } from './pcStorage'
 import type { Feeder, Pokeblock } from './safariEm'
 import type { DaycareData } from './daycare'
@@ -109,6 +111,9 @@ export interface SaveData {
   trainerName: string
   shinyOdds: number
   random?: RandomOptions // Random choisi à la création (figé à la fin du discours du Prof.)
+  battleRules?: BattleRules // règles de combat de la partie ; absent = comme le jeu
+  mega?: boolean // Méga-Évolutions allumées ; absent = éteintes (parties d'avant)
+  megaGifts?: MegaState // bracelet et gemmes reçus des champions
   lockedRules?: { permadeath: boolean; koMode?: boolean; nuzlocke: NuzlockeRules | null } // koMode = case « Mode K.O. » : morts perdus à jamais, équipe morte = fin de la run // Mode K.O. + Nuzlocke figés au début de la partie
   nuzlocke?: NuzlockeState // suivi du Nuzlocke (zones, doublons, secondes chances...)
   soulLink?: SoulLinkSave // Soul Link : mes captures liées + celles des autres joueurs (soulLink.ts)
@@ -189,6 +194,8 @@ export interface SaveStatus {
   random: RandomOptions | null // Random de la partie active (null = aucun)
   gameMode?: GameMode // mode figé dans la sauvegarde active
   lockedRules?: SaveData['lockedRules'] // Mode K.O. + Nuzlocke figés au début de la partie (Paramètres > Partie)
+  battleRules?: BattleRules
+  mega?: boolean
   region: Region // région de la partie active
 }
 

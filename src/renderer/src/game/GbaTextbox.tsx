@@ -4,6 +4,7 @@ import { hudInk, ppState, romHud, type Ink, type MenuGrid } from '@shared/romHud
 import { fillFit, snapTo } from '@shared/pixelFit'
 import { drawGameText, loadImage } from './gameText'
 import { useUserTextbox } from './userFrames'
+import type { Region } from '@shared/game'
 import { usePixelBox } from './usePixelBox'
 import { textWidth } from '@shared/battleUi'
 
@@ -23,6 +24,7 @@ interface Props {
   cursor?: number
   onHover?: (i: number) => void
   info?: { pp: number; maxPp: number; type: string } // disposition 2 : PP et type de l'attaque visée
+  region?: Region // jeu du cadre choisi quand la boîte vient d'un autre jeu
 }
 
 // Colonne unie de chaque disposition, répétée quand la bande est plus large que la console (message, question, attaques).
@@ -46,13 +48,13 @@ function drawLonger(g: CanvasRenderingContext2D, img: HTMLImageElement, sy: numb
     for (const [x, dx, sw, dw] of spans(cx, w, cols)) if (dw > 0 && dh > 0) g.drawImage(img, x, sy + y, sw, sh, dx * s, dy * s, dw * s, dh * s)
 }
 
-export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHover, info }: Props) {
+export default function GbaTextbox({ ui, layout, lines, items, cursor = 0, onHover, info, region }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const pal = ui.textboxPalette ?? []
   const key = JSON.stringify([layout, lines, items?.map((i) => [i.label, i.disabled]), cursor, info])
   const hud = romHud(ui.game).textbox
   const { width: W, height: H } = hud
-  const textbox = useUserTextbox(ui.textbox, ui.menu)
+  const textbox = useUserTextbox(ui.textbox, ui.menu, region)
   const narrow = hud.narrow ? (ui.fontNarrow ?? null) : null
   // pixels tous égaux : agrandissement entier, et cadre rallongé dans ses parties unies pour remplir la bande
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)

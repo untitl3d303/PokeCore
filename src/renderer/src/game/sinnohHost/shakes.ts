@@ -93,12 +93,7 @@ export const shakesHost: HostPart = (op, args, d) => {
       return d.silent ? 0 : elevator(n[1]).then(() => 0)
     case 'platform':
       if (d.silent) return 0
-      void audio.playSe(n[1])
-      return wait(n[0] * TICK).then(() => {
-        audio.stopSe()
-        void audio.playSe(SE_CLUNK)
-        return 0
-      })
+      return (scene?.rideLift(n[0], n[1], SE_CLUNK) ?? Promise.resolve()).then(() => 0)
     case 'floorWindow':
       setBox(2, args[0] === null || d.silent ? null : { title: String(args[0]), line: String(args[1]), amount: 0, left: 32 })
       return 0

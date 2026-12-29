@@ -1,11 +1,6 @@
-import type { SpriteSource } from '@shared/dsRom'
-import { clearRomCaches } from '../game/neighbors'
-import { AddDsButton, useDsRom } from './DsWarning'
 import { useRef, useState, useSyncExternalStore } from 'react'
-import { HUD_SCALE_MAX, HUD_SCALE_MIN } from '@shared/settings'
 import MenuFrame from '../game/MenuFrame'
 import logoUrl from '../assets/logo.jpg'
-import ModernHealthBox from '../game/ModernHealthBox'
 import KeysTab from './KeysTab'
 import SaveTab from './SaveTab'
 import TextTab from './TextTab'
@@ -16,8 +11,9 @@ import BirthdaySection from './BirthdaySection'
 import LauncherFriends from '../LauncherFriends'
 import type { RestartFn } from './RestartPanel'
 import GraphicsTab from './GraphicsTab'
-import FrameSection from './FrameSection'
+import FramePackSection from './FramePackSection'
 import FollowSection from './FollowSection'
+import BattleStyleSection from './BattleStyleSection'
 import { Section, chip } from './Section'
 import { UI_THEMES } from './themes'
 import { HUD_COLORS, getDisplay, getHud, saveDisplay, saveHud, subscribeDisplay } from './displayStore'
@@ -35,7 +31,7 @@ const groups = (): { name: string; tabs: { id: Tab; label: string; help: string 
   {
     name: tr('Apparence', 'Appearance'),
     tabs: [
-      { id: 'theme', label: tr('Style et couleurs', 'Style and colors'), help: tr('Couleur du HUD, cadres, images des {#Mon}', 'HUD color, frames, {#Mon} pictures') },
+      { id: 'theme', label: tr('Style et couleurs', 'Style and colors'), help: tr('Couleur du HUD, cadres, style des combats', 'HUD color, frames, battle style') },
       { id: 'display', label: tr('Graphismes', 'Graphics'), help: tr('Qualité de l’image, fenêtre, performances', 'Image quality, window, performance') },
       { id: 'text', label: tr('Texte et langue', 'Text and language'), help: tr('Dialogues et langue', 'Dialogues and language') }
     ]
@@ -57,55 +53,10 @@ const groups = (): { name: string; tabs: { id: Tab; label: string; help: string 
   }
 ]
 
-// Images des monstres : GBA quand elles existent, ou tout en DS.
-function SpriteSection() {
-  const { ds, refresh } = useDsRom()
-  const pick = (v: SpriteSource): void => {
-    void window.api.setSpriteSource(v).then(() => {
-      clearRomCaches()
-      refresh()
-    })
-  }
-  const ok = ds?.status === 'ok'
-  return (
-    <Section
-      title={tr('Images des {#Mon}', '{#Mon} pictures')}
-      help={tr(
-        'Plus ancienne génération : images fixes de la GBA jusqu’au n° 386, de la DS ensuite. Blanc 2 : tous les monstres comme dans Blanc 2, animés, avec leur ombre, et toutes les animations d’attaque de Blanc 2. Dans les deux cas, les attaques des générations 4 et 5 gardent leur animation Blanc 2. S’applique à la prochaine image affichée.',
-        'Oldest generation: still GBA pictures up to No. 386, DS pictures after that. White 2: every monster as in White 2, animated, with its shadow, and every White 2 move animation. Either way, generation 4 and 5 moves keep their White 2 animation. Applies to the next picture shown.'
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        {([['oldest', tr('Plus ancienne génération', 'Oldest generation')], ['ds', tr('Blanc 2 uniquement', 'White 2 only')]] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            tabIndex={-1}
-            disabled={!ok && id === 'ds'}
-            className={`${chip((ok ? ds.sprites : 'oldest') === id)} disabled:opacity-40`}
-            onClick={(e) => {
-              e.currentTarget.blur()
-              pick(id)
-            }}
-          >
-            {label}
-          </button>
-        ))}
-        {ds && !ok && <AddDsButton onDone={refresh} />}
-      </div>
-    </Section>
-  )
-}
-
 function ThemeTab() {
   const display = useSyncExternalStore(subscribeDisplay, getDisplay)
   const setHud = (p: Partial<typeof display>): void => saveDisplay({ ...display, ...p })
   const hud = useSyncExternalStore(subscribeDisplay, getHud)
-  const box: 'hud' | 'rom' = display.modernHud ? 'hud' : 'rom'
-  const BOXES: { id: 'hud' | 'rom'; label: string; help: string }[] = [
-    { id: 'hud', label: 'HUD', help: tr('Même style que les menus : plaque sombre, équerres, barre graduée.', 'Same style as the menus: dark plate, corner brackets, graduated bar.') },
-    { id: 'rom', label: 'ROM', help: tr('Cadres et police du jeu d’origine.', 'Boxes and font from the original game.') }
-  ]
   return (
     <div className="space-y-3 text-sm">
       <Section title={tr('Couleur de l’interface', 'Interface color')} help={tr('Couleur des traits, boutons et cadres (menus et combat).', 'Color of lines, buttons and frames (menus and battles).')}>
@@ -119,46 +70,7 @@ function ThemeTab() {
         </div>
       </Section>
 
-      <Section title={tr('Cadres', 'Frames')} help={tr('Cadres de PV, boîtes de texte et menus de choix (combat, carte, discours du Prof.).', 'HP boxes, text boxes and choice menus (battle, map, professor speech).')}>
-        <div className="grid grid-cols-2 gap-2">
-          {BOXES.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              tabIndex={-1}
-              aria-pressed={box === b.id}
-              className={`hud-choice flex flex-col gap-1 rounded-xl border-2 px-3 py-2 text-left ${box === b.id ? 'border-[var(--accent)]' : 'border-slate-700 hover:border-slate-500'}`}
-              onClick={(e) => {
-                e.currentTarget.blur()
-                setHud({ modernHud: b.id !== 'rom' })
-              }}
-            >
-              <span className="font-semibold">{b.label}</span>
-              <span className="text-xs text-slate-400">{b.help}</span>
-            </button>
-          ))}
-        </div>
-        {box === 'rom' && <FrameSection />}
-        {box !== 'rom' && (
-          <div className="mt-4 space-y-3 text-slate-300">
-            <label className="flex flex-col gap-1">
-              {tr('Taille des cadres :', 'Box size:')} {Math.round(display.hudScale * 100)} %
-              <input
-                type="range"
-                min={HUD_SCALE_MIN * 100}
-                max={HUD_SCALE_MAX * 100}
-                step={5}
-                value={Math.round(display.hudScale * 100)}
-                onChange={(e) => setHud({ hudScale: Number(e.target.value) / 100 })}
-                className="w-64"
-              />
-            </label>
-            <div className="w-72 rounded bg-gradient-to-b from-sky-200 to-emerald-200 p-3">
-              <ModernHealthBox side="player" mon={{ name: tr('Salamèche', 'Charmander'), level: 17, hp: 28, maxHp: 40, status: 'brn', expPct: 0.4, gender: 'M' }} />
-            </div>
-          </div>
-        )}
-      </Section>
+      <FramePackSection />
 
       <FollowSection />
 
@@ -172,7 +84,7 @@ function ThemeTab() {
         </label>
       </Section>
 
-      <SpriteSection />
+      <BattleStyleSection />
     </div>
   )
 }

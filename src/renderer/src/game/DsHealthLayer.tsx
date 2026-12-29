@@ -38,7 +38,7 @@ function DsBox({ skin, mon, kind, caught, at, from, onShown }: { skin: DsSkin; m
   )
   return (
     <div ref={wrap} className="absolute inset-0">
-      <DsCanvas img={img} k={at.k} dpr={at.dpr} style={{ position: 'absolute', left: at.left, top: at.top }} />
+      <DsCanvas cover img={img} k={at.k} dpr={at.dpr} style={{ position: 'absolute', left: at.left, top: at.top }} />
     </div>
   )
 }

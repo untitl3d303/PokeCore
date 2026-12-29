@@ -1,13 +1,15 @@
-// Dossier de ROM : parcouru à la demande, en lecture seule. Chaque .gba / .nds est d'abord écarté sur son en-tête,
+// Dossier de ROM : parcouru à la demande, en lecture seule. Chaque .gba / .nds / .3ds est d'abord écarté sur son en-tête,
 // puis validé par les mêmes fonctions que l'import fichier par fichier.
 import { open, readdir, stat } from 'fs/promises'
 import { basename, join } from 'path'
 import { dsTitle } from '@shared/dsRom'
+import { GEN7_PLAYABLE } from '@shared/gen7Gate'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
 import { JOHTO_PLAYABLE } from '@shared/johtoGate'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { GBA_HEADER_SIZE, isGen4Code, isHeartGoldCode, parseRomHeader } from '@shared/rom'
 import { compareFound, ROM_SLOTS, type FolderReport, type FoundRom, type IgnoredRom, type IgnoredWhy, type RomSlot } from '@shared/romFolder'
+import { peek3ds } from './n3ds/ultraCheck'
 import { checkDs } from './nds/dsStore'
 import { dsCodeOf, readRomInfo } from './rom'
 
@@ -20,7 +22,9 @@ export interface RomFile {
   depth: number
 }
 
-/** Fichiers .gba et .nds du dossier, sous-dossiers compris. Liens non suivis, dossiers interdits ignorés. */
+const ROM_FILE = GEN7_PLAYABLE ? /\.(gba|nds|3ds|cci)$/i : /\.(gba|nds)$/i
+
+/** Fichiers .gba, .nds (et .3ds, .cci) du dossier, sous-dossiers compris. Liens non suivis, dossiers interdits ignorés. */
 export async function listRomFiles(root: string): Promise<{ files: RomFile[]; truncated: boolean; gone: boolean }> {
   const files: RomFile[] = []
   let seen = 0
@@ -44,7 +48,7 @@ export async function listRomFiles(root: string): Promise<{ files: RomFile[]; tr
         if (e.isDirectory()) {
           if (depth < MAX_DEPTH) next.push(join(dir, e.name))
           else truncated = true
-        } else if (e.isFile() && /\.(gba|nds)$/i.test(e.name)) files.push({ path: join(dir, e.name), depth })
+        } else if (e.isFile() && ROM_FILE.test(e.name)) files.push({ path: join(dir, e.name), depth })
       }
     }
     level = next
@@ -75,6 +79,11 @@ type Seen = Omit<FoundRom, 'path' | 'fileName' | 'depth'> | { why: IgnoredWhy }
 
 export async function identifyRom(path: string): Promise<Seen> {
   try {
+    if (/\.(3ds|cci)$/i.test(path)) {
+      const p = peek3ds(path) // en-têtes seulement
+      if (!p.ok) return { why: p.why === 'other' ? 'unsupported' : p.why }
+      return { slot: 'ultra', gameCode: p.code, name: p.title, sha1: p.id }
+    }
     const head = await headOf(path)
     if (/\.gba$/i.test(path)) {
       const h = parseRomHeader(head)

@@ -22,6 +22,8 @@ function applied(run: GameRules, st: SaveStatus): GameRules {
     // Random figé à la fin du discours du Prof. ; avant, c'est celui choisi au lancement qui va s'appliquer.
     random: st.introDone ? st.random : run.random,
     mode: st.introDone ? (st.gameMode ?? run.mode) : run.mode,
+    battleRules: st.introDone ? (st.battleRules ?? 'game') : run.battleRules,
+    mega: st.introDone ? (st.mega ?? false) : run.mega,
     ...(lk ? { permadeath: lk.koMode ?? lk.permadeath, nuzlocke: lk.nuzlocke ?? run.nuzlocke } : {})
   }
 }
@@ -30,12 +32,14 @@ export default function RunTab({ onRestart }: { onRestart?: RestartFn }) {
   const [rules, setRules] = useState<GameRules | null>(null)
   const [region, setRegion] = useState<Region>('kanto')
   const [capNow, setCapNow] = useState<number | null>(null)
+  const [started, setStarted] = useState(false)
   const [draft, setDraft] = useState<Partial<GameRules>>({}) // coop : changements à proposer au vote
   const room = useGameRoom().state
   useEffect(() => {
     void Promise.all([window.api.getRun(), window.api.getSaveStatus()]).then(([r, st]) => {
       setRules(applied(r, st))
       setRegion(st.region)
+      setStarted(st.introDone)
     })
   }, [room?.settings])
   useEffect(() => {
@@ -114,6 +118,17 @@ export default function RunTab({ onRestart }: { onRestart?: RestartFn }) {
         })
       return
     }
+    // partie commencée : la règle de combat est celle de la sauvegarde, pas un réglage du lanceur
+    if (patch.battleRules && started) {
+      setRules({ ...rules, battleRules: patch.battleRules })
+      void window.api.setBattleRules(patch.battleRules)
+      return
+    }
+    if (patch.mega !== undefined && started) {
+      setRules({ ...rules, mega: patch.mega })
+      void window.api.setSaveMega(patch.mega)
+      return
+    }
     const { random: _ignored, mode: _mode, ...rest } = patch
     setRules({ ...rules, ...rest })
     void Promise.all([window.api.setRun(rest), window.api.getSaveStatus()]).then(([r, st]) => setRules(applied(r, st)))
@@ -122,7 +137,7 @@ export default function RunTab({ onRestart }: { onRestart?: RestartFn }) {
     <div>
       <p className="mb-3 text-xs text-slate-400">{tr('S’appliquent aux prochains combats et rencontres.', 'They apply to the next battles and encounters.')}</p>
       {dev && <p className="mb-3 text-xs text-amber-300">{tr('Mode développement : mode, Mode K.O., Nuzlocke et Random modifiables en cours de partie (la partie devient non certifiable).', 'Development mode: mode, Faint mode, Nuzlocke and Random can be changed mid-game (the game becomes not certifiable).')}</p>}
-      <RulesPanel region={region} value={rules} onChange={change} modeLocked={!dev} randomLocked={!dev} capNow={capNow} />
+      <RulesPanel region={region} value={rules} onChange={change} modeLocked={!dev} randomLocked={!dev} capNow={capNow} battleLocked={started && !onRestart} />
       {onRestart && <RestartPanel onRestart={onRestart} />}
     </div>
   )

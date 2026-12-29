@@ -1,6 +1,8 @@
 // Options du « Random » (randomizer) : choisies à la création de la partie, puis figées dans la sauvegarde.
 // Tout est tiré à partir d'une seule graine (nombre de départ) : même graine = même monde.
 
+import { GEN7_PLAYABLE } from '../gen7Gate'
+
 export type StarterMode = 'unchanged' | 'custom' | 'random' | 'random2evo'
 export type StaticMode = 'unchanged' | 'swap' | 'random' | 'similar'
 export type TradeMode = 'unchanged' | 'given' | 'both'
@@ -12,7 +14,7 @@ export type PickupMode = 'unchanged' | 'random'
 
 export interface RandomOptions {
   seed: number // 1..2^31-1
-  gens: number[] // générations qui peuvent apparaître (1 à 5, triées, jamais vide) ; 4 et 5 : selon les ROM (./gens)
+  gens: number[] // générations qui peuvent apparaître (1 à 7, triées, jamais vide) ; 4 à 7 : selon les ROM (./gens)
   perPlayer: boolean // coop : chaque joueur a son propre tirage (graine mélangée avec son nom)
   starters: { mode: StarterMode; custom: [number, number, number] } // numéros nationaux
   statics: { mode: StaticMode }
@@ -25,9 +27,11 @@ export interface RandomOptions {
 }
 
 export const MAX_SEED = 0x7fffffff
-// Dernier numéro national de chaque génération (indice 0 = 1re génération).
-export const GEN_ENDS = [151, 251, 386, 493, 649]
+// Dernier numéro national de chaque génération (indice 0 = 1re génération). 6 et 7 : porte gen7Gate (ROM d'Ultra-Soleil).
+export const GEN_ENDS = GEN7_PLAYABLE ? [151, 251, 386, 493, 649, 721, 807] : [151, 251, 386, 493, 649]
 export const MAX_SPECIES = GEN_ENDS[GEN_ENDS.length - 1]
+/** premier numéro de la 6e génération : au-delà, les images viennent des modèles d'Ultra-Soleil */
+export const GEN7_FIRST = 650
 export const DEFAULT_GENS = [1, 2] // aussi pour les parties créées avant le choix des générations
 
 export function genOf(num: number): number {

@@ -5,10 +5,12 @@ import { menuDirection } from './menuNav'
 import MenuFrame from './MenuFrame'
 import MonIcon from './MonIcon'
 import { UNOWN_NUM } from '@shared/unown'
+import { GEN7_FIRST } from '@shared/randomizer/options'
 import { word } from '@shared/lang/words'
 import type { UnysDexOrderKey } from '@shared/unysDexData'
 import { useUnysKit } from './unysKit'
 import UnysDex from './unysDex'
+import { Dex3DOverlay, Dex3DStage } from './Dex3D'
 import './dex.css'
 
 interface Props {
@@ -41,6 +43,9 @@ export default function DexScreen({ onClose }: Props) {
   const [seen, setSeen] = useState<number[]>([])
   const [caught, setCaught] = useState<number[]>([])
   const [unown, setUnown] = useState(0) // lettre de Zarbi montrée
+  const [listed, setListed] = useState<number[]>([]) // espèces des générations 6 et 7 cochées (Random)
+  const [usum, setUsum] = useState(false) // ROM d'Ultra-Soleil : la 3D
+  const [three, setThree] = useState(0) // fiche 3D ouverte (numéro), 0 : aucune
   const [names, setNames] = useState<string[]>([])
   const [regional, setRegional] = useState<number[]>(KANTO_DEX)
   const [order, setOrder] = useState<'regional' | 'national'>('regional') // tri : dex régional ou national
@@ -53,10 +58,10 @@ export default function DexScreen({ onClose }: Props) {
   const dexList = useMemo(() => {
     const sorted = by && orders ? orders[by].filter((n) => seen.includes(n)) : []
     if (sorted.length) return sorted
-    if (order === 'national') return Array.from({ length: Math.max(386, ...seen) }, (_, i) => i + 1)
+    if (order === 'national') return [...new Set([...Array.from({ length: Math.max(386, ...seen) }, (_, i) => i + 1), ...listed])].sort((a, b) => a - b)
     const own = new Set(regional)
-    return [...regional, ...[...new Set(seen)].filter((n) => n > 0 && !own.has(n)).sort((a, b) => a - b)]
-  }, [order, regional, seen, by, orders])
+    return [...regional, ...[...new Set([...seen, ...listed])].filter((n) => n > 0 && !own.has(n)).sort((a, b) => a - b)]
+  }, [order, regional, seen, by, orders, listed])
   const noOf = (p: number): string => String(order === 'regional' && p <= regional.length ? p : dexList[p - 1]).padStart(3, '0')
   const [pos, setPos] = useState(1)
   const sel = dexList[pos - 1] ?? 1
@@ -107,14 +112,17 @@ export default function DexScreen({ onClose }: Props) {
       setSeen(d.seen)
       setCaught(d.caught)
       setUnown(d.unownSeen ?? 0)
+      setListed(d.listed ?? [])
     })
     void window.api.getDexInfo().then(setInfo)
+    void window.api.getDsRom().then((d) => setUsum(d.usum === true), () => undefined)
     void window.api.getRegionalDex().then((l) => l.length > 0 && setRegional(l))
     void window.api.getNames().then((n) => setNames(n?.species ?? []))
   }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (three) return // la fiche 3D a la main
       if (isBackKey(e)) {
         onClose()
         return
@@ -127,7 +135,7 @@ export default function DexScreen({ onClose }: Props) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, dexList.length])
+  }, [onClose, dexList.length, three])
 
   useEffect(() => {
     setSprite(null)
@@ -146,8 +154,20 @@ export default function DexScreen({ onClose }: Props) {
   const inKanto = (list: number[]): number => new Set(list.filter((n) => inDex.has(n))).size
   const state = caughtSet.has(sel) ? tr('Capturé', 'Caught') : seenSet.has(sel) ? tr('Vu', 'Seen') : tr('Jamais vu', 'Never seen')
 
+  // modèle animé à la place de l'image pour les générations 6 et 7 ; la fiche 3D pour les autres, à la demande
+  const model = usum && sel >= GEN7_FIRST && seenSet.has(sel)
+  const overlay = three ? <Dex3DOverlay species={three} seen={seenSet} onClose={() => setThree(0)} /> : null
+  const see3d = usum && seenSet.has(sel) && (
+    <button type="button" tabIndex={-1} data-voir3d onClick={(e) => (e.currentTarget.blur(), setThree(sel))} className="dex-sort">
+      {tr('Voir en 3D', 'View in 3D')}
+    </button>
+  )
+
   if (unys)
     return (
+      <>
+      {see3d && <div className="fixed bottom-2 right-2 z-[55]">{see3d}</div>}
+      {overlay}
       <UnysDex
         kit={unys}
         list={dexList}
@@ -179,10 +199,12 @@ export default function DexScreen({ onClose }: Props) {
         counts={`${tr('Vus', 'Seen')} ${inKanto(seen)}   ${tr('Pris', 'Caught')} ${inKanto(caught)}`}
         onClose={onClose}
       />
+      </>
     )
 
   return (
     <MenuFrame wide className="dex">
+      {overlay}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-baseline gap-4">
           <h2 className="text-xl font-semibold tracking-wide">{word('Dex')}</h2>
@@ -220,7 +242,9 @@ export default function DexScreen({ onClose }: Props) {
       <div className="flex min-h-0 flex-1 gap-6">
         <div className="flex w-[42%] flex-col">
           <div className="dex-stage flex min-h-0 flex-1 items-center justify-center">
-            {sprite ? (
+            {model && !three ? (
+              <Dex3DStage species={sel} fallback={sprite ? <img key={sel} src={sprite} alt="" className="dex-pop h-48 w-48 max-w-full object-contain" /> : <span className="text-6xl text-slate-700">…</span>} />
+            ) : sprite ? (
               // 192 px au plus (3 fois un sprite GBA) ; key = espèce : le petit grossissement rejoue à chaque changement
               <img key={sel} src={sprite} alt="" className="dex-pop h-48 max-h-[85%] w-48 max-w-full object-contain" />
             ) : (
@@ -236,6 +260,7 @@ export default function DexScreen({ onClose }: Props) {
                 </span>
                 {nameOf(sel) ?? '??????????'}
               </span>
+              {see3d}
               <span className={`dex-state text-xs ${caughtSet.has(sel) ? 'on' : 'text-slate-500'}`}>{state}</span>
             </div>
             {caughtSet.has(sel) && info?.[sel] && (

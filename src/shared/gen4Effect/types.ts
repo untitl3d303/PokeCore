@@ -24,6 +24,7 @@ export interface G4Request {
   weather?: number // 0 aucun, 1 pluie, 2 sable, 3 soleil, 4 grêle
   effectChance?: number
   magnitude?: number // Ampleur : puissance tirée (4 à 10)
+  style?: import('../battleStyle').BattleStyle // combat montré avec le style d'un autre jeu
 }
 
 export interface G4Bundle {

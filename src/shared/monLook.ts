@@ -5,10 +5,14 @@ export interface MonLook {
   female?: boolean
   /** Numéro de forme (0 ou absent = forme de base). */
   form?: number
+  /** Forme prise en combat (Méga...), nom du simulateur : image et modèle d'Ultra-Soleil. */
+  forme?: string
   /** Nombre propre à l'individu (place des taches). */
   seed?: number
   /** Demandé par l'écran de combat : à Sinnoh, joindre les images et places de la scène DS. */
   scene?: boolean
+  /** Demandé par l'écran de combat : images du style d'un autre jeu (shared/battleStyle). */
+  style?: import('./battleStyle').BattleStyle
 }
 
 // (Zarbi : la forme est sa lettre.)

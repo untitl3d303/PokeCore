@@ -151,6 +151,7 @@ export interface MapData {
   collision: number[]
   counters?: number[] // indices des cases comptoir (on parle au PNJ qui est derrière)
   dsGym?: import('./sinnohGym').GymData // Sinnoh : mécanisme de l'arène
+  dsLift?: import('./dsLift').DsLiftData // Platine : plateforme élévatrice de la salle
   dsVilla?: import('./dsGifts').VillaPiece[] // Sinnoh : meubles achetés de la villa
   boulderHoles?: [number, number][] // Johto : trous où un rocher poussé tombe à l'étage du dessous
   iceBlocks?: number[] // Johto : personnages qui sont des blocs de glace à pousser

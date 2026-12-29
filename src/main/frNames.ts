@@ -8,6 +8,10 @@ import { cacheGen } from './cacheGen'
 import { activeRom } from './romStore'
 import { anyKey, anyNames } from './nds/dsFallback'
 import { withDsNames } from './nds/dsMerge'
+import { with7Names } from './n3ds/gen7Merge'
+import { withAbilities } from './abilityNames'
+import { loadBattleTexts } from './battleTextStore'
+import { isDsPlay } from './sinnohPlay'
 import { setRomWords, withWords } from '@shared/lang/words'
 import { berryTextsOf } from './berryTexts'
 import { normalizePockets } from './gbaNames'
@@ -20,6 +24,11 @@ import type { RomWords } from '@shared/lang/words'
 let loaded: { key: string; names: GameNames; words: RomWords } | null = null
 
 export async function loadGameNames(): Promise<GameNames | null> {
+  const names = with7Names(await regionNames())
+  return names && withAbilities(names, await loadBattleTexts(), !isDsPlay())
+}
+
+async function regionNames(): Promise<GameNames | null> {
   const sinnoh = (await platineNames()) ?? (await unysNames()) // à Sinnoh, tout vient de la ROM Platine ; à Unys, de Blanc 2
   if (sinnoh) return withTmNames(sinnoh)
   const rom = await activeRom()

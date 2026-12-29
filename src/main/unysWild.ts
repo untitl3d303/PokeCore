@@ -2,7 +2,7 @@
 // doit savoir du lieu (décor, Balls). Pendant de la partie Sinnoh de wildStore.
 import { unysFrame } from './nds/gen5/unysMap'
 import { areaForSeason, readGen5Areas } from './nds/gen5/gen5Areas'
-import type { BallContext } from '@shared/sinnohBalls'
+import type { BallContext } from '@shared/balls'
 import type { SaveData, StoredMon } from '@shared/mon'
 import type { UnysClimbs } from '@shared/unysWild'
 import { unysClimb } from './nds/gen5/unysClimb'
@@ -164,6 +164,7 @@ export async function unysBallContext(save: SaveData, group: number, index: numb
     dark: DUSK_ANY_HOUR.includes(bg) || (!indoors && !!rom && gen5IsNight(rom, unysSeason(), new Date().getHours())),
     water,
     caught: save.dex.caught.includes(gameDex.species.get(species).num),
+    owned: [...save.dex.caught],
     gen5: { darkGrass: !!rom && !water && isDarkGrass(tileHere(rom, group, index, false)), owned: save.dex.caught.length }
   }
 }

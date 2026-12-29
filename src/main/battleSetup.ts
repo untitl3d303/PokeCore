@@ -4,13 +4,15 @@ import type { StoredMon } from '@shared/mon'
 import { maxPpOf } from '@shared/itemUse'
 import { showdownItem } from '@shared/heldItems'
 import { gameDex } from './gameData'
+import { isMegaKey } from '@shared/mega'
+import { megaOn } from './megaState'
 
 // Le nom donné au simulateur est l'identifiant unique du monstre : on le retrouve sans ambiguïté.
 export function toSet(p: StoredMon) {
   return {
     name: p.uid,
     species: p.species,
-    item: showdownItem(p.heldItem), // objets de la ROM -> objets du simulateur (src/shared/heldItems.ts)
+    item: isMegaKey(p.heldItem) && !megaOn() ? '' : showdownItem(p.heldItem), // Méga coupées : la gemme est sans effet ; objets de la ROM -> objets du simulateur (src/shared/heldItems.ts)
     ability: p.ability,
     moves: p.moves,
     nature: p.nature,

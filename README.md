@@ -159,6 +159,12 @@ At first launch, PokeCore asks once for the ROMs you are missing: **Emerald** (f
 
 Like the GBA ROM, it is read on your computer and nothing from it is ever saved to disk.
 
+## 3D battles (optional, beta)
+
+Add your own **Ultra Sun** or **Ultra Moon** ROM (`.3ds`) and battles switch to full 3D: animated models, battlefields and moves, with an enhanced rendering computed on your computer. It also unlocks generations 6 and 7 in the randomizer, 7th generation battle rules and Mega Evolution. You can go back to the classic look at any time in Settings.
+
+The 3D battles need a decent graphics card; the rendering gets lighter by itself when the game slows down. Ultra Moon has not been tested yet.
+
 ## Everything else
 
 - **Minimap** of the region's routes in the corner of the screen, with a dot for you and each friend.

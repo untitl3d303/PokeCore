@@ -3,7 +3,9 @@ import { romTitle, type RomEntry } from '@shared/rom'
 import { canPlayRegion, type RomKind } from '@shared/romKinds'
 import { REGIONS, SOON_REGIONS } from '@shared/game'
 import { SoonTag } from './ui/SoonRegion'
+import { GEN7_PLAYABLE } from '@shared/gen7Gate'
 import { HOENN_PLAYABLE } from '@shared/hoennGate'
+import type { UltraRomView } from '@shared/ultraRom'
 import { SINNOH_PLAYABLE } from '@shared/sinnohGate'
 import { JOHTO_PLAYABLE } from '@shared/johtoGate'
 import { UNYS_PLAYABLE } from '@shared/unysGate'
@@ -49,16 +51,18 @@ function RomCard({ title, tag, picked, busy, onPick, children }: RomCardProps) {
 // Page « ROM » du premier lancement : toutes les ROM au même endroit (une ROM suffit, les autres en plus).
 // `only` : seulement celles-là (RomsWelcome, pour ceux qui jouaient déjà).
 export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk: (ok: boolean) => void; onBusy: (busy: boolean) => void }) {
-  const show = (k: RomKind): boolean => (!only || only.includes(k)) && (k !== 'hoenn' || HOENN_PLAYABLE)
+  const show = (k: RomKind): boolean => (!only || only.includes(k)) && (k !== 'hoenn' || HOENN_PLAYABLE) && (k !== 'ultra' || GEN7_PLAYABLE)
   const [gba, setGba] = useState<RomEntry | null>(null)
   const [emerald, setEmerald] = useState<RomEntry | null>(null)
   const [platinum, setPlatinum] = useState<RomEntry | null>(null)
   const [heartGold, setHeartGold] = useState<RomEntry | null>(null)
   const { ds, refresh: refreshDs } = useDsRom()
+  const [ultra, setUltra] = useState<UltraRomView | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
   const [busy, setBusy] = useState(false)
   const refresh = (): void => {
     refreshDs()
+    void window.api.getUltraRom().then(setUltra).catch(() => setUltra(null))
     void window.api.romEntries().then((l) => {
       const usable = Object.fromEntries(l.filter((e) => e.status === 'ok').map((e) => [e.region, e.info]))
       setGba(l.find((e) => e.region === 'kanto' && e.status === 'ok') ?? null)
@@ -70,7 +74,7 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
   }
   useEffect(refresh, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function choose(kind?: 'gba' | 'ds'): Promise<void> {
+  async function choose(kind?: 'gba' | 'ds' | '3ds'): Promise<void> {
     setBusy(true)
     onBusy(true)
     setNotice(null)
@@ -158,6 +162,18 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
         {tr(
           "Nécessaire pour le Random (gén. 4 et 5) et les combats d'Arène. Ajout possible plus tard.",
           'Required for Random (gen 4 and 5) and Arena battles. Can be added later.'
+        )}
+      </RomCard>}
+      {show('ultra') && <RomCard
+        title={tr('Ultra-Soleil ou Ultra-Lune (.3ds)', 'Ultra Sun or Ultra Moon (.3ds)')}
+        tag={tr('Combats en 3D', '3D battles')}
+        picked={ultra?.status === 'ok' ? ultra.title : undefined}
+        busy={busy}
+        onPick={() => void choose('3ds')}
+      >
+        {tr(
+          'Facultatif : combats en 3D dans toutes les régions, et générations 6 et 7 au Random. Ajout possible plus tard.',
+          'Optional: 3D battles in every region, and generations 6 and 7 in Random. Can be added later.'
         )}
       </RomCard>}
       {!only && SOON_REGIONS.map((r) => (

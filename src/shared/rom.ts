@@ -44,6 +44,7 @@ export function romLanguage(gameCode: string): string {
 export type RomImportResult =
   | { status: 'ok'; rom: RomInfo; extra?: string }
   | { status: 'ds'; title: string } // ROM DS facultative (voir dsRom.ts)
+  | { status: '3ds'; title: string } // ROM 3DS facultative (voir ultraRom.ts)
   | { status: 'canceled' }
   | { status: 'error'; message: string }
 

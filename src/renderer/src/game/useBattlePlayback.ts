@@ -38,6 +38,7 @@ export interface ExtraAnim {
   animArg?: number // changement de stats : type et stat (battleAnims.ts)
   status?: boolean // animation de statut : son du côté du monstre touché
   heal?: boolean // soin : animation à Sinnoh seulement
+  mega?: boolean // Méga-Évolution : la scène 3D change de modèle avec la séquence de la ROM
   ds?: number // effet général Blanc 2 (DS_FX) : joué à la place en mode « Blanc 2 uniquement » ; id 0 = rien sur GBA
 }
 
@@ -138,6 +139,18 @@ export function useBattlePlayback(
         refresh()
       }
       switch (ev.fx) {
+        case 'mega': {
+          const p = hookRef.current?.(ev, { id: 0, mega: true }) ?? null
+          if (p) {
+            refresh()
+            await p
+          } else fx(side, 'status')
+          const cur = st.current.shown[side].mon
+          if (cur && ev.mon) patch(side, { mon: { ...cur, ...ev.mon } })
+          if (ev.mon?.dexNum) void audio.playCry(ev.mon.dexNum, { pan: team === 0 ? -0.75 : 0.75 })
+          await sleep(t.fxMs)
+          break
+        }
         case 'swap': {
           // combat triple : les deux monstres échangent leur place
           const to = posOf(team, ev.targetSlot ?? 1)

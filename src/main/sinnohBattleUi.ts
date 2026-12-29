@@ -41,7 +41,7 @@ function unysBallSheet(rom: NdsRom): string {
 let unysKept: { rom: NdsRom; ui: BattleUi } | null = null
 
 /** Unys : seulement les Balls lancées ; le reste vient de l'habillage de Blanc 2. */
-async function unysBattleUi(): Promise<BattleUi | null> {
+export async function unysBattleUi(): Promise<BattleUi | null> {
   const rom = await unysRom()
   if (!rom) return null
   if (unysKept?.rom === rom) return unysKept.ui

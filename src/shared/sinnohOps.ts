@@ -82,7 +82,7 @@ export async function runDsOp(op: string, a: number[], c: DsContext): Promise<bo
     case 'dsbadges': vars[a[0]] = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => c.flags.has(SINNOH_BADGE + n)).length; return true
     case 'dstime': vars[a[0]] = dsTimeOfDay(new Date().getHours()); return true
     case 'dsrandom': vars[a[0]] = Math.floor(Math.random() * Math.max(1, value(a[1]))); return true
-    case 'dslift': return true // plateforme élévatrice : le décor 2D ne la montre pas monter
+    case 'dslift': return true // plateforme élévatrice : la scène la pose à l'étage du joueur (shared/dsLift)
     case 'dsfacing': vars[a[0]] = DS_DIR[host.facing?.() ?? 1] ?? 1; return true
     case 'dspartysize': vars[a[0]] = (await host.story?.('getpartysize', [])) ?? 1; return true
     case 'dspartymove': vars[a[0]] = (await host.story?.('checkpartymove', [value(a[1])])) ?? 6; return true

@@ -1,5 +1,6 @@
 // Règles d'une partie : le même menu en solo, dans le salon coop et dans Paramètres > Partie.
 import { tr } from './lang/tr'
+import { cleanBattleRules, type BattleRules } from './battleRules'
 import { cleanDifficulty, DEFAULT_DIFFICULTY, type Difficulty } from './difficulty'
 import { MODES, type GameMode } from './game'
 import { cleanRandom, type RandomOptions } from './randomizer/options'
@@ -24,6 +25,8 @@ export interface GameRules {
   shinyBonus: boolean // coop : chances de Shiny x2 quand un ami est dans la même zone
   shinyHunt: ShinyHuntRules // réglages du Shiny Hunt (utilisés si mode = shinyhunt)
   trainerReset: boolean // dresseurs battus rebattables 6 h après (en leur parlant, « ! » au-dessus) ; non = jeu d'origine
+  battleRules?: BattleRules // absent = comme le jeu
+  mega?: boolean // Méga-Évolutions allumées (absent = éteintes ; shared/mega)
 }
 
 export const NORMAL_SHINY = 8192
@@ -60,6 +63,9 @@ export function cleanRulesPatch(v: unknown): Partial<GameRules> {
   if (typeof r.shinyBonus === 'boolean') out.shinyBonus = r.shinyBonus
   if ('shinyHunt' in r) out.shinyHunt = cleanShinyHunt(r.shinyHunt)
   if (typeof r.trainerReset === 'boolean') out.trainerReset = r.trainerReset
+  const br = cleanBattleRules(r.battleRules)
+  if (br) out.battleRules = br
+  if (typeof r.mega === 'boolean') out.mega = r.mega
   return out
 }
 

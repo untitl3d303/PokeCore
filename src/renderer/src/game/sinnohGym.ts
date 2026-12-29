@@ -269,6 +269,7 @@ export class SinnohGym {
   arrived(x: number, y: number): GymRide | null {
     if (this.riding) {
       this.riding = false
+      this.view?.arrive()
       this.people(this.state.level, this.state.level)
       return null
     }

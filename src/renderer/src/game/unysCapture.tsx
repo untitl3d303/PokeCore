@@ -2,7 +2,10 @@
 import { useEffect, useRef } from 'react'
 import { BALL_SE } from '@shared/ballAnim'
 import type { Img } from '@shared/dsImg'
-import { UNYS_BALL_NUM, unysCapturePlayer, unysCaptureSounds, type UnysCaptureSound } from '@shared/unysCapture'
+import { ballNumber } from '@shared/balls'
+// Blanc 2 n'a d'images que pour les 16 {#Ball}s de la 4e génération et la {#Ball} Rêve (25)
+const unysArtBall = (key: string): number => (key === 'dreamball' ? 25 : ballNumber(key) <= 16 && ballNumber(key) > 0 ? ballNumber(key) : 4)
+import { unysCapturePlayer, unysCaptureSounds, type UnysCaptureSound } from '@shared/unysCapture'
 import { audio } from '../audio'
 
 interface Props {
@@ -15,6 +18,7 @@ interface Props {
   target: { x: number; y: number }
   groundY: number
   onDone: () => void
+  onMon?: (scale: number) => void // combat 3D : taille du monstre sauvage, qui n'est pas dessiné ici
 }
 
 const SE: Record<Exclude<UnysCaptureSound, 'cry'>, number> = { throw: BALL_SE.throw, absorb: BALL_SE.absorb, bounce: BALL_SE.bounce[0], shake: BALL_SE.shake, caught: BALL_SE.caught, open: BALL_SE.open }
@@ -42,7 +46,7 @@ export default function UnysCaptureAnimation(p: Props) {
       if (e) console.error('capture', e)
       if (alive) p.onDone() // sans les images de la ROM, le combat continue
     }
-    void Promise.all([window.api.unysBall(UNYS_BALL_NUM[p.ball] ?? 4), pixels(p.foeSrc)]).then(([data, mon]) => {
+    void Promise.all([window.api.unysBall(unysArtBall(p.ball)), pixels(p.foeSrc)]).then(([data, mon]) => {
       if (!alive) return
       if (!data) return fail()
       const player = unysCapturePlayer(data, { from: { x: 28, y: 96 }, target: p.target, groundY: p.groundY, mon, monSize: p.foeSize ?? 64 }, p.shakes, p.caught)
@@ -60,6 +64,7 @@ export default function UnysCaptureAnimation(p: Props) {
             else void audio.playSe(SE[s.sound])
           }
         }
+        if (moved) p.onMon?.(player.monState().scale)
         const g = ref.current?.getContext('2d')
         if (moved && g) {
           const img = player.draw()

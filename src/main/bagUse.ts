@@ -1,3 +1,5 @@
+import { BRACELET_NUM, isMegaItem, isMegaKey } from '@shared/mega'
+import { megaItemDesc, megaItemName } from './megaRom'
 import { isJohto, isSinnoh, isUnys } from './sinnohPlay'
 import { DOWSING_KEY } from '@shared/johtoDowsing'
 import { JUICE_BOX_KEY } from '@shared/johtoJuice'
@@ -97,7 +99,7 @@ export const isUsable = (n: number | null): boolean =>
 
 export function itemLabel(key: string, names: GameNames | null): string {
   const n = itemNumberOf(key)
-  return (n > 0 ? names?.items?.[n] : undefined) ?? withWords(BALL_FR[key] ?? key) // nom de la ROM d'abord (Faiblo Ball, Luxe Ball...)
+  return (n > 0 ? names?.items?.[n] : undefined) ?? megaItemName(n) ?? withWords(BALL_FR[key] ?? key) // nom de la ROM d'abord (Faiblo Ball, Luxe Ball...)
 }
 
 // Émeraude : le Coffret à blocs (écran propre) et l'Arrosoir (devant un arbre) s'utilisent depuis le Sac sans choisir de monstre
@@ -107,8 +109,9 @@ export function buildBag(save: SaveData, names: GameNames | null): BagEntry[] {
   const hoenn = save.region === 'hoenn'
   return Object.entries(save.items)
     // à Sinnoh, un objet qui n'existe qu'en 3e génération n'a pas de nom : il n'apparaît pas
-    .filter(([key, n]) => n > 0 && !(isSinnoh() && itemNumberOf(key) > 0 && !itemToDs(itemNumberOf(key))))
-    .filter(([key]) => !(isUnys() && itemNumberOf(key) > 0 && !itemToUnys(itemNumberOf(key)))) // à Unys : même règle
+    .filter(([key, n]) => n > 0 && !(isSinnoh() && !isMegaKey(key) && itemNumberOf(key) > 0 && !itemToDs(itemNumberOf(key))))
+    .filter(([key]) => !isMegaKey(key) || !!megaItemName(itemNumberOf(key))) // sans Ultra-Soleil : gardés, pas montrés
+    .filter(([key]) => !(isUnys() && !isMegaKey(key) && itemNumberOf(key) > 0 && !itemToUnys(itemNumberOf(key)))) // à Unys : même règle
     .sort(([a], [b]) => itemNumberOf(a) - itemNumberOf(b))
     .map(([id, count]) => {
       const n = itemNumber(id)
@@ -116,7 +119,8 @@ export function buildBag(save: SaveData, names: GameNames | null): BagEntry[] {
       let pocket = names?.itemPockets?.[num] || (BALLS.includes(id) ? 3 : 1)
       if (pocket === 1 && n !== null && (n in ITEM_EFFECTS || n === RARE_CANDY)) pocket = 6 // poche « Soins » (ajoutée par nous)
       if (pocket === 1 && n !== null && (n in VITAMINS || n in PP_ITEMS || n === PP_UP || n === PP_MAX)) pocket = 6
-      const desc = names?.itemDescs?.[num] || undefined
+      if (isMegaItem(num)) pocket = num === BRACELET_NUM ? 2 : 1
+      const desc = names?.itemDescs?.[num] || megaItemDesc(num)
       const tool = (isJohto() && (id === DOWSING_KEY || id === JUICE_BOX_KEY)) || (hoenn && isHoennTool(n)) || (isSinnoh() && !isJohto() && (num === POFFIN_CASE_ITEM || num === JOURNAL_ITEM)) // Platine : Boîte à Poffins, Journal
       return { id, num, name: itemLabel(id, names), count, usable: tool || isUsable(n), pocket, field: tool || (n !== null && NO_TARGET(n)), desc }
     })

@@ -32,6 +32,7 @@ interface Props {
   side?: React.RefObject<HTMLCanvasElement | null> // écran large : toile de toute la largeur derrière la scène (largeur = scène + 2 marges)
   onMons: (fx: [MonFx, MonFx]) => void
   onDone: () => void
+  se?: (id: number, pan: number) => void // bruitages d'un autre jeu (style choisi)
 }
 
 // Effets du jeu sur un monstre pendant l'animation (déplacement, rotation/zoom, caché, transparence, couleurs).
@@ -116,10 +117,10 @@ export function canPlayMove(assets: MoveAnimAssets | null, moveId: number): bool
 }
 
 // Joue l'animation d'une attaque lue dans la ROM, par-dessus la scène de combat.
-export default function MoveAnimation({ assets, moveId, attacker, target, animArg, statusAnim, center, species, monSrc, monSize, back, side, sceneW, sceneH, onMons, onDone }: Props) {
+export default function MoveAnimation({ assets, moveId, attacker, target, animArg, statusAnim, center, species, monSrc, monSize, back, side, sceneW, sceneH, onMons, onDone, se }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const cb = useRef({ onMons, onDone, center, species, monSrc, monSize })
-  cb.current = { onMons, onDone, center, species, monSrc, monSize }
+  const cb = useRef({ onMons, onDone, center, species, monSrc, monSize, se })
+  cb.current = { onMons, onDone, center, species, monSrc, monSize, se }
   warmSounds(assets.data)
 
   useEffect(() => {
@@ -136,7 +137,7 @@ export default function MoveAnimation({ assets, moveId, attacker, target, animAr
       animArg,
       statusAnim,
       center: (s: 0 | 1) => cb.current.center(s),
-      sound: (se: number, pan: number) => void audio.playSe(se, pan),
+      sound: (se: number, pan: number) => (cb.current.se ? cb.current.se(se, pan) : void audio.playSe(se, pan)),
       stopSound: () => audio.stopSe(),
       cry: (side: 0 | 1, mode: number) => {
         const sp = cb.current.species[side]

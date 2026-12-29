@@ -48,6 +48,7 @@ export interface DsAnimRequest {
   doubles: boolean
   shape?: 'triple' | 'rotation' // Blanc 2 : places 2-7
   critical?: boolean
+  style?: import('../battleStyle').BattleStyle // combat montré avec le style d'un autre jeu
 }
 
 /** Place DS d'un monstre : 0 joueur / 1 adversaire en simple ; 2 J1, 3 A1, 4 J2, 5 A2 en double. */

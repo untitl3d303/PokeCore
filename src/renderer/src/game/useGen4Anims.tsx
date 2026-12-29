@@ -7,6 +7,8 @@ import { G4_SCENE, G4_SHADOW_DROP, type G4SceneData } from '@shared/gen4Scene'
 import type { BattleEvent } from '@shared/battle'
 import { audio } from '../audio'
 import Gen4Anim from './Gen4Anim'
+import type { BattleStyle } from '@shared/battleStyle'
+import { playG4StyleSe } from './battleStyleLook'
 
 // Animations de Platine sur la scène de Sinnoh (attaques, effets, Balls) : une attaque ou un effet redessine toute
 // la scène (décor et créatures) ; une Ball n'ajoute que sa créature, les dresseurs restent visibles dessous.
@@ -28,6 +30,8 @@ export interface G4Live {
   scene: G4SceneData | null
   actors: G4Actor[]
   doubles: boolean
+  /** ROM d'un autre jeu que celui joué : animations et bruitages viennent d'elle. */
+  style?: BattleStyle
 }
 
 type Anim = React.ComponentProps<typeof Gen4Anim>['anim']
@@ -141,7 +145,7 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
         move, common, attacker, defender, doubles: live.doubles, weather: weather.current, effectChance: turn, magnitude: ev.magnitude
       })
       const load = (req: ReturnType<typeof request>) => async (): Promise<Anim | null> => {
-        const bundle = await window.api.getPlatineAnim(req)
+        const bundle = await window.api.getPlatineAnim({ ...req, style: liveRef.current?.style })
         return bundle && { bundle }
       }
       if (extra) {
@@ -165,7 +169,7 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
     (kind: keyof typeof G4_FX, battler: number): Promise<void> =>
       run(async () => {
         const req = { move: G4_FX[kind], common: true, attacker: battler, defender: battler, doubles: liveRef.current?.doubles ?? false }
-        const bundle = await window.api.getPlatineAnim(req)
+        const bundle = await window.api.getPlatineAnim({ ...req, style: liveRef.current?.style })
         return bundle && { bundle }
       }, battler),
     [liveRef, run]
@@ -174,7 +178,7 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
   const ball = useCallback(
     (item: string, request: G4BallRequest, onStart?: () => void): Promise<void> =>
       run(async () => {
-        const data = await window.api.getPlatineBall(g4BallItem(item))
+        const data = await window.api.getPlatineBall(g4BallItem(item), liveRef.current?.style)
         const seals = request.kind === 'send' ? request.seals : undefined
         const puffs = seals?.length ? await window.api.sinnohSeals({ kind: 'effect', seals }).catch(() => null) : null // illisible : envoi ordinaire
         return data && { ball: puffs ? { ...data, puffs } : data, request }
@@ -182,7 +186,11 @@ export function useGen4Anims(liveRef: React.RefObject<G4Live>) {
     [run]
   )
 
-  const se = useCallback((id: number, pan: number) => void audio.playSe(id, pan), [])
+  const se = useCallback((id: number, pan: number) => {
+    const style = liveRef.current?.style
+    if (style) playG4StyleSe(style, id, pan)
+    else void audio.playSe(id, pan)
+  }, [liveRef])
   const cry = useCallback(
     (pos: number) => {
       const dex = liveRef.current?.actors[pos]?.dex

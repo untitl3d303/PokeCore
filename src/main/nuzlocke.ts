@@ -13,13 +13,13 @@ import { setCandyMode } from '@shared/trust'
 import { ITEM_EFFECTS, itemNumber, RARE_CANDY_ITEM, REPEL_STEPS, SACRED_ASH } from '@shared/itemUse'
 import { getRun } from './runStore'
 import { activeLockedRules } from './saveStore'
-import { gameDex, homeGen, LAST_GEN, learnsBy, modernRules } from './gameData'
+import { homeGen, learnsBy, modernLastGen, modernRules, regionDex } from './gameData'
 import { activeRom } from './romStore'
 import { cacheDirFor } from './mapCache'
 import { getMapLabels, getMapZones } from './mapLabels'
 import { isSinnoh } from './sinnohPlay'
 import { BALLS } from './storyOps'
-import { SINNOH_BALLS } from '@shared/sinnohBalls'
+import { EXTRA_BALLS } from '@shared/balls'
 import { computeStats } from './dex'
 import { sysIds } from '@shared/gameProfile'
 import { loadGameNames, speciesName } from './frNames'
@@ -64,10 +64,10 @@ export function stateOf(save: SaveData, nz: NuzlockeRules | null): NuzlockeState
 
 // Famille d'évolution = espèce de base (Pichu pour Raichu).
 export function familyOf(species: string): string {
-  let sp = gameDex.species.get(species)
+  let sp = regionDex.species.get(species)
   for (let i = 0; i < 4 && sp.prevo; i++) {
-    const p = gameDex.species.get(sp.prevo)
-    if (!p.exists || p.gen > (modernRules() ? LAST_GEN : homeGen())) break
+    const p = regionDex.species.get(sp.prevo)
+    if (!p.exists || p.gen > (modernRules() ? modernLastGen() : homeGen())) break
     sp = p
   }
   return sp.id || species
@@ -77,7 +77,7 @@ let byNum: Map<number, string> | null = null
 function speciesByNum(n: number): string | undefined {
   if (!byNum) {
     byNum = new Map()
-    for (const s of gameDex.species.all()) if (!s.forme && s.num > 0 && !byNum.has(s.num)) byNum.set(s.num, s.id)
+    for (const s of regionDex.species.all()) if (!s.forme && s.num > 0 && !byNum.has(s.num)) byNum.set(s.num, s.id)
   }
   return byNum.get(n)
 }
@@ -91,7 +91,7 @@ function ownedFamilies(save: SaveData): Set<string> {
   return out
 }
 
-const isBall = (key: string): boolean => (BALLS.includes(key) && key !== 'safariball') || key in SINNOH_BALLS
+const isBall = (key: string): boolean => (BALLS.includes(key) && key !== 'safariball') || key in EXTRA_BALLS
 const hasBalls = (save: SaveData): boolean => Object.keys(save.items).some((k) => isBall(k) && (save.items[k] ?? 0) > 0)
 
 const HMS = ['cut', 'fly', 'surf', 'strength', 'flash', 'rocksmash', 'waterfall', 'dive']

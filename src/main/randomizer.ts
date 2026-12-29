@@ -7,7 +7,7 @@ import { activeRom, getActiveRegion } from './romStore'
 import { isJohto, isSinnoh, isUnys } from './sinnohPlay'
 import { STD_FIND_ITEM } from '@shared/scriptVm'
 import { balancedPrice, isRegularShop, mapFieldItems, mapPickup, mapShops, shopKey, type PickupEntry } from '@shared/randomizer/itemsRandom'
-import { gameDex } from './gameData'
+import { regionDex } from './gameData'
 import { activeRandom } from './saveStore'
 import { DEFAULT_GENS, genOf, MAX_SPECIES, type RandomOptions } from '@shared/randomizer/options'
 import { makePool, type Pool, type SpeciesInfo } from '@shared/randomizer/pool'
@@ -26,7 +26,7 @@ export function speciesPool(): Pool {
   if (known) return known
   const allowed = (num: number): boolean => gens.includes(genOf(num))
   const byName = new Map<string, number>()
-  const base = gameDex.species.all().filter((s) => s.num >= 1 && s.num <= MAX_SPECIES && !s.forme)
+  const base = regionDex.species.all().filter((s) => s.num >= 1 && s.num <= MAX_SPECIES && !s.forme)
   for (const s of base) byName.set(s.name, s.num)
   const list: SpeciesInfo[] = base.map((s) => ({
     num: s.num,

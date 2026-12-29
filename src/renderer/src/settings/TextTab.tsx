@@ -10,7 +10,7 @@ import { LANG_SETTINGS, langLabel } from '@shared/lang'
 import { tr } from '@shared/lang/tr'
 import { getLangState, saveLangSetting, subscribeLang } from './langStore'
 
-// Onglet « Texte » des paramètres : vitesse des dialogues et langue (le cadre suit Thème > Cadres).
+// Onglet « Texte » des paramètres : vitesse des dialogues et langue (le cadre suit Thème > Cadres et dialogues).
 export default function TextTab() {
   const style = useSyncExternalStore(subscribeStyle, getDialogStyle)
   const lang = useSyncExternalStore(subscribeLang, getLangState)

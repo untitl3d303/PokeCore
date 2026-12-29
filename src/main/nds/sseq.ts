@@ -14,6 +14,7 @@ export type RenderedSe = DsSe
 export interface SeqSource {
   data: Uint8Array // données de la séquence (après l'en-tête)
   seqVol: number // volume de la séquence (INFO)
+  start?: number // où commence la première piste (archives 3DS)
   bank: Bank
   wave: (swar: number, swav: number) => Wave | null
 }
@@ -54,7 +55,7 @@ export function renderSseq(t: SndTables, src: SeqSource, seed = 1): RenderedSe {
   const vars = new Int16Array(32).fill(-1)
   let rnd = seed >>> 0
   const random = (): number => ((rnd = (Math.imul(rnd, 1664525) + 1013904223) >>> 0), rnd >>> 16)
-  const tracks: Track[] = [new Track(0, 0)]
+  const tracks: Track[] = [new Track(0, src.start ?? 0)]
   const voices: Voice[] = []
   let tempo = 120
   let counter = 0

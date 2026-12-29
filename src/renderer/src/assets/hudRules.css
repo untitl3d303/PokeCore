@@ -182,6 +182,13 @@
 .hud .lb-log { font-size: 0.72rem; letter-spacing: 0.14em; color: #475569; }
 .hud .lb-log summary { text-transform: uppercase; cursor: pointer; }
 .hud .rp-cols.rp-cols2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* Options : toujours 2 colonnes (4 en Solo coupaient « Dresseurs reset ») */
+/* petite fenêtre : la note passe sous le libellé au lieu de chevaucher la case voisine */
+.hud .rp-cols.rp-cols2 { container-type: inline-size; }
+.hud .rp-cols2 .rp-it { min-width: 0; }
+@container (max-width: 520px) {
+  .hud .rp-cols2 .rp-it { display: grid; grid-template-columns: 11px minmax(0, 1fr); align-content: center; row-gap: 0; padding-block: 3px; }
+  .hud .rp-cols2 .rp-note { grid-column: 2; margin-left: 0; padding-left: 0; white-space: normal; }
+}
 
 /* Salon coop, maquette A (step 574) : règles à gauche (défilent seules), Joueurs + Inviter un ami dans une colonne fixe à droite */
 .lb-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; }

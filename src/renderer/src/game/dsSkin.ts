@@ -29,9 +29,14 @@ const chosenFrame = (): number => {
 function dress(next: DsSkin | null | undefined): void {
   raw = next
   frame = chosenFrame()
-  const box = next?.frames.messages[frame]
-  skin = next && frame && box
-    ? { ...next, frames: { ...next.frames, messages: [box, ...next.frames.messages.slice(1)], arrows: [next.frames.arrows[frame], ...next.frames.arrows.slice(1)] } }
+  skin = next && withFrame(next, frame)
+}
+
+/** La boîte n° `n` (et sa flèche) prise comme boîte par défaut. */
+export function withFrame(next: DsSkin, n: number): DsSkin {
+  const box = next.frames.messages[n]
+  return n && box
+    ? { ...next, frames: { ...next.frames, messages: [box, ...next.frames.messages.slice(1)], arrows: [next.frames.arrows[n], ...next.frames.arrows.slice(1)] } }
     : next
 }
 
@@ -40,6 +45,7 @@ subscribeDisplay(() => {
   dress(raw)
   emit()
 })
+
 
 async function pixels(url: string): Promise<Img> {
   const img = await loadImage(url)

@@ -16,10 +16,10 @@ export interface CreateOptions {
   letter?: number // Zarbi : lettre imposée (Ruines) ; absente = tirée au hasard
 }
 
-export function computeStats(p: StoredMon): Stats | null {
-  const sp = gameDex.species.get(p.species)
+export function computeStats(p: StoredMon, dex: typeof gameDex = gameDex): Stats | null {
+  const sp = dex.species.get(p.species)
   if (!sp.exists) return null
-  const nat = gameDex.natures.get(p.nature)
+  const nat = dex.natures.get(p.nature)
   const plus = nat.plus as StatId | undefined
   const minus = nat.minus as StatId | undefined
   const out = emptyStats(0)

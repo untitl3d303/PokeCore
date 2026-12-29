@@ -7,6 +7,7 @@ import type { CoopLaunch } from './game/GameView'
 import { REGIONS, type Region } from '@shared/game'
 import { canPlayRegion } from '@shared/romKinds'
 import { genBlock, genCap } from '@shared/randomizer/gens'
+import { dsCaps } from './settings/DsWarning'
 import { addPlayer, findMulti, markStarted, mergeSlots, newMulti, onlyStarted, sameRegion, saveIds, setHost, startedWith, type MultiSave } from '@shared/coop/multiSave'
 import { DEFAULT_START, teamMap, type LobbyState } from '@shared/coop/lobby'
 import { fromLobby, resumeRoom, soloRoom, teamsOf, type GameRoomState } from '@shared/coop/gameRoom'
@@ -259,7 +260,7 @@ export default function App() {
     return { ...run, random: st.introDone ? st.random : run.random }
   }
   async function gensRefusal(random: GameRules['random']): Promise<string | null> {
-    return genBlock(random, genCap(await window.api.listRoms(), (await window.api.getDsRom()).status === 'ok'))
+    return genBlock(random, genCap(await window.api.listRoms(), ...dsCaps(await window.api.getDsRom())))
   }
   // Ma sauvegarde pour une partie de cette région : celle choisie si elle est de la même région, sinon une nouvelle histoire.
   async function slotForRegion(region: Region): Promise<string> {

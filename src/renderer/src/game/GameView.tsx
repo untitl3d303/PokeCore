@@ -51,7 +51,7 @@ import type { SaveStatus } from '@shared/mon'
 import type { StageOp } from '@shared/scriptVm'
 import { addRotSpots, rotSpotOps } from '@shared/rotatingTiles'
 import { arrivalOrientations } from '@shared/rotatingGate'
-import { audio } from '../audio'
+import { SE, audio } from '../audio'
 import { watchSoundPlates } from './dsSoundPlates'
 import { BERRY_SPECIALS, berryItemText, isBerryItem, EM_BERRY_PICK, EM_BERRY_PLANT, EM_BERRY_REMOVE, EM_BERRY_WATER, VAR_ITEM_ID } from '@shared/berryTree'
 import { loadBerryField, markBerryObjects, type BerryField } from './berryField'
@@ -82,6 +82,7 @@ import { JOURNAL_ITEM_DS } from '@shared/sinnohJournal'
 import { VsSeekerField } from './vsSeekerField'
 import { capWait } from '@shared/scriptGuards'
 import { playScriptCry, playScriptSound, waitScriptSound } from './scriptSounds'
+import { megaAfterScript, megaBefore } from './megaGift'
 import { FLAG_PENDING_EGG, HEAL_PARTY_SPECIAL, MAIN_SPECIALS, ROM_SPECIALS, type DaycareTick } from '@shared/daycare'
 import { STATE_SPECIALS } from '@shared/stateSpecials'
 import { callText, EM_POKENAV_START_MENU, EM_POKENAV_TUTORIAL, START_MENU_POKENAV } from '@shared/pokenav'
@@ -95,6 +96,7 @@ import { fluteFromRate } from '@shared/wild'
 import type { ScriptIR } from '@shared/scriptIr'
 import { coordScriptAt, coordWeatherAt, frameScript, signScriptAt, warpScript } from '@shared/eventTrigger'
 import type { MapEvents } from '@shared/mapEvents'
+import { host as host3d, unhost as unhost3d } from './battle3d/prelude'
 import BattleScreen from './BattleTransition'
 import { setMapCanvas } from './transitionDraw' // transition d'entrée en combat, puis l'écran de combat
 import PcScreen from './PcScreen'
@@ -125,7 +127,7 @@ import { isTentSpecial, tentHostSpecial } from './tentHost'
 import DomeScreen, { type DomeMode } from './DomeScreen'
 import DomeConfetti from './DomeConfetti'
 import { annexAfterTent, annexHostSpecial, isAnnexSpecial, listOptions } from './annexHost'
-import { pyramidCanSpot, pyramidFight, pyramidRest } from './pyramidHost'
+import { pyramidCanSpot, pyramidHook, pyramidRest } from './pyramidHost'
 import PyramidMenu from './PyramidMenu'
 import { isPyramidFloor } from '@shared/frontierPyramid'
 import { hillApplyFloor, hillBattleFlow, hillCanPair, hillCanSpot, hillHostSpecial, isHillSpecial, type HillDeps } from './hillHost'
@@ -166,7 +168,7 @@ import { DEWFORD_SPECIALS } from '@shared/dewfordTrend'
 import { EM_NAME_RATER_SHOW, PARTY_SPECIALS } from '@shared/partySpecials'
 import { isConfirmKey, menuDirection, yesNoCursor } from './menuNav'
 import BadgeScreen, { BADGES } from './BadgeScreen'
-import { SINNOH_BADGE, SINNOH_FORCE_BIKE_GATE, SINNOH_GYM_CLOCK, SINNOH_GYM_WATER, SINNOH_STRENGTH } from '@shared/sinnohFlags'
+import { SINNOH_BADGE, SINNOH_FORCE_BIKE_GATE, SINNOH_GYM_CLOCK, SINNOH_GYM_WATER, SINNOH_LIFT, SINNOH_STRENGTH } from '@shared/sinnohFlags'
 import { sinnohHost } from './sinnohHost'
 import { inUnys, unysMissing, unysTurnBack } from './unysTalk'
 import { unysCastCell, unysSpotShow, unysSpotTake } from './unysSpots'
@@ -516,6 +518,22 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const [fieldMove, setFieldMove] = useState<{ band: string | null; mon: string | null; num: number; done: () => void } | null>(null)
   const destRef = useRef<Dest | null>(null)
   destRef.current = dest
+  // les combats en 3D se préparent dès que la carte est là, et la scène reste jusqu'à la fin de la partie
+  const mapOpen = dest !== null
+  useEffect(() => {
+    if (!mapOpen) return
+    const t = setTimeout(() => {
+      const { group, index } = destRef.current!
+      void host3d({ group, index, onTallGrass: false }, async () => {
+        const lead = (await window.api.getTeam()).find((m) => m.hp > 0 && !m.egg)
+        return lead ? [{ dexNum: lead.dex, shiny: lead.shiny, gender: lead.gender === 'N' ? undefined : lead.gender }] : []
+      })
+    }, 600)
+    return () => {
+      clearTimeout(t)
+      unhost3d()
+    }
+  }, [mapOpen])
   const flySlot = useRef(6)
   // Régis : le mur s'ouvre (cases de la ROM, drapeau gardé, bruit du coup)
   const openRegiWall = async (e: PuzzleEffect): Promise<void> => {
@@ -746,7 +764,23 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   function play(ir: ScriptIR, entry: number, silent = false, facePlayer: () => void = () => {}, talked?: number, auto = false): Promise<number> {
     const run = (): Promise<number> => playScript(ir, entry, silent, facePlayer, talked)
     // solde de points : jamais oublié à l'écran ; Tour à deux : parti du guichet avant la liaison, l'ami est prévenu
-    return silent || auto ? run() : mech.during(run).finally(() => (setPointsBox(''), towerLinkHost.scriptDone()))
+    if (silent) return run()
+    if (auto) return megaThen(run, talked)
+    return megaThen(() => mech.during(run).finally(() => (setPointsBox(''), towerLinkHost.scriptDone())), talked)
+  }
+
+  // champion d'arène : le Méga-Bracelet et les gemmes, après son script (game/megaGift)
+  async function megaThen(run: () => Promise<number>, talked?: number): Promise<number> {
+    const before = await megaBefore()
+    const result = await run()
+    if (story.current) await window.api.setStory(story.current) // le badge est lu dans la sauvegarde
+    const here = destRef.current
+    await megaAfterScript(before, here && talked !== undefined ? { group: here.group, index: here.index, object: talked } : undefined, {
+      say: (text) => new Promise<void>((done) => openDialog(text, done)),
+      menu: (options) => new Promise<number>((resolve) => setMenu({ options, cancelable: true, resolve })),
+      jingle: () => void audio.fanfare(SE.levelUp)
+    }).catch((e) => console.warn('don des Méga', e))
+    return result
   }
 
   async function playScript(ir: ScriptIR, entry: number, silent: boolean, facePlayer: () => void, talked?: number): Promise<number> {
@@ -923,14 +957,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       ending: () => (silent ? Promise.resolve() : (void recordLeagueWin(), new Promise<void>((resolve) => setEnding({ resolve })))), // coop : 1re victoire annoncée au salon (Panthéon)
       trainerBattle: (id, second, canLose) => (silent ? Promise.resolve(true) : new Promise<boolean>((resolve) => setTrainerFight({ id, id2: second, resolve, ...(canLose ? { tent: true } : {}) }))) /* canLose (Unys) : pas de retour au Centre */,
       pairWith: () => pairArgs.current,
-      pyramidBattle: async () => {
-        const info = res0.current?.pyramid
-        if (silent || !info || talked === undefined) return null
-        return pyramidFight(talked, info.retire, {
+      pyramidBattle: () =>
+        pyramidHook(res0.current?.pyramid, silent, talked, {
           say: (text) => new Promise<void>((done) => openDialog(text, done)),
           fight: (defeat) => new Promise<boolean>((resolve) => setTrainerFight({ id: TENT_TRAINER, tent: true, defeat, resolve })) // tent : pas de retour au Centre
-        })
-      },
+        }),
       hillBattle: () => (silent ? Promise.resolve(true) : hillBattleFlow(hillDeps(false), talked, pairArgs.current !== null)),
       canDouble: () => (silent ? Promise.resolve(true) : hasTwoFighters()),
       // revanche seulement en parlant au dresseur (pas quand il vous repère), réglage « Dresseurs reset » coché
@@ -2616,19 +2647,22 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
             const flags = (await loadStory()).flags
             return !flags.includes(0x500 + first[2])
           },
-          // Émeraude : deux dresseurs simples non battus qui voient le joueur ensemble (2 monstres en forme) = un combat double
+          // Émeraude, Platine, HeartGold : deux dresseurs simples non battus qui voient le joueur ensemble (2 monstres en forme) = un combat double
           canPair: async (a: ObjectEvent, b: ObjectEvent): Promise<boolean> => {
             if (hillMap.current && b.trainer) return hillCanPair(destRef.current, a.localId, b.localId, hillDeps(false))
             if (res.map.pyramid) return false
-            if (sys.current !== sysIds('emerald')) return false
-            const flags = (await loadStory()).flags
+            // Platine et HeartGold : même règle ; quelqu'un qui accompagne le joueur compte pour le deuxième monstre
+            const ds = getMapRegion() === 'sinnoh' && !inUnys()
+            if (!ds && sys.current !== sysIds('emerald')) return false
+            const { flags } = await loadStory()
             const spot = (o: ObjectEvent): Spotter | null => {
               const i = res.map.scriptIr?.scripts[String(o.script - ROM_BASE)]?.[0]
               return i && i[0] === 'trainerbattle' ? { localId: o.localId, type: Number(i[1]), trainerId: Number(i[2]), beaten: flags.includes(0x500 + Number(i[2])) } : null
             }
             const sa = spot(a)
             const sb = spot(b)
-            return !!sa && !!sb && pickOpponents([sa, sb], (await window.api.getTeam()).filter((m) => !m.egg && !m.hmOnly && m.hp > 0).length).length === 2
+            const two = (ds && flags.includes(SINNOH_PARTNER)) || (await hasTwoFighters())
+            return !!sa && !!sb && pickOpponents([sa, sb], two ? 2 : 1).length === 2
           },
           onTalk: async (o: ObjectEvent, facePlayer: () => void, pair?: ObjectEvent): Promise<boolean> => {
             const ir = res.map.scriptIr
@@ -2842,6 +2876,11 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           walls: res.map.walls,
           wildAttr: res.map.wildAttr?.slice(), // copie, comme la collision : la nature d'une case change avec setmetatile
           dsGym: res.map.dsGym,
+          dsLift: res.map.dsLift,
+          liftMemo: {
+            get: () => story.current?.vars[SINNOH_LIFT],
+            set: (memo) => { if (story.current) story.current.vars[SINNOH_LIFT] = memo }
+          },
           dsVilla: res.map.dsVilla,
           iceBlocks: res.map.iceBlocks,
           dsFollow: res.map.dsFollow,

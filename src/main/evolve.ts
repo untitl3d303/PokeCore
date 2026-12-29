@@ -6,7 +6,8 @@ import { msg } from './gameLang'
 import type { GameNames } from '@shared/names'
 import type { EvoInfo, EvoResult } from '@shared/evolution'
 import { logEvent } from '@shared/trust'
-import { evolutionAllowed, gameDex, modernRules, movesLearnedAt } from './gameData'
+import { evolutionAllowed, gameDex, modernRules, movesLearnedAt, regionDex } from './gameData'
+import { abilityNow } from './rulesAdapt'
 import { computeStats } from './dex'
 import { speciesName } from './frNames'
 import { learnOrDefer } from './moveTutor'
@@ -16,6 +17,7 @@ import { noteShinyEvolution } from './shinyHunt'
 import { placeMethod, sinnohEvoData } from './source/evoData'
 import { isJohto, isUnys } from './sinnohPlay'
 import { unysEvoOption } from './unysEvo'
+import { gen7EvoOption, isFairyMove } from './evo7'
 import { itemFromDs } from '@shared/sinnohItems'
 import { itemKey as bagKey } from './storyOps'
 import type { Gen4EvoMethod } from './nds/gen4/gen4LevelMoves'
@@ -59,6 +61,7 @@ export interface EvoOption {
   move?: string // niveau : attaque que le monstre doit connaître
   when?: 'day' | 'night' // moment de la journée exigé
   beauty?: number // niveau : Beauté de concours exigée (Barpau), donnée par les blocs du Coffret
+  fairy?: boolean // bonheur : connaître une capacité de type Fée (Nymphali)
 }
 
 // Sinnoh : les méthodes propres à la ROM Platine (lieu, objet tenu le jour / la nuit, équipe) ; undefined = méthode ordinaire.
@@ -77,14 +80,14 @@ const isDay = (now: Date): boolean => now.getHours() >= 4 && now.getHours() < 20
 // Conditions d'une évolution par niveau à Sinnoh (objet tenu, partenaire, lieu).
 function sinnohMet(o: EvoOption, mon: StoredMon, party: StoredMon[], at?: SaveData['location']): boolean {
   if (o.held && mon.heldItem !== bagKey(o.held)) return false
-  if (o.partner && !party.some((m) => m.uid !== mon.uid && m.egg === undefined && gameDex.species.get(m.species).num === o.partner)) return false
+  if (o.partner && !party.some((m) => m.uid !== mon.uid && m.egg === undefined && regionDex.species.get(m.species).num === o.partner)) return false
   return !o.place || placeMethod(at) === o.place
 }
 
 // Ninjask laisse sa mue (Munja) : une place libre dans l'équipe et une Ball dans le Sac.
 function leaveShell(save: SaveData, mon: StoredMon): StoredMon | null {
   if (!(sinnohEvoData() || isUnys()) || save.party.length >= 6 || (save.items[bagKey(4)] ?? 0) < 1) return null
-  const sp = gameDex.species.get('shedinja')
+  const sp = regionDex.species.get('shedinja')
   const shell: StoredMon = { ...structuredClone(mon), uid: `${mon.uid}-mue`, species: sp.id, ability: sp.abilities[0], nickname: undefined, heldItem: undefined, gender: 'N', evoBlock: undefined }
   shell.currentHp = computeStats(shell)?.hp ?? 1
   save.party.push(shell)
@@ -106,20 +109,26 @@ export const START_FRIENDSHIP = 70
 // Bonheur gagné à chaque niveau (3e génération : +5 sous 100, +3 sous 200, +2 ensuite).
 export function gainFriendship(mon: StoredMon): void {
   const f = mon.friendship ?? START_FRIENDSHIP
-  mon.friendship = Math.min(255, f + (f < 100 ? 5 : f < 200 ? 3 : 2))
+  // Luxe {#Ball} : un point de plus à chaque gain
+  mon.friendship = Math.min(255, f + (f < 100 ? 5 : f < 200 ? 3 : 2) + (mon.ball === 'luxuryball' ? 1 : 0))
 }
 
 // Évolutions possibles de ce monstre y compris bonheur et échange.
 export function evolutionOptions(mon: StoredMon): EvoOption[] {
-  const sp = gameDex.species.get(mon.species)
+  const sp = regionDex.species.get(mon.species)
   const out: EvoOption[] = []
   if (currentRules().nz?.noEvolution) return out // Nuzlocke : pas d'évolution
   for (const id of sp.evos ?? []) {
-    const evo = gameDex.species.get(id)
+    const evo = regionDex.species.get(id)
     if (!evo.exists || !evolutionAllowed(sp, evo)) continue
-    if ((evo.gender === 'M' || evo.gender === 'F') && mon.gender !== evo.gender) continue
+    if (evo.gen > 5 && evo.forme) continue // générations 6 et 7 : pas de formes (Lougaroc nocturne, Mistigrix femelle...)
+    // Mistigrix : sa forme femelle n'est pas prise en charge, les deux sexes donnent la même espèce
+    if ((evo.gender === 'M' || evo.gender === 'F') && mon.gender !== evo.gender && evo.id !== 'meowstic') continue
     if (evo.id === 'shedinja' && (sinnohEvoData() || isUnys())) continue // à Sinnoh et Unys : apparaît avec Ninjask (leaveShell)
-    const special = unysEvoOption(sp.num, evo.num, evo.id) ?? sinnohOption(sp.num, evo.num, evo.id)
+    const special =
+      gen7EvoOption(sp.num, evo.num, evo.id, { stones: STONES, magnetic: Boolean(sinnohEvoData()) && !isJohto() }) ??
+      unysEvoOption(sp.num, evo.num, evo.id) ??
+      sinnohOption(sp.num, evo.num, evo.id)
     if (special) out.push(special)
     else if (evo.id in ADAPTED) out.push({ to: evo.id, ...ADAPTED[evo.id] })
     else if (evo.id === 'milotic' && (modernRules() || sinnohEvoData())) out.push({ to: evo.id, kind: 'trade' }) // HeartGold : pas de Poffins (Platine : voir sinnohOption)
@@ -145,8 +154,8 @@ export function evolutionOptions(mon: StoredMon): EvoOption[] {
 const lookOf = (mon: StoredMon, species: string, num: number): MonLook => ({ ...monLook(species, num, mon.uid, mon.letter), female: mon.gender === 'F' })
 
 function info(mon: StoredMon, to: string, names: GameNames | null, item?: string): EvoInfo {
-  const from = gameDex.species.get(mon.species)
-  const dest = gameDex.species.get(to)
+  const from = regionDex.species.get(mon.species)
+  const dest = regionDex.species.get(to)
   return {
     uid: mon.uid,
     to,
@@ -168,7 +177,7 @@ export function levelEvolution(mon: StoredMon, names: GameNames | null, now: Dat
   const day = isDay(now)
   const ok = opts.filter((o) => {
     if (o.beauty !== undefined) return (mon.cond?.beauty ?? 0) >= o.beauty
-    const cond = gameDex.species.get(o.to).evoCondition ?? ''
+    const cond = regionDex.species.get(o.to).evoCondition ?? ''
     if (/Attack higher than Defense/i.test(cond)) return !!stats && stats.atk > stats.def
     if (/Defense higher than Attack/i.test(cond)) return !!stats && stats.def > stats.atk
     if (/Attack and Defense are equal/i.test(cond)) return !!stats && stats.atk === stats.def
@@ -180,10 +189,11 @@ export function levelEvolution(mon: StoredMon, names: GameNames | null, now: Dat
     if (o.kind !== 'friend' || (mon.friendship ?? START_FRIENDSHIP) < FRIENDSHIP_EVO) continue
     if (o.when === 'day' && !day) continue
     if (o.when === 'night' && day) continue
+    if (o.fairy && !mon.moves.some(isFairyMove)) continue
     ok.push(o)
   }
   if (ok.length === 0) return null
-  const placed = ok.filter((o) => o.place) // comme le jeu : le lieu passe avant le bonheur
+  const placed = ok.filter((o) => o.place || o.fairy) // comme le jeu : le lieu (et Nymphali) passe avant le reste
   const list = placed.length > 0 ? placed : ok
   return info(mon, list[hash(mon.uid) % list.length].to, names)
 }
@@ -198,7 +208,7 @@ export function tradeEvolution(mon: StoredMon, names: GameNames | null): EvoInfo
 // Évolution par pierre (null si cette pierre ne fait rien sur ce monstre).
 export function stoneEvolution(mon: StoredMon, itemNum: number, key: string, names: GameNames | null): EvoInfo | null {
   const ds = DS_STONES[itemNum] // pierres de Sinnoh : l'évolution d'origine
-  const o = evolutionOptions(mon).find((x) => x.kind === 'stone' && (ds ? gameDex.species.get(x.to).evoItem === ds : x.item === itemNum))
+  const o = evolutionOptions(mon).find((x) => x.kind === 'stone' && (ds ? regionDex.species.get(x.to).evoItem === ds : x.item === itemNum))
   return o ? info(mon, o.to, names, key) : null
 }
 
@@ -236,7 +246,7 @@ export async function applyEvolution(save: SaveData, uid: string, to: string, it
     if (o.to !== to) return false
     used = o
     if (o.kind === 'level') return mon.level >= (o.level ?? 999) && (o.beauty === undefined || (mon.cond?.beauty ?? 0) >= o.beauty) && (!(o.held || o.partner || o.place) || (sinnohMet(o, mon, save.party, save.location) && (!o.when || (o.when === 'day') === isDay(new Date()))))
-    if (o.kind === 'friend') return (mon.friendship ?? START_FRIENDSHIP) >= FRIENDSHIP_EVO
+    if (o.kind === 'friend') return (mon.friendship ?? START_FRIENDSHIP) >= FRIENDSHIP_EVO && (!o.fairy || mon.moves.some(isFairyMove))
     if (o.kind === 'trade') return trade && tradeEvolution(mon, names)?.to === to
     return !!itemKey
   })
@@ -249,11 +259,14 @@ export async function applyEvolution(save: SaveData, uid: string, to: string, it
   }
   if (used?.kind === 'level' && used.held) mon.heldItem = undefined // l'objet tenu est consommé
   const before = info(mon, to, names)
-  const oldSp = gameDex.species.get(mon.species)
-  const newSp = gameDex.species.get(to)
+  const oldSp = regionDex.species.get(mon.species)
+  const newSp = regionDex.species.get(to)
   const oldMax = computeStats(mon)?.hp ?? 0
-  const slot = (Object.entries(oldSp.abilities).find(([, a]) => a === mon.ability)?.[0] ?? '0') as '0' | '1'
-  mon.ability = newSp.abilities[slot] ?? newSp.abilities[0]
+  // le talent suit sa place dans les règles de la partie
+  const has = gameDex.species.get(oldSp.id).abilities
+  const next = gameDex.species.get(newSp.id).abilities
+  const slot = (Object.entries(has).find(([, a]) => a === abilityNow(oldSp.id, mon.ability))?.[0] ?? '0') as '0' | '1'
+  mon.ability = next[slot] ?? next[0]
   mon.species = newSp.id
   mon.evoBlock = undefined
   const newMax = computeStats(mon)?.hp ?? oldMax

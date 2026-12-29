@@ -30,6 +30,7 @@ export interface Stand {
   h: number // hauteur de ses pieds
   deck: number | null // hauteur du tablier au-dessus de lui
   over?: boolean // au bout d'un pont, en haut : dessiné par-dessus la couche haute, elle ne le concerne pas
+  walls?: [boolean, boolean, boolean] // cases au sud (gauche, en face, droite) où personne ne va : un rocher, une clôture
 }
 
 const PANEL = 28 // hauteur d'un personnage à l'écran, en pixels
@@ -38,6 +39,9 @@ const DEPTH = 12 // place du personnage dans sa case, depuis le bord nord
 // Une surface au ras du sol ne cache personne. 12 : les fleurs sont des plaques à plat posées 12 unités au-dessus
 // du sol ; en masque 2D elles ne coupaient que le milieu du corps, pieds visibles dessous.
 const ABOVE = 12
+// Sur une case bloquée juste devant lui, on ne marche pas : un petit rocher (12 de haut, à ras du seuil) cache ses pieds
+// comme sur la console. 5 : le sol dessiné dépasse parfois de 4 les hauteurs du terrain.
+const LOW = 5
 const OVER = 16 // sous un pont, tout ce qui est nettement plus haut que les pieds est au-dessus de la tête
 
 /**
@@ -75,7 +79,9 @@ export function topMask(c: Canvas, stands: Stand[], k = 1): Uint8Array {
       const side = sides[y * cols * 2 + Math.floor((x * 2) / tile)]
       if ((!list && !side) || h === -Infinity) continue
       const z = c.y0 + y + 0.5 + LIFT * h
-      const front = (s: Stand): boolean => z > (s.tz * TILE + DEPTH) * k && h > (s.h + ABOVE) * k
+      const [cx, cz] = [Math.floor((c.x0 + x) / tile), Math.floor(z / tile)]
+      const least = (s: Stand): number => (s.walls && cz === s.tz + 1 && s.walls[cx - s.tx + 1] ? LOW : ABOVE)
+      const front = (s: Stand): boolean => z > (s.tz * TILE + DEPTH) * k && h > (s.h + least(s)) * k
       const under = (s: Stand): boolean => s.deck !== null && h >= (s.h + OVER) * k
       const hides = (some: Stand[]): boolean => {
         let near = some[0]
@@ -87,7 +93,7 @@ export function topMask(c: Canvas, stands: Stand[], k = 1): Uint8Array {
             near = s
           }
         }
-        return front(near) || (some.some(under) && bridges.has(`${Math.floor((c.x0 + x) / tile)},${Math.floor(z / tile)}`))
+        return front(near) || (some.some(under) && bridges.has(`${cx},${cz}`))
       }
       if (list && hides(list)) out[i] = 1
       else if (side && hides(side) && (!list || list.every((s) => front(s) || under(s)))) out[i] = 1
@@ -95,8 +101,11 @@ export function topMask(c: Canvas, stands: Stand[], k = 1): Uint8Array {
   return out
 }
 
-/** Marque ceux qui sont en haut au bout d'un pont : mêmes hauteurs que la carte jouée (sinnohTiles). */
-export function markOver(stands: Stand[], tiles: Map<string, Tile>): Stand[] {
+/** Marque les cases bloquées au sud de chacun, et ceux qui sont en haut au bout d'un pont : mêmes hauteurs que la carte jouée (sinnohTiles). */
+export function markOver(all: Stand[], tiles: Map<string, Tile>): Stand[] {
+  const open = new Set(all.map((s) => `${s.tx},${s.tz}`))
+  const wall = (x: number, z: number): boolean => tiles.has(`${x},${z}`) && !open.has(`${x},${z}`)
+  const stands = all.map((s): Stand => ({ ...s, walls: [wall(s.tx - 1, s.tz + 1), wall(s.tx, s.tz + 1), wall(s.tx + 1, s.tz + 1)] }))
   if (!stands.some((s) => s.deck !== null)) return stands
   const [x0, z0] = [Math.min(...stands.map((s) => s.tx)), Math.min(...stands.map((s) => s.tz))]
   const width = Math.max(...stands.map((s) => s.tx)) - x0 + 1
@@ -112,16 +121,16 @@ export function markOver(stands: Stand[], tiles: Map<string, Tile>): Stand[] {
   return elevations ? stands.map((s) => (s.deck === null && elevations[(s.tz - z0) * width + s.tx - x0] === 4 ? { ...s, over: true } : s)) : stands
 }
 
-/** Cases occupables d'un bloc (portes comprises) ; `tiles` reçoit ce qu'elles sont. */
+/** Cases occupables d'un bloc (portes comprises) ; `tiles` reçoit toutes les cases du bloc. */
 export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, altitude: number | undefined, tiles?: Map<string, Tile>): Stand[] {
   const plates = readPlates(rom, land)
   const alt = blockAltitude(altitude)
   const out: Stand[] = []
   readTiles(rom, land).forEach((t, i) => {
-    if (t.blocked && tileKind(t.kind).type !== 'porte') return
     const tx = i % 32
     const tz = i >> 5
     tiles?.set(`${bx * 32 + tx},${bz * 32 + tz}`, t)
+    if (t.blocked && tileKind(t.kind).type !== 'porte') return
     const hs = tileHeights(plates, tx, tz)
     const low = (hs[0] ?? 0) + alt
     const high = (hs[hs.length - 1] ?? 0) + alt

@@ -101,6 +101,7 @@ import type { MapData } from '@shared/maps'
 import { SinnohGym, type GymRide, type SinnohGymMap } from './sinnohGym'
 import { MarshTram } from './marshTram'
 import { GymLamps, LAMP_VEIL } from './gymLamps'
+import { DsLift } from './dsLift'
 import { drawVilla } from './villaRoom'
 import { PLAYER_REACH } from '@shared/gymLamp'
 import { DistortionScene, type DistortionState } from './distortionScene'
@@ -387,6 +388,8 @@ export interface MapSceneData {
   askHeadbutt?: (x: number, y: number) => Promise<void> // Johto : face à un arbre de `headbuttTrees`
   askClimb?: () => Promise<boolean> // Sinnoh : face à un mur rocheux : propose ESCALADE
   dsGym?: MapData['dsGym'] // Sinnoh : mécanisme d'arène (rempli par la carte)
+  dsLift?: MapData['dsLift'] // Platine : plateforme élévatrice
+  liftMemo?: { get: () => number | undefined; set: (memo: number) => void } // salle et étage de son dernier arrêt
   dsVilla?: MapData['dsVilla'] // Sinnoh : meubles de la villa
   iceBlocks?: MapData['iceBlocks'] // Johto : blocs de glace à pousser
   dsFollow?: number // Johto : la créature suit-elle ici
@@ -435,6 +438,7 @@ export default class MapScene extends Phaser.Scene {
   // pas en cours, avancé à chaque image (plus de tween : enchaîner les pas sans image figée entre deux cases)
   private walk: { x0: number; y0: number; x1: number; y1: number; dur: number; t: number; jump: boolean; arc?: number; flat?: boolean; pose?: (frames: number) => void; done: () => void } | null = null
   private gym: SinnohGym | null = null
+  private platform: DsLift | null = null
   distortion: DistortionScene | null = null // Monde Distorsion
   private den: JohtoDenScene | null = null // Ébènelle : plateformes sur la lave
   private iceDir: string | null = null // sens de la glissade en cours à Frimapic
@@ -669,6 +673,8 @@ export default class MapScene extends Phaser.Scene {
     else if (arrived && this.lifted()) this.zPrev = lastElevation(carryZ, z0, 0, !!this.mapData.liftOver) // pont traversé d'une carte à l'autre : on reste dessus
     else if (z0 === 15 && onRoadTile(this.mapData, start.x, start.y, 0)) this.elev = this.zPrev = 4 // partie reprise sur la Piste Cyclable : dessus, pas dessous
     this.playerSheet = this.mapData.sprites[0] !== undefined && this.textures.exists('spr-0')
+    const { dsLift } = this.mapData
+    this.platform = dsLift ? new DsLift(this, this.mapData, dsLift, start.x, start.y, this.mapData.liftMemo) : null
     const startFeetY = start.y * TILE + TILE
     this.player = this.add
       .sprite(start.x * TILE + TILE / 2, startFeetY, this.playerSheet ? 'spr-0' : 'player')
@@ -2306,8 +2312,16 @@ export default class MapScene extends Phaser.Scene {
     return this.mapData.collision[y * this.mapData.width + x] === 2 && !this.objectAt(x, y) && !elevationBlocks(elev, elevationAt(this.mapData, x, y))
   }
 
+  /** La plateforme de la salle change d'étage avec le joueur ; attend l'arrivée. */
+  async rideLift(ticks: number, se: number, stop: number): Promise<void> {
+    if (!this.platform) return
+    this.follower?.snapUnder(this.tx, this.ty, true) // le compagnon monte aussi : il ressort au premier pas
+    await this.platform.ride(ticks, se, stop)
+  }
+
   // Bord à sens unique entre deux cases voisines (liseré de plateau...) : vrai si le pas est interdit.
   private wallBetween(fx: number, fy: number, tx: number, ty: number): boolean {
+    if (this.platform?.stops(fx, fy, tx, ty)) return true
     const w = this.mapData.walls
     if (!w || this.isOutside(fx, fy) || this.isOutside(tx, ty)) return false
     const dir = tx > fx ? 'right' : tx < fx ? 'left' : ty > fy ? 'down' : 'up'

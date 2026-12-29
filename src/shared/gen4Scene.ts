@@ -47,6 +47,7 @@ export interface G4SceneQuery {
   species?: number
   partner?: boolean
   demo?: boolean // capture guidée : le compagnon combat à la place du joueur
+  style?: import('./battleStyle').BattleStyle // combat montré avec le style d'un autre jeu
 }
 
 export interface G4MonSide {

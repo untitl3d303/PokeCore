@@ -51,4 +51,5 @@ export const SINNOH_BADGE = 0x50000
 export const SINNOH_STRENGTH = SINNOH_LOCAL_FLAG_HIGH + 1
 export const SINNOH_DEFOG = SINNOH_LOCAL_FLAG_HIGH + 2
 export const SINNOH_GYM_CLOCK = 0x7f00 // variable : heure de l'horloge de Vestigion, gardée dans la partie
+export const SINNOH_LIFT = 0x7f08 // variable : salle et étage du dernier arrêt d'une plateforme (shared/dsLift liftMemo)
 export const SINNOH_GYM_WATER = 0x7f07 // variable : niveau d'eau de Verchamps + 1 (0 : jamais touché)

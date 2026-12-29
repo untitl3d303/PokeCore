@@ -11,7 +11,7 @@ interface Props {
 }
 
 // Menu de choix des scripts (multichoice) : haut/bas, Entrée/A pour valider, B pour annuler si c'est permis.
-// Dessin : ChoiceBox (cadre ROM ou HUD selon Paramètres > Thème > Cadres).
+// Dessin : ChoiceBox (cadre ROM ou HUD selon Paramètres > Thème > Cadres et dialogues).
 export default function ChoiceMenu({ options, cancelable, initial = 0, onPick }: Props) {
   const [sel, setSel] = useState(initial < options.length ? initial : 0)
 

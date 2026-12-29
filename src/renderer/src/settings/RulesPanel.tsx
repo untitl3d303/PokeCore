@@ -5,6 +5,9 @@ import { defaultLevelCaps, playerLevelCap, regionLevelCaps } from '@shared/coop/
 import { cleanShinyOdds, coopModePatch, isCoopMode, SHINY_STEPS, type GameRules } from '@shared/rules'
 import { defaultRandom } from '@shared/randomizer/options'
 import RandomPanel from './RandomPanel'
+import BattleRulesCard, { useUltraReady } from './BattleRulesCard'
+import { GEN7_PLAYABLE } from '@shared/gen7Gate'
+import { hasRecentGens } from '@shared/battleRules'
 import NuzlockePanel from './NuzlockePanel'
 import ShinyHuntPanel from './ShinyHuntPanel'
 import { tr } from '@shared/lang/tr'
@@ -38,9 +41,11 @@ interface Props {
   modeLocked?: boolean // partie déjà commencée (Paramètres > Partie)
   randomLocked?: boolean // partie déjà commencée : Random figé à la création
   capNow?: number | null // Paramètres > Partie : niveau maximum en ce moment (undefined = pas affiché)
+  battleLocked?: boolean // règle de combat montrée sans pouvoir la changer
 }
 
-export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false, capNow, region, others }: Props) {
+export default function RulesPanel({ value, onChange, coop = false, readOnly = false, modeLocked = false, randomLocked = false, capNow, region, others, battleLocked }: Props) {
+  const ultra = useUltraReady()
   const caps = regionLevelCaps(value.levelCaps, region)
   const bonus = difficultyInfo(value.difficulty).levelBonus // Difficile / Hardcore : le plafond monte avec les adversaires
   const harder = bonus.some((b) => b > 0)
@@ -176,6 +181,7 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
           {value.permadeath && <Help>{tr('Mode K.O. : un {#Mon} K.O. meurt et il est perdu à tout jamais.', 'Faint mode: a fainted {#Mon} dies and is lost forever.')}</Help>}
           {randomLocked && <Help>{tr(`Random : fixé à la création de la partie${value.random ? '' : ' (aucun)'}.`, `Random: fixed when the game was created${value.random ? '' : ' (none)'}.`)}</Help>}
         </Card>
+        {GEN7_PLAYABLE && <BattleRulesCard value={value} ready={ultra} started={modeLocked || randomLocked} readOnly={readOnly || !!battleLocked} onChange={(b) => set({ battleRules: b })} onMega={(mega) => set({ mega })} />}
         {coop && (
           <Card title={tr('Coop', 'Co-op')}>
             <Opt
@@ -284,7 +290,7 @@ export default function RulesPanel({ value, onChange, coop = false, readOnly = f
 
       {value.random && (
         <Card title="Random">
-          <RandomPanel value={value.random} others={others} coop={coop} readOnly={readOnly || randomLocked} onChange={(r) => set({ random: r })} />
+          <RandomPanel value={value.random} others={others} coop={coop} readOnly={readOnly || randomLocked} onChange={(r) => set({ random: r, ...(!modeLocked && ultra && !hasRecentGens(value.random) && hasRecentGens(r) ? { battleRules: 'ultra' as const } : {}) })} />
         </Card>
       )}
     </div>

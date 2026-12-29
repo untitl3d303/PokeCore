@@ -3,6 +3,7 @@
 import type { StarterCaseData } from '../shared/starterCase'
 import { loadGameNames, speciesName } from './frNames'
 import { gameDex } from './gameData'
+import { isLater, laterSprites } from './laterSprite'
 import { buildStarterCase } from './nds/gen4/gen4StarterCase'
 import { sinnohStarters } from './nds/gen4/gen4Wild'
 import { pngUrl } from './nds/gen4/gen4UiGfx'
@@ -22,11 +23,17 @@ export async function starterCaseData(): Promise<StarterCaseData<string> | null>
   if (ids.some((id) => !id)) return null
   const names = await loadGameNames()
   const species = ids.map((id) => gameDex.species.get(id!))
-  const built = buildStarterCase(rom, species.map((s) => s.num), species.map((s, i) => speciesName(names, ids[i]!) ?? s.name), given.map((n, i) => n !== originals[i]))
+  const nums = species.map((s) => s.num)
+  // Platine n'a pas d'image au-delà de ses espèces : la mallette est dessinée avec une autre, remplacée ensuite
+  const drawn = nums.map((n) => (isLater(n) ? originals[0] : n))
+  const built = buildStarterCase(rom, drawn, species.map((s, i) => speciesName(names, ids[i]!) ?? s.name), given.map((n, i) => n !== originals[i]))
   if (!built) return null
+  const later = await laterSprites(nums)
+  if (!later) return null // la liste de noms prend le relais
   const a = built.art
   return {
     ...built,
+    dex: nums,
     art: {
       open: a.open.map(pngUrl),
       zoom: a.zoom.map(pngUrl),
@@ -34,7 +41,7 @@ export async function starterCaseData(): Promise<StarterCaseData<string> | null>
       balls: a.balls.map((b) => ({ x: b.x, y: b.y, frames: b.frames.map(pngUrl) })),
       cursor: pngUrl(a.cursor),
       ring: pngUrl(a.ring),
-      creatures: a.creatures.map(pngUrl)
+      creatures: a.creatures.map((c, i) => later[i] ?? pngUrl(c))
     }
   }
 }

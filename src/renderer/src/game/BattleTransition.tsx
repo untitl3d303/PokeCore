@@ -4,6 +4,7 @@ import BattleScreen from './BattleScreen'
 import { isDarkUnlit, isSurfing } from './MapScene'
 import UnysTransition from './unysTransition'
 import type { UnysEncounterArt } from '@shared/unysTransition'
+import { leave, startAhead } from './battle3d/prelude'
 import { drawTransition, snapshotMap, transitionWidth } from './transitionDraw'
 import MugshotTransition from './MugshotTransition'
 import Gen4Encounter from './Gen4Encounter'
@@ -100,12 +101,15 @@ export default function BattleTransition(props: BattleProps) {
   useEffect(() => {
     void audio.battleMusic(props.trainerId, props.forced?.species)
     const trainer = props.trainerId !== undefined
+    let alive = true
     // effet choisi comme le jeu : lieu (grotte, grotte sombre, Surf), type de combat, niveaux comparés
     const env = { darkUnlit: isDarkUnlit(), surfing: isSurfing() }
     void window.api
       .getBattleTransition(props.group, props.index, props.trainerId ?? null, props.forced?.level ?? null, { tile: props.tileBeh, grass: props.onTallGrass, water: props.onWater, species: props.forced?.species })
       .catch(() => null)
       .then(async (info) => {
+        const { group, index, onTallGrass, onWater, tileBeh, trainerId } = props
+        if (info?.soon) void startAhead({ group, index, onTallGrass, onWater, tileBeh, trainerId, species: props.forced?.species, duel: false }, info.soon, () => alive)
         if (info?.platine) return setPlatine(info.platine)
         if (info?.unys) return setUnys(info.unys)
         setArt(await loadArt(info?.art))
@@ -114,7 +118,11 @@ export default function BattleTransition(props: BattleProps) {
         // capture guidée de Timmy (Émeraude) : transition « découpée » imposée (StartWallyTutorialBattle), quel que soit le lieu
         setKind(props.forced?.wally ? 'sliced' : info?.team ?? chooseTransition(trainer, where, info?.foeLevel ?? 1, info?.playerLevel ?? 1))
       })
-    return () => void audio.restoreMapMusic(props.group, props.index)
+    return () => {
+      alive = false
+      leave()
+      void audio.restoreMapMusic(props.group, props.index)
+    }
     // une seule fois par combat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

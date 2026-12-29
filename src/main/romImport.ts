@@ -2,15 +2,24 @@
 import { tr } from '@shared/lang/tr'
 import { isDsRegion } from '@shared/game'
 import { isGen4Code, isWhite2Code, type RomImportResult } from '@shared/rom'
+import { GEN7_PLAYABLE } from '@shared/gen7Gate'
 import { UNYS_PLAYABLE } from '@shared/unysGate'
 import { refreshLang } from './gameLang'
 import { buildMapCache } from './mapCache'
+import { importUltra } from './n3ds/ultraStore'
 import { importDs } from './nds/dsStore'
 import { dsCodeOf, readRomInfo } from './rom'
 import { saveRom } from './romStore'
+import { syncUltra } from './ultraSync'
 import { importUnys } from './unysImport'
 
 export async function importRomFile(filePath: string, onExtract: () => void): Promise<RomImportResult> {
+  if (GEN7_PLAYABLE && /\.(3ds|cci)$/i.test(filePath)) {
+    const ultra = await importUltra(filePath)
+    if (!ultra.ok) return { status: 'error', message: ultra.message }
+    await syncUltra()
+    return { status: '3ds', title: ultra.title }
+  }
   // .nds : les ROM de Sinnoh et de Johto passent comme une ROM de région (ci-dessous), les autres sont la ROM DS facultative
   const code = /\.nds$/i.test(filePath) ? await dsCodeOf(filePath) : ''
   if (code && !isGen4Code(code)) {

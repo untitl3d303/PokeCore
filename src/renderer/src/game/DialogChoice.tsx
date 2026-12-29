@@ -3,6 +3,7 @@ import { romHud } from '@shared/romHud'
 import ChoiceBox from './ChoiceBox'
 import { useBoxLook, useDialogFit, useRomGame } from './DialogBox'
 import { useDsSocle } from './dsSkin'
+import { useBandSocle } from './framePack'
 import { DS_DIALOG } from '@shared/dsUi'
 
 interface Props {
@@ -17,7 +18,7 @@ interface Props {
 export default function DialogChoice(p: Props) {
   const modern = useBoxLook() === 'hud'
   const gba = romHud(useRomGame()).dialog
-  const ds = useDsSocle()
+  const ds = useBandSocle(useDsSocle())
   const hud = ds ? DS_DIALOG.box : null
   const size = hud ? { width: hud.w, height: hud.h } : gba
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)

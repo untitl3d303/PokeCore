@@ -1,8 +1,10 @@
 // Anti-triche PvP : une équipe reçue d'un autre joueur doit pouvoir exister dans une partie normale.
 // Vérifié par l'hôte (l'autorité) avant le combat : stats possibles, talent, nature, objet, attaques apprenables.
+import { isMegaKey } from '@shared/mega'
+import { showdownItem } from '@shared/heldItems'
 import { Dex, toID } from '@pkmn/dex'
 import type { StoredMon } from '@shared/mon'
-import { GEN, gameDex, homeGen, LAST_GEN, modernRules } from './gameData'
+import { GEN, gameDex, homeGen, LAST_GEN, modernLastGen, modernRules, regionDex } from './gameData'
 
 const STAT_KEYS = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'] as const
 const EV_TOTAL = 510
@@ -13,7 +15,7 @@ export interface TeamProblem {
 }
 
 // Espèces et attaques récentes : seulement si la partie de l'hôte a les générations 4 ou 5.
-const maxGen = (): number => (modernRules() ? LAST_GEN : homeGen())
+const maxGen = (): number => (modernRules() ? modernLastGen() : homeGen())
 
 // Options de vérification : génération des règles (défaut : celle de la partie) ; talents cachés permis (éditeur de l'Arène).
 export interface LegalOpts {
@@ -21,7 +23,7 @@ export interface LegalOpts {
   hidden?: boolean
 }
 type GameDex = typeof gameDex
-const dexOf = (gen: number | undefined): GameDex => (gen === undefined ? gameDex : Dex.forGen(Math.min(LAST_GEN, Math.max(GEN, gen))))
+const dexOf = (gen: number | undefined): GameDex => (gen === undefined ? regionDex : Dex.forGen(Math.min(LAST_GEN, Math.max(GEN, gen))))
 // Données hors jeux officiels (CAP, Let's Go...) : jamais acceptées.
 const OFF_GAME = new Set(['CAP', 'LGPE', 'Custom', 'Pokestar', 'Gigantamax'])
 
@@ -44,6 +46,7 @@ export async function learnable(speciesName: string, gen: number): Promise<Set<s
 
 // Objet tenu : jeton ROM « item:N » (numéro d'objet gen 3) ou nom connu du simulateur.
 const validItem = (key: string, dex: GameDex, gen: number): boolean => {
+  if (isMegaKey(key)) return gen >= 6 && !!showdownItem(key)
   const rom = /^item:(\d{1,3})$/.exec(key)
   if (rom) return Number(rom[1]) >= 1 && Number(rom[1]) <= 376
   const it = dex.items.get(key)
@@ -76,10 +79,10 @@ export async function monProblems(m: StoredMon, opts: LegalOpts = {}): Promise<s
 }
 
 // Problèmes de toute l'équipe (vide = équipe honnête).
-export async function teamProblems(team: StoredMon[]): Promise<TeamProblem[]> {
+export async function teamProblems(team: StoredMon[], opts?: LegalOpts): Promise<TeamProblem[]> {
   const out: TeamProblem[] = []
   for (const m of team) {
-    const why = await monProblems(m)
+    const why = await monProblems(m, opts)
     if (why.length > 0) out.push({ mon: m.nickname || m.species, why: why.join(', ') })
   }
   return out

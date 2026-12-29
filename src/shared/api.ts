@@ -1,3 +1,7 @@
+import type { MegaAfter, MegaOffer } from './megaApi'
+import type { Battle7Api } from './battle7Ipc'
+import type { Dex7Api } from './n3ds/dex'
+import type { Effect7Api } from './n3ds/effectIpc'
 import type { VsSeekerData } from './vsSeeker'
 import type { SafariData } from './safariData'
 import type { PuzzleArt } from './johtoPuzzle'
@@ -55,7 +59,11 @@ export interface HotbarSlot {
   count: number
 }
 
+/** un des premiers combattants, connu dès la transition */
+export type SoonMon = Pick<import('./battle').BattleMon, 'dexNum' | 'shiny' | 'gender' | 'look'>
+
 export interface BattleTransitionInfo {
+  soon?: SoonMon[] // premiers combattants, adversaires d'abord : la 3D les prépare pendant la transition
   mapType: number // octet 0x17 de l'en-tête de carte
   foeLevel: number
   playerLevel: number
@@ -151,6 +159,7 @@ import type { MapDataResult } from './maps'
 import type { RomEntry, RomImportResult, RomInfo } from './rom'
 import type { FolderProgress, FolderState } from './romFolder'
 import type { DsCry, DsRomView, SpriteSource } from './dsRom'
+import type { UltraRomView } from './ultraRom'
 import type { StateSpecialReply, StoryStateIn } from './stateSpecials'
 import type { RelearnInfo } from './relearner'
 import type { PokenavTutorial } from './pokenav'
@@ -173,7 +182,15 @@ export const IPC = {
   dsGet: 'ds:get',
   dsRemove: 'ds:remove',
   dsSprites: 'ds:sprites',
+  ultraGet: 'ultra:get',
+  ultraRemove: 'ultra:remove',
   dsCry: 'ds:cry',
+  battleStyleView: 'battleStyle:view',
+  framePackView: 'framePack:view',
+  framePack: 'framePack:read',
+  battleStyleSet: 'battleStyle:set',
+  battleStyleScreen: 'battleStyle:screen',
+  battleStyleSound: 'battleStyle:sound',
   dsTerrain: 'ds:terrain',
   dsMoveAnim: 'ds:moveAnim',
   mapGet: 'map:get',
@@ -275,6 +292,12 @@ export const IPC = {
   levelCapNow: 'run:level-cap',
   runSet: 'run:set',
   runForceGroup: 'run:force-group',
+  runBattleRules: 'run:battle-rules',
+  runMega: 'run:mega',
+  megaBadges: 'mega:badges',
+  megaAfter: 'mega:after',
+  megaTake: 'mega:take',
+  runUltraReady: 'run:ultra-ready',
   saveNow: 'save:now',
   saveReload: 'save:reload',
   saveReset: 'save:reset',
@@ -456,9 +479,14 @@ export type RomList = Partial<Record<Region, RomInfo>>
 export type BattleStartResult = { status: 'ok' } | { status: 'error'; message: string }
 
 export interface PreloadApi {
+  sound7: import('./n3ds/sound').Sound7Api // cris et musiques d'Ultra-Soleil
+  still7: import('./n3ds/still').Still7Api
+  dex7: Dex7Api // {#Dex} d'Ultra-Soleil, voir ./n3ds/dex
+  effect7: Effect7Api // effets (attaques) d'Ultra-Soleil, voir ./n3ds/effectIpc
+  battle7: Battle7Api // combat de 7e génération (affichage 3D), voir ./battle7Ipc
   platform: string
   onRomExtract: (cb: () => void) => () => void // ROM GBA choisie et valide : l'extraction commence
-  importRom: (kind?: 'gba' | 'ds') => Promise<RomImportResult>
+  importRom: (kind?: 'gba' | 'ds' | '3ds') => Promise<RomImportResult>
   listRoms: () => Promise<RomList>
   romFolder: () => Promise<FolderState> // dossier de ROM retenu et dernier compte rendu
   pickRomFolder: () => Promise<FolderState>
@@ -470,8 +498,10 @@ export interface PreloadApi {
   getDsRom: () => Promise<DsRomView> // ROM DS facultative (monstres 387 à 649) et choix des images
   removeDsRom: () => Promise<DsRomView>
   setSpriteSource: (v: SpriteSource) => Promise<DsRomView>
+  getUltraRom: () => Promise<UltraRomView> // ROM 3DS facultative (combats en 3D, générations 6 et 7)
+  removeUltraRom: () => Promise<UltraRomView>
   getDsCry: (num: number) => Promise<DsCry | null> // cri lu dans la ROM DS
-  getDsTerrain: (terrain: number) => Promise<DsBattleScene | string | null> // décor 3D Blanc 2 (null hors mode Blanc 2 ; texte = raison de l'échec)
+  getDsTerrain: (terrain: number, style?: import('./battleStyle').BattleStyle) => Promise<DsBattleScene | string | null> // décor 3D Blanc 2 (null hors mode Blanc 2 ; texte = raison de l'échec)
   getDsMoveAnim: (req: DsAnimRequest) => Promise<DsAnimBundle | null> // anim d'attaque Blanc 2 (null hors mode Blanc 2)
   getMap: (region: Region, group: number, index: number) => Promise<MapDataResult>
   startTrainerBattle: (trainerId: number, second?: number) => Promise<BattleStartResult> // second : 2e dresseur (Émeraude, deux dresseurs qui voient le joueur ensemble)
@@ -483,7 +513,14 @@ export interface PreloadApi {
   onTowerLink: (cb: (u: import('./towerLink').LinkUpdate) => void) => () => void
   onBattleUpdate: (cb: (view: BattleView) => void) => () => void
   getBattleSprites: (dexNum: number, shiny: boolean, look?: import('./monLook').MonLook) => Promise<BattleSprites>
-  getBattleUi: () => Promise<BattleUi | null>
+  battleStyleView: () => Promise<import('./battleStyle').BattleStyleView>
+  framePackView: () => Promise<import('./framePack').FramePackView>
+  framePack: (game: import('./framePack').FrameGame) => Promise<import('./framePack').FramePackData | null>
+  battleStyleSet: (choice: import('./battleStyle').BattleChoice) => Promise<import('./battleStyle').BattleStyleView>
+  /** style à demander pour ce combat ; null = l'affichage habituel */
+  battleStyleScreen: (pvp: boolean) => Promise<Exclude<import('./battleStyle').BattleStyle, 'ultra'> | null>
+  battleStyleSound: (style: import('./battleStyle').BattleStyle, id: number) => Promise<import('./gen4Songs').PlatinePcm | null>
+  getBattleUi: (style?: import('./battleStyle').BattleStyle) => Promise<BattleUi | null>
   /** Scène d'évolution de la ROM GBA en cours ; null si illisible. */
   getGbaEvolution: () => Promise<import('./gbaEvolution').GbaEvolutionArt | null>
   /** Habillage DS (partie à Sinnoh, ROM Platine) ; null sinon. */
@@ -491,7 +528,7 @@ export interface PreloadApi {
   /** Cadres au choix de la ROM de cette région (images PNG), null sans ROM. */
   getUserFrames: (region: Region) => Promise<string[] | null>
   getPlatineAnim: (req: import('./gen4Effect/types').G4Request) => Promise<import('./gen4Effect/types').G4Bundle | null> // Sinnoh : animation de la ROM Platine
-  getPlatineBall: (item: number) => Promise<(import('./gen4Effect/ball').G4BallData & { positions: Int32Array }) | null>
+  getPlatineBall: (item: number, style?: import('./battleStyle').BattleStyle) => Promise<(import('./gen4Effect/ball').G4BallData & { positions: Int32Array }) | null>
   getGen4Scene: (query: import('./gen4Scene').G4SceneQuery) => Promise<import('./gen4Scene').G4SceneData | null> // Sinnoh ; null ailleurs
   getDsItem: (num: number) => Promise<{ icon: string | null; desc: string } | null> // objet du Sac, image et texte de Platine
   getDsMonIcon: (dex: number) => Promise<string | null> // icône Platine de l'écran Équipe en combat
@@ -518,7 +555,7 @@ export interface PreloadApi {
   sinnohSignBoard: (group: number, index: number, type: number, icon: number, local: number) => Promise<import('./signBoard').SignBoard | null>
   getJohtoPlaceSign: (group: number, index: number, name: string) => Promise<string | null> // panneau d'entrée de zone de HeartGold
   johtoFollowerTalk: (uid: string) => Promise<import('./johtoFollower').PetTalk | null>
-  getRomBytes: () => Promise<Uint8Array | null>
+  getRomBytes: (style?: import('./battleStyle').BattleStyle) => Promise<Uint8Array | null>
   getSkinSheets: (region: import('./skin/skins').SkinRegion) => Promise<Record<number, import('./avatarSeg').PartSheet> | null> // planches de marche d'un jeu (skins)
   getSaveStatus: () => Promise<SaveStatus>
   getTrainerCard: () => Promise<TrainerCard>
@@ -576,6 +613,12 @@ export interface PreloadApi {
   saveGame: (location: SaveLocation | null) => Promise<SaveStatus>
   reloadSave: () => Promise<SaveStatus>
   resetSave: () => Promise<SaveStatus> // nouvelle partie dans un nouvel emplacement
+  setBattleRules: (v: 'game' | 'ultra') => Promise<SaveStatus> // règles de combat de la partie ouverte
+  setSaveMega: (v: boolean) => Promise<SaveStatus> // bouton « Méga-Évolutions » de la partie ouverte
+  megaBadges: () => Promise<number> // badges avant un script (null sans objet : -1 si les Méga sont coupées)
+  megaAfter: (req: MegaAfter) => Promise<MegaOffer | null> // après un script : ce qu'un champion doit au joueur
+  megaTake: (key: string | null) => Promise<MegaOffer | null> // gemme choisie (null : bracelet seul) ; rend ce qui reste dû
+  ultraReady: () => Promise<boolean> // ROM d'Ultra-Soleil là (et porte ouverte)
   levelCapNow: () => Promise<number | null> // niveau maximum en ce moment (null = pas de niveau maximum)
   listSlots: () => Promise<SlotSummary[]>
   selectSlot: (id: string | null, region?: Region) => Promise<SaveStatus> // null = nouvelle partie (dans region, Kanto par défaut)
@@ -603,7 +646,7 @@ export interface PreloadApi {
   devRules: (r: GameRules) => Promise<GameRules> // change les règles figées de la partie ouverte (mode, Mode K.O., Nuzlocke, Random)
   devTaint: () => Promise<void> // aide de déplacement utilisée : partie non certifiable
   setPlaying: (on: boolean) => void
-  getMoveAnim: () => Promise<{ data: MoveAnimData; gfx: MoveAnimGfx } | null>
+  getMoveAnim: (style?: import('./battleStyle').BattleStyle) => Promise<{ data: MoveAnimData; gfx: MoveAnimGfx } | null>
   getPc: () => Promise<PcView>
   pcAct: (action: PcAction) => Promise<PcView>
   /** PC du joueur : objets rangés (specials 249 / 250) */
@@ -621,7 +664,7 @@ export interface PreloadApi {
   unysBall: (ball: number) => Promise<import('./unysCapture').UnysBallData<import('./unysMenus').Placed<import('./dsImg').Img>> | null> // Blanc 2
   unysDexEntry: (dex: number, form?: number) => Promise<import('./unysDexData').UnysDexEntry | null> // Blanc 2
   unysDexOrders: () => Promise<Record<import('./unysDexData').UnysDexOrderKey, number[]> | null> // Blanc 2
-  getDex: () => Promise<{ seen: number[]; caught: number[]; unownSeen?: number }>
+  getDex: () => Promise<{ seen: number[]; caught: number[]; unownSeen?: number; listed?: number[] }>
   getTownMap: (here: { group: number; index: number; x: number; y: number } | null) => Promise<TownMapData | null>
   miniMapPlace: (who: { id: string; group: number; index: number; x: number; y: number }[]) => Promise<MiniMapPlace | null> // who[0] = « me »
   miniMapRoads: (key: string) => Promise<MiniMapRoads | null>
@@ -760,9 +803,9 @@ export interface PreloadApi {
   hofGet: () => Promise<import('./coop/hallOfFame').HofEntry | null> // ma 1re victoire sur la Ligue (Panthéon coop)
   hofRecord: (entry: import('./coop/hallOfFame').HofEntry) => Promise<{ entry: import('./coop/hallOfFame').HofEntry; first: boolean }> // gardée la 1re fois seulement
   blackout: (vsTrainer?: boolean) => Promise<{ lost: number; group: number; index: number; x: number; y: number; text: string }>
-  getAudioIndex: () => Promise<import("./m4a/index").AudioIndex | null>
+  getAudioIndex: (style?: import('./battleStyle').BattleStyle) => Promise<import("./m4a/index").AudioIndex | null>
   platineSound: (req: import('./gen4Songs').PlatineRequest) => Promise<unknown> // son de la ROM Platine (parties de Sinnoh), null ailleurs
-  getBattleBackground: (group: number, index: number, onTallGrass: boolean, onWater?: boolean, trainerId?: number, species?: number, tileBeh?: number) => Promise<BattleBackground>
+  getBattleBackground: (group: number, index: number, onTallGrass: boolean, onWater?: boolean, trainerId?: number, species?: number, tileBeh?: number, style?: import('./battleStyle').BattleStyle) => Promise<BattleBackground>
   // infos pour choisir la transition d'entrée en combat comme le jeu (tire aussi la rencontre sauvage à l'avance)
   getBattleTransition: (group: number, index: number, trainerId: number | null, forcedLevel: number | null, where?: BattleWhere) => Promise<BattleTransitionInfo | null>
 }

@@ -1,6 +1,8 @@
 // Combat entre joueurs : un seul simulateur @pkmn/sim, chez celui qui a proposé (l'autorité).
 // Deux côtés humains ; chaque joueur reçoit SA vue (BattleView) : pour l'invité, p1 et p2 sont inversés,
 // si bien que l'écran de combat existant s'affiche tel quel (son monstre de dos, l'autre de face).
+import { newForme } from './battleMega'
+import { tr } from '@shared/lang/tr'
 import { msg } from './gameLang'
 import { BattleStreams, Dex, Teams, type Side as SimSide } from '@pkmn/sim'
 import type { BattleAction, BattleEvent, BattleMon, BattleView, PartyMember, StatusId } from '@shared/battle'
@@ -13,7 +15,7 @@ import { DS_FX, dsFxFor, statAnimArg, statusAnimFor } from '@shared/battleAnims'
 import { translateLine } from './battleText'
 import { AbilityTrail } from './battleAbility'
 import { orderParty, restoreSide, toSet } from './battleSetup'
-import { battleFormat, gbaDex } from './gameData'
+import { applyFairyChart, battleFormat, gbaDex } from './gameData'
 import type { SimMon } from './simTypes'
 import { ChoiceQueue, defaultLoc, needsTarget, orderPartyDoubles, targetOptions, type Slot, type TargetOption } from './battleDoubles'
 
@@ -44,6 +46,7 @@ interface Meta {
   shiny: boolean
   gender?: 'M' | 'F'
   look?: MonLook
+  species?: string // forme du départ (nom du simulateur)
 }
 
 const SIM_NAMES = ['P1', 'P2', 'P3', 'P4'] as const
@@ -93,6 +96,7 @@ export class PvpSession {
   private streams = BattleStreams.getPlayerStreams(this.core)
   private meta = new Map<string, Meta>() // clé « côté|uid » : deux joueurs peuvent avoir le même uid
   private finished = false
+  private dex: typeof gbaDex = gbaDex // attaques et types du format joué
   private readonly n: number // joueurs : 2, ou 4 en 2 contre 2
   private readonly doubles: boolean // 2 monstres par équipe (double ou 2 contre 2)
   private readonly multi: boolean
@@ -123,6 +127,8 @@ export class PvpSession {
     private format: string = battleFormat, // Arène : génération et clauses des règles (gen5customgame@@@...)
     kind: PvpKind = 'single' // le format doit aller avec (doubles / multi)
   ) {
+    applyFairyChart() // la résistance de l'Acier au type Fée suit les générations cochées
+    if (/^gen7/.test(format)) this.dex = Dex.forGen(7) as unknown as typeof gbaDex // duel aux règles d'Ultra-Soleil
     this.multi = kind === 'multi'
     this.doubles = kind !== 'single'
     this.n = this.multi ? 4 : 2
@@ -168,7 +174,7 @@ export class PvpSession {
       for (const p of team) {
         const sp = gbaDex.species.get(p.species)
         // nom d'espèce en jeton : chaque joueur le traduit avec sa ROM (untoken)
-        this.meta.set(`${side}|${p.uid}`, { label: p.nickname || monToken(sp.num), dexNum: sp.num, look: formOf(sp.num, p) ? { form: formOf(sp.num, p) } : undefined, shiny: p.shiny, gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined })
+        this.meta.set(`${side}|${p.uid}`, { species: sp.id, label: p.nickname || monToken(sp.num), dexNum: sp.num, look: formOf(sp.num, p) ? { form: formOf(sp.num, p) } : undefined, shiny: p.shiny, gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined })
       }
     })
     for (let v = 0; v < this.n; v++) {
@@ -185,7 +191,7 @@ export class PvpSession {
     if (this.core.battle) this.onSim?.(this.core.battle)
     for (let p = 0; p < this.n; p++) {
       await this.streams.omniscient.write(`>player p${p + 1} ${JSON.stringify({ name: SIM_NAMES[p], team: Teams.pack(ordered[p].map(toSet)) })}`)
-      if (this.core.battle) restoreSide(this.core.battle, p, ordered[p], gbaDex)
+      if (this.core.battle) restoreSide(this.core.battle, p, ordered[p], this.dex)
     }
   }
 
@@ -207,7 +213,8 @@ export class PvpSession {
         this.pushLog(side, msg().disabled(m.name))
         return this.emit(side)
       }
-      return this.send(side, `move ${action.index + 1}`)
+      this.wantMega[side] = action.mega === true && v.canMega === true
+      return this.send(side, this.mega(side, `move ${action.index + 1}`))
     }
     if (action.type === 'switch') {
       const m = v.party[action.index]
@@ -248,8 +255,9 @@ export class PvpSession {
         this.pushLog(side, msg().disabled(m.name))
         return this.emit(side)
       }
+      this.wantMega[side] = action.mega === true && v.canMega === true
       const rm = this.lastReq[side]?.active?.[this.multi ? 0 : slot]?.moves[action.index]
-      const target = rm ? rm.target : gbaDex.moves.get(m.name).target // sans « target » : aucune cible acceptée
+      const target = rm ? rm.target : this.dex.moves.get(m.name).target // sans « target » : aucune cible acceptée
       if (!this.core.battle || !target || !needsTarget(target)) return this.commit(side, `move ${action.index + 1}`)
       const label = (p: { name: string; side: { n: number } }): string => this.meta.get(`${p.side.n}|${p.name}`)?.label ?? p.name
       // côtés vus comme en double : 2 places par équipe (en 2 contre 2, une place = un joueur)
@@ -273,7 +281,17 @@ export class PvpSession {
     }
   }
 
+  private wantMega: boolean[] = []
+
+  /** « mega » demandé avec l'attaque : ajouté à la commande de cette place (le simulateur refuse s'il ne le peut pas) */
+  private mega(side: number, cmd: string): string {
+    const want = this.wantMega[side] && cmd.startsWith('move ')
+    this.wantMega[side] = false
+    return want ? `${cmd} mega` : cmd
+  }
+
   private commit(side: number, cmd: string): void {
+    cmd = this.mega(side, cmd)
     this.pending[side] = null
     this.views[side].targetPrompt = undefined
     this.queues[side].push(cmd)
@@ -373,12 +391,27 @@ export class PvpSession {
   }
 
   // Étiquette d'un monstre depuis une ligne vue par `viewer` (lignes inversées pour l'invité).
+  /** apparence du monstre de cette ligne quand sa forme a changé */
+  private formeAt(viewer: number, tag: string): MonLook | undefined {
+    const [player, uid] = this.key(viewer, tag).split('|')
+    const mon = this.core.battle?.sides[Number(player)]?.pokemon.find((p) => p.name === uid)
+    const m = this.meta.get(`${player}|${uid}`)
+    const forme = mon && newForme(mon.species.id, m?.species)
+    return forme ? { ...m?.look, forme } : undefined
+  }
+
   private labelOf(viewer: number, tag: string): string {
     const k = this.key(viewer, tag)
     return this.meta.get(k)?.label ?? tag.slice(tag.indexOf(':') + 2)
   }
 
   // Morphing : image prise (espèce, forme), jusqu'à la prochaine entrée
+  private formeLook(a: SimMon): MonLook | undefined {
+    const m = this.meta.get(`${a.side.n}|${a.name}`)
+    const forme = newForme(a.species.id, m?.species)
+    return forme ? { ...m?.look, forme } : m?.look
+  }
+
   private morphs = new Map<string, Pick<BattleMon, 'dexNum' | 'shiny' | 'gender' | 'look'>>()
 
   private activeMon(team: number, slot: Slot = 0): BattleMon | null {
@@ -394,7 +427,7 @@ export class PvpSession {
       dexNum: m?.dexNum,
       shiny: m?.shiny,
       gender: m?.gender,
-      look: m?.look,
+      look: this.formeLook(a),
       ...this.morphs.get(`${a.side.n}|${a.name}`)
     }
   }
@@ -402,6 +435,8 @@ export class PvpSession {
   private emit(v: number): void {
     const view = this.views[v]
     const t = this.teamOf(v)
+    const own = this.multi ? this.core.battle?.sides[v]?.active[0] : this.core.battle?.sides[v]?.active[this.doubles ? (this.queues[v]?.current() ?? 0) : 0]
+    view.canMega = !view.waiting && !view.mustSwitch && !!own?.canMegaEvo
     view.player = this.activeMon(t)
     view.foe = this.activeMon(1 - t)
     if (this.doubles) {
@@ -480,7 +515,7 @@ export class PvpSession {
         dexNum: m?.dexNum,
         shiny: m?.shiny,
         gender: m?.gender,
-        look: m?.look
+        look: this.morphs.get(this.key(v, tag))?.look ?? this.formeAt(v, tag) ?? m?.look
       }
       ev = { fx: 'enter', side, text: text ?? undefined, mon }
       if (text) this.pushLog(v, text)
@@ -498,7 +533,7 @@ export class PvpSession {
         }
       }
     } else if (kind === 'move') {
-      const mv = gbaDex.moves.get(parts[3] ?? '')
+      const mv = this.dex.moves.get(parts[3] ?? '')
       ev = { fx: 'move', side, text: text ?? undefined, moveName: parts[3], moveType: mv.exists ? mv.type : undefined, moveNum: mv.exists ? mv.num : undefined }
       const tgt = parts[4] ?? ''
       if (this.doubles && /^p[12][ab]/.test(tgt)) {
@@ -509,6 +544,12 @@ export class PvpSession {
       const m = /^(\d+)\/(\d+)/.exec(parts[3] ?? '')
       const frac = m ? Number(m[1]) / Math.max(1, Number(m[2])) : parts[3]?.startsWith('0') ? 0 : undefined
       if (frac !== undefined) ev = { fx: kind === '-damage' ? 'hit' : kind === '-heal' ? 'heal' : 'hp', side, frac, text: text ?? undefined }
+    } else if (kind === '-mega') {
+      const m = this.meta.get(this.key(v, tag))
+      const look = this.formeAt(v, tag)
+      const name = m?.label ?? tag.slice(tag.indexOf(':') + 2)
+      ev = { fx: 'mega', side, text: tr(`L'énergie de la Méga-Gemme réagit : ${name} méga-évolue !`, `The Mega Stone reacts: ${name} Mega Evolves!`), ...(m && look ? { mon: { dexNum: m.dexNum, shiny: m.shiny, gender: m.gender, look } as BattleMon } : {}) }
+      this.pushLog(v, ev.text!)
     } else if (kind === 'faint') ev = { fx: 'faint', side, text: text ?? undefined }
     else if (kind === '-status') ev = { fx: 'status', side, status: parts[3] as StatusId, text: text ?? undefined }
     else if (kind === '-boost' || kind === '-unboost') {
@@ -616,10 +657,10 @@ export class PvpSession {
     const t = 1 - this.teamOf(side)
     const foes = [this.simActive(t, 0), this.simActive(t, 1)].filter((p): p is SimMon => !!p && !p.fainted && p.hp > 0)
     return moves.map((m) => {
-      const dm = gbaDex.moves.get(m.id ?? m.move)
+      const dm = this.dex.moves.get(m.id ?? m.move)
       let mult: number | undefined
       if (foes.length > 0 && dm.category !== 'Status') {
-        const mults = foes.map((f) => (gbaDex.getImmunity(dm.type, f.getTypes()) ? 2 ** gbaDex.getEffectiveness(dm.type, f.getTypes()) : 0))
+        const mults = foes.map((f) => (this.dex.getImmunity(dm.type, f.getTypes()) ? 2 ** this.dex.getEffectiveness(dm.type, f.getTypes()) : 0))
         if (mults.every((x) => x === mults[0])) mult = mults[0]
       }
       return { name: m.move, pp: m.pp ?? 0, maxPp: m.maxpp ?? 0, disabled: !!m.disabled, type: dm.type, mult, power: dm.basePower, accuracy: dm.accuracy === true ? 0 : dm.accuracy }

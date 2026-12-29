@@ -294,6 +294,12 @@ class GameAudio {
     return this.ctx
   }
 
+  /** sorties réglées par les volumes du jeu, pour les sons joués ailleurs (gen7Sound) */
+  outputs(): { ctx: AudioContext; music: AudioNode; effects: AudioNode } {
+    const ctx = this.context()
+    return { ctx, music: this.musicGain!, effects: this.fxGain! }
+  }
+
   private toBuffer(r: RenderedSong): AudioBuffer {
     const b = this.context().createBuffer(2, r.left.length, r.sampleRate)
     b.copyToChannel(new Float32Array(r.left), 0)
@@ -864,8 +870,12 @@ class GameAudio {
     return this.playCry(nationalOf(this.index?.dexOrder, internal), { mode })
   }
 
+  /** Combat en 3D : cri d'Ultra-Soleil d'abord ; faux = le cri du jeu. */
+  cryFirst: ((species: number) => Promise<boolean>) | null = null
+
   /** Cri d'un monstre (numéro national). mode = mode de cri du jeu (CRY_MODES), pan de -1 à 1. Renvoie sa durée (s). */
   async playCry(species: number, opts: { mode?: number; pan?: number } = {}): Promise<number> {
+    if (this.cryFirst && (await this.cryFirst(species))) return 0
     if (this.ds.on && (await this.ds.cry(species, opts.mode ?? 0, (n) => this.out(n, opts.pan ?? 0)))) return 0
     if (!(await this.init()) || !this.rom || !this.index || this.index.cryTable < 0) return 0
     const ds = species > NATIONAL_COUNT // monstre récent : cri de la ROM DS

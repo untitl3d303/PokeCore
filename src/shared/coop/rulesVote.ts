@@ -10,13 +10,14 @@ export interface RulesVote {
 }
 
 // Règles qu'un vote peut changer.
-export const VOTABLE: readonly (keyof GameRules)[] = ['difficulty', 'shinyOdds', 'shinyPerfectIvs', 'levelCap', 'levelCaps', 'capRule', 'pvp', 'teams', 'xpBonus', 'shinyBonus']
+export const VOTABLE: readonly (keyof GameRules)[] = ['difficulty', 'shinyOdds', 'shinyPerfectIvs', 'levelCap', 'levelCaps', 'capRule', 'pvp', 'teams', 'xpBonus', 'shinyBonus', 'battleRules', 'mega']
 
 // Ne garde que les règles votables qui changent vraiment quelque chose.
 export function cleanVotePatch(raw: unknown, current: GameRules): Partial<GameRules> {
   const p = cleanRulesPatch(raw) as Record<string, unknown>
   const out: Record<string, unknown> = {}
-  for (const k of VOTABLE) if (k in p && JSON.stringify(p[k]) !== JSON.stringify(current[k])) out[k] = p[k]
+  const now: Partial<GameRules> = { ...current, battleRules: current.battleRules ?? 'game', mega: current.mega ?? false } // champ absent = comme le jeu, Méga éteintes
+  for (const k of VOTABLE) if (k in p && JSON.stringify(p[k]) !== JSON.stringify(now[k])) out[k] = p[k]
   return out as Partial<GameRules>
 }
 

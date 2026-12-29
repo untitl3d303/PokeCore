@@ -14,7 +14,7 @@ export const translateField: Translate = (t) => {
   const { c, a, push, v } = t
   if (SCENERY.has(c.cmd)) return undefined
   switch (c.cmd) {
-    case 0x25b: return push(['dslift']) // salle à plateforme mobile : sinnohMap n'y ferme aucun dénivelé
+    case 0x25b: return push(['dslift']) // salle à plateforme mobile (sinnohLift)
     case 0x11b: { // ascenseur : l'étage choisi devient la sortie (zone, porte, case)
       const to = sinnohMapId(a[0])
       return push(['setdynamicwarp', to.group, to.index, a[1], a[2], a[3]])

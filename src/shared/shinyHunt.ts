@@ -1,5 +1,6 @@
 // Mode Shiny Hunt : réglages, chaîne de captures (façon Let's Go), dex Shiny et classement. Logique pure.
 import { allies, teamOf, type TeamMap } from './coop/teams'
+import { MAX_SPECIES } from './randomizer/options'
 import { cleanForm } from './unown'
 
 export type ShinyHuntStyle = 'coop' | 'rival'
@@ -22,7 +23,7 @@ export function cleanShinyHunt(v: unknown): ShinyHuntRules {
 
 export const SHINY_DEX_SIZE = 151 // dex de Kanto
 export const KANTO_SHINY_DEX: readonly number[] = Array.from({ length: SHINY_DEX_SIZE }, (_, i) => i + 1)
-export const MAX_DEX_NUM = 649
+export const MAX_DEX_NUM = MAX_SPECIES
 export const LOG_SIZE = 20
 
 // ---------------------------------------------------------------------------

@@ -76,6 +76,15 @@ export class SinnohGymView {
     return this.data.kind === 'canalave' ? this.view.height - this.view.view : 0
   }
 
+  /** Fin d'un trajet à plat : la plateforme reste au bout de son rail. Dit par la scène, jamais deviné d'après la place
+   * du joueur : touche maintenue, son pas suivant commence dans la même image. */
+  arrive(): void {
+    if (!this.under) return
+    this.view.plates[this.under.plate] = [...this.under.to]
+    this.under = null
+    this.landed()
+  }
+
   // Joliberges : les étages glissent les uns sur les autres quand le joueur marche ou monte
   private follow(): void {
     const at = this.cast?.player()
@@ -84,12 +93,7 @@ export class SinnohGymView {
     if (this.under) {
       // comme la console : elle reste exactement sous lui
       const { plate, to } = this.under
-      const [x, y] = [(at.x - 8) / 16, (at.y - 16) / 16]
-      this.view.plates[plate] = [x, y, to[2]]
-      if (x === to[0] && y === to[1]) {
-        this.under = null
-        this.landed()
-      }
+      this.view.plates[plate] = [(at.x - 8) / 16, (at.y - 16) / 16, to[2]]
     }
     if (!this.view.view && !this.view.height) {
       this.ground?.reset()
@@ -253,6 +257,11 @@ export class SinnohGymView {
     const mix = (a: number, b: number, k: number): number => a + (b - a) * k
     this.motions = this.motions.filter((m) => m.frames === BALL_END) // les éclatements se terminent seuls
     this.under = null
+    if (this.humming) {
+      // trajet interrompu : son grincement n'aurait plus de fin
+      this.humming = false
+      audio.stopSe()
+    }
     if (from.hour !== to.hour || from.minute !== to.minute) {
       // l'horloge avance toujours, de deux minutes par image
       const start = from.hour * 60 + from.minute

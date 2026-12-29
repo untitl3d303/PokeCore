@@ -21,8 +21,7 @@ export interface CatchInput {
   catchRate: number // taux de capture de l'espèce (0 à 255), lu dans la ROM
   ball: string
   status?: string
-  bonus?: number // multiplicateur déjà calculé (Balls de Sinnoh)
-  ds?: boolean // Sinnoh et Johto : la console DS arrondit le taux dès le multiplicateur de la Ball
+  bonus?: number // multiplicateur déjà calculé ({#Ball}s en plus des quatre de base)
 }
 
 export interface CatchResult {
@@ -41,8 +40,8 @@ export function catchValue(input: CatchInput): number {
   const max = Math.max(1, input.maxHp)
   const hp = Math.max(1, Math.min(input.hp, max))
   const bonus = input.bonus ?? (input.ball === 'safariball' ? SAFARI_BALL_BONUS : (BALL_BONUS[input.ball] ?? 1))
-  // le multiplicateur est en dixièmes dans le jeu
-  const rate = input.ds ? Math.floor((input.catchRate * Math.round(bonus * 10)) / 10) : input.catchRate * bonus
+  // le multiplicateur est en dixièmes dans le jeu, et le taux est arrondi aussitôt (GBA comme DS)
+  const rate = Math.floor((input.catchRate * Math.round(bonus * 10)) / 10)
   const a = Math.floor(((3 * max - 2 * hp) * rate) / (3 * max))
   return Math.max(1, Math.floor(a * statusBonus(input.status)))
 }

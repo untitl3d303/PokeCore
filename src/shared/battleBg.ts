@@ -34,6 +34,7 @@ export interface BattleBgMeta {
 
 export interface BattleBackground {
   terrain: number
+  variant?: BgVariant // décor spécial (arène, Ligue...) : sert à choisir le terrain 3D
   image: string | null
   entry?: string | null // calque d'entrée (hautes herbes qui glissent au début), 256x112
   wide?: string | null // bande 16x112 de fond du décor (hors écran sur console), répétée sur les côtés en écran large

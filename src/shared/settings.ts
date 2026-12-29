@@ -1,6 +1,7 @@
 // Réglages de la fenêtre (gérés par le processus principal) et de l'affichage du jeu (gérés par l'interface).
 import { normalizeDecor, type DecorSettings } from './decorAuto'
 import type { Region } from './game'
+import { normalizeFramePack, type FramePack } from './framePack'
 import { normalizeFollow, type FollowChoice } from './followSkin'
 import { trObj } from './trLazy'
 
@@ -42,13 +43,17 @@ export interface DisplaySettings extends DecorSettings {
   viewZoom: number // zoom de la caméra sur la carte : 1 = normal, < 1 = on voit plus large autour du joueur
   showEffect: boolean // combat : afficher l'efficacité (Super efficace, x2...) sur chaque attaque
   modernHud: boolean // combat : cadres de PV modernes (true) ou ceux de la ROM (false)
+  framePack: FramePack // jeu des cadres quand modernHud est faux (shared/framePack)
   hudScale: number // taille des cadres modernes : HUD_SCALE_MIN à HUD_SCALE_MAX (1 = normal)
   hudVersion: number // réglages enregistrés avant HUD_VERSION : taille des cadres remise à 1
   fpsLimit: number // images par seconde max du jeu (0 = « Max » = FPS_MAX ; avec vsync : fréquence de l'écran)
   showFps: boolean // compteur d'images par seconde en haut à gauche
   frames: UserFrames // cadre choisi par région (comme Options > Cadre du jeu), 0 = le premier
   follow: FollowChoice // dessins de la créature qui suit sur la carte
+  quality3d: Quality3d // combats et {#Dex} 3D (Ultra-Soleil) : terrains refaits ou rendu de la console
 }
+
+export type Quality3d = 'console' | 'enhanced'
 
 export type UserFrames = Record<Region, number>
 /** Cadres proposés par chaque jeu : Rouge Feu / Vert Feuille, Émeraude, Platine, HeartGold. */
@@ -69,7 +74,7 @@ export const HUD_VERSION = 2
 export const HUD_SCALE_MIN = 0.5
 export const HUD_SCALE_MAX = 1.3
 
-export const DEFAULT_DISPLAY: DisplaySettings = { ...normalizeDecor(null), viewZoom: 0.75, showEffect: true, modernHud: true, hudScale: 1, hudVersion: HUD_VERSION, fpsLimit: 0, showFps: false, frames: normalizeFrames(null), follow: 'game' }
+export const DEFAULT_DISPLAY: DisplaySettings = { ...normalizeDecor(null), viewZoom: 0.75, showEffect: true, modernHud: true, framePack: 'game', hudScale: 1, hudVersion: HUD_VERSION, fpsLimit: 0, showFps: false, frames: normalizeFrames(null), follow: 'game', quality3d: 'enhanced' }
 
 export const VIEW_ZOOMS: { value: number; label: string }[] = [
   trObj({ value: 1 }, { label: ['Normal', 'Normal'] }),
@@ -86,12 +91,14 @@ export function normalizeDisplay(raw: unknown): DisplaySettings {
     viewZoom: zoomOk ? (r.viewZoom as number) : DEFAULT_DISPLAY.viewZoom,
     showEffect: r.showEffect === false ? false : true,
     modernHud: r.modernHud === false ? false : true,
+    framePack: normalizeFramePack(r.framePack),
     hudScale: r.hudVersion === HUD_VERSION && typeof r.hudScale === 'number' && r.hudScale >= HUD_SCALE_MIN && r.hudScale <= HUD_SCALE_MAX ? r.hudScale : 1,
     hudVersion: HUD_VERSION,
     fpsLimit: typeof r.fpsLimit === 'number' && [0, 30, 60, 120, 144, 240].includes(r.fpsLimit) ? r.fpsLimit : 0,
     showFps: r.showFps === true,
     frames: normalizeFrames(r.frames),
-    follow: normalizeFollow(r.follow)
+    follow: normalizeFollow(r.follow),
+    quality3d: r.quality3d === 'console' ? 'console' : 'enhanced'
   }
 }
 

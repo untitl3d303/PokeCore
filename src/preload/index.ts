@@ -1,8 +1,25 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { IPC, type PreloadApi } from '@shared/api'
+import { battle7Bridge } from '@shared/battle7Ipc'
+import { dex7Bridge } from '@shared/n3ds/dex'
+import { sound7Bridge } from '@shared/n3ds/sound'
+import { still7Bridge } from '@shared/n3ds/still'
+import { effect7Bridge } from '@shared/n3ds/effectIpc'
 import type { BattleView } from '@shared/battle'
 
 const api: PreloadApi = {
+  sound7: sound7Bridge((channel, ...args) => ipcRenderer.invoke(channel, ...args)),
+  dex7: dex7Bridge((channel, ...args) => ipcRenderer.invoke(channel, ...args)),
+  still7: still7Bridge(
+    (channel, listener) => {
+      const handler = (_e: unknown, payload: unknown): void => listener(payload)
+      ipcRenderer.on(channel, handler)
+      return () => ipcRenderer.removeListener(channel, handler)
+    },
+    (channel, ...args) => ipcRenderer.send(channel, ...args)
+  ),
+  effect7: effect7Bridge((channel, ...args) => ipcRenderer.invoke(channel, ...args)),
+  battle7: battle7Bridge((channel, ...args) => ipcRenderer.invoke(channel, ...args)),
   platform: process.platform,
   importRom: (kind) => ipcRenderer.invoke(IPC.romImport, kind),
   onRomExtract: (cb) => {
@@ -29,8 +46,16 @@ const api: PreloadApi = {
   getDsRom: () => ipcRenderer.invoke(IPC.dsGet),
   removeDsRom: () => ipcRenderer.invoke(IPC.dsRemove),
   setSpriteSource: (v) => ipcRenderer.invoke(IPC.dsSprites, v),
+  getUltraRom: () => ipcRenderer.invoke(IPC.ultraGet),
+  removeUltraRom: () => ipcRenderer.invoke(IPC.ultraRemove),
   getDsCry: (num) => ipcRenderer.invoke(IPC.dsCry, num),
-  getDsTerrain: (terrain) => ipcRenderer.invoke(IPC.dsTerrain, terrain),
+  getDsTerrain: (terrain, style) => ipcRenderer.invoke(IPC.dsTerrain, terrain, style),
+  battleStyleView: () => ipcRenderer.invoke(IPC.battleStyleView),
+  framePackView: () => ipcRenderer.invoke(IPC.framePackView),
+  framePack: (game) => ipcRenderer.invoke(IPC.framePack, game),
+  battleStyleSet: (choice) => ipcRenderer.invoke(IPC.battleStyleSet, choice),
+  battleStyleScreen: (pvp) => ipcRenderer.invoke(IPC.battleStyleScreen, pvp),
+  battleStyleSound: (style, id) => ipcRenderer.invoke(IPC.battleStyleSound, style, id),
   getDsMoveAnim: (req) => ipcRenderer.invoke(IPC.dsMoveAnim, req),
   getMap: (region, group, index) => ipcRenderer.invoke(IPC.mapGet, region, group, index),
   startTrainerBattle: (id: number, second?: number) => ipcRenderer.invoke(IPC.trainerStart, id, second),
@@ -60,13 +85,13 @@ const api: PreloadApi = {
     }
   },
   getBattleSprites: (dexNum, shiny, look) => ipcRenderer.invoke(IPC.battleSprites, dexNum, shiny, look),
-  getBattleUi: () => ipcRenderer.invoke(IPC.battleUi),
+  getBattleUi: (style) => ipcRenderer.invoke(IPC.battleUi, style),
   getGbaEvolution: () => ipcRenderer.invoke(IPC.gbaEvolution),
   getDsUi: () => ipcRenderer.invoke(IPC.dsUi),
   getUserFrames: (region) => ipcRenderer.invoke(IPC.userFrames, region),
   getGen4Scene: (q) => ipcRenderer.invoke(IPC.g4Scene, q),
   getPlatineAnim: (r) => ipcRenderer.invoke(IPC.platineAnim, r),
-  getPlatineBall: (n) => ipcRenderer.invoke(IPC.platineBall, n),
+  getPlatineBall: (n, style) => ipcRenderer.invoke(IPC.platineBall, n, style),
   getDsItem: (n: number) => ipcRenderer.invoke(IPC.dsItem, n),
   getDsMonIcon: (n: number) => ipcRenderer.invoke(IPC.dsMonIcon, n),
   getMenuScreens: () => ipcRenderer.invoke(IPC.menuScreens),
@@ -87,8 +112,8 @@ const api: PreloadApi = {
   getJohtoPlaceSign: (group, index, name) => ipcRenderer.invoke(IPC.johtoPlaceSign, group, index, name),
   getEggGfx: () => ipcRenderer.invoke(IPC.eggGfx),
   getBadgeImage: (n: number) => ipcRenderer.invoke(IPC.badgeImage, n),
-  getMoveAnim: () => ipcRenderer.invoke(IPC.moveAnim),
-  getRomBytes: () => ipcRenderer.invoke(IPC.romBytes),
+  getMoveAnim: (style) => ipcRenderer.invoke(IPC.moveAnim, style),
+  getRomBytes: (style) => ipcRenderer.invoke(IPC.romBytes, style),
   getSkinSheets: (region) => ipcRenderer.invoke(IPC.skinSheets, region),
   getSaveStatus: () => ipcRenderer.invoke(IPC.saveStatus),
   getTrainerCard: () => ipcRenderer.invoke(IPC.trainerCard),
@@ -158,6 +183,12 @@ const api: PreloadApi = {
   reloadSave: () => ipcRenderer.invoke(IPC.saveReload),
   resetSave: () => ipcRenderer.invoke(IPC.saveReset),
   levelCapNow: () => ipcRenderer.invoke(IPC.levelCapNow),
+  setBattleRules: (v: 'game' | 'ultra') => ipcRenderer.invoke(IPC.runBattleRules, v),
+  setSaveMega: (v: boolean) => ipcRenderer.invoke(IPC.runMega, v),
+  megaBadges: () => ipcRenderer.invoke(IPC.megaBadges),
+  megaAfter: (req) => ipcRenderer.invoke(IPC.megaAfter, req),
+  megaTake: (key) => ipcRenderer.invoke(IPC.megaTake, key),
+  ultraReady: () => ipcRenderer.invoke(IPC.runUltraReady),
   listSlots: () => ipcRenderer.invoke(IPC.slotList),
   selectSlot: (id, region) => ipcRenderer.invoke(IPC.slotSelect, id, region),
   listVault: () => ipcRenderer.invoke(IPC.vaultList),
@@ -352,11 +383,11 @@ const api: PreloadApi = {
   endingFinish: () => ipcRenderer.invoke(IPC.endingFinish),
   hofGet: () => ipcRenderer.invoke(IPC.hofGet),
   hofRecord: (entry) => ipcRenderer.invoke(IPC.hofRecord, entry),
-  getAudioIndex: () => ipcRenderer.invoke(IPC.audioIndex),
+  getAudioIndex: (style) => ipcRenderer.invoke(IPC.audioIndex, style),
   platineSound: (req) => ipcRenderer.invoke('platine:sound', req),
   getBattleTransition: (group, index, trainerId, forcedLevel, where) => ipcRenderer.invoke(IPC.battleTransition, group, index, trainerId, forcedLevel, where),
-  getBattleBackground: (group, index, onTallGrass, onWater, trainerId, species, tileBeh) =>
-    ipcRenderer.invoke(IPC.battleBackground, group, index, onTallGrass, onWater, trainerId, species, tileBeh)
+  getBattleBackground: (group, index, onTallGrass, onWater, trainerId, species, tileBeh, style) =>
+    ipcRenderer.invoke(IPC.battleBackground, group, index, onTallGrass, onWater, trainerId, species, tileBeh, style)
 }
 
 contextBridge.exposeInMainWorld('api', api)

@@ -2,8 +2,8 @@ import type { Side } from '@pkmn/sim'
 import type { SimMon } from './simTypes'
 import type { AiData } from '@shared/battleAiData'
 import { aiScores, chooseMove, type AiBattler, type AiContext } from '@shared/battleAiVm'
-import { gameDex, gbaDex } from './gameData'
-import { TYPE_ID } from './aiShowdown'
+import { gameDex, gbaDex, rulesGen, ULTRA_GEN } from './gameData'
+import { TYPE_ID, typeId } from './aiShowdown'
 import { withModernMoves } from './battleAiModern'
 
 // Pont entre l'état d'un combat Showdown et l'interpréteur d'IA de la ROM (shared/battleAiVm.ts).
@@ -35,7 +35,7 @@ function battler(p: SimMon, side: Side): AiBattler {
     hp: p.hp,
     maxHp: p.maxhp,
     level: p.level,
-    types: p.getTypes().map((t) => TYPE_ID[t] ?? 0),
+    types: p.getTypes().map((t) => typeId(t) ?? 0),
     ability: gameDex.abilities.get(p.ability).num,
     status1: p.status ? (STATUS1[p.status] ?? 0) : 0,
     status2: mask(STATUS2, (id) => !!p.volatiles[id]),
@@ -70,9 +70,11 @@ function effectivenessOf(ai: AiData, moveType: number, target: AiBattler): numbe
   return Math.round(mult)
 }
 
-let byNum: Map<number, { category: string }> | null = null
+const byGen = new Map<number, Map<number, { category: string }>>()
 function moveByNum(n: number): { category: string } | undefined {
-  byNum ??= new Map(gbaDex.moves.all().map((m) => [m.num, m]))
+  const gen = rulesGen() === ULTRA_GEN ? ULTRA_GEN : 3 // physique ou spéciale : par attaque en 7e, par type avant
+  let byNum = byGen.get(gen)
+  if (!byNum) byGen.set(gen, (byNum = new Map((gen === ULTRA_GEN ? gameDex : gbaDex).moves.all().map((m) => [m.num, m]))))
   return byNum.get(n)
 }
 
@@ -86,7 +88,7 @@ function estimateDamage(ai: AiData, user: SimMon, target: SimMon, moveNum: numbe
   const def = Math.max(1, target.getStat(special ? 'spd' : 'def'))
   let dmg = Math.floor(Math.floor(((2 * user.level) / 5 + 2) * mv.power * atk / def) / 50) + 2
   if (user.status === 'brn' && !special) dmg = Math.floor(dmg / 2)
-  const typeName = Object.keys(TYPE_ID).find((k) => TYPE_ID[k] === mv.type)
+  const typeName = mv.type === 18 ? 'Fairy' : Object.keys(TYPE_ID).find((k) => TYPE_ID[k] === mv.type)
   if (typeName && user.getTypes().includes(typeName as never)) dmg = Math.floor(dmg * 1.5)
   dmg = Math.floor((dmg * eff) / 40)
   return Math.floor((dmg * rng) / 100)

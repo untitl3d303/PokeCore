@@ -13,6 +13,7 @@ import { loadSave, writeSave } from './saveStore'
 import { platinumRom } from './sinnohData'
 import { sinnohBattleSprites } from './sinnohMonImage'
 import { isJohto, isSinnoh } from './sinnohPlay'
+import { gen7Icon, isGen7Num } from './n3ds/stills'
 import { dsMonIcon } from './nds/dsSprites'
 import { poffinArt, poffinTexts } from './nds/gen4/gen4PoffinGfx'
 import type { NdsRom } from './nds/ndsRom'
@@ -49,7 +50,7 @@ async function team(rom: NdsRom, save: SaveData): Promise<PoffinMon[]> {
       .map(async (m) => {
         const num = gameDex.species.get(m.species).num
         const front = (await sinnohBattleSprites(num, !!m.shiny).catch(() => null))?.front ?? null
-        return { uid: m.uid, name: m.nickname ?? speciesName(names, m.species) ?? m.species, icon: dsMonIcon(rom, num), front, cond: conditionsOf(m) }
+        return { uid: m.uid, name: m.nickname ?? speciesName(names, m.species) ?? m.species, icon: isGen7Num(num) ? (gen7Icon(num) ?? '') : dsMonIcon(rom, num), front, cond: conditionsOf(m) }
       })
   )
 }

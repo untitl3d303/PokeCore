@@ -5,6 +5,7 @@ import { gameDex } from './gameData'
 import { loadGameNames, speciesName } from './frNames'
 import { loadSave, writeSave } from './saveStore'
 import { platinumRom } from './sinnohData'
+import { gen7Icon, isGen7Num } from './n3ds/stills'
 import { dsMonIcon } from './nds/dsSprites'
 import { isSinnoh } from './sinnohPlay'
 import { readGen4Seals, sealImages } from './nds/gen4/gen4Seals'
@@ -74,7 +75,7 @@ export async function sealScreen(ask: SealAsk): Promise<SealEdit | SealStall | S
     const data = readGen4Seals(rom)
     if (ask.kind === 'edit') {
       const names = await loadGameNames()
-      const team = save.party.filter((m) => m.egg === undefined).map((m) => ({ uid: m.uid, name: m.nickname ?? speciesName(names, m.species) ?? m.species, icon: dsMonIcon(rom, gameDex.species.get(m.species).num) }))
+      const team = save.party.filter((m) => m.egg === undefined).map((m) => ({ uid: m.uid, name: m.nickname ?? speciesName(names, m.species) ?? m.species, icon: isGen7Num(gameDex.species.get(m.species).num) ? (gen7Icon(gameDex.species.get(m.species).num) ?? '') : dsMonIcon(rom, gameDex.species.get(m.species).num) }))
       return { art: (await art())!, seals: sealsOf(save), team }
     }
     const stall = data.stalls[ask.day] ?? data.stalls[0]

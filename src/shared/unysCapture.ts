@@ -13,12 +13,6 @@ export interface UnysBallData<I> {
   spas: Record<UnysSpaName, Uint8Array>
 }
 
-/** Numéro de Ball du jeu pour les noms de l'application ; inconnue : la Ball ordinaire. */
-export const UNYS_BALL_NUM: Record<string, number> = {
-  masterball: 1, ultraball: 2, greatball: 3, pokeball: 4, safariball: 5, netball: 6, diveball: 7, nestball: 8, repeatball: 9,
-  timerball: 10, luxuryball: 11, premierball: 12, duskball: 13, healball: 14, quickball: 15, cherishball: 16, dreamball: 25
-}
-
 export type UnysCaptureSound = 'throw' | 'absorb' | 'bounce' | 'shake' | 'caught' | 'open' | 'cry'
 
 const FLIGHT = 40
@@ -168,7 +162,7 @@ export function unysCapturePlayer(data: UnysBallData<Placed<Img>>, scene: UnysCa
     return out
   }
 
-  return { times, end: times.end, step, draw, get frame() { return frame } }
+  return { times, end: times.end, step, draw, monState, get frame() { return frame } }
 }
 
 /** Le monstre, rétréci autour de ses pieds. */

@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Img } from '@shared/dsImg'
 
 // Une image composée en pixels de la console, affichée avec k points d'écran par pixel : rien d'étiré ni de lissé.
-export default function DsCanvas({ img, k, dpr, style }: { img: Img; k: number; dpr: number; style?: CSSProperties }) {
+// `cover` : la caméra d'un combat 3D évite ce cadre.
+export default function DsCanvas({ img, k, dpr, style, cover }: { img: Img; k: number; dpr: number; style?: CSSProperties; cover?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const small = useRef<HTMLCanvasElement | null>(null) // l'image à sa taille d'origine, réutilisée à chaque dessin
   useLayoutEffect(() => {
@@ -19,6 +20,7 @@ export default function DsCanvas({ img, k, dpr, style }: { img: Img; k: number; 
   return (
     <canvas
       ref={ref}
+      data-cover={cover ? '' : undefined}
       width={img.width * k}
       height={img.height * k}
       style={{ display: 'block', maxWidth: 'none', width: (img.width * k) / dpr, height: (img.height * k) / dpr, imageRendering: 'pixelated', ...style }}

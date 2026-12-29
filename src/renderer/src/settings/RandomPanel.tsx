@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { tr } from '@shared/lang/tr'
+import { GEN7_PLAYABLE } from '@shared/gen7Gate'
 import { GEN_ENDS, genOf, MAX_SPECIES, newSeed, type RandomOptions } from '@shared/randomizer/options'
 import { clampRandom, genRomNeeded, lobbyGenCap } from '@shared/randomizer/gens'
 
 import DsWarning, { AddDsButton, useGenCap } from './DsWarning'
 
-const genRegion = (g: number): string => ['Kanto', 'Johto', 'Hoenn', 'Sinnoh', tr('Unys', 'Unova')][g - 1]
+const genRegion = (g: number): string => ['Kanto', 'Johto', 'Hoenn', 'Sinnoh', tr('Unys', 'Unova'), 'Kalos', 'Alola'][g - 1]
 
 // Sous-menu du Random (comme un randomizer) : chaque bloc change une partie du jeu, tiré à partir d'une graine.
 interface Props {
@@ -20,6 +21,8 @@ type Opt<T extends string> = { id: T; label: string; help?: string }
 
 export default function RandomPanel({ value, onChange, coop, readOnly, others }: Props) {
   const [species, setSpecies] = useState<string[]>([])
+  const extra = GEN7_PLAYABLE ? 'Ceux de la 6 et de la 7 gardent les leurs (Ultra-Soleil) et le type Fée existe. ' : ''
+  const extraEn = GEN7_PLAYABLE ? '6 and 7 keep their own (Ultra Sun) and the Fairy type exists. ' : ''
   const { cap, ds, refresh } = useGenCap()
   // Choix en cours : les générations sans images (chez moi ou chez un joueur du salon) sont retirées de l'affichage.
   // Partie figée : on montre ce qu'elle contient.
@@ -83,15 +86,15 @@ export default function RandomPanel({ value, onChange, coop, readOnly, others }:
             const locked = g > last
             return <Check key={g} on={r.gens.includes(g)} off={readOnly || locked} label={`${g} · ${genRegion(g)} (${(GEN_ENDS[i - 1] ?? 0) + 1}-${end})`} onToggle={(v) => toggleGen(g, v)} />
           })}
-          {!readOnly && ds && lockedGens.length > 0 && <AddDsButton onDone={refresh} />}
+          {!readOnly && ds && ds.status !== 'ok' && lockedGens.length > 0 && <AddDsButton onDone={refresh} />} {/* la ROM DS déjà là : c'est Ultra-Soleil qui manque, cherchée toute seule */}
         </div>
         {!readOnly && lockedGens.map((g) => (
           <p key={g} className="text-xs text-amber-300">{greyed(g)}</p>
         ))}
         <p className="text-xs text-slate-400">
           {tr(
-            'S’applique à tout ce qui est tiré au hasard ci-dessous. Une évolution d’une génération non cochée est bloquée. Avec la 4 ou la 5, tous les {#Mon} apprennent leurs attaques de la 5e génération. En coop, chaque joueur doit avoir les ROM des générations cochées.',
-            'Applies to everything drawn at random below. An evolution from an unchecked generation is blocked. With 4 or 5, all {#Mon} learn their generation 5 moves. In co-op, each player needs the ROMs for the checked generations.'
+            `S’applique à tout ce qui est tiré au hasard ci-dessous. Une évolution d’une génération non cochée est bloquée. Avec la 4 ou la 5, tous les {#Mon} apprennent leurs attaques de la 5e génération. ${extra}En coop, chaque joueur doit avoir les ROM des générations cochées.`,
+            `Applies to everything drawn at random below. An evolution from an unchecked generation is blocked. With 4 or 5, all {#Mon} learn their generation 5 moves. ${extraEn}In co-op, each player needs the ROMs for the checked generations.`
           )}
         </p>
         <DsWarning random={r} onDone={refresh} />

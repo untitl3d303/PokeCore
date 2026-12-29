@@ -1,4 +1,6 @@
 // Combat entre joueurs, côté main : mises lues/bloquées/réglées dans la sauvegarde, simulateur chez le proposeur.
+import { isMegaKey } from '@shared/mega'
+import { megaOn } from './megaState'
 import { msg } from './gameLang'
 import { ipcMain, type WebContents } from 'electron'
 import { IPC } from '@shared/api'
@@ -29,7 +31,9 @@ import { commitSave, loadSave, writeSave } from './saveStore'
 import { frenchView, loadGameNames } from './frNames'
 import { buildBag, itemNumberOf } from './bagUse'
 import { loadBattleTexts } from './battleTextStore'
-import { gameDex } from './gameData'
+import { GEN, gameDex, rulesGen, ULTRA_GEN } from './gameData'
+import { adaptAbility } from './rulesAdapt'
+import { ultraReady } from './saveStore'
 import { teamProblems } from './teamLegal'
 import { PvpSession } from './duelBattle'
 
@@ -103,7 +107,8 @@ async function handle(sender: WebContents, req: DuelRequest): Promise<unknown> {
     case 'team': {
       const save = await loadSave()
       const fit = save.party.filter((p) => p.egg === undefined && p.currentHp > 0)
-      return prepareDuelTeam(fit, cleanRules(req.rules)) // surnoms du joueur seulement : les noms d'espèces restent des jetons
+      const team = prepareDuelTeam(fit, cleanRules(req.rules)) // surnoms du joueur seulement : les noms d'espèces restent des jetons
+      return rulesGen() === ULTRA_GEN ? team.map((m) => ({ ...m, ultraRules: true, ...(megaOn() ? { megaRules: true } : {}) })) : team
     }
     case 'escrow': {
       const save = await loadSave()
@@ -116,10 +121,15 @@ async function handle(sender: WebContents, req: DuelRequest): Promise<unknown> {
     }
     case 'start': {
       session?.stop()
-      const teams: [StoredMon[], StoredMon[]] = [checkTeam(req.teams?.[0]), checkTeam(req.teams?.[1])]
+      const sent: [StoredMon[], StoredMon[]] = [checkTeam(req.teams?.[0]), checkTeam(req.teams?.[1])]
+      // Ultra-Soleil seulement si les deux joueurs ont la règle ; sinon la règle des duels, et les talents suivent
+      const ultra = ultraReady() && sent.every((t) => t.length > 0 && t.every((m) => (m as { ultraRules?: boolean }).ultraRules === true))
+      const teams = sent.map((t) => t.map((m) => ((m as { ultraRules?: boolean }).ultraRules && !ultra ? { ...m, ability: adaptAbility(m.species, m.ability, GEN, ULTRA_GEN) } : m))) as typeof sent
+      // Méga seulement si les deux joueurs ont les trois conditions ; sinon les gemmes ne sont pas tenues
+      if (!ultra || !sent.every((t) => t.every((m) => (m as { megaRules?: boolean }).megaRules === true))) for (const m of teams.flat()) if (isMegaKey(m.heldItem)) m.heldItem = undefined
       if (teams[0].length === 0 || teams[1].length === 0) return { ok: false, error: msg().invalidTeam }
       // Anti-triche : équipe impossible + mise en jeu = combat annulé (mises rendues) ; sans mise, combat amical permis.
-      const bad = await teamProblems([...teams[0], ...teams[1]])
+      const bad = await teamProblems([...teams[0], ...teams[1]], ultra ? { gen: ULTRA_GEN, hidden: true } : undefined)
       if (bad.length > 0 && req.staked !== false) return { ok: false, error: msg().cheatTeam(bad[0].mon, bad[0].why) }
       const names = await loadGameNames()
       const s: PvpSession = new PvpSession(
@@ -129,7 +139,8 @@ async function handle(sender: WebContents, req: DuelRequest): Promise<unknown> {
         },
         (winner, reason) => {
           if (session === s && !sender.isDestroyed()) sender.send(IPC.duelUpdate, { kind: 'end', winner, reason } satisfies DuelUpdate)
-        }
+        },
+        ultra ? `gen${ULTRA_GEN}customgame@@@!Team Preview` : undefined
       )
       s.texts = [await loadBattleTexts(), null]
       session = s

@@ -12,6 +12,8 @@ import { gameDex } from './gameData'
 import { extractSbOwners } from './gbaSbOwner'
 import { cacheDirFor } from './mapCache'
 import { monImageRom } from './nds/dsFallback'
+import { gen7Path } from './n3ds/gen7Data'
+import { isGen7Num } from './n3ds/stills'
 import { activeReader } from './romSpecials'
 import { activeRom } from './romStore'
 import { loadSave, writeSave } from './saveStore'
@@ -65,7 +67,7 @@ export async function ownerParty(owner: SbOwner): Promise<StoredMon[]> {
   const out: StoredMon[] = []
   for (const m of owner.party) {
     const sid = speciesId(m.species)
-    if (!sid || (m.species > 386 && !(await monImageRom(m.species)))) continue
+    if (!sid || (m.species > 386 && !(isGen7Num(m.species) ? gen7Path() : await monImageRom(m.species)))) continue
     const moves = m.moves.map(moveId).filter((x): x is string => x !== null)
     if (moves.length === 0) continue
     const mon = createMon(sid, m.level, { moves })

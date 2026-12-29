@@ -21,6 +21,14 @@ export async function pyramidFight(localId: number, retire: number, d: PyramidDe
   return (await d.fight(defeat)) ? null : retire
 }
 
+// trainerbattle de type 9. Hors d'un étage de la Pyramide (info absente), undefined : la VM joue le combat de dresseur normal
+// (à Kanto, le type 9 est le combat du rival), même en mode silencieux.
+export async function pyramidHook(info: { retire: number } | undefined, silent: boolean, localId: number | undefined, d: PyramidDeps): Promise<number | null | undefined> {
+  if (!info) return undefined
+  if (silent || localId === undefined) return null
+  return pyramidFight(localId, info.retire, d)
+}
+
 export const pyramidCanSpot = async (localId: number): Promise<boolean> => (await window.api.pyramidCall('beaten', localId)) === false
 
 // « Se reposer » : le défi est sauvegardé en pause à l'endroit du joueur ; il reprendra là.

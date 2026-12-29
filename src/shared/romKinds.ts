@@ -1,17 +1,27 @@
-// Les trois ROM que le jeu sait utiliser, et celles qui manquent à un joueur.
+// Les ROM que le jeu sait utiliser, et celles qui manquent à un joueur.
 import type { Region } from './game'
 import { tr } from './lang/tr'
+import { GEN7_PLAYABLE } from './gen7Gate'
 import { SINNOH_PLAYABLE } from './sinnohGate'
 import { JOHTO_PLAYABLE } from './johtoGate'
 import { UNYS_PLAYABLE } from './unysGate'
 import type { RomEntry } from './rom'
 
-export type RomKind = 'kanto' | 'hoenn' | 'ds'
+export type RomKind = 'kanto' | 'hoenn' | 'ds' | 'ultra'
 
-export function missingRoms(entries: Pick<RomEntry, 'region' | 'status'>[], dsOk: boolean, hoenn: boolean): RomKind[] {
+export function missingRoms(entries: Pick<RomEntry, 'region' | 'status'>[], dsOk: boolean, hoenn: boolean, ultraOk = true): RomKind[] {
   const has = (r: 'kanto' | 'hoenn'): boolean => entries.some((e) => e.region === r && e.status === 'ok')
-  return [...(has('kanto') ? [] : ['kanto' as const]), ...(hoenn && !has('hoenn') ? ['hoenn' as const] : []), ...(dsOk ? [] : ['ds' as const])]
+  return [...(has('kanto') ? [] : ['kanto' as const]), ...(hoenn && !has('hoenn') ? ['hoenn' as const] : []), ...(dsOk ? [] : ['ds' as const]), ...(GEN7_PLAYABLE && !ultraOk ? ['ultra' as const] : [])]
 }
+
+// L'écran « ROM à ajouter » (RomsWelcome) : la marque retenue une fois qu'il a été montré.
+export const ROMS_ASKED = GEN7_PLAYABLE ? '3ds' : '0.7'
+
+/** déjà demandé ; porte 3DS fermée : les deux marques comptent */
+export const romsAsked = (mark: string | null): boolean => mark === ROMS_ASKED || (!GEN7_PLAYABLE && mark === '3ds')
+
+/** Ce que l'écran demande (vide : rien à montrer). Marque « 0.7 » : revu une fois, seulement si la ROM 3DS manque. */
+export const welcomeRoms = (mark: string | null, missing: RomKind[]): RomKind[] => (romsAsked(mark) || (mark === '0.7' && !missing.includes('ultra')) ? [] : missing)
 
 // ROM GBA d'appui de Sinnoh : Kanto si elle est là, sinon Hoenn.
 export function supportRegion(roms: Partial<Record<Region, unknown>>): 'kanto' | 'hoenn' {

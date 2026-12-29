@@ -1,6 +1,7 @@
 // Tour de Combat à deux joueurs, processus principal : vérification des équipes, tirage des adversaires et « réplique » du combat.
 // Chaque joueur fait tourner le même simulateur (même graine, mêmes choix) : rien d'autre que les choix ne passe par le réseau.
 // Comme partout dans la Tour, des COPIES des monstres : l'équipe du joueur ne change jamais.
+import { adaptAbility } from './rulesAdapt'
 import type { BattleAction, BattleView } from '@shared/battle'
 import type { BattleTexts } from '@shared/battleTexts'
 import { MODE_LINK, type LinkCheck, type LinkRequest, type LinkUpdate } from '@shared/towerLink'
@@ -12,7 +13,7 @@ import { multiFoes, multiOpponents } from '@shared/towerMulti'
 import type { TentData, TentState } from '@shared/battleTent'
 import type { StoredMon } from '@shared/mon'
 import { BANNED_NATIONAL } from '@shared/palace'
-import { gameDex } from './gameData'
+import { GEN, gameDex, holdGameRules, ULTRA_GEN } from './gameData'
 import { linkFingerprint } from './towerLinkMark'
 import { PvpSession } from './duelBattle'
 import { scaled } from './frontierTower'
@@ -105,7 +106,8 @@ export function createTowerLink(deps: LinkDeps) {
     await new Promise((r) => setImmediate(r)) // jamais détruire un simulateur depuis son propre appel
     session?.stop()
     session = null
-    const teams = (Array.isArray(req.teams) ? req.teams : []).slice(0, 4).map((t) => cleanTeam(t))
+    // règle du jeu (3e génération) sur les deux écrans : un talent pris sous Ultra-Soleil revient à sa place d'origine
+    const teams = (Array.isArray(req.teams) ? req.teams : []).slice(0, 4).map((t) => cleanTeam(t).map((m) => ({ ...m, ability: adaptAbility(m.species, m.ability, GEN, ULTRA_GEN) })))
     if (teams.length !== 4 || teams.some((t) => t.length !== LINK_MONS || t.some((m) => !gameDex.species.get(m.species).exists))) return false
     me = req.me === 2 ? 2 : 0
     views = []
@@ -114,6 +116,7 @@ export function createTowerLink(deps: LinkDeps) {
     auto = new Set(req.auto)
     aims = []
     relay = false
+    holdGameRules(true) // Tour : règle du jeu, IA comprise
     ai = (await deps.ai?.()) ?? null
     const g = req.g
     let marks = 0
@@ -246,6 +249,7 @@ export function createTowerLink(deps: LinkDeps) {
       case 'awake':
         return true // réglage de la fenêtre : towerLinkIpc
       case 'stop':
+        holdGameRules(false)
         session?.stop()
         session = null
         return true

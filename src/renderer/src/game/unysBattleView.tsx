@@ -22,6 +22,7 @@ import { battleScale } from './dsSkin'
 import { dockFit } from '@shared/dsDock'
 import type { ShownAbility } from './useBattlePlayback'
 import { useUnysKit, type UnysSkinKit } from './unysKit'
+import { useBandSkins } from './framePack'
 
 interface Place { width: number; height: number; k: number; dpr: number; x: number; y: number }
 
@@ -70,7 +71,7 @@ function Gauge({ kit, mon, pos, shape, caught, at, side }: { kit: UnysSkinKit; m
   const u = at.k / at.dpr
   // place et taille du cadre dans la scène (en points DS), élargie des deux côtés sur les grands écrans
   const box = unysGaugeBox(shape, pos, at.width / u, at.height / u)
-  return <DsCanvas img={img} k={at.k * box.k} dpr={at.dpr} style={abs(at, box.x * u + (foe ? -side : side), box.y * u)} />
+  return <DsCanvas cover img={img} k={at.k * box.k} dpr={at.dpr} style={abs(at, box.x * u + (foe ? -side : side), box.y * u)} />
 }
 
 export function UnysHealthLayer({ kit, mons, visible, doubles, caught, edge, sceneW, ability, shape: multi }: { shape?: 'triple' | 'rotation'; ability: ShownAbility | null; kit: UnysSkinKit; mons: (BattleMon | null)[]; visible: boolean[]; doubles: boolean; caught: boolean; edge: number; sceneW: number }) {
@@ -173,7 +174,7 @@ export function UnysMessage({ kit, text }: { kit: UnysSkinKit; text: string }) {
 
 /** Choix de la cible : adversaires en haut, alliés en bas. */
 export function UnysTargets({ prompt, onPick, slot }: { prompt: TargetPrompt; onPick: (index: number) => void; slot: HTMLElement }) {
-  const kit = useUnysKit()
+  const kit = useBandSkins(null, useUnysKit()).unys
   const [cursor, setCursor] = useState(0)
   const cells = [...prompt.options.map((o, index) => ({ ...o, index }))].sort((a, b) => b.side - a.side)
   const foes = cells.filter((c) => c.side === 1)

@@ -12,6 +12,7 @@ import { mkdir, readFile, writeFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import { readdir, rename, unlink } from 'fs/promises'
 import { join } from 'path'
+import { Dex } from '@pkmn/dex'
 import { newSave, STARTER_ITEMS, type SaveData, type SaveLocation, type SaveStatus, type SlotSummary, type StoredMon } from '@shared/mon'
 import { normalizePc } from '@shared/pcStorage'
 import { dsFrontierLoad } from '@shared/sinnohFrontier'
@@ -19,7 +20,12 @@ import { saveKey } from '@shared/saveKey'
 import { emptyScriptState } from '@shared/scriptVm'
 import { START_MONEY } from '@shared/shop'
 import { cleanName, getProfile } from './profileStore'
-import { gameDex, setPlayGens } from './gameData'
+import { gameDex, rulesGen, setPlayGens, setUltraRules } from './gameData'
+import { rescaledHp, setRulesTouched } from './rulesAdapt'
+import { computeStats } from './dex'
+import { hasRecentGens, type BattleRules } from '@shared/battleRules'
+import { megaPossible } from '@shared/mega'
+import { setMegaOn } from './megaState'
 import type { GameNames } from '@shared/names'
 import type { VaultMonView } from '@shared/vault'
 import { vaultEntries, vaultSyncSlot, vaultView } from './vaultStore'
@@ -32,6 +38,8 @@ import { followPark, keepWaiting } from './sinnohParkMirror'
 import { parkRecover, type ParkMirror } from './sinnohParkStore'
 import { claimSave, releaseSave, saveTaken, withShared } from './twin/shared'
 import { clampRandom, genCap } from '@shared/randomizer/gens'
+import { GEN7_PLAYABLE } from '@shared/gen7Gate'
+import { locateUltraSun } from './n3ds/dexRom'
 import { sinnohInitialState, sinnohNewGame } from './sinnohData'
 import { restartAtBedroom, SINNOH_HOME_SEEN } from './sinnohRestart'
 import { SINNOH_ASK_GENDER } from '@shared/sinnohLooks'
@@ -176,7 +184,7 @@ async function lockRules(d: SaveData): Promise<void> {
   if (d.random === undefined) {
     const r = getRun().random
     // générations rognées à celles dont les ROM donnent les images
-    if (r) d.random = clampRandom(r, genCap(await listRoms(), (await dsView()).status === 'ok'))
+    if (r) d.random = clampRandom(r, genCap(await listRoms(), (await dsView()).status === 'ok', GEN7_PLAYABLE && locateUltraSun().path !== null))
   }
   if (!d.lockedRules) {
     const run = getRun()
@@ -184,6 +192,10 @@ async function lockRules(d: SaveData): Promise<void> {
     d.gameMode = run.mode
     d.lockedRules = { permadeath: isPermadeath(run), koMode: run.permadeath, nuzlocke: nz }
     d.nuzlocke = newNuzlockeState(nz)
+    // sans choix du joueur, la 6 ou la 7 cochée place la partie neuve sur Ultra-Soleil
+    if ((run.battleRules ?? (hasRecentGens(d.random) ? 'ultra' : 'game')) === 'ultra' && ultraReady()) d.battleRules = 'ultra'
+    // bouton jamais touché : allumé dans une partie neuve qui remplit les deux autres conditions
+    if (run.mega ?? megaPossible(d.random, d.battleRules === 'ultra')) d.mega = true
     if (nz?.rareCandies) d.items[`item:${RARE_CANDY_ITEM}`] = 999 // mode Super Bonbon (objet 68 de la 3e génération)
   }
 }
@@ -249,6 +261,45 @@ export function activeRandom(): RandomOptions | null {
   return mem?.random ?? null
 }
 setPlayGens(() => mem?.random?.gens ?? null)
+
+// ROM d'Ultra-Soleil présente (porte ouverte) : revue toutes les 3 s au plus, les règles sont relues à chaque accès.
+let ultraSeen = { at: 0, ok: false }
+export function ultraReady(): boolean {
+  if (!GEN7_PLAYABLE) return false
+  if (Date.now() - ultraSeen.at > 3000) ultraSeen = { at: Date.now(), ok: locateUltraSun().path !== null }
+  return ultraSeen.ok
+}
+setUltraRules(() => mem?.battleRules === 'ultra' && ultraReady())
+setRulesTouched(() => mem?.battleRules !== undefined)
+// les trois conditions : bouton, règles de 6e génération ou plus (hors lieux aux règles fixes), 6 ou 7 cochée
+setMegaOn(() => mem?.mega === true && rulesGen() >= 6 && megaPossible(mem.random, true))
+
+export async function setSaveMega(v: boolean): Promise<SaveStatus> {
+  const d = await ensureLoaded()
+  if (d.lockedRules && (d.mega ?? false) !== v) {
+    d.mega = v
+    dirty = true
+  }
+  return saveStatus()
+}
+
+// Change la règle de la partie ouverte. Attaques et talents gardés ; PV ajustés sur les nouvelles statistiques.
+function applyBattleRules(d: SaveData, v: BattleRules): boolean {
+  if ((d.battleRules ?? 'game') === v) return false
+  const mons = [...d.party, ...d.pc.boxes.flat()].filter((m): m is StoredMon => !!m && m.egg === undefined)
+  const maxHp = (): (number | undefined)[] => mons.map((m) => computeStats(m, Dex.forGen(rulesGen() as 3))?.hp)
+  const before = maxHp()
+  d.battleRules = v // « comme le jeu » reste écrit : les talents pris sous Ultra-Soleil se relisent
+  const after = maxHp()
+  mons.forEach((m, i) => (m.currentHp = rescaledHp(m.currentHp, before[i] ?? 0, after[i] ?? 0)))
+  return true
+}
+
+export async function setSaveBattleRules(v: BattleRules): Promise<SaveStatus> {
+  const d = await ensureLoaded()
+  if (d.lockedRules && applyBattleRules(d, v)) dirty = true // partie pas commencée : le choix du lanceur suffit
+  return saveStatus()
+}
 
 // Traces de passage de la partie en cours, sans copier toute la sauvegarde (lu à chaque pas d'un ami en coop).
 export function activeSeen(): Pick<SaveData, 'visited' | 'visitedZones' | 'location'> {
@@ -519,6 +570,8 @@ export async function saveStatus(): Promise<SaveStatus> {
     random: m.random ?? null,
     gameMode: m.gameMode,
     lockedRules: m.lockedRules,
+    battleRules: m.battleRules,
+    mega: m.mega,
     region: m.region ?? 'kanto'
   }
 }
@@ -534,7 +587,13 @@ export async function forceGroupRules(r: GameRules, reseed = false): Promise<boo
   const now = JSON.stringify([mem.gameMode ?? 'classic', mem.lockedRules ?? null, mem.random ?? null])
   const begun = existsSync(slotFile(activeId!)) || mem.party.length > 0 || mem.dex.caught.length > 0
   const random = begun && !reseed ? mem.random : (r.random ?? undefined)
-  if (now === JSON.stringify([r.mode, locked, random ?? null])) return false
+  let changed = applyBattleRules(mem, r.battleRules ?? 'game')
+  if ((mem.mega ?? false) !== (r.mega ?? false)) {
+    mem.mega = r.mega ?? false
+    changed = true
+  }
+  if (changed) dirty = true
+  if (now === JSON.stringify([r.mode, locked, random ?? null])) return changed
   mem.gameMode = r.mode
   mem.lockedRules = locked
   if (random) mem.random = random
@@ -549,7 +608,7 @@ export async function devForceRules(r: GameRules): Promise<boolean> {
   const mem = await ensureLoaded()
   if (mem.intro === undefined) return false
   const revives = mem.lockedRules?.nuzlocke?.revives
-  await forceGroupRules(r, true)
+  await forceGroupRules({ ...r, battleRules: r.battleRules ?? mem.battleRules, mega: r.mega ?? mem.mega }, true)
   const nz = nuzlockeOf(r)
   if (mem.nuzlocke) {
     delete mem.nuzlocke.gameOver // une run perdue repart avec les nouvelles règles

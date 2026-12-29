@@ -107,6 +107,7 @@ export default function Launcher(p: Props) {
   const [difficulty, setDifficulty] = useState<Difficulty>('normal')
   const [roms, setRoms] = useState<RomList>({})
   const [romsBusy, setRomsBusy] = useState(true) // ROM en préparation (premier lancement ou mise à jour du jeu)
+  const [usum, setUsum] = useState(false) // ROM d'Ultra-Soleil (générations 6 et 7)
   const [bw2, setBw2] = useState<boolean | null>(null) // ROM DS Blanc 2 / Noir 2 présente (null = pas encore lu)
   const region = picked ?? defaultRegion(roms) // sans choix : la première ROM GBA présente
   const [slots, setSlots] = useState<SlotSummary[]>([])
@@ -144,7 +145,10 @@ export default function Launcher(p: Props) {
       .finally(() => setRomsBusy(false))
     void window.api
       .getDsRom()
-      .then((d) => setBw2(d.status === 'ok'))
+      .then((d) => {
+        setBw2(d.status === 'ok')
+        setUsum(d.usum === true)
+      })
       .catch(() => setBw2(false))
   }, [])
   useEffect(() => {
@@ -195,7 +199,7 @@ export default function Launcher(p: Props) {
   const slotRegion = (id: string): Region => slots.find((s) => s.id === id)?.region ?? 'kanto'
   const effRegion: Region = isNew ? region : slotRegion(slot)
   // Partie commencée en Random : toutes les images de ses générations doivent être là (la sauvegarde n'est pas touchée).
-  const cap = bw2 === null ? null : genCap(roms, bw2)
+  const cap = bw2 === null ? null : genCap(roms, bw2, usum)
   const gensBlock = (id: string): string | null => {
     const r = slots.find((s) => s.id === id)?.random
     return r && cap !== null ? genBlock(r, cap) : null

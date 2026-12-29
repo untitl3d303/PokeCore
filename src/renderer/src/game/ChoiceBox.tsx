@@ -7,9 +7,10 @@ import { usePixelBox } from './usePixelBox'
 import { useBoxLook, useRomGame, useRomMenu } from './DialogBox'
 import { useUserFrame } from './userFrames'
 import { useDsSocle } from './dsSkin'
+import { useBandSocle, useFrameRegion } from './framePack'
 import { DsChoice } from './DsDialog'
 
-// Fenêtre de choix (OUI/NON, GARÇON/FILLE, choix des scripts) au style choisi dans Paramètres > Thème > Cadres :
+// Fenêtre de choix (OUI/NON, GARÇON/FILLE, choix des scripts) au style choisi dans Paramètres > Thème > Cadres et dialogues :
 // 'rom' = cadre et police lus dans la ROM, comme la console ; 'hud' = style HUD de l'interface (aussi tant que le cadre ROM charge).
 // unit = longueur CSS d'un pixel de la console (le parent sait à quelle échelle il dessine).
 interface Props {
@@ -29,9 +30,9 @@ export default function ChoiceBox(p: Props) {
   const loaded = useRomMenu()
   const hud = romHud(useRomGame()).choice
   const rom = p.romUi ?? loaded
-  const frame = useUserFrame(rom?.frame)
+  const frame = useUserFrame(rom?.frame, useFrameRegion())
   const unit = p.unit ?? DEFAULT_UNIT
-  const ds = useDsSocle()
+  const ds = useBandSocle(useDsSocle())
   if (ds) return <DsChoice {...p} skin={ds} unit={unit} inBattle={Boolean(p.unit)} />
   if (look === 'rom' && rom) return <RomChoice {...p} unit={`calc(${unit} * ${ROM_SCALE})`} frame={frame ?? rom.frame} font={rom.font} hud={hud} ink={p.romUi ? hud.battleInk : hud.ink} />
   return <HudChoice {...p} unit={unit} />

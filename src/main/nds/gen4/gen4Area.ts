@@ -17,12 +17,15 @@ const HGSS_LIGHTS = [1, 0, 3] // HeartGold : octet 7 du réglage de décor -> fi
 const PROP_SIZE = 48
 const MAX_SCALE = 16 // au-delà : fiche inutilisable (vue une fois dans la ROM)
 
+const LIFT_MODELS = ['lift_base01', 'leage_lift'] // Platine : plancher de l'Île de Fer, plateforme de la Ligue
+
 export interface Placed {
   model: DsModel
   pos: [number, number, number] // à ajouter : x et z = depuis le centre du bloc ; y = absolu pour un objet, 0 pour le terrain
   scale: [number, number, number]
   terrain: boolean
   prop?: number // numéro de l'objet posé (ses animations)
+  lift?: boolean // plateforme élévatrice : elle bouge, le décor fixe ne la dessine pas
 }
 
 /** Ce qui n'a pas été trouvé (contrôle sur toute la ROM). */
@@ -134,6 +137,13 @@ export function posedModel(rom: NdsRom, area: number, id: number, key: string, p
   return m
 }
 
+/** Un objet absent du terrain, que le code du jeu ajoute lui-même ; retrouvé par son nom. */
+export function addedModel(rom: NdsRom, area: number, name: string): DsModel | null {
+  const a = areaOf(rom, area)
+  const id = rom.narc(a.build).findIndex((f) => f.length > 16 && f.includes(Buffer.from(name + '\0', 'latin1')))
+  return id < 0 ? null : model(rom, a, rom.narc(a.build)[id], a.propTex, `objet ${id}`)
+}
+
 /** Terrain et objets d'un terrain (land_data), avec les textures d'un réglage de décor. */
 export function landScene(rom: NdsRom, land: number, area: number): Placed[] {
   const a = areaOf(rom, area)
@@ -150,7 +160,7 @@ export function landScene(rom: NdsRom, land: number, area: number): Placed[] {
     if (scale.some((s) => !(s > 0 && s <= MAX_SCALE))) continue
     const m = propModel(rom, a, b.readUInt32LE(o))
     // la rotation rangée avec l'objet n'est pas appliquée par le jeu aux objets d'un terrain
-    if (m) out.push({ model: m, pos: [fx(4), fx(8), fx(12)], scale, terrain: false, prop: b.readUInt32LE(o) })
+    if (m) out.push({ model: m, pos: [fx(4), fx(8), fx(12)], scale, terrain: false, prop: b.readUInt32LE(o), lift: !isHgss(rom) && LIFT_MODELS.includes(m.name) })
   }
   a.lands.set(land, out)
   return out

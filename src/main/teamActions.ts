@@ -1,5 +1,6 @@
 import { tr } from '@shared/lang/tr'
 import type { SaveData } from '@shared/mon'
+import { BRACELET_KEY } from '@shared/mega'
 import { rulesOf } from './nuzlocke'
 
 // Actions sur l'équipe (logique pure sur la sauvegarde) : échanger deux places, donner / reprendre un objet.
@@ -19,7 +20,7 @@ export function swapParty(save: SaveData, a: number, b: number): ActResult {
 export function giveHeldItem(save: SaveData, slot: number, key: string, label: string): ActResult {
   const mon = save.party[slot]
   if (mon?.egg !== undefined) return { ok: false, message: tr('Un OEUF ne peut pas tenir d\'objet.', 'An EGG can\'t hold an item.') }
-  if (!mon || (save.items[key] ?? 0) < 1) return { ok: false, message: tr('Impossible.', 'Not possible.') }
+  if (!mon || key === BRACELET_KEY || (save.items[key] ?? 0) < 1) return { ok: false, message: tr('Impossible.', 'Not possible.') }
   if (rulesOf(save).nz?.noHeldItems) return { ok: false, message: tr('Objets tenus interdits par le Nuzlocke.', 'Held items are banned by the Nuzlocke.') }
   const old = mon.heldItem
   save.items[key] -= 1
