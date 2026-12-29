@@ -6,7 +6,9 @@
 
 <p align="center"><b>Play the GBA pocket-monster adventures together.<br />Online co-op for up to 8 players, no account, no server to set up: pick a name, invite your friends, launch.</b></p>
 
-<p align="center">Randomizer with all <b>649 monsters of generations 1 to 5</b> · Nuzlocke · Soul Link · Shiny Hunt · PvP Arena and tournaments<br />All the graphics, music and story come from the cartridges you own.</p>
+<p align="center"><b>🆕 Full 3D battles: more than 800 animated monsters, retextured, on rebuilt 3D battlefields.</b><br /><a href="#3d-battles-retextured">See what is new in 3D</a></p>
+
+<p align="center">Randomizer with up to <b>807 monsters of generations 1 to 7</b> · Nuzlocke · Soul Link · Shiny Hunt · PvP Arena and tournaments<br />All the graphics, music and story come from the cartridges you own.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/status-beta-orange" alt="Status: beta" />
@@ -39,6 +41,34 @@
 > [!IMPORTANT]
 > No game files are included. You bring your own ROMs, dumped from cartridges you own. PokeCore reads them on your computer and never uploads, shares or copies them.
 
+## 3D battles, retextured
+
+**FireRed, LeafGreen and Emerald, with their battles in full 3D.** Add your own **Ultra Sun** or **Ultra Moon** ROM (`.3ds`) and every battle of the adventure switches to 3D by itself, wild or trainer, in Kanto and in Hoenn.
+
+**Every monster in 3D**
+
+- **More than 800 species**, with their forms and Mega Evolutions, as animated 3D models: they breathe, attack, get hit and faint.
+- **Retextured, not just upscaled.** Each species gets the surface that suits it: scales, fur, feathers, rock, metal, shells, leaves, wet skin, ghostly bodies, living flames.
+- **New light and shadows**, with sharper textures drawn for today's screens instead of a 240p one.
+
+**Battlefields rebuilt**
+
+- **Remade 3D battlefields** with real grass, plants, sharper ground and sunlight.
+- Each place of the adventure has its own: tall grass, caves, water, buildings...
+- **Full-screen battles**: the scene fills the whole screen, with a light, see-through menu.
+- 3D move animations, sounds and cries from the 3DS game.
+
+**And it stays your choice**
+
+- **Enhanced or Console**: the remade look, or the look of the original 3DS game, in Settings.
+- **Mix the styles**: use the battles of any game you own, or go back to the classic 2D look, at any time.
+- **Generations 6 and 7** in the randomizer (with a Black 2 / White 2 ROM as well), with their 3D pages in the Dex, 7th generation battle rules and **Mega Evolution**.
+
+The new textures are made on your computer, from your own ROM: nothing from the game is included in PokeCore, and your ROM is never copied.
+
+> [!NOTE]
+> 3D battles are brand new and in beta. They need a decent graphics card; the picture gets lighter by itself when the game slows down. Ultra Moon has not been tested yet. Without a 3DS ROM, battles keep their original 2D look.
+
 ## What is PokeCore?
 
 In one sentence: **it's the FireRed / LeafGreen adventure, but your friends are in the world with you.**
@@ -46,6 +76,7 @@ In one sentence: **it's the FireRed / LeafGreen adventure, but your friends are 
 - You import your own `.gba` file. PokeCore reads the maps, characters, monsters, music and story from it.
 - You play the whole adventure, from the first town to the League, alone or with 1 to 7 friends.
 - Each player has their own character, team, bag and save, and you see each other walking around, battling, catching, trading.
+- Battles are played in the original 2D style, or in [full 3D](#3d-battles-retextured) with an Ultra Sun / Ultra Moon ROM.
 - Before starting, you choose how you want to play: normal, randomized, Nuzlocke, Soul Link, Shiny Hunt, harder trainers...
 - Between adventures, the **Arena** lets you fight your friends with your best teams, up to 8-player tournaments.
 
@@ -87,13 +118,14 @@ That's it. Players connect directly to each other (peer-to-peer). Next time, any
 
 <p align="center"><sub>Only the launcher is shown here. Everything you see in game (maps, monsters, battles, music) is read from your own ROM, and I don't have the rights to publish those images.</sub></p>
 
-## Randomizer: generations 1 to 5
+## Randomizer: generations 1 to 7
 
 The randomizer reshuffles the whole world from a single seed. The same seed always gives the same world, so friends can race the exact same run.
 
-**Pick the generations you want, from 1 to 5: up to all 649 monsters, from the Kanto starters to the last Unova legendaries**, can show up in the Kanto adventure. Generations 1 and 2 are checked by default.
+**Pick the generations you want, from 1 to 7: up to 807 monsters, from the Kanto starters to the last Alola legendaries**, can show up in your adventure. Generations 1 and 2 are checked by default.
 
 - Generations 4 and 5 use your **Black 2 / White 2** ROM (`.nds`) for their names, data, cries and animated battle sprites.
+- Generations 6 and 7 use your **Ultra Sun / Ultra Moon** ROM (`.3ds`), together with Black 2 / White 2.
 - A monster only evolves into a generation you checked, so your run stays within your choice.
 - With generation 4 or 5 checked, every monster gets its generation 5 move set, and the newer moves come with their animations.
 
@@ -159,12 +191,6 @@ At first launch, PokeCore asks once for the ROMs you are missing: **Emerald** (f
 
 Like the GBA ROM, it is read on your computer and nothing from it is ever saved to disk.
 
-## 3D battles (optional, beta)
-
-Add your own **Ultra Sun** or **Ultra Moon** ROM (`.3ds`) and battles switch to full 3D: animated models, battlefields and moves, with an enhanced rendering computed on your computer. It also unlocks generations 6 and 7 in the randomizer, 7th generation battle rules and Mega Evolution. You can go back to the classic look at any time in Settings.
-
-The 3D battles need a decent graphics card; the rendering gets lighter by itself when the game slows down. Ultra Moon has not been tested yet.
-
 ## Everything else
 
 - **Minimap** of the region's routes in the corner of the screen, with a dot for you and each friend.
@@ -182,6 +208,7 @@ The 3D battles need a decent graphics card; the rendering gets lighter by itself
 | --- | --- | --- |
 | FireRed | `BPRF` (French), `BPRE` (English) | ✅ Playable (beta) |
 | LeafGreen | `BPGF` (French), `BPGE` (English) | ✅ Playable (beta) |
+| Ultra Sun / Ultra Moon | `.3ds` | ✅ Used for 3D battles, generations 6-7 monsters and Mega Evolution (beta; Ultra Moon not tested yet) |
 | Black 2 / White 2 | `.nds` | ✅ Used for generations 4-5 monsters and visuals |
 | Emerald | `BPEF` (French), `BPEE` (English) | ✅ Playable (beta): Hoenn up to the League and beyond, Battle Frontier included |
 | Platinum | `.nds` | 🚧 Coming soon: Sinnoh already runs in development, shown as "Coming soon" in the launcher |
@@ -194,7 +221,7 @@ Kanto was just the first region, Hoenn is the second. PokeCore finds the data it
 
 An emulator runs the original game code. PokeCore doesn't. It has its own game engine, written from scratch, and only reads data out of your ROM: maps, tiles, sprites, animations, music, sound effects, texts and the event scripts that drive the story. That data is decoded once, cached on your computer, and played back by PokeCore.
 
-Because the engine is PokeCore's own, it can do things the cartridge never could: several players walking the same map, each with their own save, rule sets chosen before the run starts, a randomized world with monsters from five generations, a shiny rate you pick yourself, widescreen.
+Because the engine is PokeCore's own, it can do things the cartridge never could: several players walking the same map, each with their own save, rule sets chosen before the run starts, a randomized world with monsters from seven generations, FireRed battles in full 3D, a shiny rate you pick yourself, widescreen.
 
 ## Quick start
 
@@ -202,7 +229,7 @@ Because the engine is PokeCore's own, it can do things the cartridge never could
 2. Run it. On a brand-new version Windows may show **"Windows protected your PC"** (SmartScreen) until enough people have downloaded it: click **More info** then **Run anyway**. See [Is it safe?](#is-it-safe).
 
    **macOS:** download `PokeCore-x.y.z-mac-arm64.dmg` (Apple Silicon, M1 and later) or `PokeCore-x.y.z-mac-x64.dmg` (Intel Mac), open it and drag PokeCore into Applications. The app is not signed by Apple: the first time, **right-click PokeCore → Open**, or go to **System Settings → Privacy & Security → Open Anyway**. On Mac, updates open the download page instead of installing silently.
-3. Start PokeCore. The first-launch assistant asks for your language, your `.gba` file, your controls and your online name. You can add a Black 2 / White 2 `.nds` file too, or later.
+3. Start PokeCore. The first-launch assistant asks for your language, your `.gba` file, your controls and your online name. You can add an Ultra Sun / Ultra Moon `.3ds` file for the 3D battles and a Black 2 / White 2 `.nds` file too, or later.
 4. Play solo, or create a co-op lobby and invite your friends ([see how](#multiplayer-in-30-seconds)).
 
 ## Is it safe?
@@ -267,7 +294,8 @@ Your Windows user name and personal folder are already masked in the log. It nev
 
 - **"Windows protected your PC" on install.** The installer is not code-signed yet: **More info → Run anyway**. See [Is it safe?](#is-it-safe)
 - **"Game not supported" when importing.** FireRed (`BPRF` / `BPRE`) and LeafGreen (`BPGF` / `BPGE`) unlock Kanto, Emerald (`BPEF` / `BPEE`) unlocks Hoenn. Hacked or patched ROMs are not supported.
-- **Generations 4 and 5 are greyed out in the randomizer.** Add a Black 2 / White 2 ROM first (Launcher → ROM).
+- **Generations 4 and 5 are greyed out in the randomizer.** Add a Black 2 / White 2 ROM first (Launcher → ROM). Generations 6 and 7 also need an Ultra Sun / Ultra Moon ROM.
+- **Battles are still in 2D after adding the 3DS ROM.** Check that **Battles** is set to Ultra Sun in the settings.
 - **Can't connect to a friend.** Check you are both on the same version, then try again from the lobby. Some strict company or school networks block peer-to-peer connections.
 - **A PvP battle says "team not certified".** One of the teams has stats or moves that can't exist in a normal game (edited save, cheat tool). The battle can still be played for fun, but nothing is at stake.
 - **Something looks wrong after an update.** Close PokeCore and delete the `%APPDATA%\PokeCore\pokecoop-cache` folder; it is rebuilt from your ROM on the next launch. Your saves are not in it.
