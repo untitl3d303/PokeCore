@@ -1,6 +1,7 @@
 // Ce que l'écran 3D du combat demande au processus principal en plus des règles : modèles, terrains, icônes,
 // dernière équipe composée. Contrat des règles : battle7Ipc.ts.
 import type { Set7 } from './battle7Types'
+import { IPC_MONS3D } from './mons3d'
 import type { DexAssets7 } from './n3ds/dex'
 import type { StageModelData } from '../renderer/src/game3d/types'
 
@@ -82,6 +83,9 @@ export interface Battle7ViewApi {
   likely(group: number, index: number, trainers: number[]): Promise<import('./api').SoonMon[]>
   loadSetup(): Promise<Setup7 | null>
   saveSetup(setup: Setup7): Promise<void>
+  /** {#Mon} refaits gardés sur le disque (mons3d.ts) */
+  mons3dGet(rom: string, key: string): Promise<Uint8Array | null>
+  mons3dPut(rom: string, key: string, bytes: Uint8Array): Promise<void>
 }
 
 export function battle7ViewBridge(invoke: (channel: string, ...args: unknown[]) => Promise<any>): Battle7ViewApi {
@@ -96,6 +100,8 @@ export function battle7ViewBridge(invoke: (channel: string, ...args: unknown[]) 
     stage: (id) => invoke(IPC7V.stage, id),
     likely: (group, index, trainers) => invoke(IPC7V.likely, group, index, trainers),
     loadSetup: () => invoke(IPC7V.loadSetup),
-    saveSetup: (setup) => invoke(IPC7V.saveSetup, setup)
+    saveSetup: (setup) => invoke(IPC7V.saveSetup, setup),
+    mons3dGet: (rom, key) => invoke(IPC_MONS3D.get, rom, key),
+    mons3dPut: (rom, key, bytes) => invoke(IPC_MONS3D.put, rom, key, bytes)
   }
 }

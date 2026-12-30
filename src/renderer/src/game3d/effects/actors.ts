@@ -15,6 +15,7 @@ export function actorOf(mon: Mon): Actor {
   const scale = mon.place.scale
   return {
     position: [...mon.place.position] as Vec3,
+    yaw: mon.place.yaw,
     height: mon.bounds.height * scale,
     radius: mon.bounds.radius * scale * 0.7,
     center: mon.anchorWorld('center'),

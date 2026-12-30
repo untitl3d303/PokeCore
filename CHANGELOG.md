@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.9.2
+- Platine (Sinnoh) jouable
+- Arène en 3D
+- Générations 6-7 en Arène
+- Sons d'attaque corrigés
+- Caméra 3D corrigée
+- Combats 3D plus fluides
+
 ## 0.9.1
 - Platine (Sinnoh) jouable
 - Arène en 3D

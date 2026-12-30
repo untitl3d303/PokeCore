@@ -71,7 +71,8 @@ export function openSfx(bytes: Buffer): SfxBank {
           return (waves[n] = { pcm, rate: wave.rate * z.pitch, loopStart: wave.loopStart })
         }
       })
-      return { rate: out.rate, left: out.left, right: out.right, loop: out.loop }
+      // une note tenue sur une onde qui boucle ne finit jamais : le rendu est alors coupé à 8 s par le lecteur
+      return { rate: out.rate, left: out.left, right: out.right, loop: out.loop || out.left.length >= out.rate * 7.9 }
     }
   }
 }

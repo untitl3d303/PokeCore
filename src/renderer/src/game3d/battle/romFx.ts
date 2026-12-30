@@ -75,7 +75,7 @@ export class RomFx {
   }
 
   play(engine: Scene3DEngine, effect: Effect, attacker: string, defenders: string[], options: { speed: number; onImpact?: () => void; onForm?: () => void }): Playback {
-    return playEffect(engine, effect, { attacker, defenders }, { ...options, onSound: (id, volume) => void playEffectSound(id, { volume }) })
+    return playEffect(engine, effect, { attacker, defenders }, { ...options, onSound: (id, volume) => playEffectSound(id, { volume }) })
   }
 
   private dead = false

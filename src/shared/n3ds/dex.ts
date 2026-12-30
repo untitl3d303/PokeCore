@@ -85,6 +85,8 @@ export interface DexAssets7 {
   shading: Shading
   /** espèce et forme, pour les matières refaites */
   cry: [number, number]
+  /** de quoi le ranger sur le disque (mons3d.ts) */
+  disk?: import('../mons3d').DiskId
 }
 
 export type DexReply7<T> = { ok: true; data: T } | { ok: false; error: string; expected?: string }

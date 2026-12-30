@@ -32,6 +32,8 @@ export const CMD = {
   cloudPosition: 0x88,
   soundTimed: 0x60,
   sound: 0x68,
+  soundVolume: 0x61,
+  soundStop: 0x69,
   hit: 0x78,
   hitMark: 0x74,
   backdrop: 0x7b
@@ -41,10 +43,10 @@ export const CMD = {
 export const APPLIED: ReadonlySet<number> = new Set(Object.values(CMD))
 
 /**
- * Commandes sans rien à montrer : repère vide (0xbf), réglages du son après une lecture (0x61, 0x69, 0x6b, 0x6d,
+ * Commandes sans rien à montrer : repère vide (0xbf), réglages du son après une lecture non joués (0x6b, 0x6d,
  * 0x6e, 0x6f), valeur identique dans toutes les attaques (0x67), début et fin de séquence (0x75, 0x9c). Supposé.
  */
-export const IDLE: ReadonlySet<number> = new Set([0xbf, 0x61, 0x67, 0x69, 0x6b, 0x6d, 0x6e, 0x6f, 0x75, 0x9c])
+export const IDLE: ReadonlySet<number> = new Set([0xbf, 0x67, 0x6b, 0x6d, 0x6e, 0x6f, 0x75, 0x9c])
 
 /**
  * Genre d'attaque donné par la commande 0x12, déduit des attaques qui l'emploient : 30 tranche ou bras, 31 général,

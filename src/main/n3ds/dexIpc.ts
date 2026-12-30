@@ -1,4 +1,5 @@
 // {#Dex} de 7e génération : canaux côté processus principal, et noms de la ROM pour le combat.
+import { diskId } from './mons3dId'
 import { app, ipcMain } from 'electron'
 import { join } from 'path'
 import { DEX7_IPC, type DexAssets7, type DexReply7 } from '../../shared/n3ds/dex'
@@ -48,7 +49,7 @@ function assetsOf(r: Rom3ds, index: number, shiny: boolean): DexAssets7 {
   const entry = dex(r).index[index]
   if (!entry) throw new Error(`entrée ${index} inconnue`)
   const { model, textures, motions } = loadMon(r, entry, { shiny, cacheDir: join(app.getPath('userData'), 'pokecoop-cache') })
-  return { model, textures, motions, shading: loadShading(r, entry.shown), cry: [entry.species, entry.form] }
+  return { model, textures, motions, shading: loadShading(r, entry.shown), cry: [entry.species, entry.form], disk: diskId(r, entry, !!shiny) }
 }
 
 export function registerDex7Ipc(): void {

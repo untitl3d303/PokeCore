@@ -12,13 +12,15 @@ import { fitCamera } from './fit'
 import { actorsOf, type EffectTargets } from './actors'
 import { modelMatrix } from './models'
 import { preparedFor, releaseEffect, type Prepared } from './prepared'
+import { soundTrack, type PlaySound } from './sounds'
 
 export type { EffectTargets } from './actors'
 
 export interface PlayEffectOptions {
   /** instant du coup ; appelé une fois et une seule, à la fin si l'effet n'en a pas */
   onImpact?: () => void
-  onSound?: (id: number, volume: number) => void
+  /** rend la poignée du son : la séquence règle son volume et l'arrête */
+  onSound?: PlaySound
   /** Méga-Évolution : c'est le moment de remplacer le modèle (engine.addMon avec le même identifiant) */
   onForm?: (monId: string) => void
   /** 1 = vitesse de la console (30 images par seconde) */
@@ -77,6 +79,7 @@ export function playEffect(engine: Scene3DEngine, effect: Effect, targets: Effec
   let impacted = false
   let finished = false
   let ready: Prepared | null = null
+  const sounds = soundTrack(options.onSound, speed)
   const impact = (): void => {
     if (!impacted) options.onImpact?.()
     impacted = true
@@ -104,7 +107,7 @@ export function playEffect(engine: Scene3DEngine, effect: Effect, targets: Effec
 
   const handle = (e: EffectEvent): void => {
     if (e.type === 'impact') impact()
-    else if (e.type === 'sound') options.onSound?.(e.id, e.volume)
+    else if (e.type === 'sound' || e.type === 'soundVolume' || e.type === 'soundStop') sounds.handle(e)
     else if (e.type === 'form') options.onForm?.(targets.attacker)
     else
       for (const { id, side } of sides()) {
@@ -227,10 +230,12 @@ export function playEffect(engine: Scene3DEngine, effect: Effect, targets: Effec
           frame = player.step(f)
           frame.events.forEach(handle)
           options.onFrame?.(f)
+          if (f >= player.duration) sounds.release(false)
           if (frame.done || f >= player.duration + TAIL) {
             finished = true
             impact()
             restore()
+            sounds.release(false)
             break
           }
         }
@@ -257,6 +262,8 @@ export function playEffect(engine: Scene3DEngine, effect: Effect, targets: Effec
       // la préparation reste avec l'effet pour la prochaine fois, sauf si la puce a tout perdu
       if (gl.isContextLost()) releaseEffect(effect)
       ready = null
+      // retiré avant la fin (scène fermée) : rien ne doit continuer à sonner
+      if (!finished) sounds.release(true)
     }
   }
   const remove = engine.addEffects(layer)
@@ -264,6 +271,7 @@ export function playEffect(engine: Scene3DEngine, effect: Effect, targets: Effec
   return {
     done,
     cancel() {
+      sounds.release(true)
       if (finished && !held) return
       finished = true
       held = null

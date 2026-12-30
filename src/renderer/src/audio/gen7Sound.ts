@@ -9,7 +9,8 @@
 //                                        victoire 'bgm_nj_win1' à 'win9' (laquelle pour quoi : à l'oreille).
 //   stopBattleMusic(fonduMs)            à appeler en quittant le combat.
 //   prepareEffectSounds(numéros)        avec l'attaque : rend les bruitages à l'avance (numéros de onSound).
-//   playEffectSound(numéro, { pan, volume })  dans onSound(id, volume) : playEffectSound(id, { volume }).
+//   playEffectSound(numéro, { pan, volume })  dans onSound(id, volume) : playEffectSound(id, { volume }). Rend une
+//                                        poignée (rampe de volume, arrêt en fondu : voir effectSound).
 //                                        pan de -1 (gauche) à 1, volume 0 à 127. Accepte aussi un nom :
 //                                        'SE_BT_KOUKA_M' coup normal, '_H' super efficace, '_L' peu efficace,
 //                                        'SE_BT_DEAD' K.O., 'SE_BT_NAGERU' lancer de Ball, 'SE_BT_NIGERU' fuite,
@@ -17,6 +18,7 @@
 //                                        'SE_CANCEL0' retour (sens lu dans le nom : supposé).
 import type { Cry7, Effect7 } from '@shared/n3ds/sound'
 import { audio } from '.'
+import { startSound, type LoadedSound, type SoundHandle } from './effectSound'
 
 const cries = new Map<string, Promise<Cry7 | null>>()
 
@@ -84,14 +86,14 @@ export function stopBattleMusic(fadeMs = 600): void {
   old.source.stop(ctx.currentTime + fadeMs / 1000)
 }
 
-const effects = new Map<number | string, Promise<AudioBuffer | null>>()
+const effects = new Map<number | string, Promise<LoadedSound | null>>()
 
-function effect(sound: number | string): Promise<AudioBuffer | null> {
+function effect(sound: number | string): Promise<LoadedSound | null> {
   let found = effects.get(sound)
   if (!found) {
     found = window.api.sound7
       .effect(sound)
-      .then((e: Effect7 | null) => (e && e.left.length ? toBuffer(audio.outputs().ctx, e.rate, [e.left, e.right]) : null))
+      .then((e: Effect7 | null) => (e && e.left.length ? { buffer: toBuffer(audio.outputs().ctx, e.rate, [e.left, e.right]), endless: e.loop } : null))
       .catch(() => null)
     effects.set(sound, found)
   }
@@ -102,19 +104,7 @@ export function prepareEffectSounds(sounds: (number | string)[]): Promise<void> 
   return Promise.all(sounds.map(effect)).then(() => undefined)
 }
 
-export async function playEffectSound(sound: number | string, { pan = 0, volume = 127 }: { pan?: number; volume?: number } = {}): Promise<boolean> {
-  const asked = performance.now()
-  const buffer = await effect(sound)
-  // arrivé trop tard (pas préparé) : mieux vaut le silence qu'un bruit à contretemps
-  if (!buffer || performance.now() - asked > 600) return false
+export function playEffectSound(sound: number | string, { pan = 0, volume = 127 }: { pan?: number; volume?: number } = {}): SoundHandle {
   const { ctx, effects: bus } = audio.outputs()
-  const source = ctx.createBufferSource()
-  source.buffer = buffer
-  const gain = ctx.createGain()
-  gain.gain.value = Math.max(0, Math.min(1, volume / 127))
-  const side = ctx.createStereoPanner()
-  side.pan.value = Math.max(-1, Math.min(1, pan))
-  source.connect(gain).connect(side).connect(bus)
-  source.start()
-  return true
+  return startSound(ctx, bus, effect(sound), { pan, volume })
 }

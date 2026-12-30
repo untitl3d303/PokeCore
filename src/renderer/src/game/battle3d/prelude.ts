@@ -5,6 +5,7 @@ import type { PlaceQuery7 } from '@shared/battle7View'
 import { baseView } from '../../game3d/battle/places'
 import { Models } from '../../game3d/battle/assets'
 import { Scene3DEngine } from '../../game3d/engine'
+import { writeWhen } from '../../game3d/remaster/mons/disk'
 import type { MonAssets } from '../../game3d/types'
 import { getDisplay } from '../../settings/displayStore'
 import { lookOf } from './spots'
@@ -59,6 +60,9 @@ let seen = new WeakSet<MonAssets>()
 
 /** la préparation avance-t-elle sans se voir ? Un combat n'attend jamais. */
 const calm = (): boolean => opening || fighting || still()
+
+/** les {#Mon} refaits ne sont écrits sur le disque qu'au calme : ni combat, ni transition, ni chargement */
+writeWhen(() => !fighting && !opening && still())
 
 /** le jeu dit quand le joueur ne bouge pas (ou lit, ou a un menu ouvert) */
 export function calmWhen(quiet: () => boolean): void {

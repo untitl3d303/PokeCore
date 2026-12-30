@@ -40,7 +40,9 @@ export interface EffectPlayer {
 
 export function startEffect(effect: Effect, actors: Actors = DEFAULT_ACTORS, options: EffectOptions = {}): EffectPlayer {
   const { sequence } = effect
-  const context: Context = { actors, home: options.camera ?? null, seed: options.seed ?? 1 + effect.id }
+  // une séquence peut porter plusieurs caméras (10 et 13, 20 et 21...) : on suit la première (supposé)
+  const views = sequence.commands.filter((c) => c.code === CMD.camera && c.parent).map((c) => c.parent)
+  const context: Context = { actors, home: options.camera ?? null, seed: options.seed ?? 1 + effect.id, variant: views.length ? Math.min(...views) : 0 }
   const impact = impactFrame(sequence)
   const form = formFrame(effect)
   let state = initialState()

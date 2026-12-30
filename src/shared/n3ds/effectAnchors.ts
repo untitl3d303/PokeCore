@@ -10,8 +10,14 @@ export const DEFAULT_ACTORS: Actors = {
   defender: { position: [0, 0, 200], height: 150 }
 }
 
-/** angle de l'axe attaquant -> défenseur (0 : vers +z) ; les décalages du jeu sont tournés d'autant */
-export const yawOf = (actors: Actors): number => Math.atan2(actors.defender.position[0] - actors.attacker.position[0], actors.defender.position[2] - actors.attacker.position[2])
+/**
+ * Angle de l'axe attaquant -> défenseur (0 : vers +z) ; les décalages du jeu sont tournés d'autant. Sans cible (les
+ * deux au même endroit), celui où regarde le lanceur : vers le camp d'en face.
+ */
+export function yawOf(actors: Actors): number {
+  const x = actors.defender.position[0] - actors.attacker.position[0], z = actors.defender.position[2] - actors.attacker.position[2]
+  return Math.hypot(x, z) < 1 ? (actors.attacker.yaw ?? 0) : Math.atan2(x, z)
+}
 
 export const turn = (v: Vec3, yaw: number): Vec3 => {
   const c = Math.cos(yaw), s = Math.sin(yaw)

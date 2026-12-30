@@ -10,6 +10,8 @@ export interface Context {
   actors: Actors
   home: EffectCamera | null
   seed: number
+  /** variante de caméra suivie (parent des commandes de caméra) ; 0 : la séquence n'en a pas */
+  variant: number
 }
 
 /** face à un géant, l'attaquant s'arrête à son bord au lieu d'entrer dedans (à nous) */
@@ -178,14 +180,20 @@ export function applyCommand(state: State, c: Command, context: Context, events:
       events.push({ type: 'attack', side, kind: PHYSICAL_MOTIONS.has(p.int(1)) ? 'physical' : 'special', code: p.int(1) })
       break
     case CMD.camera: {
+      if (c.parent && c.parent !== context.variant) break
       const who: Side = p.int(0) === 1 ? 1 : 0
       const base = anchor(actors, who, p.int(1), state.mons[who].move)
       const to: EffectCamera = { eye: add(base, turned(vec(2))), target: add(base, turned(vec(5))) }
+      // un plan posé d'un coup à la même image que le mouvement qui le suit en est le départ : sans cela la caméra
+      // partirait de celle du combat et traverserait les {#Mon}
+      const cut = state.tweens.findIndex((w) => w.key === 'camera' && w.end <= c.start)
+      if (cut >= 0) state.tweens.splice(cut, 1)[0].apply(1)
       const from = state.camera ?? context.home ?? to
       tween('camera', (t) => (state.camera = { eye: lerp(from.eye, to.eye, t), target: lerp(from.target, to.target, t) }))
       break
     }
     case CMD.cameraReset: {
+      if (c.parent && c.parent !== context.variant) break
       const from = state.camera
       const to = context.home
       if (!p.int(0) || !from) break
@@ -210,7 +218,13 @@ export function applyCommand(state: State, c: Command, context: Context, events:
       break
     case CMD.sound:
     case CMD.soundTimed:
-      events.push({ type: 'sound', id: p.int(0), volume: p.int(2) })
+      events.push({ type: 'sound', id: p.int(0), volume: p.int(2), slot: c.object })
+      break
+    case CMD.soundVolume:
+      events.push({ type: 'soundVolume', slot: c.object, from: p.int(0), to: p.int(1), frames: Math.max(0, c.end - c.start) })
+      break
+    case CMD.soundStop:
+      events.push({ type: 'soundStop', slot: c.object, frames: Math.max(0, p.int(0)) })
       break
   }
 }

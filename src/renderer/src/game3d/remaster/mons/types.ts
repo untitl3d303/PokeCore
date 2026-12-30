@@ -45,6 +45,8 @@ export interface PrepareRequest {
   textures: Images
   num: number
   type: string
+  /** rendre aussi le résultat en bloc, pour le garder sur le disque */
+  keep?: boolean
 }
 
 export interface Prepared {

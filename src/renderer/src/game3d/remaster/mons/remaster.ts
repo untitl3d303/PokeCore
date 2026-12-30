@@ -4,6 +4,7 @@ import type { Mon, MonHost } from '../../mon'
 import type { MonAssets } from '../../types'
 import { preparer } from './flames'
 import { chauffe } from './chauffe'
+import { computed, readKept, store, whereOf, type Where } from './disk'
 import { dropKit, kitStep } from './kit'
 import { nette } from './sharpen'
 import { SkinMon } from './skin'
@@ -29,18 +30,35 @@ const prepared = new WeakMap<MonAssets, Promise<Prepared | null>>()
 
 let worker: Worker | null = null
 let next = 0
-const waiting = new Map<number, (r: Prepared | null) => void>()
+const waiting = new Map<number, (r: Prepared | null, kept?: Uint8Array) => void>()
 
 function ask(assets: MonAssets, species: number, form: number): Promise<Prepared | null> {
   let found = prepared.get(assets)
   if (found) return found
   const type = surfaceOf(species, form)
   if (type === null) return Promise.resolve(null)
+  const where = whereOf(assets, species, form, type)
+  found = where ? fromDisk(assets, where).then((hit) => hit ?? compute(assets, species, type, where)) : compute(assets, species, type, null)
+  prepared.set(assets, found)
+  return found
+}
+
+/** déjà calculé une séance d'avant : la préparation, et les textures agrandies remises en mémoire */
+async function fromDisk(assets: MonAssets, where: Where): Promise<Prepared | null> {
+  const kept = await readKept(where)
+  if (!kept) return null
+  const images: Images = { ...assets.textures }
+  for (const [k, t] of Object.entries(kept.images)) if (images[k]) images[k] = { ...images[k], ...t }
+  keep(assets, images)
+  return kept.data
+}
+
+function compute(assets: MonAssets, species: number, type: string, where: Where | null): Promise<Prepared | null> {
   if (!worker) {
     worker = new Worker(new URL('./prepare.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = (e: MessageEvent<{ id: number; result?: Prepared; error?: string }>): void => {
+    worker.onmessage = (e: MessageEvent<{ id: number; result?: Prepared; kept?: Uint8Array; error?: string }>): void => {
       if (e.data.error) console.warn('matière refaite abandonnée :', e.data.error)
-      waiting.get(e.data.id)?.(e.data.result ?? null)
+      waiting.get(e.data.id)?.(e.data.result ?? null, e.data.kept)
       waiting.delete(e.data.id)
     }
     // un fil qui tombe ne laisse personne attendre ; le prochain modèle en ouvre un autre
@@ -53,10 +71,14 @@ function ask(assets: MonAssets, species: number, form: number): Promise<Prepared
     }
   }
   const id = ++next
-  found = new Promise((resolve) => waiting.set(id, resolve))
-  prepared.set(assets, found)
-  worker.postMessage({ id, model: assets.model, motions: assets.motions, textures: assets.textures, num: species, type })
-  return found
+  const made = new Promise<Prepared | null>((resolve) =>
+    waiting.set(id, (result, kept) => {
+      if (where && kept) computed(assets, where, kept)
+      resolve(result)
+    })
+  )
+  worker.postMessage({ id, model: assets.model, motions: assets.motions, textures: assets.textures, num: species, type, keep: !!where })
+  return made
 }
 
 interface Job {
@@ -166,7 +188,7 @@ export class Skins {
     if (now || this.early.size + this.jobs.size < EARLY) {
       this.trim(KEPT - 1 - this.jobs.size)
       this.early.set(assets, this.open(assets, look))
-    } else void ask(assets, look[0], look[1]).then((data) => (data && !this.gone ? this.textures(assets) : null)).catch(() => {})
+    } else void ask(assets, look[0], look[1]).then((data) => (data && !this.gone ? this.textures(assets).then((s) => store(assets, s)) : null)).catch(() => {})
   }
 
   private open(assets: MonAssets, look: [number, number]): Job {
@@ -235,6 +257,7 @@ export class Skins {
         console.warn('chauffe abandonnée :', e)
       }
       job.ready = true
+      store(job.assets, sharp)
       this.lighten(job)
       lastSkin.ready++
       lastSkin.ms = performance.now() - start

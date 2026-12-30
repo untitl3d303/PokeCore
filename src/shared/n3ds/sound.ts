@@ -15,7 +15,7 @@ export interface Music7 {
   loopEnd: number
 }
 
-/** bruitage stéréo ; loop : la séquence boucle (rendu coupé à 8 s) */
+/** bruitage stéréo ; loop : il ne finit pas de lui-même (séquence ou onde en boucle, rendu coupé à 8 s) */
 export interface Effect7 {
   rate: number
   left: Int16Array

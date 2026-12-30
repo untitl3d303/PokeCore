@@ -14,6 +14,9 @@ import { buildDex, loadIcons, type Dex7 } from './n3ds/dexData'
 import { locateUltraSun } from './n3ds/dexRom'
 import { loadMon } from './n3ds/loadModel'
 import { loadShading } from './n3ds/loadShading'
+import { diskId } from './n3ds/mons3dId'
+import { readMon, writeMon } from './n3ds/mons3dCache'
+import { IPC_MONS3D } from '@shared/mons3d'
 import type { Rom3ds } from './n3ds/rom'
 import { ultraRom } from './n3ds/ultraStore'
 import { listStages, loadScene } from './n3ds/stage'
@@ -98,9 +101,13 @@ export function registerBattle7ViewIpc(): void {
       const entry = d.index[at]
       const { model, textures, motions } = loadMon(r, entry, { shiny: !!shiny, cacheDir: cacheDir() })
       // cry : espèce et forme, pour le cri à l’écran ; unisex : le même modèle pour les deux sexes
-      return { model, textures, motions, shading: loadShading(r, entry.shown), cry: [entry.species, entry.form], unisex: entryFor(d, String(species), !female) === at }
+      return { model, textures, motions, shading: loadShading(r, entry.shown), cry: [entry.species, entry.form], disk: diskId(r, entry, !!shiny), unisex: entryFor(d, String(species), !female) === at }
     })
   )
+  // rien sans la ROM qui a donné le modèle ; la clé et la ROM sont revérifiées avant de faire un chemin
+  const sameRom = (rom: unknown): boolean => ultraRom()?.id === rom
+  ipcMain.handle(IPC_MONS3D.get, (_e, rom: unknown, key: unknown) => (sameRom(rom) ? readMon(cacheDir(), rom, key) : null))
+  ipcMain.handle(IPC_MONS3D.put, async (_e, rom: unknown, key: unknown, bytes: unknown) => void (sameRom(rom) && (await writeMon(cacheDir(), rom, key, bytes))))
   ipcMain.handle(IPC7V.mega, (_e, species: string, item: string) => megaFormOf(String(species), String(item)))
   ipcMain.handle(IPC7V.megaEffect, (_e, species: string) => {
     const r = reply((rom3ds) => megaEffectOf(dex(rom3ds), String(species)))

@@ -38,7 +38,7 @@ export async function playBall(stage: Stage3d, req: BallRequest, out: () => void
       camera: false,
       keepAttacker: true,
       onFrame: (f) => f === IN && stage.conceal(key),
-      onSound: (id, volume) => void playEffectSound(id, { volume })
+      onSound: (id, volume) => playEffectSound(id, { volume })
     })
   } else {
     playing = playEffect(stage.engine, effect, targets, {
@@ -47,7 +47,7 @@ export async function playBall(stage: Stage3d, req: BallRequest, out: () => void
       keep: req.op === 'send',
       keepAttacker: true,
       onFrame: (f) => req.op === 'send' && f === OUT && out(),
-      onSound: (id, volume) => void playEffectSound(id, { volume })
+      onSound: (id, volume) => playEffectSound(id, { volume })
     })
   }
   stage.playing(playing)

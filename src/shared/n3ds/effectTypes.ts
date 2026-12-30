@@ -91,6 +91,8 @@ export interface Actor {
   mouth?: Vec3
   /** encombrement au sol */
   radius?: number
+  /** orientation (radians, 0 : vers +z) : sert quand il agit sans cible */
+  yaw?: number
 }
 
 export interface Actors {
@@ -117,7 +119,12 @@ export type EffectEvent =
   | { type: 'attack'; side: Side; kind: 'physical' | 'special'; code: number }
   | { type: 'motion'; side: Side; slot: number }
   | { type: 'form'; side: Side }
-  | { type: 'sound'; id: number; volume: number }
+  /** slot : emplacement de lecture, que les deux commandes suivantes visent */
+  | { type: 'sound'; id: number; volume: number; slot: number }
+  /** rampe de volume (0 à 127) sur tant d'images */
+  | { type: 'soundVolume'; slot: number; from: number; to: number; frames: number }
+  /** arrêt, avec un fondu de tant d'images */
+  | { type: 'soundStop'; slot: number; frames: number }
   | { type: 'impact' }
 
 export interface DrawnModel {
