@@ -9,8 +9,8 @@ export interface Look {
 
 export const lookKey = (l: Look): string => `${l.species}|${l.shiny ? 1 : 0}|${l.gender === 'F' ? 'F' : ''}`
 
-/** derniers modèles lus, gardés d'un combat à l'autre : l'équipe du joueur n'est ni relue ni recalculée */
-const KEPT = 8
+/** derniers modèles lus, gardés d'un combat à l'autre : l'équipe et les adversaires préparés ne sont ni relus ni recalculés */
+const KEPT = 14
 const recent = new Map<string, MonAssets>()
 
 function remember(key: string, assets: MonAssets): void {

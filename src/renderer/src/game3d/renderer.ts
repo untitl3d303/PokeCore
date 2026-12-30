@@ -40,6 +40,8 @@ export class Renderer implements Pick<MonHost, 'gl' | 'program'> {
   targets: Targets | null = null
   private programs = new Map<string, Program>()
   private shadow!: { framebuffer: WebGLFramebuffer; texture: WebGLTexture }
+  /** petite cible aux formats de la vraie, pour la chauffe d'un modèle */
+  private spare: Targets | null = null
   private quad!: WebGLVertexArrayObject
   fixed!: { shadow: Program; mask: Program; ground: Program; background: Program; compose: Program; halo: Program }
   triangles = 0
@@ -68,6 +70,7 @@ export class Renderer implements Pick<MonHost, 'gl' | 'program'> {
   release(): void {
     this.dispose()
     this.targets = null
+    this.spare = null
   }
 
   /** contexte retrouvé : tout est à refaire */
@@ -126,7 +129,12 @@ export class Renderer implements Pick<MonHost, 'gl' | 'program'> {
       gl.uniformMatrix4fv(p.u('uModel'), false, mon.matrix)
       gl.uniform3fv(p.u('uCentre'), centre)
       gl.uniform1f(p.u('uHalf'), half)
-      for (const piece of mon.visiblePieces()) if (piece.material.pass !== 'blend') this.triangles += mon.drawPiece(piece, p, false)
+      for (const piece of mon.visiblePieces()) {
+        if (piece.material.pass === 'blend') continue
+        // une plume d'un {#Mon} refait laisse le tri des faces en marche
+        gl.disable(gl.CULL_FACE)
+        this.triangles += mon.drawPiece(piece, p, false)
+      }
       return { centre, half, cell }
     })
   }
@@ -309,6 +317,49 @@ export class Renderer implements Pick<MonHost, 'gl' | 'program'> {
     gl.enable(gl.DEPTH_TEST)
   }
 
+  /** dessine un {#Mon} seul, hors de l'écran, par les mêmes chemins qu'une image (mêmes formats : rien ne se recompile) */
+  rehearse(f: FrameInput, mon: Mon): void {
+    const gl = this.gl
+    const size = 64
+    const t = (this.spare ??= createTargets(this.scope, size, size))
+    const own = this.targets
+    this.targets = t
+    const g: FrameInput = { ...f, mons: [mon], decor: null, stage: null }
+    try {
+      mon.beforeFrame(g, this)
+      this.shadows(g)
+      if (g.quality === 'enhanced') this.prepass(g, t, mul(g.projection, g.view))
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.scene)
+      gl.viewport(0, 0, size, size)
+      gl.colorMask(true, true, true, false)
+      gl.depthMask(true)
+      gl.stencilMask(255)
+      gl.clear(gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
+      const glow = mon.glow()
+      this.body(g, mon, glow)
+      for (const piece of mon.visiblePieces()) {
+        if (piece.material.pass !== 'blend') continue
+        this.material(g, mon, piece.material, glow, 0)
+        gl.depthMask(false)
+        mon.drawPiece(piece, piece.material.program, true)
+      }
+      if (glow) {
+        this.halo(g, mon, glow)
+        mon.afterHalo(g, this)
+      }
+      gl.depthMask(true)
+      gl.colorMask(true, true, true, false)
+      mon.aura(g, this)
+    } finally {
+      this.targets = own
+      gl.depthMask(true)
+      gl.colorMask(true, true, true, true)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.bindVertexArray(null)
+      gl.activeTexture(gl.TEXTURE0)
+    }
+  }
+
   frame(f: FrameInput, width: number, height: number): void {
     const gl = this.gl
     this.triangles = 0
@@ -438,6 +489,7 @@ export class Renderer implements Pick<MonHost, 'gl' | 'program'> {
   dispose(): void {
     this.targetScope.dispose()
     this.scope.dispose()
+    this.spare = null
     this.programs.clear()
   }
 }

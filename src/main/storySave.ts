@@ -3,6 +3,7 @@ import { cleanRematch } from '@shared/emRematch'
 import { cleanLilycove } from '@shared/lilycove'
 import { cleanRotSpots } from '@shared/rotatingTiles'
 import { cleanRotGates } from '@shared/rotatingGate'
+import { cleanNpcSpots } from '@shared/npcSpots'
 import { VAR_TEMP, type ScriptState } from '@shared/scriptVm'
 import { loadSave, writeSave } from './saveStore'
 
@@ -17,6 +18,7 @@ export async function saveStory(state: ScriptState): Promise<void> {
   const lilycove = cleanLilycove(state.lilycove)
   const rotSpots = cleanRotSpots(state.rotSpots)
   const rotGates = cleanRotGates(state.rotGates)
-  save.story = { flags: state.flags, vars, ...(Object.keys(beaten).length ? { beaten } : {}), ...(rematch ? { rematch } : {}), ...(lilycove ? { lilycove } : {}), ...(rotSpots ? { rotSpots } : {}), ...(rotGates ? { rotGates } : {}), ...(state.savedMusic !== undefined && state.savedMusic > 0 && state.savedMusic < 0xffff ? { savedMusic: state.savedMusic } : {}) }
+  const npcSpots = cleanNpcSpots(state.npcSpots)
+  save.story = { flags: state.flags, vars, ...(Object.keys(beaten).length ? { beaten } : {}), ...(rematch ? { rematch } : {}), ...(lilycove ? { lilycove } : {}), ...(rotSpots ? { rotSpots } : {}), ...(rotGates ? { rotGates } : {}), ...(npcSpots ? { npcSpots } : {}), ...(state.savedMusic !== undefined && state.savedMusic > 0 && state.savedMusic < 0xffff ? { savedMusic: state.savedMusic } : {}) }
   await writeSave(save)
 }

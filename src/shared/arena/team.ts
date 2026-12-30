@@ -194,6 +194,8 @@ export interface ArenaTeamMon {
   dex: number
   level: number
   shiny: boolean
+  forme?: string
+  female?: boolean
 }
 
 export interface ArenaCheck {

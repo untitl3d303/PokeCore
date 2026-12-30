@@ -2,6 +2,7 @@
 // Générations cochées, monstre possible à la génération des règles, légitimité, bans de compétition, clauses.
 import { Dex, toID } from '@pkmn/dex'
 import { tr } from '@shared/lang/tr'
+import { isMegaKey } from '@shared/mega'
 import type { StoredMon } from '@shared/mon'
 import { showdownItem } from '@shared/heldItems'
 import { legitProblems, type LegitContext } from '@shared/arena/legit'
@@ -21,6 +22,14 @@ const BANNED_ITEMS: Record<number, string[]> = { 4: ['souldew'], 5: ['souldew'] 
 const BANNED_ABILITIES: Record<number, string[]> = { 5: ['moody', 'shadowtag'] }
 const EVASION_MOVES = ['doubleteam', 'minimize']
 const OHKO_MOVES = ['fissure', 'guillotine', 'horndrill', 'sheercold']
+
+/** méga-gemme, orbe Primo ou cristal Z : jamais en Arène */
+export function gimmickItem(key: string | undefined): boolean {
+  if (!key) return false
+  if (isMegaKey(key)) return true
+  const it = Dex.forGen(7).items.get(showdownItem(key))
+  return it.exists && (!!it.megaStone || !!it.zMove || it.id === 'redorb' || it.id === 'blueorb')
+}
 
 const nameOf = (m: StoredMon): string => m.nickname || Dex.species.get(m.species).name
 

@@ -12,6 +12,7 @@ export const IPC7V = {
   icons: 'battle7view:icons',
   stages: 'battle7view:stages',
   stage: 'battle7view:stage',
+  likely: 'battle7view:likely',
   place: 'battle7view:place',
   loadSetup: 'battle7view:loadSetup',
   saveSetup: 'battle7view:saveSetup'
@@ -77,6 +78,8 @@ export interface Battle7ViewApi {
   /** terrain (nom interne) du lieu de combat */
   place(query: PlaceQuery7): Promise<string>
   stage(id: number): Promise<ViewReply7<Stage7Data>>
+  /** les adversaires qu'on peut rencontrer sur cette carte, les plus probables d'abord (jamais montrés) */
+  likely(group: number, index: number, trainers: number[]): Promise<import('./api').SoonMon[]>
   loadSetup(): Promise<Setup7 | null>
   saveSetup(setup: Setup7): Promise<void>
 }
@@ -91,6 +94,7 @@ export function battle7ViewBridge(invoke: (channel: string, ...args: unknown[]) 
     stages: () => invoke(IPC7V.stages),
     place: (query) => invoke(IPC7V.place, query),
     stage: (id) => invoke(IPC7V.stage, id),
+    likely: (group, index, trainers) => invoke(IPC7V.likely, group, index, trainers),
     loadSetup: () => invoke(IPC7V.loadSetup),
     saveSetup: (setup) => invoke(IPC7V.saveSetup, setup)
   }

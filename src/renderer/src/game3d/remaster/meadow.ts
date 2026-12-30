@@ -205,8 +205,8 @@ export async function buildMeadow(build: Build): Promise<Painter> {
   return {
     draw(f: FrameInput, _list: DrawItem[], wanted: Detail): void {
       detail = wanted
-      const view = gl.getParameter(gl.VIEWPORT) as Int32Array
-      state = frameState(f, view[2], view[3])
+      // taille de l'image connue du moteur, pas demandée à la carte (cela bloquait le JS)
+      state = frameState(f, renderer.targets!.width, renderer.targets!.height)
       begin()
       gl.colorMask(true, true, true, false)
       opaques()
@@ -247,8 +247,7 @@ export async function buildMeadow(build: Build): Promise<Painter> {
     },
     occlude(f: FrameInput, wanted: Detail): void {
       detail = wanted
-      const view = gl.getParameter(gl.VIEWPORT) as Int32Array
-      state = frameState(f, view[2], view[3])
+      state = frameState(f, renderer.targets!.width, renderer.targets!.height)
       state.passe = 2
       gl.disable(gl.BLEND)
       gl.disable(gl.CULL_FACE)

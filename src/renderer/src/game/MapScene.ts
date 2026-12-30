@@ -79,6 +79,7 @@ import type { RotGatePuzzle } from '@shared/rotatingGate'
 import { FALLBACK_RADII, clampLevel, defaultFlashLevel, flashSpeed, flashUsedLevel, radiusOf, stepRadius } from '@shared/flash'
 import { Follower } from './follower'
 import { PARTNER_OBJ } from '@shared/johtoFollower'
+import type { NpcSpot } from '@shared/npcSpots'
 import { centeredBounds, getRenderScale, setupMapCamera } from './gameScale'
 import { openBounds } from './cameraBounds'
 import { getMapRegion, getPlayRegion, type SceneryView } from './neighbors'
@@ -118,6 +119,7 @@ import { afterStep, behaviorOf, flipsWalk, frameFor, nextAction, nextDelayMs, op
 import { npcAlpha } from '@shared/npcMove'
 
 const TILE = 16
+const FLAT_DEPTH = 0.00002 // posé au sol : sur le décor et ses images animées, sous tout le monde
 const STEP_MS = stepMs('walk') // 16 images GBA par case (ROM), PNJ compris
 const LEDGE_DIRS: Direction[] = ['right', 'left', 'up', 'down'] // corniches 1 à 4
 // Dernière sortie prise par un trou (chute) : les Îles Écume lancent alors leur courant (voir GameView).
@@ -221,7 +223,8 @@ export interface SpriteImage {
   height: number
   frames: number
   still?: boolean // objet inanimé : image 0 quelle que soit la direction
-  drop?: number // pixels sous les pieds (Unys)
+  drop?: number // pixels sous les pieds (Unys, décor à plat)
+  flat?: boolean // posé au sol : sous les personnages
 }
 
 // Carte reliée par une « connexion » (bord de carte) : dessinée autour de la nôtre, praticable ; on y passe sans coupure.
@@ -590,8 +593,8 @@ export default class MapScene extends Phaser.Scene {
         const feetY = (nb.oy + o.y) * TILE + TILE
         const still = this.add
           .sprite((nb.ox + o.x) * TILE + TILE / 2, feetY, key, bt ? berryFrame(bt.stage, 0) : frameFor(sp.still ? 1 : sp.frames, behaviorOf(o.movement).facing, null))
-          .setOrigin(0.5, 1)
-          .setDepth(spriteDepth(feetY, o.elevation ?? 3))
+          .setOrigin(0.5, 1 - (sp.drop ?? 0) / sp.height)
+          .setDepth(sp.flat ? FLAT_DEPTH : spriteDepth(feetY, o.elevation ?? 3))
         if (this.lifted()) raise(still, this.liftBetween(still, still, 0, o.elevation ?? 3))
         this.plants.add(o.graphicsId, still)
         this.stills.push({ sprite: still, z: o.elevation ?? 3 })
@@ -735,8 +738,10 @@ export default class MapScene extends Phaser.Scene {
       idle: () => !this.moving && !this.locked && !this.scriptHold, surfing: () => surfing,
       put: (x, y) => this.dwPut(x, y), leap: (x, y) => this.moveTo(x, y, true), hold: (on) => { this.locked = on },
       fire: (x, y) => this.mapData.boulderSwitch?.(x, y), show: (id, on) => this.showObject(id, on), move: (id, x, y) => this.setObjectPos(id, x, y),
-      turn: (id, dir) => this.turnObject(id, dir), npc: (id) => this.npcOf(id)?.sprite
+      turn: (id, dir) => this.turnObject(id, dir), npc: (id) => this.npcOf(id)?.sprite,
+      repose: () => { this.poseKey = ''; this.refreshPose() }
     }) : null
+    if (this.follower) this.follower.view = this.seenDir
     this.arriveByDoor()
     this.arriveByStairs()
     this.arriveFromGeyser()
@@ -1265,6 +1270,13 @@ export default class MapScene extends Phaser.Scene {
     }
   }
 
+  // Place d'un PNJ bougé par un script, à garder dans la partie (shared/npcSpots) ; null : retiré ou se promène
+  spotOf(id: number): NpcSpot | null | undefined {
+    const n = this.npcOf(id)
+    if (!n || n.carried || id === PARTNER_OBJ || id === this.partnerId || !this.mapData.objects.some((o) => o.localId === id)) return undefined
+    return this.hiddenIds.has(id) || n.behavior.mode === 'wander' ? null : { x: n.o.x, y: n.o.y, dir: n.facing }
+  }
+
   // Case où se trouve le joueur (sauvegarde manuelle).
   // VAR_FACING (variable 0x800C) : sens du joueur, comme dans le jeu (1 bas, 2 haut, 3 gauche, 4 droite).
   facingCode(): number {
@@ -1301,6 +1313,11 @@ export default class MapScene extends Phaser.Scene {
   }
   setLocked(on: boolean): void {
     this.locked = on
+  }
+  private movedAt = 0
+  /** à l'arrêt depuis un instant (entre deux cases d'une marche, ne compte pas) */
+  resting(): boolean {
+    return !this.moving && performance.now() - this.movedAt > 300
   }
   // ni pas en cours, ni scène : le téléphone peut sonner
   isIdle(): boolean {
@@ -1734,7 +1751,7 @@ export default class MapScene extends Phaser.Scene {
     const sprite = this.add
       .sprite(o.x * TILE + TILE / 2, feetY, `spr-${o.graphicsId}`, 0)
       .setOrigin(0.5, 1 - (sp.drop ?? 0) / sp.height)
-      .setDepth(spriteDepth(feetY, this.startZ(o)))
+      .setDepth(sp.flat ? FLAT_DEPTH : spriteDepth(feetY, this.startZ(o)))
       .setVisible(!this.hiddenIds.has(o.localId))
       .setAlpha(npcAlpha(o.movement)) // type invisible : là, sans être dessiné
     const npc: Npc = { o, sprite, behavior: b, run: startRun(b), home: { x: o.x, y: o.y }, facing: b.facing, frames: sp.still ? 1 : sp.frames, moving: false, nextAt: this.time.now + nextDelayMs(b, Math.random), z: this.startZ(o) }
@@ -2173,6 +2190,7 @@ export default class MapScene extends Phaser.Scene {
       const sheetOf = (id: number): { key: string; frames: number } | null =>
         this.mapData.sprites[id] && this.textures.exists(`spr-${id}`) ? { key: `spr-${id}`, frames: this.mapData.sprites[id].frames } : null
       this.ghosts ??= new GhostLayer(this, this.playerSheet ? 'spr-0' : null, this.mapData.sprites[0]?.frames ?? 1, sheetOf(2), sheetOf(1), this.textures.exists(BLOB_KEY) ? this.mapData.surfBlobDirs ?? null : null, sheetOf(111), { foot: sheetOf(1100), bike: sheetOf(1101), surf: sheetOf(1102) })
+      this.ghosts.view = this.seenDir
       this.ghosts.setElevation((x, y) => (this.isOutside(x, y) ? 0 : elevationAt(this.mapData, x, y))) // amis au-dessus ou sous le pont
       this.ghosts.set(list)
       if (this.spectating) this.applySpectate()
@@ -2182,7 +2200,10 @@ export default class MapScene extends Phaser.Scene {
     }
   }
 
-  private setPose(dir: Direction, walk: 0 | 1 | null, run = false): void {
+  private readonly seenDir = (dir: Direction, x: number, y: number): Direction => this.distortion?.drawn(dir, x, y) ?? dir
+
+  private setPose(faced: Direction, walk: 0 | 1 | null, run = false): void {
+    const dir = this.distortion?.drawn(faced, this.tx, this.ty) ?? faced // Monde Distorsion : autre vue sur les murs
     this.player.setFlipX(dir === 'right')
     const mine = myLook(this)
     const surfSheet = surfing && this.mapData.sprites[2] && this.textures.exists('spr-2')
@@ -2934,6 +2955,7 @@ export default class MapScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.plants.update(_time)
+    if (this.moving) this.movedAt = performance.now()
     if (this.borderArrival) {
       this.borderArrival = false
       this.arrivalStepPending = true

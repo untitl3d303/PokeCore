@@ -172,15 +172,15 @@ export async function buildGeneral(build: Build): Promise<Painter> {
   return {
     draw(f: FrameInput, list: DrawItem[], wanted: Detail): void {
       detail = wanted
-      const target = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null
-      const view = gl.getParameter(gl.VIEWPORT) as Int32Array
-      state = frameState(f, view[2], view[3])
+      // l'image en cours de la scène : connue du moteur, pas demandée à la carte (cela bloquait le JS)
+      const { scene, width, height } = renderer.targets!
+      state = frameState(f, width, height)
       if (mirror && detail.shadows) {
-        mirror.draw(f, view[2], view[3])
+        mirror.draw(f, width, height)
         state.reflet = reflet
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target)
-      gl.viewport(view[0], view[1], view[2], view[3])
+      gl.bindFramebuffer(gl.FRAMEBUFFER, scene)
+      gl.viewport(0, 0, width, height)
       bind()
       let planted = false
       for (const { mon, piece } of list) {
@@ -212,8 +212,8 @@ export async function buildGeneral(build: Build): Promise<Painter> {
     occlude(f: FrameInput, wanted: Detail): void {
       if (!plants.lawn.length && !plants.tufts.length) return
       detail = wanted
-      const view = gl.getParameter(gl.VIEWPORT) as Int32Array
-      state = frameState(f, view[2], view[3])
+      const { width, height } = renderer.targets!
+      state = frameState(f, width, height)
       state.passe = 2
       bind()
       sow()

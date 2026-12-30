@@ -49,6 +49,16 @@ export const PANEL_ANGLE = [0, 90, -90, 180]
 
 // ---- ce que la carte porte ----
 export type DwDir = 'up' | 'down' | 'left' | 'right'
+
+// Image à montrer pour une direction de marche, par surface : hors du sol la console dessine une autre vue du
+// personnage, qui tournée de PANEL_ANGLE regarde là où il va. La direction logique ne change pas.
+const SEEN: Record<DwDir, DwDir>[] = [
+  { up: 'up', down: 'down', left: 'left', right: 'right' },
+  { up: 'left', down: 'right', left: 'down', right: 'up' },
+  { up: 'right', down: 'left', left: 'up', right: 'down' },
+  { up: 'down', down: 'up', left: 'right', right: 'left' }
+]
+export const seenDir = (dir: DwDir, kind: number): DwDir => SEEN[kind]?.[dir] ?? dir
 export const DW_DIRS: DwDir[] = ['up', 'down', 'left', 'right'] // ordre de la ROM : nord, sud, ouest, est
 
 /** Passage : depuis la case (x, y), en poussant dans `dir`. `script` : il change de carte (la scène lance le script
@@ -63,7 +73,8 @@ export interface DwJump {
   script?: boolean
 }
 /** Image de la ROM posée sur le décor (pixels). `ride` : la case de la dalle que le joueur prend ; `need` : quand la montrer. */
-export interface DwArt { x: number; y: number; png: string; ride?: string; need?: [number, number][] }
+// `top` : ce qui dépasse devant les personnages ; `stand` : pied (pixels) d'un objet debout, trié avec eux.
+export interface DwArt { x: number; y: number; png: string; ride?: string; need?: [number, number][]; top?: boolean; stand?: number }
 
 /** Nuée du ciel, en points de l'écran de la console (256 x 192) : tourne autour de (x, y) à `speed` degrés par seconde. */
 export interface DwCloud { image: number; x: number; y: number; radius: number; start: number; tilt: number; speed: number; scale: number }
@@ -77,6 +88,7 @@ export interface DwData {
   art?: DwArt[]
   sky?: DwSky // derrière tout
   floor: { w: number; h: number } // taille du sol ; les murs et plafonds sont dépliés à droite
+  lift: number // pixels dont le sol (et ce qui est posé dessus) est dessiné plus haut que ses cases
   panels: { x: number; y: number; w: number; h: number; kind: number; walk: number[]; water: number[] }[]
   jumps: DwJump[]
   rides?: DwRide[]

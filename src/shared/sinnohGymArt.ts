@@ -1,11 +1,13 @@
 // Images des pièces mobiles des arènes de Sinnoh, dessinées depuis les modèles 3D de la ROM : types et placement.
 export interface GymPiece {
-  png: string // base64 ; images côte à côte s'il y en a plusieurs
+  png: string // base64 ; images côte à côte (ou en grille) s'il y en a plusieurs
   w: number // largeur d'une image
+  cols?: number // images par ligne quand elles sont rangées sur plusieurs lignes
   h: number
   ax: number // place de l'origine du modèle dans l'image
   ay: number
   frames: number
+  lift?: number // pièce plate qui tourne : sa hauteur, en pixels, retirée de l'image pour ne pas tourner avec elle
 }
 
 /** Salle dont le niveau d'eau change (Verchamps) : cadre en pixels de la carte, images en base64. */

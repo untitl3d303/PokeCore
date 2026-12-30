@@ -78,7 +78,7 @@ export function distortionShadows(rom: NdsRom, l: Layout): DwShadow[] {
       const x = s.x * 16 + (s.rot === 4 ? 8 : 0) + s.delta[0] * n
       const y = s.y * 16 + s.delta[1] * n
       const z = s.z * 16 + s.delta[2] * n
-      return [Math.round(x - o.x * 16 + pic.ox), Math.round(z - o.z * 16 - LIFT * (y - l.floorY * 16) + pic.oy)]
+      return [Math.round(x - o.x * 16 + pic.ox), Math.round(z - o.z * 16 - LIFT * (y - l.floorY * 16) + pic.oy) - l.dw.lift]
     }
     const [x0, y0] = spot(0)
     const [x1, y1] = spot(s.steps)

@@ -2,7 +2,9 @@
 import { currentLevel, hold } from '../budget'
 import type { Mon, MonHost } from '../../mon'
 import type { MonAssets } from '../../types'
-import { dropKit, kit } from './kit'
+import { preparer } from './flames'
+import { chauffe } from './chauffe'
+import { dropKit, kitStep } from './kit'
 import { nette } from './sharpen'
 import { SkinMon } from './skin'
 import { surfaceOf } from './species'
@@ -14,6 +16,8 @@ const PAUSE_MS = 8
 const EARLY = 4
 /** modèles refaits gardés sur la carte, en scène ou prêts à revenir */
 const KEPT = 5
+/** textures agrandies gardées en mémoire vive, au total : un {#Mon} déjà préparé revient sans les recalculer */
+const SHARP_BYTES = 192 << 20
 /** textures agrandies : celles du corps, des yeux et de la bouche */
 const SHARP = /(Body|Eye|Iris|Mouth).*[12]\.tga$/i
 
@@ -67,12 +71,30 @@ interface Job {
 /** état le plus récent, pour les essais et le diagnostic */
 export const lastSkin = { ready: 0, failed: '', ms: 0 }
 
+const sharpened = new Map<MonAssets, Images>()
+const weigh = (images: Images): number => Object.values(images).reduce((n, t) => n + (t.rgba?.byteLength ?? 0), 0)
+
+function keep(assets: MonAssets, images: Images): void {
+  sharpened.delete(assets)
+  sharpened.set(assets, images)
+  let total = [...sharpened.values()].reduce((n, i) => n + weigh(i), 0)
+  for (const [old, i] of sharpened) {
+    if (total <= SHARP_BYTES) break
+    sharpened.delete(old)
+    total -= weigh(i)
+  }
+}
+
 export class Skins {
   private jobs = new Map<Mon, Job>()
   /** montés d’avance, pas encore pris par un modèle en scène */
   private early = new Map<MonAssets, Job>()
-  /** textures agrandies, gardées tant que le modèle est en mémoire (l'équipe, le temps du combat) */
+  /** textures en cours d'agrandissement */
   private sharp = new WeakMap<MonAssets, Promise<Images>>()
+  /** rien n'est à l'écran (transition, chargement) : la préparation va sans attendre */
+  covered = false
+  /** faux quand une étape se verrait (le joueur marche) : la préparation attend */
+  calm: () => boolean = () => true
   /** un modèle à la fois sur la carte */
   private queue: Promise<unknown> = Promise.resolve()
   private gone = false
@@ -82,25 +104,44 @@ export class Skins {
     this.clear()
   }
 
-  constructor(private host: MonHost) {}
+  /** rehearse : dessine un modèle hors de l'écran (chauffe) */
+  constructor(private host: MonHost, private rehearse: (mon: SkinMon) => void) {}
 
   private async pause(job: Job): Promise<void> {
-    hold()
-    await new Promise((resolve) => setTimeout(resolve, PAUSE_MS))
+    await this.breathe(job)
     if (job.dead || this.host.gl.isContextLost()) throw new Gone()
   }
 
+  private async breathe(job?: Job): Promise<void> {
+    hold()
+    do await new Promise((resolve) => setTimeout(resolve, this.covered ? 0 : PAUSE_MS))
+    while (!this.covered && !this.calm() && !this.gone && !job?.dead)
+  }
+
   private textures(assets: MonAssets): Promise<Images> {
+    const known = sharpened.get(assets)
+    if (known) {
+      keep(assets, known)
+      return Promise.resolve(known)
+    }
     let found = this.sharp.get(assets)
     if (!found) {
       found = this.queue.then(async () => {
         const out: Images = { ...assets.textures }
         for (const k of Object.keys(out)) {
           if (!SHARP.test(k)) continue
-          await new Promise((resolve) => setTimeout(resolve, PAUSE_MS))
-          if (this.gone || this.host.gl.isContextLost()) throw new Gone()
-          out[k] = nette(this.host.gl, out[k], out[k].width <= 256 ? 8 : 4)
+          const steps = nette(this.host.gl, out[k], out[k].width <= 256 ? 8 : 4)
+          for (;;) {
+            await this.breathe()
+            if (this.gone || this.host.gl.isContextLost()) throw new Gone()
+            const step = steps.next()
+            if (step.done) {
+              out[k] = step.value
+              break
+            }
+          }
         }
+        keep(assets, out)
         return out
       })
       this.queue = found.catch(() => {})
@@ -113,8 +154,6 @@ export class Skins {
   warm(assets: MonAssets, now = false): void {
     const look = (assets as MonAssets & { cry?: [number, number] }).cry
     if (!look) return
-    // les tables communes se calculent une fois, pendant le chargement
-    if (!this.host.gl.isContextLost()) kit(this.host.gl)
     const early = this.early.get(assets)
     if (early) {
       // le plus récent passe à la fin : libéré en dernier
@@ -136,6 +175,22 @@ export class Skins {
     return job
   }
 
+  /** un adversaire probable, préparé en entier (programmes compris) ; le plus ancien en coulisse lui laisse sa place */
+  async ahead(assets: MonAssets): Promise<void> {
+    const look = (assets as MonAssets & { cry?: [number, number] }).cry
+    if (!look) return
+    const known = this.early.get(assets)
+    if (known) {
+      // redemandé : libéré en dernier
+      this.early.delete(assets)
+      this.early.set(assets, known)
+    } else if (![...this.jobs.values()].some((j) => j.assets === assets)) {
+      this.trim(Math.max(0, KEPT - 1 - this.jobs.size))
+      this.early.set(assets, this.open(assets, look))
+    }
+    await this.settled(assets)
+  }
+
   /** se termine quand la matière refaite de ce modèle peut être montrée (ou ne le sera pas) */
   async settled(assets: MonAssets): Promise<void> {
     const job = this.early.get(assets) ?? [...this.jobs.values()].find((j) => j.assets === assets)
@@ -150,15 +205,35 @@ export class Skins {
       const gl = this.host.gl
       const sharp = await this.textures(job.assets)
       await this.pause(job)
-      kit(gl)
+      // tables communes (une fois par contexte), en tranches
+      while (!kitStep(gl)) await this.pause(job)
       await this.pause(job)
-      const assets = { ...job.assets, model: data.model, textures: sharp, __num: data.num, __type: data.type, __peau: data.skin, __nu: data.bare }
+      const assets = { ...job.assets, model: data.model, textures: { ...sharp }, __num: data.num, __type: data.type, __peau: data.skin, __nu: data.bare }
       const skin = new SkinMon(this.host, '', assets, data, job.assets.textures)
       job.skin = skin
+      let since = performance.now()
+      for (const sent of skin.montage()) {
+        if (!sent && performance.now() - since < 6) continue
+        await this.pause(job)
+        since = performance.now()
+      }
       while (!skin.compiled) await this.pause(job)
       skin.addFeathers()
+      // flamme ou gaz : compilés à côté avant l'entrée
+      if (skin.pieces.some((p) => p.material.pass === 'mask' && !p.material.lit)) {
+        const flame = preparer(gl, data.type === 'spectre')
+        const aside = gl.getExtension('KHR_parallel_shader_compile')
+        while (aside && !gl.getProgramParameter(flame, aside.COMPLETION_STATUS_KHR)) await this.pause(job)
+      }
       while (!skin.bakeNext()) await this.pause(job)
       await this.pause(job)
+      // chauffe : si elle échoue, le modèle entre quand même
+      try {
+        for (const _ of chauffe(skin, () => this.rehearse(skin))) await this.pause(job)
+      } catch (e) {
+        if (e instanceof Gone) throw e
+        console.warn('chauffe abandonnée :', e)
+      }
       job.ready = true
       this.lighten(job)
       lastSkin.ready++

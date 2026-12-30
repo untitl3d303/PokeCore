@@ -64,6 +64,13 @@ export function resolveBattle({ region, topGen, has, choice }: BattleStyleInput)
   return denial(choice, has, topGen) === null ? { style: choice } : { style: auto(), denied: choice }
 }
 
+/**
+ * Arène : 3D avec la ROM Ultra-Soleil si le joueur a choisi « Ultra-Soleil » ou « Automatique » ; un autre style
+ * choisi exprès reste en 2D, sauf avec une génération 6 ou 7 cochée (la 2D ne sait pas les montrer).
+ */
+export const arenaIn3d = (choice: BattleChoice, ultra: boolean, topGen: number): boolean =>
+  ultra && (topGen > STYLE_GENS.unys || choice === 'auto' || choice === 'ultra')
+
 /** le combat s'affiche en 3D */
 export const in3d = (battle: ResolvedBattle): boolean => battle.style === 'ultra'
 

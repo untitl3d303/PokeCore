@@ -1,6 +1,7 @@
 // Écran de combat de l'Arène (plein écran) : l'écran de combat du jeu, en mode « entre joueurs »,
 // sur le terrain Blanc 2 neutre avec les sprites Blanc 2 pour tous (imposés par net/arenaBattle).
 import { useEffect, useState } from 'react'
+import { useArena3d } from './useArena3d'
 import { audio } from '../audio'
 import { tr } from '@shared/lang/tr'
 import type { BattleAction } from '@shared/battle'
@@ -14,6 +15,7 @@ import ArenaPreview from './ArenaPreview'
 export default function ArenaBattle({ me }: { me: string }) {
   const b = useArenaBattle()
   const lost = useArenaLost()
+  const hold = useArena3d(b)
   const [confirmRun, setConfirmRun] = useState(false)
   // musique de combat de dresseur de la ROM pendant le combat (joueur ou spectateur), coupée à la sortie
   const fighting = !!b.id && (!!b.view || b.watching)
@@ -26,19 +28,19 @@ export default function ArenaBattle({ me }: { me: string }) {
 
   const act = (a: BattleAction): void => (a.type === 'run' ? setConfirmRun(true) : arenaBattleAct(a))
   const btn = 'rounded-xl px-4 py-1 text-sm font-semibold text-white'
-  if (b.watching) return <Watch />
+  if (b.watching) return <Watch hold={hold} />
   // combat annulé (équipe refusée, déconnexion avant le début...) : seulement un message
   const cancelled = b.result && ((b.result.winner === null && b.result.reason === 'cancel') || !b.view)
   return (
     <div className="fixed inset-0 z-[60] bg-black">
-      {b.view && !cancelled && <BattleScreen group={0} index={0} onTallGrass={false} arena pvp={{ view: b.view, act }} onClose={closeArenaBattle} />}
+      {b.view && !hold && !cancelled && <BattleScreen group={0} index={0} onTallGrass={false} arena pvp={{ view: b.view, act }} onClose={closeArenaBattle} />}
       {!b.view && !b.result && b.preview && (
         <ArenaPreview p={b.preview} opponent={b.opponent} doubles={battleKind(getArena().state?.rules ?? { format: 'single', cupBattle: 'single' }) === 'double'} />
       )}
-      {!b.view && !b.result && !b.preview && (
+      {(!b.view || hold) && !b.result && !(b.preview && !b.view) && (
         <div className="fixed inset-0 z-[61] flex flex-col items-center justify-center gap-2 text-white">
           <div className="text-2xl font-bold italic">{tr(`${me} contre ${b.opponent}`, `${me} vs ${b.opponent}`)}</div>
-          <div className="text-sm text-slate-400">{tr('Envoi des équipes et vérification par l’hôte…', 'Sending teams, the host checks them…')}</div>
+          {!b.view && <div className="text-sm text-slate-400">{tr('Envoi des équipes et vérification par l’hôte…', 'Sending teams, the host checks them…')}</div>}
         </div>
       )}
       {lost.length > 0 && !b.result && (
@@ -81,13 +83,18 @@ export default function ArenaBattle({ me }: { me: string }) {
 }
 
 // Spectateur : le combat vu du côté gauche, sans menus ; « Ne plus regarder » ferme l'écran.
-function Watch() {
+function Watch({ hold }: { hold: boolean }) {
   const b = useArenaBattle()
   const btn = 'rounded-xl px-4 py-1 text-sm font-semibold text-white'
   const noop = (): void => undefined
   return (
     <div className="fixed inset-0 z-[60] bg-black">
-      {b.view && <BattleScreen group={0} index={0} onTallGrass={false} arena pvp={{ view: b.view, act: noop }} onClose={closeArenaBattle} />}
+      {(!b.view || hold) && !b.result && (
+        <div className="fixed inset-0 z-[61] flex items-center justify-center text-white">
+          <div className="text-2xl font-bold italic">{b.opponent}</div>
+        </div>
+      )}
+      {b.view && !hold && <BattleScreen group={0} index={0} onTallGrass={false} arena pvp={{ view: b.view, act: noop }} onClose={closeArenaBattle} />}
       <div className="fixed left-1/2 top-3 z-[61] flex -translate-x-1/2 items-center gap-3 rounded bg-black/70 px-3 py-1 text-sm text-white">
         <span>{tr(`👁 ${b.opponent}`, `👁 ${b.opponent}`)}</span>
         <button type="button" tabIndex={-1} className="rounded bg-slate-600 px-2 text-xs" onClick={closeArenaBattle}>

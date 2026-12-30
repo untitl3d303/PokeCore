@@ -1,5 +1,12 @@
 # Notes de version
 
+## 0.9.1
+- Platine (Sinnoh) jouable
+- Arène en 3D
+- Générations 6-7 en Arène
+- Combats 3D plus fluides
+- Écrans noirs réduits
+
 ## 0.9.0
 - Combats 3D avec Ultra-Soleil
 - Générations 6 et 7

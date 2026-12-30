@@ -69,9 +69,12 @@ export function gymSprites(data: GymData, s: GymState, v: GymView, width: number
   const solid = (key: string, piece: string, tx: number, ty: number, more: Partial<GymSprite> = {}): void =>
     add(key, piece, gymPoint(tx * TILE + 8, ty * TILE + 8, 6), (ty + 1) * TILE / 1000, more)
   if (data.kind === 'eterna') {
-    const at = (h: number): [number, number] => gymPoint(11 * TILE + 8, 13 * TILE + 8, h)
-    add('hour', 'hour', at(12), FLOOR, { angle: v.hour * 30 + 180 })
-    add('minute', 'minute', at(13), FLOOR + 0.001, { angle: v.minute * 6 - 90 })
+    const at = (h: number, piece: string): [number, number] => {
+      const [x, y] = gymPoint(11 * TILE + 8, 13 * TILE + 8, h)
+      return [x, y - (pieces[piece]?.lift ?? 0)]
+    }
+    add('hour', 'hour', at(12, 'hour'), FLOOR, { angle: v.hour * 30 + 180 })
+    add('minute', 'minute', at(13, 'minute'), FLOOR + 0.001, { angle: v.minute * 6 - 90 })
     for (let x = 1; x <= 21; x++) if (data.fountain[s.level * 21 + x - 1] === '1') solid(`jet${x}`, 'jet', x, 19)
   } else if (data.kind === 'pastoria') {
     data.buttons.forEach(([x, y, level], i) => {
@@ -108,9 +111,11 @@ export function gymSprites(data: GymData, s: GymState, v: GymView, width: number
       const angle = 90 * (g.turn + (g.reverse ? -v.turn : v.turn))
       const at = gymPoint(g.x * TILE + 8, g.z * TILE + 8, g.y * TILE + (g.vertical ? 8 : 0))
       const frames = pieces[g.piece]?.frames ?? 1
-      // dressée : une image par angle ; couchée : on fait tourner l'image
-      add(`gear${i}`, g.piece, at, FLOOR + i * 0.0001, g.vertical ? { frame: ((Math.round((angle / 360) * frames) % frames) + frames) % frames } : { angle: -angle })
+      // une image par angle : tourner l'image ferait aussi tourner la hauteur
+      add(`gear${i}`, g.piece, at, FLOOR + i * 0.0001, { frame: ((Math.round((angle / 360) * frames) % frames) + frames) % frames })
     })
+    // les boutons sont au-dessus des passerelles
+    data.switches.forEach((b, i) => add(`switch${i}`, b.piece, gymPoint(b.x, b.z, b.h), FLOOR + 0.005))
   } else if (data.kind === 'hearthome') {
     // symbole de la bonne porte, posé à plat sur le sol
     if (s.clue) add('clue', `clue${s.level}`, gymPoint(s.clue[0] * TILE + 8, s.clue[1] * TILE + 8 - 4, -3), FLOOR)

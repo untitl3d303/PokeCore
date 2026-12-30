@@ -11,6 +11,7 @@ import { openGen4Sound } from './gen4Sound'
 
 export const BUILD = 'fielddata/build_model/build_model.narc'
 export const EFFECTS = 'data/mmodel/fldeff.narc'
+const STRIP = 4096
 
 type Spin = (x: number, y: number, z: number) => [number, number, number]
 const still: Spin = (x, y, z) => [x, y, z]
@@ -22,6 +23,16 @@ const turned = (part: DsMeshPart, spin: Spin): DsMeshPart => {
   const pos = new Float32Array(part.pos.length)
   for (let i = 0; i < pos.length; i += 3) pos.set(spin(part.pos[i], part.pos[i + 1], part.pos[i + 2]), i)
   return { ...part, pos }
+}
+
+/** Rotation autour de la verticale (roues couchées), sens du jeu. */
+export const spinY = (a: number): Spin => (x, y, z) => [x * Math.cos(a) + z * Math.sin(a), y, z * Math.cos(a) - x * Math.sin(a)]
+
+/** Pièce plate que la scène fait tourner (aiguilles) : dessinée à plat, sa hauteur donnée à part. */
+export function flatPiece(model: DsModel): GymPiece | null {
+  const ys = model.parts.flatMap((p) => Array.from(p.pos).filter((_, i) => i % 3 === 1))
+  const piece = drawPiece(model, [{ spin: (x, _, z) => [x, 0, z] }])
+  return piece && { ...piece, lift: (LIFT * (Math.min(...ys) + Math.max(...ys))) / 2 }
 }
 
 export interface Frame {
@@ -49,17 +60,20 @@ export function drawPiece(model: DsModel, frames: Frame[] = [{}], edit?: (rgba: 
   const w = Math.ceil(x1 - 0.01) - x0
   const h = Math.ceil(y1 - 0.01) - y0
   if (w <= 0 || h <= 0 || w > 512 || h > 704) return null
-  const strip = new Uint8Array(w * frames.length * h * 4)
+  // une longue bande dépasserait la taille d'image de certaines cartes graphiques : on va à la ligne
+  const cols = Math.min(frames.length, Math.max(1, Math.floor(STRIP / w)))
+  const rows = Math.ceil(frames.length / cols)
+  const strip = new Uint8Array(w * cols * h * rows * 4)
   let seen = false
   views.forEach((view, k) => {
     const c = makeCanvas(x0, y0, w, h)
     for (const part of view) drawPart(c, part, (frames[k].model ?? model).textures, [0, 0, 0], [1, 1, 1])
     seen ||= c.color.some((v, i) => i % 4 === 3 && v > 0)
-    for (let y = 0; y < h; y++) strip.set(c.color.subarray(y * w * 4, (y + 1) * w * 4), (y * w * frames.length + k * w) * 4)
+    for (let y = 0; y < h; y++) strip.set(c.color.subarray(y * w * 4, (y + 1) * w * 4), (((Math.floor(k / cols) * h + y) * cols + (k % cols)) * w) * 4)
   })
   if (!seen) return null
   edit?.(strip)
-  return { png: encodePngRgba(w * frames.length, h, Buffer.from(strip.buffer)).toString('base64'), w, h, ax: -x0, ay: -y0, frames: frames.length }
+  return { png: encodePngRgba(w * cols, h * rows, Buffer.from(strip.buffer)).toString('base64'), w, h, ax: -x0, ay: -y0, frames: frames.length, ...(rows > 1 && { cols }) }
 }
 
 const models = new WeakMap<NdsRom, Map<string, DsModel | null>>()

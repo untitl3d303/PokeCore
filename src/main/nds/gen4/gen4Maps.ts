@@ -113,6 +113,7 @@ export interface MapMatrix {
   zones: number[] | null // zone de chaque bloc (absent : toute la matrice est à la zone qui l'ouvre)
   altitudes: number[] | null
   lands: number[] // terrain de chaque bloc (land_data) ; 0xFFFF = vide
+  ground?: number // hauteur des cases sans plaque pour la couche haute (Monde Distorsion) ; absent : 0
 }
 
 export function parseMatrix(b: Buffer): MapMatrix {

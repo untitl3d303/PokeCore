@@ -1,12 +1,13 @@
 // Le Monde Distorsion vu à plat avec les modèles de la ROM : chaque mur, plafond ou étage haut est le terrain 3D regardé
 // bien en face, les dalles sont les modèles qu'elle pose dessus. Tables retrouvées par forme.
 import { parseBmd, type DsMeshPart, type DsModel } from '../../../shared/ds3d/mdl0'
-import { DW_NEED_CLEAR, DW_NEED_SET, DW_PLATFORM, type DwArt, type DwRide, type Spot } from '../../../shared/distortion'
+import { DW_NEED_CLEAR, DW_NEED_SET, DW_PLATFORM, panelCell, type DwArt, type DwRide, type Spot } from '../../../shared/distortion'
 import { encodePngRgba } from '../../pngRgba'
 import { overlayCount, readOverlay } from '../ndsOverlay'
 import { unpacked, type NdsRom } from '../ndsRom'
 
 import { readDistortion } from './gen4DistortionData'
+import { wallShift } from './gen4DistortionFit'
 import type { Face, Layout } from './gen4DistortionMap'
 import { instances, type Instance } from './gen4AnimBlock'
 import { LIFT, blockAltitude } from './gen4Heights'
@@ -18,6 +19,11 @@ const KINDS = 25 // modèles propres au Monde Distorsion
 const PORTAL = 24
 const isSlab = (kind: number): boolean => kind === 0 || (kind >= 2 && kind <= 19) // dalles (ni rochers ni lianes)
 const UNIT = 4096
+const RIM = 16 // l'image d'une surface déborde d'une case : sa bordure n'est pas coupée
+// Comme la couche haute du sol : ce qui dépasse la surface de plus de ABOVE pixels passe devant les personnages ;
+// au-delà de REACH, c'est une autre construction.
+const ABOVE = 12
+const REACH = 48
 
 interface Models {
   files: number[] // numéro de modèle -> fichier de l'archive des effets
@@ -170,27 +176,53 @@ export function shadowPicture(rom: NdsRom, turn: [number, number, number], scale
 }
 
 /** Les images posées sur le décor, du fond vers le dessus : surfaces dépliées, puis dalles et portail. */
+/** Une surface dépliée vue de face : son décor, puis à part ce qui dépasse devant les personnages. */
+function surfaceArt(f: Face, o: Spot, land: Instance[], cells: Set<string>): DwArt[] {
+  const view = viewOf(f, o)
+  const surface = f.kind === 3 ? 0 : 16
+  const lo = f.kind === 3 ? -96 : -40
+  const draw = (hi: number, shift: [number, number], pad: number): Canvas => {
+    const c = makeCanvas(-pad, -pad, f.w * 16 + pad * 2, f.h * 16 + pad * 2)
+    const moved: View = (x, y, z) => {
+      const [u, depth, v] = view(x, y, z)
+      return [u + shift[0], depth, v + shift[1]]
+    }
+    for (const i of land)
+      for (const part of i.p.model.parts) paint(c, flatten(part, i.pos, i.p.scale, moved, lo, hi, LIFT), i.p.model)
+    return c
+  }
+  // les murs seuls sont à caler (le plafond et les étages hauts tombent juste)
+  const wall = f.kind === 1 || f.kind === 2
+  const shift: [number, number] = wall ? wallShift(draw(surface + 8, [0, 0], RIM * 3), cells) : [0, 0]
+  const c = draw(surface + REACH, shift, RIM)
+  const out: DwArt[] = []
+  const at = { x: f.x * 16 - RIM, y: f.y * 16 - RIM }
+  const data = png(c)
+  if (data) out.push({ ...at, png: data })
+  c.height.forEach((h, i) => h > surface + ABOVE || (c.color[i * 4 + 3] = 0))
+  const top = png(c)
+  if (top) out.push({ ...at, png: top, top: true })
+  return out
+}
+
 export function distortionArt(rom: NdsRom, l: Layout, rides: DwRide[]): DwArt[] {
   const o = l.data.offset
   const out: DwArt[] = []
   const land = l.faces.length ? terrain(rom, l.data.zone) : []
-  for (const f of l.faces) {
-    const view = viewOf(f, o)
-    const c = makeCanvas(0, 0, f.w * 16, f.h * 16)
-    const [lo, hi] = f.kind === 3 ? [-96, 40] : [-40, 24]
-    // sur les murs, le terrain de la ROM est posé une case plus au sud que les cases marchables
-    const south = f.kind === 1 || f.kind === 2 ? 16 : 0
-    for (const i of land)
-      for (const part of i.p.model.parts) paint(c, flatten(part, [i.pos[0], i.pos[1], i.pos[2] - south], i.p.scale, view, lo, hi, LIFT), i.p.model)
-    const data = png(c)
-    if (data) out.push({ x: f.x * 16, y: f.y * 16, png: data })
-  }
+  l.faces.forEach((f, n) => {
+    const cells = new Set(l.dw.panels[n].walk.map((c) => `${(c % l.zone.width) - f.x},${Math.floor(c / l.zone.width) - f.y}`))
+    out.push(...surfaceArt(f, o, land, cells))
+  })
   const floor: Face = { kind: 0, x: 0, y: 0, w: l.dw.floor.w, h: l.dw.floor.h, bounds: { x: o.x, y: l.floorY, z: o.z, sx: l.dw.floor.w - 1, sy: 0, sz: l.dw.floor.h - 1 } }
   const faces = [...l.faces, floor]
   const add = (kind: number, at: Spot, extra: Partial<DwArt> = {}): void => {
     const f = faces.find((k) => holds(k, at))
     const image = f && piece(rom, f, o, kind, at)
-    if (image) out.push({ ...image, ...extra })
+    if (!image) return
+    // posé sur le sol : remonté comme lui
+    const up = f === floor ? l.dw.lift : 0
+    const stand = kind === PORTAL ? { stand: (f.y + panelCell(f.kind, f.bounds, at).row + 1) * 16 - up } : {}
+    out.push({ ...image, y: image.y - up, ...stand, ...extra })
   }
   for (const g of l.data.ghosts) if (isSlab(g.kind)) add(g.kind, g.at)
   for (const lift of l.data.lifts) {

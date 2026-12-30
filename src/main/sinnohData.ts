@@ -178,8 +178,8 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       sinnohAnim: sinnohAnimOf(images.anim),
       sinnohAnimPending: images.pending,
       daylight: gen4Daylight(rom, header.area),
-      // plat : rien ne passe devant le héros ; Verchamps : ce qui passe devant change avec l'eau (dsGym.art.relief)
-      topPngBase64: images.top && !base.dw && !gym?.art?.relief ? images.top.toString('base64') : null,
+      // Verchamps : ce qui passe devant change avec l'eau (dsGym.art.relief)
+      topPngBase64: images.top && !gym?.art?.relief ? images.top.toString('base64') : null,
       scenery: images.scenery.map((s) => ({ x: s.x, y: s.y, pngBase64: s.png.toString('base64'), topPngBase64: s.top ? s.top.toString('base64') : null }))
     }
     if (!johto && header.name === DIPLOMA_ZONE) map.dsDiploma = diplomaImages(rom, (await loadSave()).trainerName)

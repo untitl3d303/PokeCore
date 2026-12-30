@@ -15,8 +15,9 @@ const ARROW: Record<DwDir, [number, number][]> = {
 type Draw = { key: string; x: number; y: number }
 export type Placed = { image: CanvasImageSource; x: number; y: number }
 
-/** Cases qu'on foule et que ni le décor ni les images de la ROM ne couvrent, et la dalle la plus courante de ceux-ci. */
-function bare(shown: Placed[], collision: number[], width: number): { cells: number[]; stone: HTMLCanvasElement | null } {
+/** Cases qu'on foule et que ni le décor ni les images de la ROM ne couvrent, et la dalle la plus courante de ceux-ci.
+ *  `up` : pixels dont le décor d'une case est dessiné au-dessus d'elle. */
+function bare(shown: Placed[], collision: number[], width: number, up: (i: number) => number): { cells: number[]; stone: HTMLCanvasElement | null } {
   const height = Math.floor(collision.length / width)
   const canvas = document.createElement('canvas')
   canvas.width = width * TILE
@@ -29,10 +30,10 @@ function bare(shown: Placed[], collision: number[], width: number): { cells: num
   const seen = new Map<string, { n: number; x: number; y: number }>()
   for (let i = 0; i < width * height; i++) {
     if (collision[i] === 1) continue
-    const at = ((Math.floor(i / width) * TILE + 8) * canvas.width + (i % width) * TILE + 8) * 4
+    const at = ((Math.floor(i / width) * TILE + 8 - up(i)) * canvas.width + (i % width) * TILE + 8) * 4
     if (data[at + 3] < 128 || data[at] + data[at + 1] + data[at + 2] < 24) cells.push(i)
     else if (collision[i] === 0) {
-      const [x, y] = [(i % width) * TILE, Math.floor(i / width) * TILE]
+      const [x, y] = [(i % width) * TILE, Math.max(0, Math.floor(i / width) * TILE - up(i))]
       let key = ''
       for (let p = 0; p < TILE; p += 5) for (let q = 0; q < TILE; q += 5) key += data[((y + p) * canvas.width + x + q) * 4] + ','
       const tile = seen.get(key)
@@ -53,18 +54,19 @@ function bare(shown: Placed[], collision: number[], width: number): { cells: num
 
 export function panelArt(scene: Phaser.Scene, dw: DwData, shown: Placed[], collision: number[], width: number): Draw[] {
   const out: Draw[] = []
-  const draw = (id: string, ox: number, oy: number, w: number, h: number, paint: (c: CanvasRenderingContext2D) => void): void => {
+  const draw = (id: string, ox: number, oy: number, w: number, h: number, paint: (c: CanvasRenderingContext2D) => void, up = 0): void => {
     const key = `dw-${id}`
     if (scene.textures.exists(key)) scene.textures.remove(key)
     const tex = scene.textures.createCanvas(key, w * TILE, h * TILE)
     if (!tex) return
     paint(tex.context)
     tex.refresh()
-    out.push({ key, x: ox * TILE, y: oy * TILE })
+    out.push({ key, x: ox * TILE, y: oy * TILE - up })
   }
-  const { cells: found, stone } = bare(shown, collision, width)
+  const lifted = (i: number): number => (i % width < dw.floor.w && Math.floor(i / width) < dw.floor.h ? dw.lift : 0)
+  const { cells: found, stone } = bare(shown, collision, width, lifted)
   const missing = new Set(found)
-  const slabs = (id: string, ox: number, oy: number, w: number, h: number, cells: number[], water: Set<number>): void => {
+  const slabs = (id: string, ox: number, oy: number, w: number, h: number, cells: number[], water: Set<number>, up = 0): void => {
     if (!cells.length) return
     const set = new Set(cells)
     draw(id, ox, oy, w, h, (c) => {
@@ -87,12 +89,13 @@ export function panelArt(scene: Phaser.Scene, dw: DwData, shown: Placed[], colli
         if (y === 0 || (!set.has(i - width) && collision[i - width] === 1)) c.fillRect(px, py, TILE, 2)
         if (y === h - 1 || (!set.has(i + width) && collision[i + width] === 1)) c.fillRect(px, py + TILE - 3, TILE, 3)
       }
-    })
+    }, up)
   }
-  slabs('floor', 0, 0, dw.floor.w, dw.floor.h, [...missing].filter((i) => i % width < dw.floor.w), new Set())
+  slabs('floor', 0, 0, dw.floor.w, dw.floor.h, [...missing].filter((i) => i % width < dw.floor.w), new Set(), dw.lift)
   dw.panels.forEach((p, n) => slabs(`p${n}`, p.x, p.y, p.w, p.h, p.walk.filter((i) => missing.has(i)), new Set(p.water)))
 
-  const small = (id: string, x: number, y: number, paint: (c: CanvasRenderingContext2D) => void): void => draw(id, x, y, 1, 1, paint)
+  const small = (id: string, x: number, y: number, paint: (c: CanvasRenderingContext2D) => void): void =>
+    draw(id, x, y, 1, 1, paint, lifted(y * width + x))
   const marks = new Map<string, DwDir[]>()
   for (const j of dw.jumps) marks.set(`${j.x},${j.y}`, [...(marks.get(`${j.x},${j.y}`) ?? []), j.dir])
   for (const [cell, dirs] of marks) {

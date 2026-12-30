@@ -61,7 +61,7 @@ export function closeArenaBattle(): void {
 // Entrée dans un combat : terrain, sprites et anims Blanc 2 imposés (avant le premier dessin).
 function enter(p: Partial<ArenaBattleSnap>): void {
   set({ ...IDLE, ...p })
-  void window.api.arenaForceDs(true)
+  void window.api.arenaForceDs(true, getArena().state?.rules.gens ?? [])
 }
 
 const TEAM_WAIT_MS = 30_000

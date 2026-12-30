@@ -32,14 +32,16 @@ const OFF_GAME = new Set(['CAP', 'LGPE', 'Custom', 'Pokestar', 'Gigantamax'])
 export async function learnable(speciesName: string, gen: number): Promise<Set<string> | 'any'> {
   const fromOldGen = (src: string): boolean => Number(src[0]) <= gen
   const out = new Set<string>()
-  let sp = gameDex.species.get(speciesName)
+  // 6e et 7e : lues dans les données de leur génération, quelle que soit la partie
+  const dex = gen >= 6 ? (Dex.forGen(Math.min(LAST_GEN, gen)) as unknown as GameDex) : gameDex
+  let sp = dex.species.get(speciesName)
   for (let guard = 0; sp.exists && guard < 4; guard++) {
     if (sp.id === 'smeargle') return 'any' // Gribouille copie n'importe quelle attaque
-    let data = await gameDex.learnsets.get(sp.id)
-    if (!data.learnset && sp.baseSpecies !== sp.name) data = await gameDex.learnsets.get(toID(sp.baseSpecies))
+    let data = await dex.learnsets.get(sp.id)
+    if (!data.learnset && sp.baseSpecies !== sp.name) data = await dex.learnsets.get(toID(sp.baseSpecies))
     for (const [move, sources] of Object.entries(data.learnset ?? {})) if (sources.some(fromOldGen)) out.add(move)
     if (!sp.prevo) break
-    sp = gameDex.species.get(sp.prevo)
+    sp = dex.species.get(sp.prevo)
   }
   return out
 }

@@ -1,4 +1,5 @@
 // Panneau « Règles » de l'Arène : modifiable par l'hôte seulement, grisé pour les autres.
+import { useEffect, useState } from 'react'
 import { tr } from '@shared/lang/tr'
 import { ARENA_GENS, ruleGen, type ArenaRules } from '@shared/arena/rules'
 
@@ -31,6 +32,11 @@ export default function ArenaRulesPanel({ rules: r, canEdit: e, onChange }: Prop
     if (gens.length > 0) set({ gens })
   }
   const cup = r.format === 'cup4' || r.format === 'cup8'
+  // 6e et 7e : l'hôte ne les coche qu'avec la ROM Ultra-Soleil (il peut toujours les décocher)
+  const [ultra, setUltra] = useState(false)
+  useEffect(() => {
+    void window.api.battleStyleView?.().then((v) => setUltra(v.options.some((o) => o.id === 'ultra' && o.denied !== 'rom')))
+  }, [])
   return (
     <div className="arena-frame arena-rules">
       <div className="arena-rules-head">
@@ -45,7 +51,8 @@ export default function ArenaRulesPanel({ rules: r, canEdit: e, onChange }: Prop
       </div>
       <div className="arena-row">
         <span className="arena-k">{tr('Générations', 'Generations')}</span>
-        {ARENA_GENS.map((g) => <Opt key={g} on={r.gens.includes(g)} label={String(g)} edit={e} onClick={() => toggleGen(g)} />)}
+        {ARENA_GENS.map((g) => <Opt key={g} on={r.gens.includes(g)} label={String(g)} edit={e && (g < 6 || ultra || r.gens.includes(g))} onClick={() => toggleGen(g)} />)}
+        {e && !ultra && ARENA_GENS.length > 5 && <span className="arena-note">{tr('6 et 7 : ROM Ultra-Soleil ou Ultra-Lune', '6 and 7: Ultra Sun or Ultra Moon ROM')}</span>}
         <span className="arena-auto">→ {tr(`règles de combat gen ${ruleGen(r)}`, `gen ${ruleGen(r)} battle rules`)}</span>
       </div>
       <div className="arena-row">

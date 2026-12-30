@@ -61,7 +61,12 @@ export function drawShadow(mon: SkinMon, f: FrameInput, r: Renderer, map: Shadow
   gl.useProgram(program.handle)
   gl.uniformMatrix4fv(program.u('uLumiere'), false, k.matrix)
   gl.uniformMatrix4fv(program.u('uModel'), false, mon.matrix)
-  for (const p of mon.visiblePieces()) if (p.material.pass === 'opaque') mon.drawPiece(p, program, true)
+  for (const p of mon.visiblePieces()) {
+    if (p.material.pass !== 'opaque') continue
+    // une plume laisse le tri des faces en marche (skin.drawPiece)
+    gl.disable(gl.CULL_FACE)
+    mon.drawPiece(p, program, true)
+  }
   gl.depthFunc(gl.LEQUAL)
   return k
 }

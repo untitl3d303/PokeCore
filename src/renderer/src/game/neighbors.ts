@@ -91,7 +91,7 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
         await Promise.all(
           Object.entries(m.sprites ?? {}).map(async ([id, s]) => {
             const img = await decodeCached(s.pngBase64).catch(() => null)
-            if (img) sprites[Number(id)] = { image: img, width: s.width, height: s.height, frames: s.frames, still: s.still }
+            if (img) sprites[Number(id)] = { image: img, width: s.width, height: s.height, frames: s.frames, still: s.still, drop: s.drop, flat: s.flat }
           })
         )
         // arbres à baies de la voisine (Émeraude) : leur image selon la baie et le stade, pas celle d'un PNJ ; sol vide = rien de dessiné

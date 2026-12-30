@@ -71,6 +71,9 @@ export function drawShells(mon: SkinMon, fur: string, f: FrameInput, r: Renderer
   const tall = (mon.bounds.height * mon.place.scale * f.projection[5] * r.targets!.height) / 2 / Math.max(-at[2], 1)
   // moins de couches quand il est petit à l'écran, puis quand la machine peine
   const count = Math.round(SHELLS[fur][0] * Math.min(1, Math.max(0.4, tall / 900)) * mon.detail.shells)
+  // d'une couche à l'autre seul uPoil change : la matière n'est renvoyée que si le morceau précédent en avait une
+  // autre (l'ordre de dessin reste couche par couche, pour le mélange des transparences)
+  let sent: GpuMaterial | null = null
   for (let i = 1; i <= count; i++) {
     mon.shell = i / count
     for (const p of mon.visiblePieces()) {
@@ -78,13 +81,17 @@ export function drawShells(mon: SkinMon, fur: string, f: FrameInput, r: Renderer
       const x = mon.extra(m)
       if (!x || m.pass !== 'opaque' || !m.lit || /iris|paras/i.test(m.name) || x.type !== fur) continue
       using(m, x.shell, () => {
-        r.material(f, mon, m, glow, 0)
-        gl.enable(gl.BLEND)
-        gl.blendEquation(gl.FUNC_ADD)
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-        if (type === 'spectre') {
-          gl.depthMask(false)
-          gl.disable(gl.CULL_FACE)
+        if (sent === m) gl.uniform1f(m.program.u('uPoil'), mon.shell)
+        else {
+          sent = m
+          r.material(f, mon, m, glow, 0)
+          gl.enable(gl.BLEND)
+          gl.blendEquation(gl.FUNC_ADD)
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+          if (type === 'spectre') {
+            gl.depthMask(false)
+            gl.disable(gl.CULL_FACE)
+          }
         }
         r.triangles += mon.drawPiece(p, m.program, true)
       })

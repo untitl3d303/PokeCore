@@ -122,7 +122,7 @@ export function markOver(all: Stand[], tiles: Map<string, Tile>): Stand[] {
 }
 
 /** Cases occupables d'un bloc (portes comprises) ; `tiles` reçoit toutes les cases du bloc. */
-export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, altitude: number | undefined, tiles?: Map<string, Tile>): Stand[] {
+export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, altitude: number | undefined, tiles?: Map<string, Tile>, ground = 0): Stand[] {
   const plates = readPlates(rom, land)
   const alt = blockAltitude(altitude)
   const out: Stand[] = []
@@ -132,8 +132,8 @@ export function blockStands(rom: NdsRom, land: number, bx: number, bz: number, a
     tiles?.set(`${bx * 32 + tx},${bz * 32 + tz}`, t)
     if (t.blocked && tileKind(t.kind).type !== 'porte') return
     const hs = tileHeights(plates, tx, tz)
-    const low = (hs[0] ?? 0) + alt
-    const high = (hs[hs.length - 1] ?? 0) + alt
+    const low = (hs[0] ?? ground) + alt
+    const high = (hs[hs.length - 1] ?? ground) + alt
     out.push({ tx: bx * 32 + tx, tz: bz * 32 + tz, h: low, deck: high - low >= 16 ? high : null })
   })
   return out
@@ -161,7 +161,7 @@ export function renderBlock(rom: NdsRom, m: MapMatrix, bx: number, bz: number, a
   drawScene(rom, c, list)
   if (gappyArea(rom, areaAt(bz * m.width + bx))) fillGaps(c.color, BLOCK_PX, BLOCK_PX)
   const tiles = new Map<string, Tile>()
-  for (const b of near) stands.push(...blockStands(rom, b.land, b.x, b.z, m.altitudes?.[b.i], tiles))
+  for (const b of near) stands.push(...blockStands(rom, b.land, b.x, b.z, m.altitudes?.[b.i], tiles, m.ground))
   stands = markOver(stands, tiles)
   const top = topMask(c, stands)
   const set = new CellSet()

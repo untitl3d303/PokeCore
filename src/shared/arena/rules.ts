@@ -1,5 +1,6 @@
 // Règles d'une Arène (onglet Arène du lanceur) : choisies par celui qui la crée, envoyées à tous.
-// Pur et sans dépendance : utilisé par le lanceur, le réseau et le main (vérification des équipes).
+// Pur : utilisé par le lanceur, le réseau et le main (vérification des équipes).
+import { GEN7_PLAYABLE } from '../gen7Gate'
 
 export type ArenaFormat = 'single' | 'double' | 'multi' | 'cup4' | 'cup8' // multi = 2 joueurs contre 2 ; cup = tournoi
 export type ArenaSource = 'caught' | 'build' // monstres capturés dans une partie, ou créés dans l'éditeur
@@ -21,7 +22,7 @@ export interface ArenaRules {
   source: ArenaSource
   legitOnly: boolean // seulement des monstres capturés légitimes (voir legit.ts)
   banlist: boolean // bans de compétition (Uber de la génération des règles, objets et talents interdits)
-  gens: number[] // générations d'espèces autorisées (1 à 5), triées
+  gens: number[] // générations d'espèces autorisées (1 à 7), triées
   level: ArenaLevel
   teamSize: number // monstres apportés (1 à 6)
   pick: number // monstres choisis pour le combat après l'aperçu (1 à teamSize)
@@ -31,7 +32,8 @@ export interface ArenaRules {
   timer: ArenaTimer
 }
 
-export const ARENA_GENS = [1, 2, 3, 4, 5]
+/** 6 et 7 : montrées et jouées avec Ultra-Soleil seulement ; absentes si la porte est fermée */
+export const ARENA_GENS = GEN7_PLAYABLE ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5]
 export const MIN_RULE_GEN = 3 // les monstres du jeu ont talents, natures et objets : jamais de règles plus anciennes
 
 // Bans et clauses retirés du panneau (choix du joueur, step 507) : toujours coupés, champs gardés pour le réseau.
@@ -44,7 +46,7 @@ export const DEFAULT_ARENA_RULES: ArenaRules = {
   source: 'caught',
   legitOnly: true,
   banlist: false,
-  gens: [...ARENA_GENS],
+  gens: [1, 2, 3, 4, 5],
   level: 50,
   teamSize: 6,
   pick: 6,

@@ -636,7 +636,7 @@ export interface PreloadApi {
   arenaAct: (id: string, side: ArenaSide, action: BattleAction) => Promise<void> // id = combat (plusieurs à la fois en tournoi)
   arenaForfeit: (id: string, side: ArenaSide, reason: 'forfeit' | 'disconnect') => Promise<void>
   arenaStop: (id?: string) => Promise<void> // sans id : tous
-  arenaForceDs: (on: boolean) => Promise<void> // terrain, sprites et anims Blanc 2 imposés pendant un combat d'Arène
+  arenaForceDs: (on: boolean, gens?: number[]) => Promise<void> // Arène : images Blanc 2 en 2D ; générations cochées (3D)
   onArenaUpdate: (cb: (u: ArenaUpdate) => void) => () => void
   deleteSlot: (id: string) => Promise<void>
   openDevWindow: () => void

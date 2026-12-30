@@ -9,6 +9,7 @@ import { allSpecies7, dex7, items7, namesFrom, speciesDetail, speciesEntry } fro
 import { aiPlay } from './battle7Ai'
 import { presets7 } from './battle7Presets'
 import { registerBattle7ViewIpc } from './battle7View'
+import { registerBattleLikelyIpc } from './battleLikely'
 import { randomTeam } from './battle7Random'
 import { Battle7 } from './battle7Session'
 import { readySet, teamProblems } from './battle7Team'
@@ -45,6 +46,7 @@ function zMovesOf(item: string | undefined, moves: string[]): number[] {
 export function registerBattle7Ipc(): void {
   if (!GEN7_PLAYABLE) return
   registerBattle7ViewIpc()
+  registerBattleLikelyIpc()
   ipcMain.handle(IPC7.battle7Start, async (_e, o: Start7): Promise<Reply7> => {
     try {
       const level: AiLevel7 = o.level === 0 || o.level === 2 ? o.level : 1

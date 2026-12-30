@@ -82,7 +82,8 @@ export interface SpriteMeta {
   height: number
   frames: number
   still?: boolean // objet inanimé (Poké Ball, poupée...) : image 0 quelle que soit la direction, comme le jeu
-  drop?: number // pixels de l'image sous les pieds (grand plateau plat d'Unys)
+  drop?: number // pixels de l'image sous les pieds (grand plateau plat d'Unys, décor posé à plat de Sinnoh)
+  flat?: boolean // posé à plat sur le sol : toujours sous les personnages
 }
 
 export interface SpriteSheet extends SpriteMeta {

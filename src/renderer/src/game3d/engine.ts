@@ -5,7 +5,7 @@ import { Mon, type MonHost } from './mon'
 import { Remaster } from './remaster'
 import { tick } from './remaster/budget'
 import { Skins } from './remaster/mons/remaster'
-import { Renderer } from './renderer'
+import { Renderer, type FrameInput } from './renderer'
 import { Smoother } from './smoother'
 import { StageView } from './stageView'
 import type { Anchor, Camera, DecorMesh, EffectLayer, Lighting, MonAssets, MonPlacement, Quality, SceneOptions, ScreenPoint, StageSet, Stats, Vec3 } from './types'
@@ -26,6 +26,8 @@ export class Scene3DEngine {
   private raf = 0
   private lost = false
   private skins: Skins
+  /** dernière image dessinée : la chauffe d'un modèle reprend sa caméra et sa lumière */
+  private last: FrameInput | null = null
   private cpuMs = 0
   private view: Float32Array = new Float32Array(16)
   private projection: Float32Array = new Float32Array(16)
@@ -55,7 +57,9 @@ export class Scene3DEngine {
     const create = options.createWorker === undefined ? () => new Worker(new URL('./subdivWorker.ts', import.meta.url), { type: 'module' }) : options.createWorker
     this.smoother = new Smoother(create)
     this.host = { gl, program: (k, v, f, a) => this.renderer.program(k, v, f, a), smoother: this.smoother, changed: () => {} }
-    this.skins = new Skins(this.host)
+    this.skins = new Skins(this.host, (mon) => {
+      if (this.last && !this.lost) this.renderer.rehearse(this.last, mon)
+    })
     canvas.addEventListener('webglcontextlost', this.onLost)
     canvas.addEventListener('webglcontextrestored', this.onRestored)
   }
@@ -100,6 +104,21 @@ export class Scene3DEngine {
   /** prépare la matière refaite d'un modèle avant son entrée (`now` : il entre bientôt, avant les autres) */
   prepare(assets: MonAssets, now = false): void {
     if (this.quality === 'enhanced' && !this.lost) this.skins.warm(assets, now)
+  }
+
+  /** comme prepare, pour un modèle qu'on verra peut-être ; se termine quand il est prêt */
+  async ahead(assets: MonAssets): Promise<void> {
+    if (this.quality === 'enhanced' && !this.lost) await this.skins.ahead(assets)
+  }
+
+  /** vrai tant que rien de la scène n'est à l'écran : la préparation ne s'interrompt plus pour lui */
+  set covered(v: boolean) {
+    this.skins.covered = v
+  }
+
+  /** la préparation demande avant chaque étape si elle peut avancer sans se voir */
+  set calm(quiet: () => boolean) {
+    this.skins.calm = quiet
   }
 
   /** entre deux combats : garde au plus `keep` modèles refaits, les derniers sortis */
@@ -243,7 +262,7 @@ export class Scene3DEngine {
     // un terrain refait compte déjà les images ; sinon c’est ici
     if (!this.stage?.art && drawn.some((m, i) => m !== mons[i])) tick()
     this.renderer.frame(
-      {
+      (this.last = {
         mons: drawn,
         decor: this.decor,
         stage: this.stage,
@@ -264,7 +283,7 @@ export class Scene3DEngine {
           for (const layer of this.layers)
             layer.draw({ gl: this.gl, view: this.view, projection: this.projection, width, height, time: this.time, anchor: (id, a) => this.anchor(id, a) })
         }
-      },
+      }),
       width,
       height
     )

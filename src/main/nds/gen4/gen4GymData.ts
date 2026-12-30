@@ -1,19 +1,20 @@
 // Données des mécanismes d'arène : évènements de la zone et tables du module de code des arènes, retrouvées
 // par leur forme (jamais par adresse).
-import { GYM_GATES, type GymData, type GymGear, type GymMechanism } from '../../../shared/sinnohGym'
+import { GYM_GATES, type GymData, type GymGear, type GymMechanism, type GymSwitch } from '../../../shared/sinnohGym'
 import { g3dBlocks } from '../../../shared/ds3d/g3d'
 import { parseBmd } from '../../../shared/ds3d/mdl0'
 import { parseTex0 } from '../../../shared/ds3d/tex0'
 import { overlayCount, readOverlay } from '../ndsOverlay'
 import { unpacked, type NdsRom } from '../ndsRom'
 import { zoneCamera } from './gen4Ambience'
+import { landScene } from './gen4Area'
 import { readEvents, type Person } from './gen4Events'
 import { buttonSpecs, swingSpecs } from './gen4GymAnim'
-import { BUILD, EFFECTS, gymArt, gymModel, modelNamed, spinX, type Frame, type PieceSpec } from './gen4GymArt'
+import { BUILD, EFFECTS, flatPiece, gymArt, gymModel, modelNamed, spinX, spinY, type Frame, type PieceSpec } from './gen4GymArt'
 import { clueCells, gymLamp } from './gen4GymLamp'
 import { blockAltitude, heightsAt, readPlates, tileHeights } from './gen4Heights'
 import { readMatrix, readZoneHeaders } from './gen4Maps'
-import { readZone } from './gen4Zone'
+import { readZone, zoneBlocks } from './gen4Zone'
 
 export interface GymTables {
   clock: string[]
@@ -145,6 +146,19 @@ function gearsOf(rom: NdsRom, room: number): GymGear[] {
   })
 }
 
+/** Boutons de Rivamar : posés dans le terrain, au milieu des roues ; la roue dessinée par-dessus les cacherait. */
+function switchesOf(rom: NdsRom, zone: number): GymSwitch[] {
+  const header = readZoneHeaders(rom)[zone]
+  const { originX, originZ } = readZone(rom, header)
+  return zoneBlocks(readMatrix(rom, header.matrix), zone).flatMap((b) =>
+    landScene(rom, b.land, header.area).flatMap((p) =>
+      p.prop === undefined || !p.model.name.startsWith('gym_switch')
+        ? []
+        : [{ piece: `switch${p.prop}`, x: (b.x * 32 + 16 - originX) * 16 + p.pos[0], z: (b.z * 32 + 16 - originZ) * 16 + p.pos[2], h: p.pos[1] }]
+    )
+  )
+}
+
 export function gymTables(rom: NdsRom): GymTables | null {
   let found = cache.get(rom)
   if (found !== undefined) return found
@@ -172,14 +186,26 @@ export function findGears(code: Buffer, ids: number[]): number[][][] {
 }
 
 const GEARS = ['gym_gear01', 'gym_gear01_2', 'gym_gear02', 'gym_gear02_2', 'gym_gear03', 'gym_gear03_2', 'gym_gear04', 'gym_gear04_2']
-const TURN = Array.from({ length: 64 }, (_, k): Frame => ({ spin: spinX((k * Math.PI) / 32) }))
+// un pas du jeu (64 par tour) : autour de l'axe est-ouest (roues dressées) ou de la verticale (roues couchées)
+const turns = (spin: typeof spinX): Frame[] => Array.from({ length: 64 }, (_, k) => ({ spin: spin((k * Math.PI) / 32) }))
+const TURN = turns(spinX)
+const FLAT_TURN = turns(spinY)
 
 /** Images d'une arène : modèles retrouvés par leur nom (ou par la table du jeu) et bruitages. */
 function artFor(rom: NdsRom, data: GymMechanism): GymData['art'] {
   const fx = (name: string, frames?: Frame[]): PieceSpec => [EFFECTS, name, frames]
   const prop = (name: string | number, frames?: Frame[]): PieceSpec => [BUILD, name, frames]
   switch (data.kind) {
-    case 'eterna': return gymArt(rom, { hour: prop('gym04_hari_s'), minute: prop('gym04_hari_l'), jet: fx('gym04_hunsui') }, ['clock', 'clockEnd'])
+    case 'eterna': {
+      const art = gymArt(rom, { jet: fx('gym04_hunsui') }, ['clock', 'clockEnd'])
+      for (const [key, name] of [['hour', 'gym04_hari_s'], ['minute', 'gym04_hari_l']]) {
+        const file = modelNamed(rom, BUILD, name)
+        const model = file < 0 ? null : gymModel(rom, BUILD, file)
+        const piece = model && flatPiece(model)
+        if (piece) art.pieces[key] = piece
+      }
+      return art
+    }
     case 'pastoria': return gymArt(rom, { water: prop('r04_w'), ...buttonSpecs(rom) }, ['water'])
     case 'veilstone': return gymArt(rom, { bag: fx('gym07_sandbag'), tire: fx('gym07_woodbox0'), ...swingSpecs(rom) }, ['kick', 'slide', 'hit', 'topple'])
     case 'canalave': {
@@ -189,7 +215,8 @@ function artFor(rom: NdsRom, data: GymMechanism): GymData['art'] {
     }
     case 'sunyshore': {
       const specs: Record<string, PieceSpec> = {}
-      for (const g of data.gears) specs[g.piece] = prop(Number(g.piece.slice(4).split('v')[0]), g.vertical ? TURN : undefined)
+      for (const g of data.gears) specs[g.piece] = prop(Number(g.piece.slice(4).split('v')[0]), g.vertical ? TURN : FLAT_TURN)
+      for (const s of data.switches) specs[s.piece] = prop(Number(s.piece.slice(6)))
       return gymArt(rom, specs, ['gear'])
     }
     case 'snowpoint': {
@@ -304,5 +331,5 @@ function gymMechanism(rom: NdsRom, zone: number): GymMechanism | undefined {
   if (city === '7') return { kind: 'veilstone', table: t.veil, bags: t.bags, tires: t.tires }
   const r = Number(room) - 1
   const south = Math.max(...events.doors.map((d) => local(d)[1]))
-  return { kind: 'sunyshore', room: r, entrance: south, ...t.rooms[r], gears: gearsOf(rom, r) }
+  return { kind: 'sunyshore', room: r, entrance: south, ...t.rooms[r], gears: gearsOf(rom, r), switches: switchesOf(rom, zone) }
 }

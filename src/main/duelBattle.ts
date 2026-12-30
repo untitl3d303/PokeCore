@@ -7,7 +7,7 @@ import { msg } from './gameLang'
 import { BattleStreams, Dex, Teams, type Side as SimSide } from '@pkmn/sim'
 import type { BattleAction, BattleEvent, BattleMon, BattleView, PartyMember, StatusId } from '@shared/battle'
 import type { StoredMon } from '@shared/mon'
-import { formOf } from '@shared/unown'
+import { formOf, UNOWN_NUM } from '@shared/unown'
 import type { MonLook } from '@shared/monLook'
 import { monToken, type DuelEndReason, type Side } from '@shared/coop/duel'
 import { fillText, fillTrainerText, type BattleTexts } from '@shared/battleTexts'
@@ -82,6 +82,12 @@ function parseReq(chunk: string): Req | null {
   return null
 }
 
+// Apparence au départ : lettre de Zarbi, ou forme de l'espèce (Alola, appareils de Motisma...)
+function startLook(sp: { id: string; num: number; forme: string }, form: number | undefined): MonLook | undefined {
+  if (form) return { form }
+  return sp.forme && sp.num !== UNOWN_NUM ? { forme: sp.id } : undefined
+}
+
 // Inverse p1 <-> p2 dans une ligne du journal (vue de l'invité).
 export function swapSides(parts: string[]): string[] {
   return parts.map((p) => (/^p[12][ab]?(:|$)/.test(p) ? (p[1] === '1' ? 'p2' : 'p1') + p.slice(2) : p))
@@ -128,7 +134,8 @@ export class PvpSession {
     kind: PvpKind = 'single' // le format doit aller avec (doubles / multi)
   ) {
     applyFairyChart() // la résistance de l'Acier au type Fée suit les générations cochées
-    if (/^gen7/.test(format)) this.dex = Dex.forGen(7) as unknown as typeof gbaDex // duel aux règles d'Ultra-Soleil
+    const modern = /^gen([67])/.exec(format)
+    if (modern) this.dex = Dex.forGen(Number(modern[1])) as unknown as typeof gbaDex // règles de 6e ou 7e génération
     this.multi = kind === 'multi'
     this.doubles = kind !== 'single'
     this.n = this.multi ? 4 : 2
@@ -174,7 +181,7 @@ export class PvpSession {
       for (const p of team) {
         const sp = gbaDex.species.get(p.species)
         // nom d'espèce en jeton : chaque joueur le traduit avec sa ROM (untoken)
-        this.meta.set(`${side}|${p.uid}`, { species: sp.id, label: p.nickname || monToken(sp.num), dexNum: sp.num, look: formOf(sp.num, p) ? { form: formOf(sp.num, p) } : undefined, shiny: p.shiny, gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined })
+        this.meta.set(`${side}|${p.uid}`, { species: sp.id, label: p.nickname || monToken(sp.num), dexNum: sp.num, look: startLook(sp, formOf(sp.num, p)), shiny: p.shiny, gender: p.gender === 'M' || p.gender === 'F' ? p.gender : undefined })
       }
     })
     for (let v = 0; v < this.n; v++) {
@@ -282,6 +289,7 @@ export class PvpSession {
   }
 
   private wantMega: boolean[] = []
+  noMega = false // Arène
 
   /** « mega » demandé avec l'attaque : ajouté à la commande de cette place (le simulateur refuse s'il ne le peut pas) */
   private mega(side: number, cmd: string): string {
@@ -436,7 +444,7 @@ export class PvpSession {
     const view = this.views[v]
     const t = this.teamOf(v)
     const own = this.multi ? this.core.battle?.sides[v]?.active[0] : this.core.battle?.sides[v]?.active[this.doubles ? (this.queues[v]?.current() ?? 0) : 0]
-    view.canMega = !view.waiting && !view.mustSwitch && !!own?.canMegaEvo
+    view.canMega = !this.noMega && !view.waiting && !view.mustSwitch && !!own?.canMegaEvo
     view.player = this.activeMon(t)
     view.foe = this.activeMon(1 - t)
     if (this.doubles) {

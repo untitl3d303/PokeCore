@@ -13,6 +13,7 @@ import { AnimPacker, decodeCells, encodeCells, type PackedAnim } from './gen4Ani
 import { BLOCK_PX, renderBlock, type BlockImage } from './gen4Render'
 import { zoneBlocks } from './gen4Zone'
 import { isUnderZone, UNDER_ZONE, underBlockOf } from '../../../shared/sinnohUnder'
+import { isGen4Distortion } from '../../../shared/gen4Songs'
 
 /** À augmenter quand le dessin change : les anciens fichiers ne sont plus relus. */
 export const SINNOH_IMAGES_VERSION = 12
@@ -55,6 +56,7 @@ export function blockKey(c: Ctx, bx: number, bz: number): string {
       const there = x >= 0 && z >= 0 && x < c.m.width && z < c.m.height && c.m.lands[i] !== EMPTY
       around.push(there ? `${c.m.lands[i]},${c.areaAt(i)},${c.m.altitudes?.[i] ?? 0}` : 'x')
     }
+  if (c.m.ground !== undefined) around.push(`sol ${c.m.ground}`) // autre couche haute : ses propres fichiers
   return createHash('sha1').update(around.join(';')).digest('hex').slice(0, 20)
 }
 
@@ -177,7 +179,9 @@ export function planOf(rom: NdsRom, cacheDir: string, zone: number): Plan {
   const under = isUnderZone(zone) // Souterrain : un bloc de la matrice, ses voisins autour
   const header = zonesOf(rom)[under ? UNDER_ZONE : zone]
   if (!header) throw new Error(`zone inconnue : ${zone}`)
-  const m = readMatrix(rom, header.matrix)
+  const read = readMatrix(rom, header.matrix)
+  // Monde Distorsion : ses sols sans plaque sont à 16, sinon la couche haute prend le sol et cache les pieds
+  const m = isGen4Distortion(zone) ? { ...read, ground: 16 } : read
   const at = under ? underBlockOf(zone) : null
   // Souterrain : zoneBlocks donne tous les blocs de sa matrice, on ne garde que celui de la carte
   const own = zoneBlocks(under ? { ...m, zones: null } : m, zone).filter((b) => !at || (b.x === at.x && b.z === at.z))

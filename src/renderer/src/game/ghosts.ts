@@ -46,6 +46,7 @@ interface Ghost {
 // Les positions reçues (réseau irrégulier, surtout par le relais) sont mises en FILE et jouées pas à pas :
 // un pas n'est jamais coupé, un retard est rattrapé en accélérant, un saut de plusieurs cases est instantané.
 export class GhostLayer {
+  view?: (dir: GhostState['dir'], x: number, y: number) => GhostState['dir'] // direction à dessiner (Monde Distorsion)
   private items = new Map<string, Ghost>()
   private elevAt: (x: number, y: number) => number = () => 3 // hauteur d'une case de la carte affichée (MapScene)
 
@@ -145,6 +146,7 @@ export class GhostLayer {
       const ref: { g?: Ghost } = {}
       const st = (): PlayerState | undefined => ref.g?.last
       const pet = new Follower(this.scene, sprite, s.x, s.y, s.dir, false, () => !st()?.surf && !st()?.bike && !st()?.spectator, () => (st()?.pet ? picKey(st()!.pet!, st()!.petForm) : null), false, () => ({ female: !!st()?.petFemale, shiny: !!st()?.petShiny }))
+      pet.view = (d, x, y) => this.view?.(d, x, y) ?? d
       const ng: Ghost = { surf: !!s.surf, sprite, label, last: s, queue: [], flip: false, walking: false, pet, at: { x: s.x, y: s.y }, z: this.startZ(s.x, s.y) }
       ref.g = ng
       pet.applyDex()
@@ -259,8 +261,9 @@ export class GhostLayer {
     this.scene.tweens.add({ targets: g.label, x: px, y: py - 22, duration })
   }
 
-  private pose(g: Ghost, s: GhostState, walk: 0 | 1 | null, run = false): void {
+  private pose(g: Ghost, state: GhostState, walk: 0 | 1 | null, run = false): void {
     if (!g.sprite.active) return
+    const s = this.view ? { ...state, dir: this.view(state.dir, state.x, state.y) } : state
     g.sprite.setFlipX(s.dir === 'right')
     const kind = ghostSheet(s, !!this.surfSheet, !!this.bikeSheet, !!this.diveSheet)
     const ride = kind === 'dive' ? this.diveSheet : kind === 'surf' ? this.surfSheet : kind === 'bike' ? this.bikeSheet : null

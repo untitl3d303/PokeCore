@@ -34,7 +34,7 @@ function once<T extends object>(input: T | null, make: (input: T, data: Gen7Data
 }
 
 export const with7Names = (names: GameNames | null): GameNames | null =>
-  once(names, (n, d) => ({ ...n, species: over(n.species, d.names, GEN7_FIRST), moves: fill(over(n.moves, d.moves, 560), d.allMoves), dsAbilities: over(n.dsAbilities, d.abilities, 165) }))
+  once(names, (n, d) => ({ ...n, species: over(n.species, d.names, GEN7_FIRST), moves: fill(over(n.moves, d.moves, 560), d.allMoves), dsAbilities: over(n.dsAbilities, d.abilities, 165), dsItems: fill(n.dsItems ?? [], d.allItems) }))
 
 export const with7Growth = (g: GrowthData | null): GrowthData | null => once(g, (growth, d) => withDsGrowth(growth, d.species, GEN7_FIRST))
 

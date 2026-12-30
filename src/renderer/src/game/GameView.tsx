@@ -81,6 +81,7 @@ import { itemFromDs } from '@shared/sinnohItems'
 import { JOURNAL_ITEM_DS } from '@shared/sinnohJournal'
 import { VsSeekerField } from './vsSeekerField'
 import { capWait } from '@shared/scriptGuards'
+import { arriveNpcSpots, keepNpcSpots, type MapRef } from '@shared/npcSpots'
 import { playScriptCry, playScriptSound, waitScriptSound } from './scriptSounds'
 import { megaAfterScript, megaBefore } from './megaGift'
 import { FLAG_PENDING_EGG, HEAL_PARTY_SPECIAL, MAIN_SPECIALS, ROM_SPECIALS, type DaycareTick } from '@shared/daycare'
@@ -96,7 +97,7 @@ import { fluteFromRate } from '@shared/wild'
 import type { ScriptIR } from '@shared/scriptIr'
 import { coordScriptAt, coordWeatherAt, frameScript, signScriptAt, warpScript } from '@shared/eventTrigger'
 import type { MapEvents } from '@shared/mapEvents'
-import { host as host3d, unhost as unhost3d } from './battle3d/prelude'
+import { calmWhen, expect as expect3d, host as host3d, unhost as unhost3d, warmUp } from './battle3d/prelude'
 import BattleScreen from './BattleTransition'
 import { setMapCanvas } from './transitionDraw' // transition d'entrée en combat, puis l'écran de combat
 import PcScreen from './PcScreen'
@@ -374,6 +375,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const [audioPct, setAudioPct] = useState(0)
   const [audioOk, setAudioOk] = useState(false)
   const [sceneOk, setSceneOk] = useState(false)
+  const [warm3d, setWarm3d] = useState(false) // combats 3D préparés à l'ouverture (ou rien à préparer)
   useEffect(() => {
     let alive = true
     void audio.whenReady((d, t) => alive && setAudioPct(t ? d / t : 1)).then(() => alive && setAudioOk(true))
@@ -519,21 +521,45 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   const destRef = useRef<Dest | null>(null)
   destRef.current = dest
   // les combats en 3D se préparent dès que la carte est là, et la scène reste jusqu'à la fin de la partie
+  const lead3d = async () => {
+    const lead = (await window.api.getTeam()).find((m) => m.hp > 0 && !m.egg)
+    return lead ? [{ dexNum: lead.dex, shiny: lead.shiny, gender: lead.gender === 'N' ? undefined : lead.gender }] : []
+  }
+  // les adversaires possibles de la carte affichée
+  const likely3d = () => {
+    const { group, index } = destRef.current!
+    const scripts = res0.current?.scriptIr?.scripts
+    const trainers = mapObjects.current.flatMap((o) => {
+      const id = o.trainer ? scripts?.[String(o.script)]?.find((i) => i[0] === 'trainerbattle')?.[2] : undefined
+      return typeof id === 'number' ? [id] : []
+    })
+    return window.api.battle7.likely(group, index, trainers)
+  }
   const mapOpen = dest !== null
   useEffect(() => {
     if (!mapOpen) return
+    calmWhen(() => isDialogOpen() || isPaused() || (sceneRef.current?.resting() ?? true))
     const t = setTimeout(() => {
       const { group, index } = destRef.current!
-      void host3d({ group, index, onTallGrass: false }, async () => {
-        const lead = (await window.api.getTeam()).find((m) => m.hp > 0 && !m.egg)
-        return lead ? [{ dexNum: lead.dex, shiny: lead.shiny, gender: lead.gender === 'N' ? undefined : lead.gender }] : []
-      })
+      void host3d({ group, index, onTallGrass: false }, lead3d)
     }, 600)
     return () => {
       clearTimeout(t)
       unhost3d()
     }
   }, [mapOpen])
+  // à l'ouverture de la partie, l'écran de chargement reste le temps de la préparation (pas aux changements de carte)
+  useEffect(() => {
+    if (!sceneOk || warm3d) return
+    const { group, index } = destRef.current!
+    void warmUp({ group, index, onTallGrass: false }, lead3d, likely3d).then(() => setWarm3d(true))
+  }, [sceneOk])
+  // ensuite, les autres adversaires, puis ceux de chaque nouvelle carte, quand le joueur ne bouge pas
+  useEffect(() => {
+    if (dest === null || !warm3d) return
+    const t = setTimeout(() => void expect3d(likely3d), 1500)
+    return () => clearTimeout(t)
+  }, [dest?.group, dest?.index, warm3d])
   const flySlot = useRef(6)
   // Régis : le mur s'ouvre (cases de la ROM, drapeau gardé, bruit du coup)
   const openRegiWall = async (e: PuzzleEffect): Promise<void> => {
@@ -785,6 +811,10 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
 
   async function playScript(ir: ScriptIR, entry: number, silent: boolean, facePlayer: () => void, talked?: number): Promise<number> {
     const state = await loadStory()
+    const touched = new Map<number, MapRef>() // PNJ bougés par ce script, et sur quelle carte (shared/npcSpots)
+    const touch = (id: number): void => {
+      if (!silent && destRef.current) touched.set(id, destRef.current)
+    }
     if (sceneRef.current) state.vars[0x800c] = sceneRef.current.facingCode() // VAR_FACING : les scènes du Prof. en dépendent (où arrive le rival...)
     if (talked !== undefined) state.vars[0x800f] = talked // VAR_LAST_TALKED : l'objet à qui on parle (removeobject 0x800F...)
     let shown = 0
@@ -869,12 +899,14 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       waitButton: () => (silent ? Promise.resolve() : waitDialogButton()),
       closeText: () => closeScriptDialog(),
       moveObject: (target, acts) => {
+        touch(target)
         if (!silent) sceneRef.current?.moveObject(target, acts)
       },
       petOut: async () => (await sceneRef.current?.petOut()) ?? false,
       waitMovement: (target) => (silent ? Promise.resolve() : capWait(sceneRef.current?.waitMovement(target), 20000, 'waitmovement')),
       objectFlag: (id) => (sceneRef.current?.isCarried(id) ? 0 : curObjects.current.find((o) => o.localId === id)?.flag ?? 0), // bateau venu d'une autre carte : pas de drapeau d'ici
       showObject: (id, v) => {
+        touch(id)
         // objet à image variable (240-255) : addobject prend l'image de la variable 0x4010+n du moment (adversaire de la Tente)
         const raw = curObjects.current.find((o) => o.localId === id)?.graphicsId ?? 0
         const gfx = v && raw >= 240 && raw <= 255 ? state.vars[0x4010 + raw - 240] : undefined
@@ -884,6 +916,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         else sceneRef.current?.showObject(id, v, look ?? gfx)
       },
       setObjectHome: (id, home) => {
+        touch(id)
         if (silent) stageOps.current.push({ k: 'home', id, home })
         else sceneRef.current?.setObjectHome(id, home)
       },
@@ -902,6 +935,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       gender: () => (getMapRegion() === 'sinnoh' ? (res0.current?.heroGirl ? 1 : 0) : worldGender(bikeGirl(), getMapRegion(), heroPronoun())),
       pronoun: () => res0.current?.heroPronoun ?? heroPronoun() ?? ((getMapRegion() === 'sinnoh' ? res0.current?.heroGirl : bikeGirl()) ? 1 : 0),
       setObjectPos: (id, x, y) => {
+        touch(id)
         if (silent) stageOps.current.push({ k: 'pos', id, x, y })
         else sceneRef.current?.setObjectPos(id, x, y)
       },
@@ -911,6 +945,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         if (placed?.length && at) state.rotSpots = addRotSpots(state.rotSpots, at.group, at.index, placed) // rangé avec l'histoire à la fin du script
       },
       turnObject: (t, d) => {
+        touch(t)
         if (silent) stageOps.current.push({ k: 'turn', target: t, dir: d })
         else sceneRef.current?.turnObject(t, d)
       },
@@ -1615,6 +1650,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       sceneRef.current?.setScriptHold(false) // Sinnoh : script qui continuait après un changement de carte
       sceneRef.current?.ensureVisible() // un fondu laissé à moitié ne doit pas laisser l'écran noir
     }
+    // jeux DS : la place des PNJ bougés est écrite avec l'histoire, une fois leurs marches finies
+    const here = destRef.current
+    if (here && sceneRef.current && getMapRegion() === 'sinnoh' && !inUnys()) await keepNpcSpots(state, here, touched, sceneRef.current)
     await window.api.setStory(state)
     setMapCard(hasJohtoMapCard(getPlayRegion(), state.vars)) // getMapRegion range Johto avec Sinnoh
     // Sinnoh, après la Ligue : les objets d'évènement arrivent une seule fois, annoncés à la fin du premier échange
@@ -2223,8 +2261,8 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
   }, [choice])
 
   useEffect(() => {
-    setControlsPaused(scriptScreen || quitAsk || (!!hofPopup && !ending) || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || catchRecap !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || bagChoose !== null || dexOpen || badgeFlags !== null || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
-  }, [catchRecap, scriptScreen, quitAsk, quitFor, hofPopup, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, bagChoose, dexOpen, badgeFlags, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen])
+    setControlsPaused((sceneOk && !warm3d) || scriptScreen || quitAsk || (!!hofPopup && !ending) || !!quitFor || inviteOpen || roomPaused || spectating || settingsOpen || battleOpen || ending !== null || trainerFight !== null || scriptedWild !== null || nicknameFor !== null || catchRecap !== null || hatching !== null || pcOpen || !!pcItems || teamOpen || teamPick !== null || bagOpen || bagChoose !== null || dexOpen || badgeFlags !== null || mapHere !== undefined || shop !== null || menu !== null || choice !== null || tradeOpen || duelOpen)
+  }, [catchRecap, scriptScreen, quitAsk, quitFor, hofPopup, inviteOpen, roomPaused, spectating, settingsOpen, battleOpen, pcOpen, pcItems, teamOpen, bagOpen, bagChoose, dexOpen, badgeFlags, mapHere, shop, menu, choice, trainerFight, scriptedWild, nicknameFor, hatching, teamPick, ending, tradeOpen, duelOpen, sceneOk, warm3d])
 
   // PvP automatique : murs entre deux joueurs vérifiés sur la carte affichée
   useEffect(() => {
@@ -2463,7 +2501,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         const metaData = mt && metaImg ? { image: metaImg, ids: mt.ids, coll: mt.coll, beh: mt.beh } : null
         const sprites: Record<number, SpriteImage> = {}
         spriteList.forEach(([key, s], i) => {
-          sprites[Number(key)] = { image: spriteImgs[i], width: s.width, height: s.height, frames: s.frames, still: s.still, drop: s.drop }
+          sprites[Number(key)] = { image: spriteImgs[i], width: s.width, height: s.height, frames: s.frames, still: s.still, drop: s.drop, flat: s.flat }
         })
         berryField.current = await loadBerryField(m.objects ?? [], m.scriptIr?.scripts)
         if (berryField.current) Object.assign(sprites, berryField.current.sprites)
@@ -2511,6 +2549,9 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
         const area = inUnys() ? unysEnterArea((await loadStory()).vars, res.map.unysRuins, !!res.map.dark) : null
         if (area?.changed) await window.api.setStory(await loadStory())
         enterMapFlash(!!res.map.dark, res.map.darkRadii, area?.lit) // obscurité de la grotte, avant les scripts (setflashlevel peut la changer)
+        // jeux DS : PNJ bougés par un script, rejoués à la reprise seulement (avant l'effacement des variables locales)
+        const spots = getMapRegion() === 'sinnoh' && !inUnys() ? arriveNpcSpots(await loadStory(), here, { resumed: !entered, platinum: getPlayRegion() === 'sinnoh', player: here.spawn }) : null
+        if (spots?.forgot) await window.api.setStory(await loadStory())
         clearTempFieldData(await loadStory())
         if (entered && denArrive((await loadStory()).vars)) await window.api.setStory(await loadStory()) // Ébènelle : plateformes à leur place
         dsRoadArrive(await loadStory(), newMap) // piste cyclable de Platine : finie en changeant de carte
@@ -2542,6 +2583,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
           }
         }
         arrivalTile.current = null
+        if (spots) stageOps.current.push(...spots.ops) // après les scripts d'arrivée, avant la scène
         // musique retenue (par la partie ou par les scripts de la carte) : elle remplace celle de la carte
         const kept = (await loadStory()).savedMusic
         if (kept !== undefined) {
@@ -3164,7 +3206,7 @@ export default function GameView({ onExit, coop, quitFor, onCancelQuitFor, onInv
       {starterCase && <StarterCaseScreen data={starterCase.data} onDone={starterCase.done} onFail={() => starterCase.done(null)} />}
       {johtoCase && <JohtoStarterCaseScreen data={johtoCase.data} onDone={johtoCase.done} onFail={() => johtoCase.done(null)} />}
       {(intro?.kind === 'rowan' || intro?.kind === 'johto') && <RowanIntro data={intro} onDone={(r) => void finishIntro(r)} onFail={() => void window.api.getSaveStatus().then(enterFrom)} />}
-      {!intro && !error && !(audioOk && sceneOk) && <LoadingScreen pct={audioOk ? 1 : audioPct} />}
+      {!intro && !error && !(audioOk && sceneOk && warm3d) && <LoadingScreen pct={audioOk ? 1 : audioPct} />}
       <div ref={host} className="h-full w-full" />
       <div className={`absolute left-3 top-3 hud-bar flex gap-2 [&>.px-3>svg]:h-5 [&>.px-3>svg]:w-5 ${spectating || bareScreen ? 'hidden' : ''}`}>
         <button

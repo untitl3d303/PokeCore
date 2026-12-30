@@ -1,8 +1,11 @@
 // Monde Distorsion à l'écran : murs et plafonds dépliés à côté du sol (images de la ROM) sur le ciel du lieu, héros
 // couché ou tête en bas dessus, sauts d'une surface à l'autre, rochers qui tombent, personnages selon l'avancée.
 import Phaser from 'phaser'
-import { DW_PROGRESS_VAR, dwRideOpen, dwWhere, PANEL_ANGLE, type DwArt, type DwCloud, type DwData, type DwDir } from '@shared/distortion'
+import { DW_PROGRESS_VAR, dwRideOpen, dwWhere, PANEL_ANGLE, seenDir, type DwArt, type DwCloud, type DwData, type DwDir } from '@shared/distortion'
+import { spriteDepth, TOP_LAYER_DEPTH } from '@shared/elevation'
 import { panelArt, type Placed } from './distortionArt'
+import { lay } from './distortionLay'
+import { nudge } from './liftSprite'
 
 const TILE = 16
 const RESULT = 0x800d // variable des scripts : quel rocher est tombé
@@ -28,6 +31,7 @@ export interface DistortionHooks {
   show: (localId: number, on: boolean) => void
   move: (localId: number, x: number, y: number) => void
   turn: (localId: number, dir: DwDir) => void
+  repose: () => void // le joueur change de surface sans changer de direction : son image est à refaire
   npc: (localId: number) => Phaser.GameObjects.Sprite | undefined
 }
 
@@ -42,7 +46,7 @@ export class DistortionScene {
   private readonly held = new Set<number>() // pris en main par une scène : les tables n'y touchent plus
   private passing: Phaser.GameObjects.Image | null = null
   private shadowImages: (HTMLImageElement | null)[] = []
-  private angle = 0
+  private surface = 0
   private readonly lying = new WeakSet<Phaser.GameObjects.Sprite>()
   private wait = 0
 
@@ -93,8 +97,9 @@ export class DistortionScene {
     const placed: Placed[] = [{ image: this.h.image, x: 0, y: 0 }]
     art.forEach((a, n) => {
       const image = images[n]!
-      this.shown.push({ art: a, image: add(`dw-a${n}`, image, a.x, a.y).setOrigin(0).setDepth(0.005) })
-      placed.push({ image, x: a.x, y: a.y }) // une dalle absente pour l'instant ne doit pas être remplacée par la peinte
+      const depth = a.top ? TOP_LAYER_DEPTH : a.stand !== undefined ? spriteDepth(a.stand, 3) - 0.0001 : 0.005
+      this.shown.push({ art: a, image: add(`dw-a${n}`, image, a.x, a.y).setOrigin(0).setDepth(depth) })
+      if (!a.top) placed.push({ image, x: a.x, y: a.y }) // une dalle absente pour l'instant ne doit pas être remplacée par la peinte
     })
     for (const { key, x, y } of panelArt(this.scene, this.h.dw, placed, this.h.collision, this.h.width)) {
       this.art.push(key)
@@ -121,12 +126,9 @@ export class DistortionScene {
     return this.h.dw.panels.find((p) => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h)?.kind ?? 0
   }
 
-  // tourné autour de ses pieds, un corps sortirait de sa case : on déplace le point d'appui pour le centrer dessus
-  private lay(s: Phaser.GameObjects.Sprite, angle: number, below: number): void {
-    s.setAngle(angle)
-    if (!angle) return void s.setOrigin(0.5, 1)
-    const rad = (angle * Math.PI) / 180
-    s.setOrigin(0.5 + (below * Math.sin(rad)) / (s.width || TILE), 0.5 + (below * Math.cos(rad)) / (s.height || TILE))
+  /** Direction à dessiner pour qui marche vers `dir` sur la case (x, y) ; la direction logique reste `dir`. */
+  drawn(dir: DwDir, x: number, y: number): DwDir {
+    return seenDir(dir, this.panelAt(x, y))
   }
 
   private update(delta: number): void {
@@ -143,14 +145,18 @@ export class DistortionScene {
       image.setPosition(cam.width / 2 + (c.x + Math.cos(rad) * c.radius - 128) * k, cam.height / 2 + (c.y + Math.sin(rad) * c.radius - 96) * k).setAngle(a + c.tilt).setScale(k * c.scale)
     }
     const { x, y } = this.h.tile()
-    this.angle = PANEL_ANGLE[this.panelAt(x, y)]
-    this.lay(p, this.angle, TILE / 2)
+    const surface = this.panelAt(x, y)
+    lay(p, PANEL_ANGLE[surface], TILE / 2)
+    if (surface !== this.surface) {
+      this.surface = surface
+      this.h.repose()
+    }
     // les autres : d'après la case où sont leurs pieds
     for (const o of this.h.others()) {
       const cell = { x: Math.floor(o.x / TILE), y: Math.floor((o.y - 12) / TILE) }
       const angle = PANEL_ANGLE[this.panelAt(cell.x, cell.y)]
       if (!angle && !this.lying.has(o)) continue
-      this.lay(o, angle, o.y - (cell.y * TILE + TILE / 2))
+      lay(o, angle, o.y - (cell.y * TILE + TILE / 2))
       if (angle) this.lying.add(o)
       else this.lying.delete(o)
     }
@@ -212,10 +218,10 @@ export class DistortionScene {
   lift(localId: number, from: number, to: number, ms: number): Promise<void> {
     const sprite = this.h.npc(localId)
     if (!sprite) return Promise.resolve()
-    const raise = (v: number): void => void sprite.setOrigin(0.5, 1 + v / (sprite.height || TILE))
-    raise(from)
+    const rise = (v: number): void => nudge(sprite, 0, -v) // s'ajoute au relief du sol
+    rise(from)
     return new Promise((done) => {
-      this.scene.tweens.addCounter({ from, to, duration: ms, onUpdate: (t) => raise(t.getValue() ?? to), onComplete: () => (raise(to), done()) })
+      this.scene.tweens.addCounter({ from, to, duration: ms, onUpdate: (t) => rise(t.getValue() ?? to), onComplete: () => (rise(to), done()) })
     })
   }
 

@@ -102,7 +102,8 @@ export class Mon {
     this.setPlacement(place)
     this.scope = new Scope(host.gl)
     this.upload()
-    if (!stage) void this.requestSmooth()
+    // un montage remis à plus tard (matière refaite) demande sa surface lisse lui-même
+    if (!stage && this.pieces.length) void this.requestSmooth()
   }
 
   setPlacement(place: MonPlacement): void {
@@ -235,8 +236,18 @@ export class Mon {
   }
 
   protected upload(): void {
+    for (const _ of this.assemble());
+  }
+
+  /** le montage sur la carte, morceau par morceau : rend vrai après l'envoi d'une texture */
+  protected *assemble(): Generator<boolean> {
     const cache = new Map<string, WebGLTexture>()
-    const materials = new Map(this.assets.model.materials.map((m) => [m.name, this.material(m, cache)]))
+    const materials = new Map<string, GpuMaterial>()
+    for (const m of this.assets.model.materials) {
+      const before = cache.size
+      materials.set(m.name, this.material(m, cache))
+      yield cache.size !== before
+    }
     this.pieces = []
     // un matériau qui écrit dans le masque sans que rien ne s'y dessine est un corps ordinaire
     const fire = [...materials.values()].some((m) => m.pass === 'masked')
@@ -245,6 +256,7 @@ export class Mon {
       for (const sub of mesh.subMeshes) {
         const material = materials.get(sub.material)
         if (material) this.pieces.push({ mesh: mesh.name, sub, material, palette: new Float32Array(sub.bones.length * 12), base: this.vertexArray(smoothPart(sub), sub.uvs), smooth: null })
+        yield false
       }
   }
 
@@ -252,7 +264,7 @@ export class Mon {
     return { solid: this.pieces.filter((p) => p.material.lit), fx: this.pieces.filter((p) => !p.material.lit) }
   }
 
-  private async requestSmooth(): Promise<void> {
+  protected async requestSmooth(): Promise<void> {
     const groups = this.groups()
     for (const key of ['fx', 'solid'] as const) {
       const result = await this.host.smoother.run(groups[key].map((p) => smoothPart(p.sub)))

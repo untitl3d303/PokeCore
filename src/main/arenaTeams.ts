@@ -12,7 +12,9 @@ import { legitProblems } from '@shared/arena/legit'
 import { cleanArenaRules, ruleGen, type ArenaRules } from '@shared/arena/rules'
 import { cleanSet, cleanTeams, type ArenaBuildTeam, type ArenaCatalog, type ArenaCaughtMon, type ArenaCheck, type ArenaCheckReq, type ArenaLearn, type ArenaSet, type ArenaTeamMon } from '@shared/arena/team'
 import { LAST_GEN } from './gameData'
-import { arenaProblems, type ArenaEntry } from './arenaLegal'
+import { arenaProblems, gimmickItem, type ArenaEntry } from './arenaLegal'
+import { gen7Path } from './n3ds/gen7Data'
+import { syncUltra } from './ultraSync'
 import { arenaVault } from './saveStore'
 import { learnable } from './teamLegal'
 import { ownSavesDir } from './twin/playerDir'
@@ -73,14 +75,14 @@ export function arenaCatalog(rulesIn: unknown, names: GameNames | null): ArenaCa
   const dex = dexFor(rules)
   const species = dex.species
     .all()
-    .filter((sp) => sp.exists && sp.num > 0 && !sp.battleOnly && !OFF_GAME.has(sp.isNonstandard ?? '') && rules.gens.includes(sp.gen))
+    .filter((sp) => sp.exists && sp.num > 0 && !sp.battleOnly && !sp.forme.includes('Totem') && !OFF_GAME.has(sp.isNonstandard ?? '') && rules.gens.includes(sp.gen))
     .filter((sp) => !rules.banlist || !BANNED_TIERS.has(sp.tier))
     .map((sp) => ({ id: sp.name, name: spName(names, sp.name), num: sp.num }))
     .sort((a, b) => a.num - b.num || a.id.localeCompare(b.id))
   const items = rules.items
     ? dex.items
         .all()
-        .filter((it) => it.exists && !OFF_GAME.has(it.isNonstandard ?? ''))
+        .filter((it) => it.exists && !OFF_GAME.has(it.isNonstandard ?? '') && !gimmickItem(it.name))
         .map((it) => ({ id: it.name, name: names?.dsItems?.[it.num] || it.name })) // nom de la ROM Blanc 2 (mêmes numéros)
         .sort((a, b) => a.name.localeCompare(b.name))
     : []
@@ -150,7 +152,14 @@ export async function arenaCheck(pickIn: unknown, rulesIn: unknown, names: GameN
   const { entries, missing } = await entriesOf(pick)
   const problems = await arenaProblems(entries, rules)
   if (missing > 0) problems.unshift({ mon: tr('Équipe', 'Team'), why: tr(`${missing} introuvable(s) (relâché ou supprimé)`, `${missing} not found (released or deleted)`) })
-  const mons: ArenaTeamMon[] = entries.map(({ mon }) => ({ name: monName(mon, names), dex: Dex.species.get(mon.species).num, level: mon.level, shiny: mon.shiny }))
+  if (rules.gens.some((g) => g > 5)) {
+    await syncUltra()
+    if (!gen7Path()) problems.unshift({ mon: tr('Équipe', 'Team'), why: tr('la 6e et la 7e génération demandent la ROM Ultra-Soleil ou Ultra-Lune', 'generations 6 and 7 need the Ultra Sun or Ultra Moon ROM') })
+  }
+  const mons: ArenaTeamMon[] = entries.map(({ mon }) => {
+    const sp = Dex.species.get(mon.species)
+    return { name: monName(mon, names), dex: sp.num, level: mon.level, shiny: mon.shiny, ...(sp.forme && sp.num !== UNOWN_NUM ? { forme: sp.id } : {}), ...(mon.gender === 'F' ? { female: true } : {}) }
+  })
   return { mons, problems }
 }
 

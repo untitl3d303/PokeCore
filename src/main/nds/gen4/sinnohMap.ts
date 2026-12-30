@@ -139,7 +139,7 @@ export function sinnohMap(rom: NdsRom, zoneId: number): SinnohMap {
     collision,
     ledges: ledges.some((l) => l) ? ledges : undefined,
     elevations,
-    lift,
+    lift: layout ? layout.lift : lift,
     liftOver,
     owned: map.tiles.some((t) => !t) ? map.tiles.map((t) => (t ? 1 : 0)) : undefined,
     wildAttr: cells.map((c) => c.attr),

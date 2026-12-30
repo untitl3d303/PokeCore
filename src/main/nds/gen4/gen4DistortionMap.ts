@@ -6,6 +6,7 @@ import {
 import type { NdsRom } from '../ndsRom'
 import { readDistortion, type DwMap, type Platform } from './gen4DistortionData'
 import { passengers } from './gen4DistortionScenes'
+import { LIFT, blockAltitude, readPlates, tileHeights } from './gen4Heights'
 import { readMatrix, readTiles, readZoneHeaders, type ZoneHeader } from './gen4Maps'
 import type { Tile } from './gen4Tiles'
 import { assembleZone, zoneBlocks, type ZoneMap } from './gen4Zone'
@@ -27,6 +28,7 @@ export interface Layout {
   zone: ZoneMap
   data: DwMap
   floorY: number
+  lift: number[] // par case : hauteur du sol sous elle (pixels à l'écran), 0 sur les panneaux
   dw: DwData
   /** Case (dans la carte à plat) d'un point du monde ; `panel` : sur cette surface-là (-1 = le sol). */
   cell(s: Spot, panel?: number): { x: number; y: number }
@@ -168,7 +170,29 @@ function build(rom: NdsRom, header: ZoneHeader): Layout | null {
   staged.forEach((o, i) => o.at.y > floorY + 1 && data.platforms.length && Object.assign(objects[i], cell(o.at)))
   const falls = readDistortion(rom).falls.filter((f) => f.zone === header.id).map((f) => ({ ...cell({ x: f.x, y: floorY, z: f.z }, -1), pit: f.flag }))
   const zone: ZoneMap = { originX: data.offset.x, originZ: data.offset.z, width, height, tiles }
-  return { zone, data, floorY, cell, faces: faces.map((f, n) => ({ kind: f.kind, bounds: f.bounds, ...at[n] })), dw: { floor: { w: floor.width, h: floor.height }, panels, jumps, objects, falls, entry } }
+  const ground = floorLift(rom, header, floor, width, height)
+  return { zone, data, floorY, lift: ground.lift, cell, faces: faces.map((f, n) => ({ kind: f.kind, bounds: f.bounds, ...at[n] })), dw: { floor: { w: floor.width, h: floor.height }, lift: ground.base, panels, jumps, objects, falls, entry } }
+}
+
+// Le décor du sol est dessiné à sa vraie hauteur, donc plus haut que ses cases : on la relit dans les plaques de
+// hauteur de chaque terrain. Une case sans plaque (dalle posée au-dessus du vide) prend la hauteur la plus courante.
+function floorLift(rom: NdsRom, header: ZoneHeader, floor: ZoneMap, width: number, height: number): { lift: number[]; base: number } {
+  const m = readMatrix(rom, header.matrix)
+  const heights = floor.tiles.map((t, i) => {
+    if (!t) return undefined
+    const x = floor.originX + (i % floor.width)
+    const z = floor.originZ + Math.floor(i / floor.width)
+    const block = (z >> 5) * m.width + (x >> 5)
+    const h = tileHeights(readPlates(rom, m.lands[block]), x & 31, z & 31)[0]
+    return h === undefined ? undefined : h + blockAltitude(m.altitudes?.[block])
+  })
+  const count = new Map<number, number>()
+  heights.forEach((h, i) => h !== undefined && !floor.tiles[i]!.blocked && count.set(h, (count.get(h) ?? 0) + 1))
+  const usual = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0
+  const px = (h: number): number => Math.round(LIFT * h)
+  const lift = new Array<number>(width * height).fill(0)
+  heights.forEach((h, i) => (lift[Math.floor(i / floor.width) * width + (i % floor.width)] = px(h ?? usual)))
+  return { lift, base: px(usual) }
 }
 
 // La cascade relie le plafond d'eau de l'étage du dessus au bassin de celui qui porte son dessin ; en surfant vers l'est.

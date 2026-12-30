@@ -5,6 +5,14 @@ import type { GymArt } from './sinnohGymArt'
 
 export type Cell = [number, number]
 
+/** Bouton rond de Rivamar : objet du terrain (place en pixels de la carte, hauteur `h`). */
+export interface GymSwitch {
+  piece: string
+  x: number
+  z: number
+  h: number
+}
+
 export interface GymGear { piece: string; x: number; y: number; z: number; turn: number; reverse: boolean; vertical: boolean }
 
 export type GymData = GymMechanism & { art?: GymArt; presses?: [string, number][] } // cases « x,y » à bouton
@@ -14,7 +22,7 @@ export type GymMechanism =
   | { kind: 'pastoria'; buttons: [number, number, number][]; heights: number[]; kinds: number[] } // case et niveau d'eau (0 bas, 1 moyen, 2 haut) ; hauteur et sorte de chaque case
   | { kind: 'veilstone'; table: string; bags: Cell[]; tires: Cell[] }
   | { kind: 'canalave'; floors: string[]; platforms: { a: [number, number, number]; b: [number, number, number]; inB: boolean; model?: number }[]; people: [number, number][] }
-  | { kind: 'sunyshore'; room: number; entrance: number; regions: [number, number, number, number][]; states: number[][]; gears: GymGear[] }
+  | { kind: 'sunyshore'; room: number; entrance: number; regions: [number, number, number, number][]; states: number[][]; gears: GymGear[]; switches: GymSwitch[] }
   | { kind: 'snowpoint'; balls: [number, number, number][]; slopes: number[]; width: number } // boule : personnage, case
   | { kind: 'hearthome'; doors: Cell[]; clues: Cell[]; lamp?: GymLamp } // clues : cases où l'indice peut se trouver
 

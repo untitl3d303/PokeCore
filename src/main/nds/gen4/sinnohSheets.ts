@@ -7,6 +7,7 @@ import type { NdsRom } from '../ndsRom'
 import { isHgss } from '../hgss/hgssRom'
 import { overworldImages, spriteTable, type Image } from './gen4Overworld'
 import { propSheet } from './gen4PropSheet'
+import { shapedSheet } from './gen4ShapedSheet'
 import { DS_FISH_SHEET, DS_NOTICE_SHEET } from '../../../shared/fishingDs'
 import { g3dBlocks } from '../../../shared/ds3d/g3d'
 import { parseTex0 } from '../../../shared/ds3d/tex0'
@@ -149,6 +150,11 @@ export function npcSheet(rom: NdsRom, look: number): SpriteSheet | null {
   if (!cache) npcCache.set(rom, (cache = new Map()))
   let sheet = cache.get(look)
   if (sheet === undefined) {
+    const shaped = shapedSheet(rom, look)
+    if (shaped) {
+      cache.set(look, shaped)
+      return shaped
+    }
     const images = imagesOf(rom, look)
     // moins de 16 images : objet ou créature posée, la première image sert dans toutes les directions
     const order = images.length >= 16 ? WALK_ORDER : images.length === 8 && isHgss(rom) ? CREATURE_ORDER : null

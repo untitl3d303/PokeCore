@@ -28,6 +28,8 @@ export interface Gen7Data {
   /** tous les numéros : bouchent les trous laissés par les autres ROM */
   allMoves: string[]
   allAbilities: string[]
+  /** noms de tous les objets, par numéro */
+  allItems: string[]
   /** évolutions de base par numéro (toutes les espèces) */
   evolutions(species: number): RawEvolution[]
   /** nom anglais d'un objet (pour reconnaître les pierres) */
@@ -74,6 +76,7 @@ function read(r: Rom3ds, lang: 'fr' | 'en'): Gen7Data {
     abilities: after(text('abilityNames'), 165),
     allMoves: text('moveNames'),
     allAbilities: text('abilityNames'),
+    allItems: text('itemNames'),
     evolutions: (s) => readEvolutions(evo, s),
     itemEn: (item) => (english ??= gameTexts(r, 'en')('itemNames'))[item] ?? '',
     icon: (s, female) => {

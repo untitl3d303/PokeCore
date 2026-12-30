@@ -6,6 +6,7 @@ import { agreePlayer, pronounOf } from './pronoun'
 import { genderSite } from './pronounBranch'
 import { isSinnohLocalFlag, SINNOH_HIGH_LOCAL_VARS } from './sinnohFlags'
 import { isUnysLocalFlag } from './unysFlags'
+import type { NpcSpots } from './npcSpots'
 import type { RotArrows, RotSpots } from './rotatingTiles'
 import type { RotGateSpots } from './rotatingGate'
 import { EM_CABLE_CAR } from './hoennScenes'
@@ -43,6 +44,7 @@ export interface ScriptState {
   rematch?: RematchState // Émeraude : revanches en attente, pas comptés, appels (shared/emRematch) ; absent dans les anciennes parties
   rotSpots?: RotSpots // Émeraude : statues déplacées par les flèches tournantes de la carte du moment (shared/rotatingTiles)
   rotGates?: RotGateSpots // Émeraude : portes tournantes de la carte du moment (shared/rotatingGate)
+  npcSpots?: NpcSpots // jeux DS : personnages de la carte du moment bougés par un script (shared/npcSpots) ; absent dans les anciennes parties
   savedMusic?: number // musique retenue par un script (Rouge Feu, Émeraude) : joue à la place de celle de la carte jusqu'au prochain changement de carte
 }
 

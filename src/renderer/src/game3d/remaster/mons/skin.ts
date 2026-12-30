@@ -37,6 +37,8 @@ export class SkinMon extends Mon {
   /** allègement : part des couches gardées, ombre portée */
   detail = { shells: 1, shadow: true }
   shadow: ShadowMap | null = null
+  /** chauffe : seul ce morceau est dessiné (undefined : tous) */
+  only?: Piece | null
   /** mémoires des passes (lampes, foyers, attaches d'ailes, masques) */
   readonly memo: Record<string, unknown> = {}
 
@@ -49,9 +51,17 @@ export class SkinMon extends Mon {
     readonly raw: Images
   ) {
     super(host, id, assets)
+  }
+
+  /** pas de montage d'un bloc : montage() le fait en étapes */
+  protected upload(): void {}
+
+  *montage(): Generator<boolean> {
+    yield* this.assemble()
     // un masque que personne ne relit plus devient une matière pleine
     if (this.type !== 'spectre') for (const p of this.pieces) if (p.material.pass === 'mask' && p.material.lit) p.material.pass = 'opaque'
     if (this.type === 'spectre') for (const p of this.pieces) if (p.material.lit && !/iris/i.test(p.material.name)) p.material.pass = 'opaque'
+    void this.requestSmooth()
   }
 
   get gl(): WebGL2RenderingContext {
@@ -147,6 +157,7 @@ export class SkinMon extends Mon {
     const num = this.subject.__num ?? 0
     return super.visiblePieces().filter((p) => {
       const m = p.material
+      if (this.only !== undefined && p !== this.only) return false
       if (p.feather && type !== 'plumes') return false
       if (m.pass === 'masked' || (m.pass === 'mask' && !(type === 'spectre' && m.lit))) return false
       if (/^Pokabu_Tail/.test(m.name) || (num === 796 && /^GlowInc/.test(m.name)) || (num === 189 && /^BodyB$/.test(m.name))) return false
@@ -160,13 +171,14 @@ export class SkinMon extends Mon {
     if (card) gl.uniform1f(card, piece.feather ? 1 : 0)
     if (!piece.feather) return super.drawPiece(piece, program, smooth)
     // plume vue par son envers : cachée (sinon le dessous d'une aile mince traverse le dessus)
-    const culled = gl.isEnabled(gl.CULL_FACE)
-    const face = gl.getParameter(gl.CULL_FACE_MODE) as number
     gl.enable(gl.CULL_FACE)
     gl.cullFace(gl.FRONT)
     const n = super.drawPiece(piece, program, smooth)
-    gl.cullFace(face)
-    if (!culled) gl.disable(gl.CULL_FACE)
+    // l'état de la matière est remis sans interroger la carte (une question par morceau bloquait le JS) ;
+    // les ombres, qui dessinent sans rien cacher, coupent avant chaque morceau
+    const cull = piece.material.state.cull
+    gl.cullFace(cull === 'front' ? gl.FRONT : gl.BACK)
+    if (cull === 'none') gl.disable(gl.CULL_FACE)
     return n
   }
 

@@ -54,7 +54,7 @@ export function moveId(num: number): string | null {
   return moveIds.get(num) ?? null
 }
 
-export async function loadTrainer(sha1: string, id: number, rivalName: string, rate: (species: string) => number | undefined, diff: DifficultyInfo = difficultyInfo('normal'), ctx: { badges?: number; league?: boolean } = {}): Promise<TrainerSetup | null> {
+export async function loadTrainer(sha1: string, id: number, rivalName: string, rate: (species: string) => number | undefined, diff: DifficultyInfo = difficultyInfo('normal'), ctx: { badges?: number; league?: boolean; peek?: true } = {}): Promise<TrainerSetup | null> {
   // Sinnoh : équipe lue dans la ROM Platine
   const ds = sinnohTrainerId(id)
   if (ds !== null) {
@@ -66,7 +66,8 @@ export async function loadTrainer(sha1: string, id: number, rivalName: string, r
     const rom = await unysRom()
     return rom ? unysTrainerSetup(rom, unys, { diff, badges: ctx.badges, rate, rivalName }) : null
   }
-  await trainerStart.run?.().catch(() => undefined)
+  // peek : équipe seulement regardée, aucun combat ne commence (pas de photo de l'équipe et du Sac)
+  if (!ctx.peek) await trainerStart.run?.().catch(() => undefined)
   let table: TrainerData[]
   try {
     table = JSON.parse(await readFile(join(cacheDirFor(sha1), 'trainers.json'), 'utf-8')) as TrainerData[]

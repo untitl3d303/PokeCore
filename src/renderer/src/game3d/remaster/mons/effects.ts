@@ -1,4 +1,5 @@
 import type { FrameInput as Frame } from '../../renderer'
+import { lieu } from './sharpen'
 // Maquette : lueur douce, éclairs et vapeur dessinés autour d'un {#Mon} (rien n'est lu ni écrit dans le jeu)
 type GL = WebGL2RenderingContext
 function prog(gl: GL, vs: string, fs: string): WebGLProgram {
@@ -7,12 +8,13 @@ function prog(gl: GL, vs: string, fs: string): WebGLProgram {
   gl.linkProgram(p); return p
 }
 const debut = (gl: GL, p: WebGLProgram, f: Frame, ajoute: boolean): ((n: string) => WebGLUniformLocation | null) => {
-  gl.useProgram(p); const u = (n: string): WebGLUniformLocation | null => gl.getUniformLocation(p, n)
+  gl.useProgram(p); const u = (n: string): WebGLUniformLocation | null => lieu(gl, p, n)
   gl.uniformMatrix4fv(u('V'), false, f.view); gl.uniformMatrix4fv(u('P'), false, f.projection); gl.uniform1f(u('T'), f.time + 20)
   gl.bindVertexArray(null); gl.enable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.STENCIL_TEST); gl.colorMask(true, true, true, false)
   gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, ajoute ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA)
   return u
 }
+const attributs = new WeakMap<WebGLProgram, number[]>()
 const pls = new WeakMap<GL, WebGLProgram>()
 const pes = new WeakMap<GL, WebGLProgram>()
 const pvs = new WeakMap<GL, WebGLProgram>()
@@ -43,7 +45,9 @@ export function eclairs(gl: GL, f: Frame, pts: number[][], milieu: number[], H: 
 uniform mat4 V,P;in vec3 a,b;in vec4 c;out vec2 q;void main(){vec3 x=(V*vec4(a,1)).xyz,y=(V*vec4(b,1)).xyz;vec2 d=normalize(y.xy-x.xy+1e-6);vec3 p=mix(x,y,c.x)+vec3(-d.y,d.x,0)*c.y*c.w*0.016+vec3(d,0)*(c.x*2.0-1.0)*c.w*0.0015;q=vec2(c.y,c.z);gl_Position=P*vec4(p,1);}`, `#version 300 es
 precision highp float;in vec2 q;out vec4 o;void main(){float r=abs(q.x),c=smoothstep(0.20,0.04,r),g=pow(1.0-r,2.6);o=vec4((vec3(1.0,0.98,0.85)*c*1.25+vec3(1.0,0.74,0.16)*g*0.55)*q.y,0);}`)))
   debut(gl, pe, f, true); const buf = gl.createBuffer(), va = gl.createVertexArray(); gl.bindVertexArray(va); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STREAM_DRAW)
-  for (const [x, s, o] of [['a', 3, 0], ['b', 3, 12], ['c', 4, 24]] as const) { const l = gl.getAttribLocation(pe, x); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, s, gl.FLOAT, false, 40, o) }
+  let places = attributs.get(pe)
+  if (!places) attributs.set(pe, (places = ['a', 'b', 'c'].map((x) => gl.getAttribLocation(pe!, x))))
+  for (const [i, s, o] of [[0, 3, 0], [1, 3, 12], [2, 4, 24]] as const) { const l = places[i];gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, s, gl.FLOAT, false, 40, o) }
   gl.drawArrays(gl.TRIANGLES, 0, d.length / 10); gl.bindVertexArray(null); gl.deleteBuffer(buf); gl.deleteVertexArray(va)
 }
 /** bouffées de gaz qui sortent d'un trou */

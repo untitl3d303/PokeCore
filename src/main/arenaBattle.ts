@@ -1,7 +1,6 @@
 // Combat de l'Arène côté main. Chez chaque joueur : son équipe prête à envoyer (arena:wire).
 // Chez l'hôte de l'arène seulement : équipes revérifiées avec les règles, puis simulateur (PvpSession)
 // à la génération des règles ; chaque vue part vers le lanceur de l'hôte, qui la relaie au bon joueur.
-import { isMegaKey } from '@shared/mega'
 import { ipcMain, type WebContents } from 'electron'
 import { IPC } from '@shared/api'
 import type { BattleAction } from '@shared/battle'
@@ -13,7 +12,7 @@ import { monToken, untoken } from '@shared/coop/duel'
 import { gameDex } from './gameData'
 import { loadGameNames } from './frNames'
 import type { ArenaCheckReq } from '@shared/arena/team'
-import { arenaProblems } from './arenaLegal'
+import { arenaProblems, gimmickItem } from './arenaLegal'
 import { entriesOf } from './arenaTeams'
 import { PvpSession } from './duelBattle'
 import { forceDsSprites } from './nds/dsStore'
@@ -83,7 +82,8 @@ export async function arenaBattleStart(sender: WebContents, req: { id?: unknown;
     kind
   )
   sessions.set(id, s)
-  for (const m of teams.flat()) if (isMegaKey(m.heldItem)) m.heldItem = undefined // Arène : jamais de Méga
+  s.noMega = true // Arène : jamais de Méga, de capacité Z ni de Primo
+  for (const m of teams.flat()) if (gimmickItem(m.heldItem)) m.heldItem = undefined
   await s.start(teams)
   return { ok: true }
 }
@@ -118,5 +118,5 @@ export function registerArenaBattleIpc(): void {
         sessions.delete(k)
       }
   })
-  ipcMain.handle(IPC.arenaForceDs, (_e, on: unknown) => forceDsSprites(on === true))
+  ipcMain.handle(IPC.arenaForceDs, (_e, on: unknown, gens: unknown) => forceDsSprites(on === true, gens))
 }

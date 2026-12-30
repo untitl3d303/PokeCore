@@ -53,23 +53,27 @@ function propsOf(rom: NdsRom): Props {
   return props
 }
 
-/** Image fixe d'un modèle, pied au bas de sa case ; null s'il ne dessine rien. */
-export function drawModel(model: DsModel): SpriteSheet | null {
+/** Image fixe d'un modèle, pied au bas de sa case (`base` : ce que l'image garde sous le centre du modèle) ; null s'il ne
+ * dessine rien. Un modèle qui descend plus bas garde ses pixels sous le pied (`drop`). */
+export function drawModel(model: DsModel, base = HALF): SpriteSheet | null {
   let half = 0
   let top = 0
+  let low = base
   for (const { pos } of model.parts)
     for (let i = 0; i < pos.length; i += 3) {
       half = Math.max(half, Math.abs(pos[i]))
       top = Math.min(top, pos[i + 2] - LIFT * pos[i + 1])
+      low = Math.max(low, pos[i + 2] - LIFT * pos[i + 1])
     }
   const w = Math.ceil(half - 0.01) * 2
   const y0 = Math.floor(top + 0.01)
-  const h = HALF - y0
+  const bottom = Math.ceil(low - 0.01)
+  const h = bottom - y0
   if (!w || w > 256 || h > 256) return null
   const canvas = makeCanvas(-w / 2, y0, w, h)
   for (const part of model.parts) drawPart(canvas, part, model.textures, [0, 0, 0], [1, 1, 1])
   if (!canvas.color.some((v, i) => i % 4 === 3 && v)) return null
-  return { width: w, height: h, frames: 1, pngBase64: encodePngRgba(w, h, Buffer.from(canvas.color.buffer)).toString('base64'), still: true }
+  return { width: w, height: h, frames: 1, pngBase64: encodePngRgba(w, h, Buffer.from(canvas.color.buffer)).toString('base64'), still: true, ...(bottom > base ? { drop: bottom - base } : {}) }
 }
 
 /** Planche d'une apparence dessinée en 3D ; null si elle n'en a pas ou si le modèle est illisible. */

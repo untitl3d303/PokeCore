@@ -74,7 +74,7 @@ export function rollEncounter(area: WildArea, kind: WildKind | 'fish' | 'rock', 
   return { species: slot.species, level: levelFor(slot, rand), slot: index }
 }
 
-async function loadWild(region: Region): Promise<Record<string, WildTables> | null> {
+export async function loadWild(region: Region): Promise<Record<string, WildTables> | null> {
   if (isSinnoh() || (region !== 'kanto' && region !== 'hoenn')) return null // à Sinnoh : sinnohTables
   const rom = (await listRoms())[region]
   if (!rom) return null
@@ -86,7 +86,7 @@ async function loadWild(region: Region): Promise<Record<string, WildTables> | nu
 }
 
 // Sinnoh : tables lues dans la ROM DS (gardée ouverte), selon l'heure du PC.
-async function sinnohTables(group: number, index: number): Promise<WildTables | undefined> {
+export async function sinnohTables(group: number, index: number): Promise<WildTables | undefined> {
   try {
     const rom = await platinumRom()
     if (!rom) return undefined

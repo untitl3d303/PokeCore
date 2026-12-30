@@ -95,6 +95,7 @@ interface Walk {
 
 // Le monstre qui suit le joueur : prend la case que le joueur quitte, à la même vitesse. Pas de collision.
 export class Follower {
+  view?: (dir: Direction, x: number, y: number) => Direction // direction à dessiner (Monde Distorsion)
   private sprite: Phaser.GameObjects.Sprite | null = null
   x: number
   y: number
@@ -202,7 +203,8 @@ export class Follower {
 
   // Image du moment. Hors Johto l'icône garde son côté (seuls les pas le changent) ; à Johto les scripts la tournent.
   private pose(s: Phaser.GameObjects.Sprite, ms: number, poseMs: number): void {
-    const dir = this.kind === 'pet' || johto() ? this.dir : this.flip ? 'right' : 'left'
+    const faced = this.kind === 'pet' || johto() ? this.dir : this.flip ? 'right' : 'left'
+    const dir = this.kind === 'pet' && this.view ? this.view(faced, this.x, this.y) : faced
     const p = followPose(this.kind, dir, ms, poseMs, this.flip)
     if (this.kind === 'icon') this.flip = p.flip
     s.setFrame(p.frame)

@@ -4,7 +4,9 @@
 
 <h1 align="center">PokeCore</h1>
 
-<p align="center"><b>Play the GBA pocket-monster adventures together.<br />Online co-op for up to 8 players, no account, no server to set up: pick a name, invite your friends, launch.</b></p>
+<p align="center"><b>Play the GBA and DS pocket-monster adventures together.<br />Online co-op for up to 8 players, no account, no server to set up: pick a name, invite your friends, launch.</b></p>
+
+<p align="center"><b>🆕 Sinnoh is open: play Platinum, alone or in co-op.</b><br /><a href="#sinnoh-is-open">See what is new in Sinnoh</a></p>
 
 <p align="center"><b>🆕 Full 3D battles: more than 800 animated monsters, retextured, on rebuilt 3D battlefields.</b><br /><a href="#3d-battles-retextured">See what is new in 3D</a></p>
 
@@ -41,9 +43,21 @@
 > [!IMPORTANT]
 > No game files are included. You bring your own ROMs, dumped from cartridges you own. PokeCore reads them on your computer and never uploads, shares or copies them.
 
+## Sinnoh is open
+
+**Platinum is the third adventure you can play in PokeCore**, after Kanto and Hoenn. Add your own **Platinum** ROM (`.nds`) and pick Sinnoh when you start a new game. No GBA ROM is needed.
+
+- The adventure from Twinleaf Town to the League, and what comes after it.
+- Maps, characters, music, sounds and story read from your ROM.
+- The same co-op lobby, game modes, randomizer and rules as in Kanto and Hoenn.
+- Battles in the style of Platinum, or in [full 3D](#3d-battles-retextured) with an Ultra Sun / Ultra Moon ROM.
+
+> [!NOTE]
+> Sinnoh has just opened and is in beta: expect more bugs than in Kanto. Still missing: playing together in the Underground (Secret Bases, traps, flags) and the Multi battles of the Battle Frontier. The Distortion World is playable, with its walls drawn flat for now.
+
 ## 3D battles, retextured
 
-**FireRed, LeafGreen and Emerald, with their battles in full 3D.** Add your own **Ultra Sun** or **Ultra Moon** ROM (`.3ds`) and every battle of the adventure switches to 3D by itself, wild or trainer, in Kanto and in Hoenn.
+**FireRed, LeafGreen, Emerald and Platinum, with their battles in full 3D.** Add your own **Ultra Sun** or **Ultra Moon** ROM (`.3ds`) and every battle of the adventure switches to 3D by itself, wild or trainer, in Kanto, Hoenn and Sinnoh. The [Arena](#arena-pvp-battles-and-tournaments) is in 3D too.
 
 **Every monster in 3D**
 
@@ -71,9 +85,9 @@ The new textures are made on your computer, from your own ROM: nothing from the 
 
 ## What is PokeCore?
 
-In one sentence: **it's the FireRed / LeafGreen adventure, but your friends are in the world with you.**
+In one sentence: **it's the adventure of your cartridge (FireRed, LeafGreen, Emerald or Platinum), but your friends are in the world with you.**
 
-- You import your own `.gba` file. PokeCore reads the maps, characters, monsters, music and story from it.
+- You import your own `.gba` or `.nds` file. PokeCore reads the maps, characters, monsters, music and story from it.
 - You play the whole adventure, from the first town to the League, alone or with 1 to 7 friends.
 - Each player has their own character, team, bag and save, and you see each other walking around, battling, catching, trading.
 - Battles are played in the original 2D style, or in [full 3D](#3d-battles-retextured) with an Ultra Sun / Ultra Moon ROM.
@@ -176,7 +190,9 @@ In co-op, everyone can share one seed, or each player can get their own draw. Yo
 - **Caught**: bring the monsters you actually raised in your adventures, straight from the shared PC. They carry a **"legit"** badge (caught in a real run, never edited, shiny only at the original odds), and the host can allow legit teams only.
 - **Editor**: build any team in an editor in the style of online battle simulators: species, moves, held item, ability, nature, EVs, IVs. Names come from your own ROMs.
 
-**The host sets the rules** in one panel: generations allowed (1 to 5, battle rules follow the newest one), level (as is, all at 50, all at 100), team size, "bring 6, choose N" with **team preview**, held items on or off, a timer (none, 60 s per turn, 5 min in total) and, for tournaments, single or double battles in one round or best of 3. Friends who don't play can join as **spectators**.
+**The host sets the rules** in one panel: generations allowed (1 to 7, battle rules follow the newest one; 6 and 7 need an Ultra Sun / Ultra Moon ROM for every player, without Mega Evolution), level (as is, all at 50, all at 100), team size, "bring 6, choose N" with **team preview**, held items on or off, a timer (none, 60 s per turn, 5 min in total) and, for tournaments, single or double battles in one round or best of 3. Friends who don't play can join as **spectators**.
+
+**In 3D:** players and spectators who have an Ultra Sun / Ultra Moon ROM see Arena battles in 3D, the others keep the 2D look.
 
 **Fair play:** the host checks every team before the battle starts, opponents' teams stay hidden until the preview (black Balls), and impossible teams are refused.
 
@@ -211,11 +227,11 @@ Like the GBA ROM, it is read on your computer and nothing from it is ever saved 
 | Ultra Sun / Ultra Moon | `.3ds` | ✅ Used for 3D battles, generations 6-7 monsters and Mega Evolution (beta; Ultra Moon not tested yet) |
 | Black 2 / White 2 | `.nds` | ✅ Used for generations 4-5 monsters and visuals |
 | Emerald | `BPEF` (French), `BPEE` (English) | ✅ Playable (beta): Hoenn up to the League and beyond, Battle Frontier included |
-| Platinum | `.nds` | 🚧 Coming soon: Sinnoh already runs in development, shown as "Coming soon" in the launcher |
+| Platinum | `.nds` | ✅ Playable (beta, new): Sinnoh up to the League and beyond |
 | HeartGold | `.nds` | 🚧 Coming soon: Johto already runs in development, shown as "Coming soon" in the launcher |
 | Black 2 (Unova region) | `.nds` | 🛠️ Started |
 
-Kanto was just the first region, Hoenn is the second. PokeCore finds the data it needs by recognizing its structure in the ROM, not by jumping to hard-coded addresses. A new language or version of a supported game usually works without any change, and adding a new game mostly means teaching the readers the few structures that differ. That is how LeafGreen came almost for free after FireRed, how Black 2 brought generations 4 and 5, how Emerald opened Hoenn, and how Sinnoh (Platinum) and Johto (HeartGold) are being built right now, with Unova after them. See the [roadmap](ROADMAP.md).
+Kanto was just the first region, then came Hoenn, and now Sinnoh. PokeCore finds the data it needs by recognizing its structure in the ROM, not by jumping to hard-coded addresses. A new language or version of a supported game usually works without any change, and adding a new game mostly means teaching the readers the few structures that differ. That is how LeafGreen came almost for free after FireRed, how Black 2 brought generations 4 and 5, how Emerald opened Hoenn and Platinum opened Sinnoh, and how Johto (HeartGold) is being built right now, with Unova after it. See the [roadmap](ROADMAP.md).
 
 ## Not an emulator
 
@@ -229,7 +245,7 @@ Because the engine is PokeCore's own, it can do things the cartridge never could
 2. Run it. On a brand-new version Windows may show **"Windows protected your PC"** (SmartScreen) until enough people have downloaded it: click **More info** then **Run anyway**. See [Is it safe?](#is-it-safe).
 
    **macOS:** download `PokeCore-x.y.z-mac-arm64.dmg` (Apple Silicon, M1 and later) or `PokeCore-x.y.z-mac-x64.dmg` (Intel Mac), open it and drag PokeCore into Applications. The app is not signed by Apple: the first time, **right-click PokeCore → Open**, or go to **System Settings → Privacy & Security → Open Anyway**. On Mac, updates open the download page instead of installing silently.
-3. Start PokeCore. The first-launch assistant asks for your language, your `.gba` file, your controls and your online name. You can add an Ultra Sun / Ultra Moon `.3ds` file for the 3D battles and a Black 2 / White 2 `.nds` file too, or later.
+3. Start PokeCore. The first-launch assistant asks for your language, your game file (`.gba`, or `.nds` for Platinum), your controls and your online name. You can add an Ultra Sun / Ultra Moon `.3ds` file for the 3D battles and a Black 2 / White 2 `.nds` file too, or later.
 4. Play solo, or create a co-op lobby and invite your friends ([see how](#multiplayer-in-30-seconds)).
 
 ## Is it safe?
@@ -293,7 +309,7 @@ Your Windows user name and personal folder are already masked in the log. It nev
 ## Common problems
 
 - **"Windows protected your PC" on install.** The installer is not code-signed yet: **More info → Run anyway**. See [Is it safe?](#is-it-safe)
-- **"Game not supported" when importing.** FireRed (`BPRF` / `BPRE`) and LeafGreen (`BPGF` / `BPGE`) unlock Kanto, Emerald (`BPEF` / `BPEE`) unlocks Hoenn. Hacked or patched ROMs are not supported.
+- **"Game not supported" when importing.** FireRed (`BPRF` / `BPRE`) and LeafGreen (`BPGF` / `BPGE`) unlock Kanto, Emerald (`BPEF` / `BPEE`) unlocks Hoenn, Platinum (`.nds`) unlocks Sinnoh. Hacked or patched ROMs are not supported.
 - **Generations 4 and 5 are greyed out in the randomizer.** Add a Black 2 / White 2 ROM first (Launcher → ROM). Generations 6 and 7 also need an Ultra Sun / Ultra Moon ROM.
 - **Battles are still in 2D after adding the 3DS ROM.** Check that **Battles** is set to Ultra Sun in the settings.
 - **Can't connect to a friend.** Check you are both on the same version, then try again from the lobby. Some strict company or school networks block peer-to-peer connections.

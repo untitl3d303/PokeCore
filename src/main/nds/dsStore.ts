@@ -122,8 +122,12 @@ export async function dsKey(): Promise<string> {
 // Arène : terrain, sprites et anims Blanc 2 imposés le temps du combat, quel que soit le réglage du joueur.
 let arenaForced = false
 export const arenaSprites = (): boolean => arenaForced
-export function forceDsSprites(on: boolean): void {
+/** génération la plus haute cochée dans l'Arène du combat en cours ; null hors Arène */
+export const arenaGen = (): number | null => (arenaForced ? arenaTop : null)
+let arenaTop = 0
+export function forceDsSprites(on: boolean, gens?: unknown): void {
   arenaForced = on === true
+  arenaTop = Array.isArray(gens) ? Math.max(0, ...gens.filter((g): g is number => Number.isInteger(g))) : 0
 }
 
 /** le réglage retenu, tel quel */

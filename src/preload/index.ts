@@ -205,7 +205,7 @@ const api: PreloadApi = {
   arenaAct: (id, side, action) => ipcRenderer.invoke(IPC.arenaAct, id, side, action),
   arenaForfeit: (id, side, reason) => ipcRenderer.invoke(IPC.arenaForfeit, id, side, reason),
   arenaStop: (id) => ipcRenderer.invoke(IPC.arenaStop, id),
-  arenaForceDs: (on) => ipcRenderer.invoke(IPC.arenaForceDs, on),
+  arenaForceDs: (on, gens) => ipcRenderer.invoke(IPC.arenaForceDs, on, gens),
   onArenaUpdate: (cb) => {
     const handler = (_event: IpcRendererEvent, u: Parameters<typeof cb>[0]): void => cb(u)
     ipcRenderer.on(IPC.arenaUpdate, handler)

@@ -148,7 +148,10 @@ export class SinnohGymView {
     image.onload = () => {
       if (!this.alive) return
       const texture = this.scene.textures.addImage(key, image)
-      for (let k = 0; texture && k < piece.frames; k++) texture.add(k, 0, k * piece.w, 0, piece.w, piece.h)
+      for (let k = 0; texture && k < piece.frames; k++) {
+        const cols = piece.cols ?? piece.frames
+        texture.add(k, 0, (k % cols) * piece.w, Math.floor(k / cols) * piece.h, piece.w, piece.h)
+      }
       this.keys.set(name, key)
       this.draw()
     }

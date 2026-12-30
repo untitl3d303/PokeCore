@@ -47,7 +47,7 @@ export interface Battle3d {
 
 const LOAD_LIMIT_MS = 15000
 /** attente la plus longue de la matière refaite des adversaires, derrière le noir */
-const DRESS_MS = 1500
+const DRESS_MS = 2300
 
 export function useBattle3d(q: Battle3dQuery): Battle3d {
   const [wanted, setWanted] = useState<boolean | null>(null)
@@ -56,7 +56,7 @@ export function useBattle3d(q: Battle3dQuery): Battle3d {
   const [, setGrounded] = useState(false) // terrain posé : un rendu de plus pour que sync reparte
   const host = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
-  const live = useRef<{ stage: Stage3d; models: Models; grounded: boolean; lead: Promise<unknown> | null; team: boolean } | null>(null)
+  const live = useRef<{ stage: Stage3d; models: Models; grounded: boolean; lead: Promise<unknown> | null; team: boolean; dressBy?: number } | null>(null)
   const on = wanted === true && !failed && !q.unsupported
 
   useEffect(() => {
@@ -95,7 +95,7 @@ export function useBattle3d(q: Battle3dQuery): Battle3d {
     const stage = new Stage3d(engine, layer.current!, models, fx, 'singles', { message: () => {}, show: () => {} })
     stage.onFail = fail
     engine.start()
-    live.current = { stage, models, grounded: false, lead: null, team: false }
+    live.current = { stage, models, grounded: false, lead: null, team: false, dressBy: scene.dressBy }
     // cris d'Ultra-Soleil quand ils existent ; le même deux fois de suite n'est joué qu'une fois
     const heard = new Map<number, number>()
     audio.cryFirst = async (species) => {
@@ -155,8 +155,11 @@ export function useBattle3d(q: Battle3dQuery): Battle3d {
       if (live.current !== now) return
       if (got.some((a) => !a)) return fail(now.models.error ?? 'modèle illisible')
       // les adversaires se voient dès l'ouverture : leur matière refaite d'abord
-      await Promise.all(got.slice(0, foes).map((a) => now.stage.engine.dressed(a!, DRESS_MS)))
-      if (live.current === now) setReady(true)
+      const wait = now.dressBy === undefined ? DRESS_MS : Math.max(0, now.dressBy - performance.now())
+      await Promise.all(got.slice(0, foes).map((a) => now.stage.engine.dressed(a!, wait)))
+      if (live.current !== now) return
+      now.stage.engine.covered = false
+      setReady(true)
     })
   }, [])
 
