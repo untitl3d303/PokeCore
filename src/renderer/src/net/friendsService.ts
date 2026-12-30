@@ -19,6 +19,7 @@ export class FriendsService {
   private subs = new Set<() => void>()
   private offs: (() => void)[] = []
   private timer: ReturnType<typeof setInterval> | null = null
+  private served = false // notre serveur annonce qui est là et garde les demandes pour les absents : rien à demander aux amis
 
   constructor(private t: Transport, private o: FriendsOptions) {}
 
@@ -26,9 +27,22 @@ export class FriendsService {
     this.list = await this.o.load()
     this.offs.push(this.t.onMessage((from, msg) => void this.handle(from, msg)))
     this.offs.push(this.t.onPeerClose((p) => {
-      if (this.online.delete(p)) this.emit()
+      if (!this.served && this.online.delete(p)) this.emit()
     }))
-    await this.probeAll()
+    const off = this.t.onPresence?.((p) => {
+      if (p.all) this.online = new Set(p.all)
+      p.up?.forEach((n) => this.online.add(n))
+      p.down?.forEach((n) => this.online.delete(n))
+      this.emit()
+    })
+    if (off) this.offs.push(off)
+    this.served = this.t.watch?.(this.list) ?? false
+    if (this.served) {
+      for (const e of this.list) if (e.status === 'pending-out') void this.tell(e.name, { type: 'friend-request' })
+      this.emit()
+      return
+    }
+    this.refresh() // sans attendre : un ami absent met plusieurs secondes à être déclaré absent, et on est déjà en ligne
     if (this.o.pollMs) this.timer = setInterval(() => void this.heartbeat(), this.o.pollMs)
     this.emit()
   }
@@ -51,6 +65,7 @@ export class FriendsService {
   }
   // Moi de retour : on reteste tout le monde.
   refresh(): void {
+    if (this.served) return // le serveur renvoie la liste à chaque reconnexion
     void this.probeAll().then(() => this.emit())
   }
 
@@ -81,6 +96,7 @@ export class FriendsService {
   }
   private persist(): void {
     void this.o.save(this.list)
+    if (this.served) this.t.watch?.(this.list)
     this.emit()
   }
   private find(name: string): FriendEntry | undefined {
@@ -97,6 +113,7 @@ export class FriendsService {
 
   // Envoie ; un échec = l'ami est hors ligne.
   private async tell(to: string, msg: NetMessage): Promise<boolean> {
+    if (this.served) return msg.type !== 'presence' && this.t.send(to, msg)
     const ok = await this.t.send(to, msg)
     if (!ok && this.online.delete(to)) this.emit()
     return ok
@@ -134,7 +151,8 @@ export class FriendsService {
     }
     this.setStatus(name, 'pending-out')
     this.persist()
-    await this.probe(name)
+    if (this.served) await this.tell(name, { type: 'friend-request' })
+    else await this.probe(name)
     return null
   }
 
@@ -201,7 +219,7 @@ export class FriendsService {
         }
         break
       case 'presence':
-        if (!cur) break // on ne montre que nos contacts
+        if (!cur || this.served) break // on ne montre que nos contacts
         this.online.add(from)
         this.emit()
         if (msg.reply) await this.tell(from, { type: 'presence', reply: false })

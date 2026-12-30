@@ -1834,7 +1834,8 @@ export function registerIpc(): void {
     }
   })
   ipcMain.handle(IPC.profileGet, () => getProfile())
-  ipcMain.handle(IPC.profileSet, (_e, p: Partial<Profile>) => setProfile(p))
+  ipcMain.handle(IPC.profileSet, (_e, p: Partial<Profile> & { rename?: boolean }) => setProfile(p))
+  ipcMain.handle(IPC.storageFlush, (e) => e.sender.session.flushStorageData())
   ipcMain.handle(IPC.friendsGet, () => getFriends())
   ipcMain.handle(IPC.friendsSet, (_e, list: unknown) => setFriends(list))
   ipcMain.handle(IPC.multiGet, () => getMulti())

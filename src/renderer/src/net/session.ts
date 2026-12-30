@@ -230,7 +230,7 @@ export const STATUS_TEXT: Record<NetStatus, string> = {
     return tr('Connexion perdue : reconnexion…', 'Connection lost: reconnecting…')
   },
   get 'name-taken'() {
-    return tr('Ce nom d’utilisateur est déjà pris : choisis-en un autre.', 'This username is already taken: pick another one.')
+    return tr('Ton nom appartient à un autre joueur ou à ton autre PC : va dans Réglages > Réseau.', 'Your name belongs to another player or to your other PC: go to Settings > Network.')
   },
   get error() {
     return tr('Connexion impossible (Internet ou serveur).', 'Cannot connect (Internet or server).')

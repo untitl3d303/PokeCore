@@ -321,7 +321,7 @@ Your Windows user name and personal folder are already masked in the log. It nev
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, except for these two things, both shown during installation and both switchable off in **⚙ → Network**:
 
 1. **Update check:** on launch, PokeCore asks GitHub (`api.github.com`) whether a newer release exists. No personal data is sent.
-2. **Matchmaking:** PokeCore connects to the public PeerJS server so friends can find you. Only your online name goes through it, never your ROM or your saves. You can also set your own server there.
+2. **Matchmaking:** PokeCore connects to its own online server (hosted by Cloudflare) so friends can find you. It stores your online name, friend list, pending friend requests, the day you last connected, and fingerprints of your key and recovery code; against abuse, it also keeps a fingerprint of your Internet address, erased the next day at the earliest. Your ROM and your saves never go through it. To link two players, your game also asks a Google or Cloudflare STUN server for its Internet address; if the direct connection is refused, the game goes, end-to-end encrypted, through the ExpressTURN relay (which sees the players' Internet addresses), or, if that fails, through our server, which does not keep it. You can also set your own PeerJS server there.
 
 When you play with friends, your game talks directly to theirs (position, team, lobby messages). Your ROMs, saves and settings stay on your computer.
 

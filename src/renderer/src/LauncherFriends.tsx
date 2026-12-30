@@ -36,7 +36,7 @@ export default function LauncherFriends({ onRoomWith, onInvite }: { onRoomWith?:
   }
 
   if (!svc) {
-    return <p className="text-sm text-amber-300">{tr('Hors ligne : la connexion se refait toute seule. Tes amis apparaîtront dès que tu es en ligne.', 'Offline: the connection is restored automatically. Your friends will show up as soon as you are online.')}</p>
+    return <p className="text-sm text-amber-300">{net.status === 'name-taken' ? STATUS_TEXT['name-taken'] : tr('Hors ligne : la connexion se refait toute seule. Tes amis apparaîtront dès que tu es en ligne.', 'Offline: the connection is restored automatically. Your friends will show up as soon as you are online.')}</p>
   }
   const entries = svc.entries()
   const incoming = entries.filter((e) => e.status === 'pending-in')

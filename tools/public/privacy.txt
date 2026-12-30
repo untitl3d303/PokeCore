@@ -3,13 +3,15 @@
 FRANÇAIS
 PokeCore n'envoie rien à personne sans que tu le demandes, sauf ces deux choses, que tu peux couper dans Réglages > Réseau :
 1. Au lancement, il demande à GitHub (api.github.com) s'il existe une nouvelle version. Aucune donnée personnelle n'est envoyée.
-2. Il se connecte au serveur de rencontre PeerJS pour jouer à plusieurs. Seul ton nom en ligne passe par ce serveur : jamais ta ROM ni ta sauvegarde.
+2. Il se connecte au serveur en ligne de PokeCore (hébergé chez Cloudflare) pour jouer à plusieurs. Ce serveur retient ton nom en ligne, ta liste d'amis, tes demandes d'ami en attente, le jour de ta dernière connexion et une empreinte de ta clé et de ton code de récupération (pas les vrais). Contre les abus, il garde aussi une empreinte de ton adresse Internet, effacée au plus tôt le lendemain. Tes amis voient quand tu es connecté. Jamais ta ROM ni ta sauvegarde n'y passent.
+Pour relier deux joueurs, ton jeu demande aussi son adresse Internet à un serveur de Google ou de Cloudflare (STUN), et les deux jeux échangent leurs adresses par notre serveur. Si leur connexion directe est refusée, la partie passe, chiffrée de bout en bout, par le relais ExpressTURN, qui voit les adresses Internet des joueurs. Si ce relais ne répond pas, les messages de la partie passent par notre serveur, qui ne les garde pas.
 Quand tu joues avec des amis, ton jeu échange directement avec le leur (position, équipe, messages du salon).
 Ta ROM, tes sauvegardes et tes réglages restent sur ton ordinateur.
 
 ENGLISH
 PokeCore does not send anything to anyone unless you ask, except these two things, which you can turn off in Settings > Network:
 1. On launch, it asks GitHub (api.github.com) whether a new version exists. No personal data is sent.
-2. It connects to the PeerJS matchmaking server to play with others. Only your online name goes through this server: never your ROM or your save.
+2. It connects to the PokeCore online server (hosted by Cloudflare) to play with others. This server stores your online name, your friend list, your pending friend requests, the day you last connected, and a fingerprint of your key and recovery code (not the real ones). Against abuse, it also keeps a fingerprint of your Internet address, erased the next day at the earliest. Your friends see when you are online. Your ROM and your save never go through it.
+To link two players, your game also asks a Google or Cloudflare server (STUN) for its Internet address, and both games exchange their addresses through our server. If their direct connection is refused, the game goes, end-to-end encrypted, through the ExpressTURN relay, which sees the players' Internet addresses. If that relay does not answer, the game's messages go through our server, which does not keep them.
 When you play with friends, your game talks directly to theirs (position, team, lobby messages).
 Your ROM, saves and settings stay on your computer.

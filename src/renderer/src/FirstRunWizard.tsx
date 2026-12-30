@@ -13,6 +13,7 @@ import HealthBox from './game/HealthBox'
 import ModernHealthBox from './game/ModernHealthBox'
 import { getDisplay, saveDisplay, subscribeDisplay } from './settings/displayStore'
 import { connectNetwork } from './net/session'
+import { takeBackName } from './net/myName'
 import { tr } from '@shared/lang/tr'
 import type { Lang } from '@shared/lang'
 import { chooseLang, getLangState, subscribeLang } from './settings/langStore'
@@ -138,7 +139,7 @@ function GpuStep({ st, onChange }: { st: PerfStatus | null; onChange: (s: PerfSt
   )
 }
 
-function NameStep({ saved, value, setValue, error }: { saved: string; value: string; setValue: (v: string) => void; error: string }) {
+function NameStep({ saved, value, setValue, code, setCode, error }: { saved: string; value: string; setValue: (v: string) => void; code: string; setCode: (v: string) => void; error: string }) {
   if (saved) {
     return (
       <p className="text-sm text-slate-300">
@@ -167,6 +168,15 @@ function NameStep({ saved, value, setValue, error }: { saved: string; value: str
       <p className="text-xs text-slate-400">
         {tr(`${USERNAME_MIN} à ${USERNAME_MAX} caractères : lettres, chiffres, - et _.`, `${USERNAME_MIN} to ${USERNAME_MAX} characters: letters, digits, - and _.`)}
       </p>
+      <p className="text-xs text-slate-400">
+        {tr('Tu avais déjà un nom sur un autre PC ? Tape-le, avec son code de récupération (sinon, laisse vide).', 'Already had a name on another PC? Type it, with its recovery code (otherwise leave empty).')}
+      </p>
+      <input
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        placeholder={tr('Code de récupération', 'Recovery code')}
+        className="rounded-xl border-2 border-slate-600 bg-slate-900 px-3 py-2 text-sm outline-none focus:border-[var(--accent)]"
+      />
       {error && <p className="text-sm text-red-300">{error}</p>}
     </div>
   )
@@ -214,6 +224,7 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
   const [savedName, setSavedName] = useState('')
   const [name, setName] = useState('')
   const [nameErr, setNameErr] = useState('')
+  const [code, setCode] = useState('') // nom retrouvé d'un autre PC
   const [busy, setBusy] = useState(false)
 
   const rootRef = useRef<HTMLDivElement>(null)
@@ -233,6 +244,13 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
       return false
     }
     setBusy(true)
+    if (code.trim()) {
+      const r = await takeBackName(n, code)
+      setBusy(false)
+      if (r === 'ok') setSavedName(n)
+      else setNameErr(r === 'wrong' ? tr('Nom ou code incorrect.', 'Wrong name or code.') : tr('Serveur injoignable, réessaie plus tard.', 'Server unreachable, try again later.'))
+      return r === 'ok'
+    }
     const res = await connectNetwork(n)
     setBusy(false)
     if (res === 'name-taken') {
@@ -281,7 +299,7 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
           {id === 'rom' && <RomStep onOk={setRomOk} onBusy={setRomBusy} />}
           {id === 'keys' && <KeysStep />}
           {id === 'gpu' && <GpuStep st={perf} onChange={setPerf} />}
-          {id === 'name' && <NameStep saved={savedName} value={name} setValue={(v) => { setName(v); setNameErr('') }} error={nameErr} />}
+          {id === 'name' && <NameStep saved={savedName} value={name} setValue={(v) => { setName(v); setNameErr('') }} code={code} setCode={(v) => { setCode(v); setNameErr('') }} error={nameErr} />}
           {id === 'char' && <CharacterPanel autoSave />}
           {id === 'ui' && <UiStep />}
         </div>

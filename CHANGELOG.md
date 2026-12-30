@@ -1,5 +1,13 @@
 # Notes de version
 
+## 0.9.3
+- Mode en ligne réparé
+- Même version entre amis
+- Noms en ligne réservés
+- Code de récupération
+- Relais si box bloquée
+- Reconnexion immédiate
+
 ## 0.9.2
 - Platine (Sinnoh) jouable
 - Arène en 3D

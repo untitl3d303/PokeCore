@@ -59,12 +59,13 @@ export function cleanBroker(b: Partial<Profile['broker']> | undefined): Profile[
 }
 
 // Met à jour seulement les champs donnés : le reste du profil est conservé.
-export function setProfile(p: Partial<Profile>): Profile {
+// rename = nom retrouvé avec son code, ou remplacé parce qu'un autre joueur l'avait déjà réservé.
+export function setProfile(p: Partial<Profile> & { rename?: boolean }): Profile {
   const cur = getProfile()
   cached = {
     trainerName: p.trainerName === undefined ? cur.trainerName : cleanName(p.trainerName) || DEFAULT_NAME,
     // le nom en ligne est créé une seule fois (premier lancement) et ne change plus
-    username: p.username === undefined || cur.username !== '' ? cur.username : cleanUsername(p.username),
+    username: p.username === undefined || (cur.username !== '' && !p.rename) ? cur.username : cleanUsername(p.username) || cur.username,
     broker: p.broker === undefined ? cur.broker : cleanBroker(p.broker),
     skins: p.skins === undefined ? cur.skins : cleanSkins(p.skins),
     nameColor: p.nameColor === undefined ? cur.nameColor : cleanNameColor(p.nameColor)

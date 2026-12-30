@@ -8,12 +8,14 @@ export function randomName(): string {
 export function startAutoNetwork(retryMs = 15000): () => void {
   let alive = true
   let busy = false
+  let takenAt = 0 // nom refusé par notre serveur : il ne se libère pas tout seul, on ne redemande que toutes les 5 minutes
   const attempt = async (): Promise<void> => {
     const st = getSnapshot().status
     if (!alive || busy || st === 'online' || st === 'connecting' || st === 'reconnecting') return
+    if (st === 'name-taken' && Date.now() - takenAt < 300000) return
     busy = true
     try {
-      const saved = (await window.api.getProfile()).username
+      const { username: saved, broker } = await window.api.getProfile()
       let name = saved
       for (let i = 0; i < 6 && alive; i++) {
         if (!name) name = randomName()
@@ -26,6 +28,7 @@ export function startAutoNetwork(retryMs = 15000): () => void {
           name = ''
           continue
         }
+        if (res === 'name-taken' && !broker.host) takenAt = Date.now()
         return
       }
     } finally {

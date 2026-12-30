@@ -169,6 +169,7 @@ const api: PreloadApi = {
   setFieldWeather: (n) => ipcRenderer.invoke(IPC.weatherSet, n),
   getStarterChoose: () => ipcRenderer.invoke(IPC.starterChoose),
   getProfile: () => ipcRenderer.invoke(IPC.profileGet),
+  flushStorage: () => ipcRenderer.invoke(IPC.storageFlush),
   setProfile: (p: unknown) => ipcRenderer.invoke(IPC.profileSet, p),
   getFriends: () => ipcRenderer.invoke(IPC.friendsGet),
   setFriends: (list: unknown) => ipcRenderer.invoke(IPC.friendsSet, list),

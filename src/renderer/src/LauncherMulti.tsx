@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { SlotSummary } from '@shared/mon'
 import { type MultiSave } from '@shared/coop/multiSave'
-import { dismissInvite, useNet } from './net/session'
+import { dismissInvite, getSnapshot, STATUS_TEXT, useNet } from './net/session'
 import Popup from './Popup'
 import { tr, trLang } from '@shared/lang/tr'
 import { REGIONS, type Region } from '@shared/game'
@@ -30,7 +30,7 @@ function when(iso: string | null): string {
 
 const offlineAlert = (): { title: string; text: string } => ({
   title: tr('Hors ligne', 'Offline'),
-  text: tr('Pas de connexion pour l’instant (reconnexion automatique). Réessaie dans quelques secondes.', 'No connection right now (reconnecting automatically). Try again in a few seconds.')
+  text: getSnapshot().status === 'name-taken' ? STATUS_TEXT['name-taken'] : tr('Pas de connexion pour l’instant (reconnexion automatique). Réessaie dans quelques secondes.', 'No connection right now (reconnecting automatically). Try again in a few seconds.')
 })
 
 // Onglet Multi : les sauvegardes déjà jouées à plusieurs. Cliquer entre directement dans la partie.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getFriends, useNet } from './net/session'
+import { getFriends, STATUS_TEXT, useNet } from './net/session'
 import { tr } from '@shared/lang/tr'
 
 // Invitations reçues + demandes d'ami en attente : pastille du bouton « Amis ».
@@ -27,7 +27,7 @@ export function FriendsButton({ onClick, className }: { onClick: () => void; cla
 export function NetCell() {
   const net = useNet()
   const on = net.status === 'online'
-  const full = on ? tr(`En ligne · ${net.username}`, `Online · ${net.username}`) : net.status === 'reconnecting' ? tr('Hors ligne · reconnexion…', 'Offline · reconnecting…') : tr('Hors ligne', 'Offline')
+  const full = on ? tr(`En ligne · ${net.username}`, `Online · ${net.username}`) : net.status === 'reconnecting' ? tr('Hors ligne · reconnexion…', 'Offline · reconnecting…') : net.status === 'name-taken' ? STATUS_TEXT['name-taken'] : tr('Hors ligne', 'Offline')
   return (
     <span title={full} className={`hud-cell hud-net ${on ? 'is-on' : 'is-off'}`}>
       <span className="hud-bars" aria-hidden>

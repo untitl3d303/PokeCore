@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { BrokerConfig } from '@shared/coop/netProtocol'
 import { tr } from '@shared/lang/tr'
+import OnlineName from './OnlineName'
 import { loadPrivacy, savePrivacy, type PrivacyPrefs } from './privacyStore'
 
-// Réglages réseau optionnels : serveur de rencontre PeerJS personnalisé et relais TURN.
+// Réglages réseau : nom réservé, vie privée, serveur PeerJS personnalisé et relais TURN.
 export default function NetTab() {
   const [b, setB] = useState<BrokerConfig | null>(null)
   const [port, setPort] = useState('443')
@@ -38,7 +39,8 @@ export default function NetTab() {
   const input = 'rounded-lg border-2 border-slate-700 bg-slate-800 px-3 py-1 text-sm outline-none focus:border-[var(--accent)]'
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="font-semibold">{tr('Vie privée', 'Privacy')}</h3>
+      <OnlineName ownServer={!b.host} />
+      <h3 className="mt-3 font-semibold">{tr('Vie privée', 'Privacy')}</h3>
       <p className="text-xs text-slate-400">
         {tr(
           'Le jeu ne contacte Internet que pour ces deux choses. Coupe-les si tu préfères (effet au prochain lancement).',
@@ -57,11 +59,11 @@ export default function NetTab() {
       <h3 className="mt-3 font-semibold">{tr('Serveur réseau (optionnel)', 'Network server (optional)')}</h3>
       <p className="text-xs text-slate-400">
         {tr(
-          'Laisse l’hôte vide pour utiliser le serveur public PeerJS. Seul ton nom d’utilisateur passe par ce serveur : jamais ta ROM ni ta sauvegarde.',
-          'Leave the host empty to use the public PeerJS server. Only your username goes through this server: never your ROM or your save.'
+          'Laisse l’hôte vide pour utiliser le serveur de PokeCore : il retient ton nom, ta liste d’amis et le jour de ta dernière connexion, jamais ta ROM ni ta sauvegarde. Un autre hôte = un serveur PeerJS, sans nom réservé.',
+          'Leave the host empty to use the PokeCore server: it stores your name, your friend list and the day you last connected, never your ROM or your save. Another host = a PeerJS server, without reserved names.'
         )}
       </p>
-      <input className={input} placeholder={tr('Hôte (vide = serveur public)', 'Host (empty = public server)')} value={b.host} onChange={(e) => edit({ host: e.target.value })} />
+      <input className={input} placeholder={tr('Hôte (vide = serveur de PokeCore)', 'Host (empty = PokeCore server)')} value={b.host} onChange={(e) => edit({ host: e.target.value })} />
       <div className="flex gap-2">
         <input className={`${input} w-24`} placeholder="Port" value={port} onChange={(e) => { setPort(e.target.value); setSaved(false) }} />
         <input className={`${input} flex-1`} placeholder={tr('Chemin', 'Path')} value={b.path} onChange={(e) => edit({ path: e.target.value })} />

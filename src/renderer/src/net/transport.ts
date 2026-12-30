@@ -1,4 +1,4 @@
-import { normalizeUsername, type NetMessage } from '@shared/coop/netProtocol'
+import { normalizeUsername, type FriendEntry, type NetMessage } from '@shared/coop/netProtocol'
 import { tr } from '@shared/lang/tr'
 
 export type TransportErrorCode = 'id-taken' | 'network' | 'invalid'
@@ -8,6 +8,13 @@ export class TransportError extends Error {
     super(message)
     this.code = code
   }
+}
+
+// Qui est là, d'après le serveur : all = liste entière, up / down = arrivés / partis.
+export interface Presence {
+  all?: string[]
+  up?: string[]
+  down?: string[]
 }
 
 // Transport = tuyau entre noms d'utilisateur. Les messages sont du JSON (NetMessage).
@@ -23,6 +30,9 @@ export interface Transport {
   onStatus?(cb: (up: boolean) => void): () => void
   // Vrai : au moins un joueur est encore joignable en direct (même si le serveur ne répond plus).
   linked?(): boolean
+  // Donne ma liste d'amis au serveur, qui prévient quand l'un d'eux arrive ou part. false = ce serveur ne sait pas le faire.
+  watch?(list: FriendEntry[]): boolean
+  onPresence?(cb: (p: Presence) => void): () => void
   disconnect(): void
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { TEAM_COLORS, TEAM_NAMES } from '@shared/coop/teams'
-import { canPlay, dismissInvite, getFriends, getMate, getTransport, useNet } from '../net/session'
+import { canPlay, dismissInvite, getFriends, getMate, getTransport, STATUS_TEXT, useNet } from '../net/session'
 import { LobbyClient, LobbyHost } from '../net/lobbyService'
 import { watchRoom } from '../net/gameRoomService'
 import { shinyLabel } from '@shared/rules'
@@ -392,7 +392,7 @@ export default function LobbyScreen({ playerName, multi, join, autoInvite, onMul
     return (
       <Shell title={tr('Salon d’attente', 'Waiting room')} onBack={onBack} footer={<button type="button" tabIndex={-1} onClick={onBack} className={EAR_L}>{tr('← Retour', '← Back')}</button>}>
         {!canPlay(net) ? (
-          <p className="text-sm text-red-400">{tr('Hors ligne : reconnexion automatique, le salon s’ouvrira dès que la connexion revient.', 'Offline: reconnecting automatically, the lobby will open as soon as the connection is back.')}</p>
+          <p className="text-sm text-red-400">{net.status === 'name-taken' ? STATUS_TEXT['name-taken'] : tr('Hors ligne : reconnexion automatique, le salon s’ouvrira dès que la connexion revient.', 'Offline: reconnecting automatically, the lobby will open as soon as the connection is back.')}</p>
         ) : hostMe ? (
           <p className="text-sm text-slate-400">{tr('Création du salon…', 'Creating the lobby…')}</p>
         ) : (

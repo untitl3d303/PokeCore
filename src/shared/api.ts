@@ -282,6 +282,7 @@ export const IPC = {
   rotGate: 'rotgate:get',
   profileGet: 'profile:get',
   profileSet: 'profile:set',
+  storageFlush: 'storage:flush',
   friendsGet: 'friends:get',
   friendsSet: 'friends:set',
   multiGet: 'multi:get',
@@ -599,7 +600,9 @@ export interface PreloadApi {
   setFieldWeather: (n: number) => Promise<void> // météo affichée (combat : pluie, sable, sécheresse)
   getStarterChoose: () => Promise<import('./starterChoose').StarterChooseView | null> // sac du Prof. Seko (Émeraude)
   getProfile: () => Promise<ProfileData>
-  setProfile: (p: Partial<ProfileData>) => Promise<ProfileData>
+  setProfile: (p: Partial<ProfileData> & { rename?: boolean }) => Promise<ProfileData>
+  /** écrit tout de suite sur le disque ce que la page vient de retenir (clé du nom réservé) */
+  flushStorage: () => Promise<void>
   getFriends: () => Promise<FriendEntry[]>
   setFriends: (list: FriendEntry[]) => Promise<FriendEntry[]>
   getMulti: () => Promise<MultiSave[]>
