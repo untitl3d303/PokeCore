@@ -39,6 +39,7 @@ export interface JohtoDecor {
   // Rosalia : salle noire ; lampes fixes, et un halo (la bougie) autour de chaque médium pas encore battu
   dark?: { lights: [x: number, y: number][]; candles: { localId: number; flag: number }[] }
   upper?: DecorPatch // Mauville : la passerelle du haut, vue depuis le plateau monté
+  floors?: import('./johtoFloors').JohtoFloors // Mauville : niveau de chaque case
   web?: JohtoWeb // Écorcia : fils, leviers et chariots
   walls?: import('./johtoWalls').JohtoWalls // Parmanie : murs invisibles
   den?: import('./johtoDen').DenData // Ébènelle : lave et plateformes

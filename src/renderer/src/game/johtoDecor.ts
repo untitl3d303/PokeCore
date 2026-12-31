@@ -1,6 +1,7 @@
 // Décor de Johto qui change en jeu, posé sur la carte affichée : ascenseur de Mauville, chute d'Irisia coupée, bougies
 // et obscurité de Rosalia, tenue Rocket du héros. Les images viennent de la ROM (main : nds/hgss/hgssDecor).
-import { JOHTO_CANS } from '@shared/sinnohRun/johtoGyms'
+import { JOHTO_CANS, JOHTO_PLATE } from '@shared/sinnohRun/johtoGyms'
+import { floorStepBlocked, plateCenter, type JohtoFloors } from '@shared/johtoFloors'
 import { JOHTO_DECOR, type DecorPatch, type JohtoDecor } from '@shared/johtoDecor'
 import { startJohtoWalls } from './johtoWalls'
 import { startJohtoArrows } from './sinnohHost/johtoProps'
@@ -11,6 +12,7 @@ import { startJohtoBlocks, type BlocksMap } from './johtoBlocs'
 import { byDoor, startJohtoMecas, type Mecas } from './johtoMecas'
 
 type Sprite = Phaser.GameObjects.Sprite
+type Cell = { x: number; y: number }
 export interface DecorState { flags: number[]; vars: Record<number, number> }
 
 export interface JohtoStage {
@@ -24,6 +26,13 @@ export interface JohtoStage {
 const stages = new WeakMap<Phaser.Scene, JohtoStage>()
 const costumes = new WeakSet<Phaser.Scene>()
 export const stageOf = (scene: Phaser.Scene | null): JohtoStage | undefined => (scene ? stages.get(scene) : undefined)
+const floorsOf = new WeakMap<Phaser.Scene, { floors: JohtoFloors; state: () => DecorState | null | undefined }>()
+
+/** Mauville : ce pas change-t-il d'étage ? La place du plateau est lue dans la partie au moment du pas. */
+export function johtoFloorStops(scene: Phaser.Scene, from: Cell, to: Cell, taken: (at: Cell) => boolean): boolean {
+  const here = floorsOf.get(scene)
+  return !!here && floorStepBlocked(here.floors, !!here.state()?.vars[JOHTO_PLATE], from, to, taken(plateCenter(here.floors)))
+}
 /** La tenue Rocket est-elle portée ? (lu par la scène pour choisir la planche du héros) */
 export const johtoCostumeOn = (scene: Phaser.Scene): boolean => costumes.has(scene)
 
@@ -51,10 +60,12 @@ interface Data extends Partial<BlocksMap> {
   johtoState?: () => DecorState | null | undefined
   spawn?: { x: number; y: number }
   warps?: { x: number; y: number }[]
+  objects?: { localId: number; x: number; y: number }[]
 }
 
 export function startJohtoDecor(scene: Phaser.Scene, data: Data, sprite: JohtoStage['sprite'], repose: () => void): void {
   const state = data.johtoState
+  floorsOf.delete(scene) // niveaux de la carte d'avant
   if (!state) return
   const decor = data.johtoDecor
   let dry: Phaser.GameObjects.Image | null = null
@@ -70,7 +81,8 @@ export function startJohtoDecor(scene: Phaser.Scene, data: Data, sprite: JohtoSt
     })
     return new Promise((done) => setTimeout(done, fade))
   }
-  const mecas = decor?.web || decor?.upper ? startJohtoMecas(scene, decor, state, () => sprite(255), byDoor(data.spawn, data.warps ?? [])) : undefined
+  const mecas = decor?.web || decor?.upper ? startJohtoMecas(scene, decor, state, () => sprite(255), byDoor(data.spawn, data.warps ?? []), data.spawn, () => (data.objects ?? []).flatMap((o) => sprite(o.localId) ?? [])) : undefined
+  if (decor?.floors) floorsOf.set(scene, { floors: decor.floors, state })
   // Carmin : le sol sans la barrière, posé sur son animation quand elle est ouverte
   const opened: (Phaser.GameObjects.Image | undefined)[] = []
   const wanted: boolean[] = []

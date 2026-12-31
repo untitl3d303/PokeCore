@@ -1,5 +1,11 @@
 # Notes de version
 
+## 0.9.4
+- Balls 3D refaites
+- Caméra de capture corrigée
+- Écran des ROM clarifié
+- Versions Mac plus fiables
+
 ## 0.9.3
 - Mode en ligne réparé
 - Même version entre amis

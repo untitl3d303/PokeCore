@@ -17,19 +17,25 @@ import { useDsRom } from './settings/DsWarning'
 
 interface RomCardProps {
   title: string
-  tag: string
+  tag?: string
+  visual?: boolean // pancarte « Combat visuel » : cette ROM change l'image des combats
   picked?: string // titre de la ROM déjà choisie
   busy: boolean
   onPick: () => void
   children: ReactNode
 }
 
-function RomCard({ title, tag, picked, busy, onPick, children }: RomCardProps) {
+function RomCard({ title, tag, visual, picked, busy, onPick, children }: RomCardProps) {
   return (
     <div className={`flex flex-col gap-2 rounded-xl border-2 p-3 ${picked ? 'border-emerald-500/60 bg-emerald-950/20' : 'border-slate-700 bg-slate-900'}`}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold">{title}</span>
-        <span className="rounded bg-slate-700/60 px-2 py-0.5 text-xs text-slate-300">{tag}</span>
+        {visual && (
+          <span className="rounded border border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-2 py-0.5 text-xs font-semibold text-[var(--accent)]">
+            {tr('Combat visuel', 'Battle visuals')}
+          </span>
+        )}
+        {tag && <span className="rounded bg-slate-700/60 px-2 py-0.5 text-xs text-slate-300">{tag}</span>}
       </div>
       <p className="text-xs text-slate-300">{children}</p>
       <div className="flex flex-wrap items-center gap-3">
@@ -110,6 +116,18 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
         onAdd={() => void choose()}
         onChange={refresh}
       />
+      {show('ultra') && <RomCard
+        title={tr('Ultra-Soleil ou Ultra-Lune (.3ds)', 'Ultra Sun or Ultra Moon (.3ds)')}
+        visual
+        picked={ultra?.status === 'ok' ? ultra.title : undefined}
+        busy={busy}
+        onPick={() => void choose('3ds')}
+      >
+        {tr(
+          'Facultatif : combats en 3D, générations 6 et 7 au Random.',
+          'Optional: 3D battles, generations 6 and 7 in Random.'
+        )}
+      </RomCard>}
       {show('kanto') && <RomCard
         title={tr('Rouge Feu ou Vert Feuille (.gba)', 'FireRed or LeafGreen (.gba)')}
         tag={tr('Région de Kanto', 'Kanto region')}
@@ -154,26 +172,15 @@ export default function RomStep({ only, onOk, onBusy }: { only?: RomKind[]; onOk
       </RomCard>}
       {show('ds') && <RomCard
         title={tr('Blanc 2 ou Noir 2 (.nds)', 'White 2 or Black 2 (.nds)')}
-        tag={UNYS_PLAYABLE ? tr('Région d’Unys (Blanc 2), Random et Arène', 'Unova region (White 2), Random and Arena') : tr('Random et Arène', 'Random and Arena')}
+        visual
+        tag={UNYS_PLAYABLE ? tr('Région d’Unys (Blanc 2)', 'Unova region (White 2)') : undefined}
         picked={ds?.status === 'ok' ? ds.title : undefined}
         busy={busy}
         onPick={() => void choose('ds')}
       >
         {tr(
-          "Nécessaire pour le Random (gén. 4 et 5) et les combats d'Arène. Ajout possible plus tard.",
-          'Required for Random (gen 4 and 5) and Arena battles. Can be added later.'
-        )}
-      </RomCard>}
-      {show('ultra') && <RomCard
-        title={tr('Ultra-Soleil ou Ultra-Lune (.3ds)', 'Ultra Sun or Ultra Moon (.3ds)')}
-        tag={tr('Combats en 3D', '3D battles')}
-        picked={ultra?.status === 'ok' ? ultra.title : undefined}
-        busy={busy}
-        onPick={() => void choose('3ds')}
-      >
-        {tr(
-          'Facultatif : combats en 3D dans toutes les régions, et générations 6 et 7 au Random. Ajout possible plus tard.',
-          'Optional: 3D battles in every region, and generations 6 and 7 in Random. Can be added later.'
+          'Facultatif : combats animés, générations 4 et 5 au Random, Arène.',
+          'Optional: animated battles, generations 4 and 5 in Random, Arena.'
         )}
       </RomCard>}
       {!only && SOON_REGIONS.map((r) => (

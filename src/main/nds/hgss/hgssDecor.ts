@@ -3,6 +3,7 @@
 // Zones reconnues par leur nom interne, objets par le nom de leur modèle.
 import type { JohtoDecor, DecorPatch, DecorPiece } from '../../../shared/johtoDecor'
 import { johtoWeb, upperFloor } from './johtoWebRom'
+import { VIOLET_PLATE, violetFloors } from './hgssViolet'
 import { johtoDen } from './hgssDenRom'
 import { johtoWalls } from './johtoWallsRom'
 import { johtoArrows, johtoTraps, johtoWing } from './johtoPropsRom'
@@ -150,8 +151,8 @@ function decorOf(rom: NdsRom, zone: number, people: People | null): JohtoDecor |
     const b = blockOf(rom, zone)
     const upper = upperFloor(rom, b)
     // le jeu pose le plateau lui-même, au-dessus de la fosse
-    const lift = placed(rom, b, modelId(rom, b.area, 'gym01_lift'), [b.x0 + 248, 32, b.y0 + 328])
-    return lift ? { lift: changed(draw(rom, b, b.list).color, draw(rom, b, [...b.list, lift]).color, 512), upper } : undefined
+    const lift = placed(rom, b, modelId(rom, b.area, 'gym01_lift'), [b.x0 + VIOLET_PLATE.x, VIOLET_PLATE.y, b.y0 + VIOLET_PLATE.z])
+    return lift ? { lift: changed(draw(rom, b, b.list).color, draw(rom, b, [...b.list, lift]).color, 512), upper, floors: violetFloors(rom, zone) } : undefined
   }
   if (name === 'T24GYM0101') {
     const b = blockOf(rom, zone)

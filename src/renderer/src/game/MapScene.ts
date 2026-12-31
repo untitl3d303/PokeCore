@@ -19,7 +19,7 @@ import { EMOTE_GLYPHS } from './emoteGlyphs'
 import { playDsPc, type DsPcHandle } from './dsPcFx'
 import { DoorFx } from './doorFx'
 import { startSinnohAnim } from './sinnohAnimLayer'
-import { johtoCostumeOn, startJohtoDecor } from './johtoDecor'
+import { johtoCostumeOn, johtoFloorStops, startJohtoDecor } from './johtoDecor'
 import { bumpJohtoWall } from './johtoWalls'
 import { stepJohtoArrow } from './sinnohHost/johtoProps'
 import { rideEscalator } from './johtoEscalator'
@@ -80,6 +80,7 @@ import { FALLBACK_RADII, clampLevel, defaultFlashLevel, flashSpeed, flashUsedLev
 import { Follower } from './follower'
 import { PARTNER_OBJ } from '@shared/johtoFollower'
 import type { NpcSpot } from '@shared/npcSpots'
+import { parkedNpcs } from '@shared/parkedNpcs'
 import { centeredBounds, getRenderScale, setupMapCamera } from './gameScale'
 import { openBounds } from './cameraBounds'
 import { getMapRegion, getPlayRegion, type SceneryView } from './neighbors'
@@ -212,6 +213,7 @@ interface Npc {
   run: NpcRun // motif de déplacement (allers-retours, séquences, rotation)
   nextAt: number
   z: number // hauteur précédente (previousElevation) : au-dessus ou sous le pont
+  park?: { x: number; y: number } // case où il est rangé en attendant son script : pas dessiné là (shared/parkedNpcs)
 }
 
 // Une scène scriptée peut déplacer, cacher ou montrer n'importe quel objet : le joueur porte le numéro 255.
@@ -616,12 +618,19 @@ export default class MapScene extends Phaser.Scene {
     console.log(`PNJ chargés sur cette carte : ${this.mapData.objects.length}`)
     console.log(`PNJ avec texte : ${this.mapData.objects.filter((o) => o.text).length}`)
 
+    const parked = parkedNpcs(this.mapData)
     for (const o of this.mapData.objects) {
       // événements posés hors de la carte dans la ROM (vus : 3-25, 3-6, 3-16...) : jamais dessinés, ni obstacles, ni promeneurs
       if (this.isOutside(o.x, o.y)) this.hiddenIds.add(o.localId)
       const feetY = o.y * TILE + TILE
       if (o.graphicsId < 0) this.hiddenIds.add(o.localId) // image variable sans valeur : rien tant qu'addobject ne la donne pas
-      else if (this.mapData.sprites[o.graphicsId] && this.textures.exists(`spr-${o.graphicsId}`)) this.addNpc(o)
+      else if (this.mapData.sprites[o.graphicsId] && this.textures.exists(`spr-${o.graphicsId}`)) {
+        const n = this.addNpc(o)
+        if (parked.has(o.localId)) {
+          n.park = { x: o.x, y: o.y }
+          n.sprite.setAlpha(0)
+        }
+      }
       else {
         this.add
           .image(o.x * TILE + TILE / 2, feetY, o.trainer ? 'trainer' : 'npc')
@@ -1473,6 +1482,7 @@ export default class MapScene extends Phaser.Scene {
     const pet = target === PARTNER_OBJ && this.follower?.scripted ? this.follower : null
     if (pet) return void this.chains.set(target, prev.then(() => pet.act(acts, () => this.facing, (s, e) => this.emoteAbove(s, e))))
     const npc = target === PLAYER_ID ? undefined : this.npcOf(target)
+    if (npc && acts.some((a) => a.k === 'walk' || a.k === 'jump')) this.unpark(npc) // il part à pied
     this.chains.set(
       target,
       prev.then(async () => {
@@ -1670,6 +1680,7 @@ export default class MapScene extends Phaser.Scene {
       case 'visible':
         sprite.setVisible(a.on)
         if (a.on) sprite.setAlpha(1) // un invisible qui se montre (Devon Scope)
+        if (a.on && npc) npc.park = undefined
         if (npc) {
           if (a.on) this.hiddenIds.delete(npc.o.localId)
           else this.hiddenIds.add(npc.o.localId)
@@ -1914,6 +1925,7 @@ export default class MapScene extends Phaser.Scene {
     n.o.x = x
     n.o.y = y
     n.home = { x, y }
+    if (n.park) n.sprite.setAlpha(this.parkedAlpha(n, n.o.movement))
     n.z = this.startZ(n.o)
     n.sprite.setPosition(x * TILE + TILE / 2, y * TILE + TILE)
     n.sprite.setDepth(spriteDepth(n.sprite.y, n.z))
@@ -1966,7 +1978,7 @@ export default class MapScene extends Phaser.Scene {
   setObjectHome(localId: number, home: ObjectHome, now = false): void {
     const n = this.npcOf(localId)
     if (!n) return
-    if (home.veil !== undefined) return void n.sprite.setAlpha(home.veil ? 0 : npcAlpha(n.o.movement))
+    if (home.veil !== undefined) return void n.sprite.setAlpha(home.veil ? 0 : this.parkedAlpha(n, n.o.movement))
     if (home.visible !== undefined) {
       if (home.visible) this.hiddenIds.delete(localId)
       else this.hiddenIds.add(localId)
@@ -2047,7 +2059,7 @@ export default class MapScene extends Phaser.Scene {
     if (type === FOLLOW_MOVEMENT) this.partnerId = localId
     else if (this.partnerId === localId) this.partnerId = undefined
     n.behavior = behaviorOf(type)
-    n.sprite.setAlpha(npcAlpha(type))
+    n.sprite.setAlpha(this.parkedAlpha(n, type))
     n.run = startRun(n.behavior)
     n.facing = n.behavior.facing
     this.poseNpc(n, null)
@@ -2116,7 +2128,19 @@ export default class MapScene extends Phaser.Scene {
 
   revealObject(localId: number): void {
     this.hiddenIds.delete(localId)
-    this.npcOf(localId)?.sprite.setVisible(true).setAlpha(1)
+    const n = this.npcOf(localId)
+    if (n) n.park = undefined
+    n?.sprite.setVisible(true).setAlpha(1)
+  }
+
+  private parkedAlpha(n: Npc, movement: number): number {
+    return n.park && n.o.x === n.park.x && n.o.y === n.park.y ? 0 : npcAlpha(movement)
+  }
+
+  private unpark(n: Npc): void {
+    if (!n.park) return
+    n.park = undefined
+    n.sprite.setAlpha(npcAlpha(n.o.movement))
   }
 
   shakeScreen(ms: number, intensity: number): Promise<void> {
@@ -2343,6 +2367,7 @@ export default class MapScene extends Phaser.Scene {
   // Bord à sens unique entre deux cases voisines (liseré de plateau...) : vrai si le pas est interdit.
   private wallBetween(fx: number, fy: number, tx: number, ty: number): boolean {
     if (this.platform?.stops(fx, fy, tx, ty)) return true
+    if (johtoFloorStops(this, { x: fx, y: fy }, { x: tx, y: ty }, (at) => !!this.objectAt(at.x, at.y))) return true
     const w = this.mapData.walls
     if (!w || this.isOutside(fx, fy) || this.isOutside(tx, ty)) return false
     const dir = tx > fx ? 'right' : tx < fx ? 'left' : ty > fy ? 'down' : 'up'

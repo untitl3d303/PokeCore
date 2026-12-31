@@ -7,6 +7,7 @@ import { stagesFrom } from '../../../../shared/n3ds/gfShader'
 import type { Texture } from '../../../../shared/n3ds/types'
 import type { DrawnModel, Effect } from '../../../../shared/n3ds/effectTypes'
 import { mul, transform } from '../math3d'
+import { BallFinish } from '../remaster/ball'
 import { Mon, type MonHost, type Piece } from '../mon'
 import type { EffectContext, Vec3 } from '../types'
 import type { Program } from '../glcore'
@@ -23,7 +24,7 @@ export function modelMatrix(position: Vec3, rotation: Vec3, scale: Vec3): Float3
 }
 
 /**
- * La Ball est dessinée comme un {#Mon} (lumière à deux tons de la matière), pas comme un décor : en décor l'alpha du
+ * Rendu d'origine (en « Amélioré », voir remaster/ball) : la Ball est dessinée comme un {#Mon} (lumière à deux tons de la matière), pas comme un décor : en décor l'alpha du
  * sommet doublait les couleurs (rouge viré au rose). Ses reflets (images lues selon l'angle de vue) ne sont pas
  * calculés : mis à noir.
  */
@@ -38,11 +39,16 @@ export class EffectModels {
   private mons = new Map<string, Mon>()
   private motions: number[]
   triangles = 0
+  private finish: BallFinish
+  private balls = new Set<Mon>()
 
   constructor(
     private host: MonHost,
-    private effect: Effect
+    private effect: Effect,
+    /** rendu « Amélioré » demandé (il peut changer en plein combat) */
+    private enhanced: () => boolean = () => false
   ) {
+    this.finish = new BallFinish(host)
     this.motions = Object.keys(effect.motions).map(Number)
   }
 
@@ -60,6 +66,7 @@ export class EffectModels {
       const bending = new Set(assets.model.materials.filter((m) => /Refr[ae]ct/i.test(m.vertexShader)).map((m) => m.name))
       mon.pieces = mon.pieces.filter((p) => !bending.has(p.sub.material))
       this.mons.set(key, mon)
+      if (ball) this.balls.add(mon)
     }
     const slot = motion === null ? -1 : 1 + this.motions.indexOf(motion)
     if (slot > 0 && mon.animator.slot !== slot) mon.play(slot, { fade: 0, loop: false })
@@ -68,7 +75,8 @@ export class EffectModels {
 
   /** vrai quand la puce a fini de compiler les matières */
   ready(): boolean {
-    return [...this.mons.values()].every((m) => m.pieces.every((p) => p.material.program.ready()))
+    const finished = !this.enhanced() || this.finish.ready(this.balls)
+    return finished && [...this.mons.values()].every((m) => m.pieces.every((p) => p.material.program.ready()))
   }
 
   /** tous les exemplaires que la séquence demandera, et un dessin de chacun (la puce ne compile qu'au premier) */
@@ -91,10 +99,12 @@ export class EffectModels {
   draw(context: EffectContext, drawn: DrawnModel[], time: number): void {
     const { view } = context
     const list: { mon: Mon; piece: Piece; matrix: Float32Array; frame: number; depth: number; resource: number; index: number; motion: number | null }[] = []
-    // position de la caméra, pour tourner le bouton de la Ball (vu à l’image : côté -Z) vers elle
+    // position de la caméra, pour tourner la Ball vers elle
     const eye = [0, 2].map((r) => -(view[r * 4] * view[12] + view[r * 4 + 1] * view[13] + view[r * 4 + 2] * view[14]))
+    // en « Amélioré », face à la caméra : le bouton du modèle est côté +Z (le demi-tour d'origine le cachait)
+    const turn = this.enhanced() ? 0 : Math.PI
     for (const d of drawn) {
-      const face = d.resource === BALL_RESOURCE ? Math.atan2(eye[0] - d.position[0], eye[1] - d.position[2]) + Math.PI : 0
+      const face = d.resource === BALL_RESOURCE ? Math.atan2(eye[0] - d.position[0], eye[1] - d.position[2]) + turn : 0
       const matrix = modelMatrix(d.position, [d.rotation[0], d.rotation[1] + face, d.rotation[2]], d.scale)
       const depth = transform(mul(view, matrix), [0, 0, 0])[2]
       this.effect.models[d.resource]?.models.forEach((_, i) => {
@@ -117,9 +127,11 @@ export class EffectModels {
   }
 
   private piece({ gl, view, projection }: EffectContext, mon: Mon, piece: Piece, matrix: Float32Array): void {
-      const p = piece.material.program
+      const made = this.enhanced() && this.balls.has(mon) ? this.finish.material(mon, piece) : null
+      const material = made ?? piece.material
+      const p = material.program
       gl.useProgram(p.handle)
-      mon.useMaterial(piece.material)
+      mon.useMaterial(material)
       gl.uniformMatrix4fv(p.u('uView'), false, view)
       gl.uniformMatrix4fv(p.u('uProj'), false, projection)
       gl.uniformMatrix4fv(p.u('uModel'), false, matrix)
@@ -129,15 +141,17 @@ export class EffectModels {
       gl.uniform1i(p.u('uEnhanced'), 0)
       gl.uniform1i(p.u('uMode'), 0)
       gl.uniform1f(p.u('uGlow'), 0)
-      this.triangles += mon.drawPiece(piece, p, false)
+      this.triangles += mon.drawPiece(piece, p, !!made)
   }
 
   /** dessine une seule matière pas encore vue par la puce (masquée ou non) ; faux quand il n'en reste pas */
   warm(context: EffectContext, seen: WeakSet<Program>): boolean {
     for (const mon of this.mons.values())
       for (const piece of mon.pieces) {
-        if (seen.has(piece.material.program)) continue
-        seen.add(piece.material.program)
+        const made = this.enhanced() && this.balls.has(mon) ? this.finish.material(mon, piece) : null
+        const program = (made ?? piece.material).program
+        if (seen.has(program)) continue
+        seen.add(program)
         this.piece(context, mon, piece, modelMatrix([0, 0, 0], [0, 0, 0], [1, 1, 1]))
         return true
       }
@@ -147,5 +161,7 @@ export class EffectModels {
   dispose(): void {
     for (const mon of this.mons.values()) mon.dispose()
     this.mons.clear()
+    this.balls.clear()
+    this.finish.forget()
   }
 }

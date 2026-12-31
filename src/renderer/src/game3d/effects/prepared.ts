@@ -30,7 +30,7 @@ export class Prepared {
     private effect: Effect,
     readonly gl: WebGL2RenderingContext
   ) {
-    this.models = new EffectModels(engine.host, effect)
+    this.models = new EffectModels(engine.host, effect, () => engine.quality === 'enhanced')
     this.particles = new EffectParticles(gl, engine.host, effect)
   }
 

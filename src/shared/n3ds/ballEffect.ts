@@ -85,9 +85,22 @@ const sized = (object: number, start: number, size: number): Command => ({
   data: bytes([0, 0, 0], { 0: size, 1: size, 2: size })
 })
 
-/** la caméra près du {#Mon} visé (côté 1, milieu du corps), puis de retour */
-const closeUp = (duration: number): Command[] => [
-  { start: 6, end: 18, object: 0, parent: 0, flag: 0, code: CMD.camera, data: bytes([1, 5, 0, 0, 0, 0, 0, 0], { 2: 45, 3: 45, 4: -210, 6: -8 }) },
+/** un plan : la caméra et ce qu'elle regarde, autour d'un point du {#Mon} visé (5 : milieu du corps, 0 : le sol) */
+const shot = (start: number, end: number, point: number, eye: [number, number, number], look: number): Command => ({
+  start, end, object: 0, parent: 0, flag: 0, code: CMD.camera,
+  data: bytes([1, point, 0, 0, 0, 0, 0, 0], { 2: eye[0], 3: eye[1], 4: eye[2], 6: look })
+})
+const WIDE: [number, number, number] = [55, 45, -340]
+
+/**
+ * À nous (les séquences de capture n'ont aucun plan de caméra) : le {#Mon} et la Ball ouverte au-dessus de lui ; la
+ * chute jusqu'au sol, puis la Ball de près pour les secousses ; du recul s'il s'échappe. `last` : début de la fin.
+ */
+const captureCamera = (last: number, duration: number, caught: boolean): Command[] => [
+  shot(6, 18, 5, WIDE, 35),
+  shot(52, 74, 0, [45, 70, -270], 40),
+  shot(78, 94, 0, [28, 52, -125], 12),
+  ...(caught ? [] : [shot(last, last + 7, 5, WIDE, 0)]),
   { start: duration - 10, end: duration - 1, object: 0, parent: 0, flag: 0, code: CMD.cameraReset, data: bytes([1]) }
 ]
 
@@ -98,9 +111,11 @@ const BALL_HAND = 0x52
 export function joinBall(parts: Sequence[], play: BallPlay): Sequence {
   const commands: Command[] = []
   let offset = 0
+  let last = 0
   parts.forEach((part, at) => {
     const glow = !play.caught && at === parts.length - 1 ? BURST : GLOW
     let thrown: number | null = null
+    last = offset
     const balls = new Set(part.commands.filter((c) => c.code === BALL_CREATE).map((c) => c.object))
     for (const c of part.commands) {
       const start = offset + c.start
@@ -124,7 +139,7 @@ export function joinBall(parts: Sequence[], play: BallPlay): Sequence {
     }
     offset += part.duration
   })
-  if (play.op === 'capture') commands.push(...closeUp(offset))
+  if (play.op === 'capture') commands.push(...captureCamera(last, offset, !!play.caught))
   if (play.op === 'recall') {
     const create: Command = { start: 0, end: offset - 6, object: OWN_BALL, parent: 0, flag: 0, code: CMD.model, data: bytes([BALL_RESOURCE]) }
     commands.push(create, sized(OWN_BALL, 0, BALL_SIZE.recall), move(OWN_BALL, 0, 0, 1, 15, RECALL_AT))

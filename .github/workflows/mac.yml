@@ -1,0 +1,123 @@
+# Installeurs Mac, ajoutés à une Release déjà publiée. Lancé par release.yml dès que Windows est en ligne.
+# GitHub abandonne une demande restée 15 minutes sans Mac libre : on demande donc deux types de Mac à la fois
+# (le premier prêt fabrique les deux installeurs), et tout recommence tant que la Release n'a pas ses installeurs Mac.
+name: Mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version à compléter (vX.Y.Z), sa Release doit exister
+        required: true
+      attempt:
+        description: Numéro de l'essai (rempli tout seul)
+        default: '1'
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+  actions: write
+
+env:
+  TAG: ${{ inputs.tag }}
+  ATTEMPT: ${{ inputs.attempt }}
+  REPO: ${{ github.repository }}
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+    name: mac (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      # L'autre Mac a peut-être déjà fini : SHA256.txt ne cite les .dmg qu'une fois tout envoyé.
+      - name: Encore utile ?
+        id: todo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$REPO" --pattern SHA256.txt --output before.txt
+          if grep -q '\.dmg$' before.txt; then echo "go=no" >> "$GITHUB_OUTPUT"; else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Récupérer le code
+        if: steps.todo.outputs.go == 'yes'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        if: steps.todo.outputs.go == 'yes'
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Construire le jeu
+        if: steps.todo.outputs.go == 'yes'
+        run: |
+          node tools/prepare-build.mjs "${TAG#v}"
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Icône Mac (au moins 512x512 exigé)
+        if: steps.todo.outputs.go == 'yes'
+        run: sips -z 1024 1024 build/icon.png --out build/icon-mac.png
+
+      - name: Installeur macOS (Apple Silicon + Intel)
+        if: steps.todo.outputs.go == 'yes'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx --yes electron-builder@26.0.12 --mac dmg --arm64 --x64 --publish never
+
+      - name: Attestation (preuve que les installeurs viennent de GitHub)
+        if: steps.todo.outputs.go == 'yes' && github.event.repository.private == false
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/PokeCore*.dmg
+
+      # Sans --clobber, GitHub refuse un fichier déjà présent : si les deux Mac finissent ensemble, un seul passe.
+      - name: Ajouter à la Release
+        if: steps.todo.outputs.go == 'yes'
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          first=yes
+          for f in *.dmg; do
+            if ! gh release upload "$TAG" "$f" --repo "$REPO"; then
+              [ "$first" = yes ] && gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qxF "$f" && { echo "L'autre Mac est passé devant."; exit 0; }
+              exit 1
+            fi
+            first=no
+          done
+          gh release download "$TAG" --repo "$REPO" --pattern SHA256.txt --clobber
+          grep -v '\.dmg$' SHA256.txt > win.txt || true
+          { cat win.txt; shasum -a 256 *.dmg; } > SHA256.txt
+          cat SHA256.txt
+          gh release upload "$TAG" SHA256.txt --clobber --repo "$REPO"
+
+  again:
+    needs: mac
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recommencer si aucun Mac n'a abouti
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$REPO" --pattern SHA256.txt --output now.txt
+          if grep -q '\.dmg$' now.txt; then echo "Installeurs Mac en ligne."; exit 0; fi
+          # Les deux Mac ont travaillé et échoué : c'est une vraie panne, inutile d'insister plus de 3 fois.
+          broken=$(gh api "repos/$REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select((.name | startswith("mac")) and .conclusion == "failure")] | length')
+          max=40
+          [ "$broken" -ge 2 ] && max=3
+          if [ "$ATTEMPT" -ge "$max" ]; then echo "Abandon après $ATTEMPT essais."; exit 1; fi
+          # Envoi coupé au milieu : on repart d'une Release sans .dmg.
+          for f in $(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep '\.dmg$'); do
+            gh release delete-asset "$TAG" "$f" --yes --repo "$REPO"
+          done
+          gh workflow run mac.yml --repo "$REPO" --ref "$GITHUB_REF_NAME" -f tag="$TAG" -f attempt="$((ATTEMPT + 1))"

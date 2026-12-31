@@ -1,3 +1,4 @@
+import { parkedNpcs } from '@shared/parkedNpcs'
 import { PYRAMID_MAPS } from '@shared/frontierPyramid'
 import type { MapData, MapDataResult } from '@shared/maps'
 import type { Region } from '@shared/game'
@@ -97,7 +98,8 @@ export async function loadNeighbors(cur: MapData): Promise<NeighborView[]> {
         // arbres à baies de la voisine (Émeraude) : leur image selon la baie et le stade, pas celle d'un PNJ ; sol vide = rien de dessiné
         const berryField = await loadBerryField(m.objects ?? [], m.scriptIr?.scripts).catch(() => null)
         if (berryField) Object.assign(sprites, berryField.sprites)
-        const objects = markBerryObjects(m.objects ?? [], m.scriptIr?.scripts, berryField)
+        const parked = parkedNpcs(m) // rangés dans un coin : la console n'affiche pas les habitants d'à côté
+        const objects = markBerryObjects(m.objects ?? [], m.scriptIr?.scripts, berryField).filter((o) => !parked.has(o.localId))
         return { group: c.group, index: c.index, ox, oy, width: m.width, height: m.height, collision: m.collision, ledges: m.ledges, elevations: m.elevations, owned: m.owned, lift: m.lift, liftOver: m.liftOver, wildAttr: m.wildAttr, reflect: m.reflect, blocked, objects, sprites, image, topImage, anim, berry: berryField?.trees }
       } catch (e) {
         console.error('Carte voisine illisible', c, e)

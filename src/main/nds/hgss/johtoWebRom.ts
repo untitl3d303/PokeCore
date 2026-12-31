@@ -52,7 +52,7 @@ export function johtoWeb(rom: NdsRom, b: Block): JohtoWeb {
   return { rails, frames: spiderFrames(rom, b), rides: readSpiderRoutes(rom) }
 }
 
-const UPPER_MIN = 440 // hauteur au-dessus de laquelle un morceau du sol fait partie de la passerelle
+export const UPPER_MIN = 440 // hauteur au-dessus de laquelle un morceau du sol fait partie de la passerelle
 const UPPER_MAX = 560 // au-dessus : murs et piliers, qui montent de tout en bas
 const RISE = 464 // course du plateau : de la fosse à la passerelle
 

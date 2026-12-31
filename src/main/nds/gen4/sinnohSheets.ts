@@ -158,7 +158,9 @@ export function npcSheet(rom: NdsRom, look: number): SpriteSheet | null {
     const images = imagesOf(rom, look)
     // moins de 16 images : objet ou créature posée, la première image sert dans toutes les directions
     const order = images.length >= 16 ? WALK_ORDER : images.length === 8 && isHgss(rom) ? CREATURE_ORDER : null
-    sheet = !images.length ? propSheet(rom, look) : order ? toSheet(pick(images, order)) : toSheet(images.slice(0, 1), true)
+    // HeartGold : un objet en 3D renvoie à la planche 0, une image bouche-trou ; son modèle passe devant
+    const prop = isHgss(rom) && spriteTable(rom).get(look) === 0 ? propSheet(rom, look) : null
+    sheet = prop ?? (!images.length ? propSheet(rom, look) : order ? toSheet(pick(images, order)) : toSheet(images.slice(0, 1), true))
     cache.set(look, sheet)
   }
   return sheet

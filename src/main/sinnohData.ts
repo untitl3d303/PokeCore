@@ -30,6 +30,7 @@ import { johtoSafariMap } from './johtoSafariMap'
 import { marshData } from './nds/gen4/gen4Marsh'
 import { soundPlates } from './nds/gen4/dsSoundPlates'
 import { getSinnohImages, sinnohAnimOf } from './nds/gen4/sinnohImages'
+import { flattenUpper } from '../shared/johtoFloors'
 import { dsCentreArt } from './nds/gen4/gen4PcArt'
 import { gen4Daylight } from './nds/gen4/gen4Daylight'
 import { sinnohDoors } from './nds/gen4/sinnohDoors'
@@ -182,6 +183,8 @@ export async function getSinnohMapData(romPath: string, sha1: string, group: num
       topPngBase64: images.top && !gym?.art?.relief ? images.top.toString('base64') : null,
       scenery: images.scenery.map((s) => ({ x: s.x, y: s.y, pngBase64: s.png.toString('base64'), topPngBase64: s.top ? s.top.toString('base64') : null }))
     }
+    const floors = map.johtoDecor?.floors // Mauville : la passerelle est dessinée à la hauteur de la fosse
+    if (floors) Object.assign(map, { lift: map.lift && flattenUpper(map.lift, floors), liftOver: map.liftOver && flattenUpper(map.liftOver, floors) })
     if (!johto && header.name === DIPLOMA_ZONE) map.dsDiploma = diplomaImages(rom, (await loadSave()).trainerName)
     if (johto && header.name === HGSS_DIPLOMA_ZONE) {
       try { map.dsDiploma = hgssDiplomaImages(rom, (await loadSave()).trainerName) } catch (e) { console.error('[johto] diplômes illisibles :', e) }

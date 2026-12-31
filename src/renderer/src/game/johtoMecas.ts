@@ -1,11 +1,14 @@
 // Mécanismes à deux positions des arènes de Johto : fils, leviers et chariots d'Écorcia ; plateau de Mauville.
-// L'état est dans les variables de la partie ; il revient au départ quand on entre par la porte, comme dans le jeu.
+// L'état est dans les variables de la partie ; les fils reviennent au départ quand on entre par la porte, comme dans le
+// jeu, et le plateau est là où se trouve le héros à l'arrivée.
 import { johtoSpiders, JOHTO_PLATE, JOHTO_SPIDERS, JOHTO_SWITCHES } from '@shared/sinnohRun/johtoGyms'
+import { onUpperFloor, plateOnArrival } from '@shared/johtoFloors'
 import type { DecorPatch, DecorPiece, JohtoDecor, JohtoRide } from '@shared/johtoDecor'
 import { JOHTO_MECA_SE } from '@shared/johtoSongs'
 import type Phaser from 'phaser'
 import { audio } from '../audio'
 import { romImage } from './johtoDecor'
+import { nudge } from './liftSprite'
 
 type Sprite = Phaser.GameObjects.Sprite
 type Image = Phaser.GameObjects.Image
@@ -80,10 +83,10 @@ export function alongPath(path: [number, number][], far: number): Cell {
 const pathLength = (path: [number, number][]): number =>
   path.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - path[i][0], y - path[i][1]) * 16, 0)
 
-export function startJohtoMecas(scene: Phaser.Scene, decor: JohtoDecor, state: State, player: () => Sprite | undefined, entered: boolean): Mecas {
+export function startJohtoMecas(scene: Phaser.Scene, decor: JohtoDecor, state: State, player: () => Sprite | undefined, entered: boolean, spawn?: Cell, people: () => Sprite[] = () => []): Mecas {
   const vars = state()?.vars ?? {}
   if (entered && decor.web) [vars[JOHTO_SWITCHES], vars[JOHTO_SPIDERS]] = [0, 0]
-  if (entered && decor.upper) vars[JOHTO_PLATE] = 0
+  if (decor.floors && spawn) vars[JOHTO_PLATE] = plateOnArrival(decor.floors, spawn, !!vars[JOHTO_PLATE], entered) ? 1 : 0
 
   // Écorcia : fils et leviers
   let rail: Image | null = null
@@ -151,7 +154,9 @@ export function startJohtoMecas(scene: Phaser.Scene, decor: JohtoDecor, state: S
   // Mauville : la passerelle descend vers le héros et la salle s'éloigne (ou l'inverse)
   let upper: Image | null = null
   let dark: Phaser.GameObjects.Rectangle | null = null
+  let height = vars[JOHTO_PLATE] ? 1 : 0 // place de la passerelle : 0 hors de vue, 1 à hauteur du héros
   const level = (patch: DecorPatch, k: number): void => {
+    height = k
     upper?.setY(patch.y - PLATE_RISE * (1 - k)).setVisible(k > 0)
     dark?.setAlpha(PLATE_DARK * k)
   }
@@ -162,6 +167,23 @@ export function startJohtoMecas(scene: Phaser.Scene, decor: JohtoDecor, state: S
       done()
     })
   if (decor.upper && vars[JOHTO_PLATE]) build(decor.upper, () => level(decor.upper!, 1))
+
+  // Les personnages de l'étage suivent la passerelle. La caméra les ignore : ni leur visibilité ni leurs drapeaux ne changent.
+  const floors = decor.floors
+  const follow = (): void => {
+    const eye = scene.cameras.main
+    for (const s of floors ? people() : []) {
+      if (!onUpperFloor(floors!, { x: Math.floor(s.x / 16), y: Math.round(s.y / 16) - 1 })) continue
+      if (height > 0) s.cameraFilter &= ~eye.id
+      else eye.ignore(s)
+      nudge(s, 0, -PLATE_RISE * (1 - height))
+    }
+  }
+  if (floors) {
+    follow() // avant la première image affichée
+    scene.events.on('postupdate', follow)
+    scene.events.once('shutdown', () => scene.events.off('postupdate', follow))
+  }
 
   const plate = (up: boolean): Promise<void> => {
     const patch = decor.upper
